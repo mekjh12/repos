@@ -1,0 +1,105 @@
+﻿using Common;
+using OpenGL;
+
+namespace Shader
+{
+    public class FarTerrainShader : ShaderProgramBase
+    {
+        const string VERT = @"\Shader\TerrainShader\far_terrain.vert";
+        const string FRAG = @"\Shader\TerrainShader\far_terrain.frag";
+
+        private int loc_heightMap;
+        private int loc_heightScale;
+        private int loc_model;
+        private int loc_normalMap;  // ← 추가
+
+        private int loc_tex0, loc_tex1, loc_tex2, loc_tex3, loc_tex4;
+        private int loc_h0, loc_h1, loc_h2, loc_h3, loc_h4;
+        private int loc_colorTexcoordScaling;
+
+        public FarTerrainShader(string projectPath) : base()
+        {
+            _name = this.GetType().Name;
+            VertFileName = projectPath + VERT;
+            FragFileName = projectPath + FRAG;
+            InitCompileShader();
+        }
+
+        protected override void BindAttributes()
+        {
+            base.BindAttribute(0, "position");
+            base.BindAttribute(1, "texCoord");
+        }
+
+        protected override void GetAllUniformLocations()
+        {
+            loc_heightMap = GetUniformLocation("uHeightMap");   // ← 이건 맞음
+            loc_normalMap = GetUniformLocation("uNormalMap");  // ← 추가
+            loc_heightScale = GetUniformLocation("heightScale");  // ← 수정
+            loc_model = GetUniformLocation("model");        // ← 수정
+
+            loc_tex0 = GetUniformLocation("gTextureHeight0");
+            loc_tex1 = GetUniformLocation("gTextureHeight1");
+            loc_tex2 = GetUniformLocation("gTextureHeight2");
+            loc_tex3 = GetUniformLocation("gTextureHeight3");
+            loc_tex4 = GetUniformLocation("gTextureHeight4");
+
+            loc_h0 = GetUniformLocation("gHeight0");
+            loc_h1 = GetUniformLocation("gHeight1");
+            loc_h2 = GetUniformLocation("gHeight2");
+            loc_h3 = GetUniformLocation("gHeight3");
+            loc_h4 = GetUniformLocation("gHeight4");
+
+            loc_colorTexcoordScaling = GetUniformLocation("gColorTexcoordScaling");
+        }
+
+        // Unit 0: 원거리 높이맵
+        public void LoadHeightMap(uint texId)
+        {
+            Gl.Uniform1(loc_heightMap, 0);
+            Gl.ActiveTexture(TextureUnit.Texture0);
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+        }
+
+        // Unit 6: 원거리 노말맵 추가
+        public void LoadNormalMap(uint texId)
+        {
+            Gl.Uniform1(loc_normalMap, 6);
+            Gl.ActiveTexture(TextureUnit.Texture6);
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+        }
+
+        public void LoadHeightScale(float v) => Gl.Uniform1(loc_heightScale, v);
+        public void LoadModel(Matrix4x4f m) => LoadUniformMatrix4(loc_model, m);
+
+        // Unit 1~5: 지형 텍스처 (기존과 동일)
+        public void LoadTerrainTextures(uint t0, uint t1, uint t2, uint t3, uint t4)
+        {
+            Gl.Uniform1(loc_tex0, 1); Gl.ActiveTexture(TextureUnit.Texture1);
+            Gl.BindTexture(TextureTarget.Texture2d, t0);
+
+            Gl.Uniform1(loc_tex1, 2); Gl.ActiveTexture(TextureUnit.Texture2);
+            Gl.BindTexture(TextureTarget.Texture2d, t1);
+
+            Gl.Uniform1(loc_tex2, 3); Gl.ActiveTexture(TextureUnit.Texture3);
+            Gl.BindTexture(TextureTarget.Texture2d, t2);
+
+            Gl.Uniform1(loc_tex3, 4); Gl.ActiveTexture(TextureUnit.Texture4);
+            Gl.BindTexture(TextureTarget.Texture2d, t3);
+
+            Gl.Uniform1(loc_tex4, 5); Gl.ActiveTexture(TextureUnit.Texture5);
+            Gl.BindTexture(TextureTarget.Texture2d, t4);
+        }
+
+        public void LoadHeightThresholds(float h0, float h1, float h2, float h3, float h4)
+        {
+            Gl.Uniform1(loc_h0, h0);
+            Gl.Uniform1(loc_h1, h1);
+            Gl.Uniform1(loc_h2, h2);
+            Gl.Uniform1(loc_h3, h3);
+            Gl.Uniform1(loc_h4, h4);
+        }
+
+        public void LoadColorTexCoordScaling(float v) => Gl.Uniform1(loc_colorTexcoordScaling, v);
+    }
+}

@@ -1,0 +1,6 @@
+E:\repos\FastMath\obj\Debug\FastMath.csproj.AssemblyReference.cache
+E:\repos\FastMath\obj\Debug\FastMath.csproj.CoreCompileInputs.cache
+E:\repos\FastMath\bin\Debug\FastMath.dll
+E:\repos\FastMath\bin\Debug\FastMath.pdb
+E:\repos\FastMath\obj\Debug\FastMath.dll
+E:\repos\FastMath\obj\Debug\FastMath.pdb

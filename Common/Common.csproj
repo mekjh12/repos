@@ -1,0 +1,113 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{BAB3BC69-5B76-496C-8838-0D7073281C2E}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <AppDesignerFolder>Properties</AppDesignerFolder>
+    <RootNamespace>Common</RootNamespace>
+    <AssemblyName>Common</AssemblyName>
+    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="OpenGL.Net, Version=0.8.4.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>..\csgl3d\packages\OpenGL.Net.0.8.4\lib\net461\OpenGL.Net.dll</HintPath>
+    </Reference>
+    <Reference Include="OpenGL.Net.Math, Version=0.8.4.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>..\csgl3d\packages\OpenGL.Net.Math.0.8.4\lib\net461\OpenGL.Net.Math.dll</HintPath>
+    </Reference>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Data.DataSetExtensions" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Xml" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Abstractions\BaseEntity.cs" />
+    <Compile Include="Abstractions\BaseModel3d.cs" />
+    <Compile Include="Abstractions\BaseRenderer3d.cs" />
+    <Compile Include="Abstractions\BoundVolume.cs" />
+    <Compile Include="Abstractions\Camera.cs" />
+    <Compile Include="Abstractions\Color.cs" />
+    <Compile Include="Abstractions\GeometricElement.cs" />
+    <Compile Include="Abstractions\IAnimateComponent.cs" />
+    <Compile Include="Abstractions\IBaseEntity.cs" />
+    <Compile Include="Abstractions\IBoundVolumable.cs" />
+    <Compile Include="Abstractions\IBoundVolumeCostable.cs" />
+    <Compile Include="Abstractions\ICamera.cs" />
+    <Compile Include="Abstractions\ICameraLifecycle.cs" />
+    <Compile Include="Abstractions\ICameraMovement.cs" />
+    <Compile Include="Abstractions\ICameraProperties.cs" />
+    <Compile Include="Abstractions\ICameraTransformation.cs" />
+    <Compile Include="Abstractions\IPhysicsComponent.cs" />
+    <Compile Include="Abstractions\IShaderProgram.cs" />
+    <Compile Include="Abstractions\Light.cs" />
+    <Compile Include="Abstractions\ShaderProgram.cs" />
+    <Compile Include="Abstractions\ShaderProgramBase.cs" />
+    <Compile Include="Abstractions\Texture.cs" />
+    <Compile Include="Abstractions\Transformable\IBasicTransformable.cs" />
+    <Compile Include="Abstractions\Transformable\IMatrixTransformable.cs" />
+    <Compile Include="Abstractions\Transformable\IMovable.cs" />
+    <Compile Include="Abstractions\Transformable\IPositionable.cs" />
+    <Compile Include="Abstractions\Transformable\IRotatable.cs" />
+    <Compile Include="Abstractions\Transformable\ISizable.cs" />
+    <Compile Include="Abstractions\Transformable\ITransformable.cs" />
+    <Compile Include="Abstractions\UniformLoader.cs" />
+    <Compile Include="Constants.cs" />
+    <Compile Include="Core\GUID.cs" />
+    <Compile Include="Enum\StructureBufferEnum.cs" />
+    <Compile Include="HeightmapTextureLoader.cs" />
+    <Compile Include="Mathematics\Pose.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Raw16HeightmapViewer.cs" />
+    <Compile Include="ShaderManager.cs" />
+    <Compile Include="ShadowMap.cs" />
+    <Compile Include="ShareBuffer.cs" />
+    <Compile Include="StringResources.cs" />
+    <Compile Include="Struct\AABB3f.cs" />
+    <Compile Include="Struct\Plane.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Folder Include="Geometry\" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="packages.config" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\FastMath\FastMath.csproj">
+      <Project>{2b46b1c7-b698-4cde-9d5e-af2bbdd735be}</Project>
+      <Name>FastMath</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\ZetaExt\ZetaExt.csproj">
+      <Project>{21d594fb-f58e-49d5-803a-3e18f7fe3d3b}</Project>
+      <Name>ZetaExt</Name>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

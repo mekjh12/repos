@@ -1,0 +1,13 @@
+E:\repos\ZetaExt\obj\Debug\ZetaExt.csproj.AssemblyReference.cache
+E:\repos\ZetaExt\obj\Debug\ZetaExt.csproj.CoreCompileInputs.cache
+E:\repos\ZetaExt\bin\Debug\ZetaExt.dll
+E:\repos\ZetaExt\bin\Debug\ZetaExt.pdb
+E:\repos\ZetaExt\bin\Debug\OpenGL.Net.dll
+E:\repos\ZetaExt\bin\Debug\OpenGL.Net.Math.dll
+E:\repos\ZetaExt\bin\Debug\OpenGL.Net.pdb
+E:\repos\ZetaExt\bin\Debug\OpenGL.Net.xml
+E:\repos\ZetaExt\bin\Debug\OpenGL.Net.Math.pdb
+E:\repos\ZetaExt\bin\Debug\OpenGL.Net.Math.xml
+E:\repos\ZetaExt\obj\Debug\ZetaExt.csproj.Up2Date
+E:\repos\ZetaExt\obj\Debug\ZetaExt.dll
+E:\repos\ZetaExt\obj\Debug\ZetaExt.pdb
