@@ -32,3 +32,4 @@ api/.manifest
 # 기타
 *.base
 "@ | Set-Content .gitignore -Encoding UTF8
+/csgl3d/setup_UnifiedModel.ini
