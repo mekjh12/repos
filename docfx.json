@@ -1,0 +1,48 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotnet/docfx/main/schemas/docfx.schema.json",
+  "metadata": [
+    {
+      "src": [
+        {
+			"src": "E:/repos/Model3d",
+			"files": [ "bin/Debug/Model3d.dll" ]
+        },
+		{
+			"src": "E:/repos/ZetaExt",
+			"files": [ "bin/Debug/ZetaExt.dll" ]
+		}
+      ],
+      "dest": "api"
+    }
+  ],
+  "build": {
+    "content": [
+      {
+        "files": [
+          "**/*.{md,yml}"
+        ],
+        "exclude": [
+          "_site/**"
+        ]
+      }
+    ],
+    "resource": [
+      {
+        "files": [
+          "images/**"
+        ]
+      }
+    ],
+    "output": "_site",
+    "template": [
+      "default",
+      "modern"
+    ],
+    "globalMetadata": {
+      "_appName": "csgl3d",
+      "_appTitle": "csgl3d",
+      "_enableSearch": true,
+      "pdf": true
+    }
+  }
+}
