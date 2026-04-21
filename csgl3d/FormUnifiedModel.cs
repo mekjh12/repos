@@ -25,6 +25,8 @@ namespace csgl3d
             "1번키: 원점으로\n";
 
         private GlControl3 _glControl3;                     // OpenGL 컨트롤
+
+        // 세이더
         private ColorShader _colorShader;                   // 컬러 셰이더
         private UnlitShader _unlitShader;                   // 언릿 셰이더
 
@@ -44,16 +46,15 @@ namespace csgl3d
             InitializeComponent();
 
             // GL 생성
-            _glControl3 = new GlControl3("UnifiedModel", Application.StartupPath,
-                @"\fonts\fontList.txt", @"\Res\",
-                useRenderTarget: false);
+            _glControl3 = new GlControl3("UnifiedModel", Application.StartupPath, @"\fonts\fontList.txt", @"\Res\", 
+                useGBuffer: true, autoBlitToScreen: false);
 
             _glControl3.Init += (w, h) => Init(w, h);
             _glControl3.Init3d += (w, h) => Init3d(w, h);
             _glControl3.Init2d += (w, h) => Init2d(w, h);
             _glControl3.UpdateFrame = (deltaTime, w, h, camera) => UpdateFrame(deltaTime, w, h, camera);
             _glControl3.RenderFrame = (deltaTime, w, h, backcolor, camera) => RenderFrame(deltaTime, backcolor, camera);
-            //_glControl3.BlitToScreen = (deltaTime, camera) => BlitToScreen(deltaTime, camera);
+            _glControl3.BlitToScreen = (deltaTime, camera) => BlitToScreen(deltaTime, camera);
             _glControl3.MouseDown += (s, e) => MouseDnEvent(s, e);
             _glControl3.MouseUp += (s, e) => MouseUpEvent(s, e);
             _glControl3.KeyDown += (s, e) => KeyDownEvent(s, e);
@@ -77,7 +78,6 @@ namespace csgl3d
             this.MinimizeBox = false;
             this.StartPosition = FormStartPosition.Manual;
             this.Resize += new EventHandler(this.Form_Resize);
-
             MemoryProfiler.StartFrameMonitoring();
         }
 
@@ -138,7 +138,7 @@ namespace csgl3d
             // 시야 절두체 생성
             Polyhedron viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera);
 
-            if (_prevCameraPosition != camera.Position)
+            if (camera.IsCameraFrameMoved)
             {
                 _camPosText.Text = $"카메라 위치 ({camera.Position.x:F1}, {camera.Position.y:F1}, {camera.Position.z:F1})";
                 _prevCameraPosition = camera.Position;
@@ -156,21 +156,20 @@ namespace csgl3d
             Gl.ClearColor(backcolor.x, backcolor.y, backcolor.z, 1.0f);
             Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
-            // ✅ 불투명 메시 먼저
+            // 불투명 메시 먼저
             Gl.Enable(EnableCap.DepthTest);
             Gl.Disable(EnableCap.Blend);
+
             _unifiedModelRenderer.Render(camera.VPMatrix, camera.ViewMatrix);
-
-            // ✅ 알파 컷아웃(나뭇잎) 처리
-            Gl.Enable(EnableCap.AlphaTest);  // 구형 방식
-                                             // 또는 셰이더에서 if(alpha < 0.5) discard; 사용
         }
-
 
         private void BlitToScreen(int deltaTime, Camera camera)
         {
             int w = _glControl3.Width;
             int h = _glControl3.Height;
+
+            // 백버퍼에서 화면으로 복사
+            _glControl3.BlitToFrontScreen();
 
             // GlControl3이 autoBlitToScreen=true면 이미 Blit 완료된 상태
             // 여기선 UI만 그리면 됨
@@ -180,17 +179,16 @@ namespace csgl3d
             Gl.Disable(EnableCap.CullFace);
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
 
+            // 테스트 렌더링
             _fpsText.Render();
             _titleText.Render();
             _descText.Render();
             _camPosText.Render();
 
+            // 구형 포커스 피벗 렌더링(DepthTest ON, 알파블렌딩 OFF)
             Gl.Disable(EnableCap.Blend);
-
-            // ✅ 피벗은 DepthTest ON 상태에서
             Gl.Enable(EnableCap.DepthTest);
-            Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera,
-                new Vertex4f(1, 1, 0, 1), 0.005f);
+            Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.005f);
         }
 
         public void KeyDownEvent(object sender, KeyEventArgs e)

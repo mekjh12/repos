@@ -20,15 +20,18 @@ namespace GlWindow
         /// </summary>
         public void Render3d(int deltaTime)
         {
-            if (_useRenderTarget)
+            // ------------------------------
+            // 렌더 타겟(백버퍼)에 3D 씬 렌더링
+            // ------------------------------
+            if (_useGBuffer)
             {
-                // 렌더 타겟에 3D 씬 렌더링
                 _gbuffer.Bind();
                 {
                     Gl.Enable(EnableCap.CullFace);
                     Gl.CullFace(CullFaceMode.Back);
                     Gl.ClearColor(_backColor.x, _backColor.y, _backColor.z, 1.0f);
                     Gl.Enable(EnableCap.DepthTest);
+
                     Gl.Viewport(0, 0, Width, Height);
                     Gl.PolygonMode(MaterialFace.FrontAndBack, _polygonMode);
                     Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
@@ -54,10 +57,16 @@ namespace GlWindow
                     Gl.Viewport(0, 0, Width, Height);
                     _gbuffer.BlitToScreen(Width, Height);
                 }
+                else
+                {
+                    _blitScreen?.Invoke(deltaTime, _camera);
+                }
             }
+            // ------------------------------
+            // 기본 렌더링
+            // ------------------------------
             else
             {
-                // 기본 렌더링
                 Gl.Enable(EnableCap.CullFace);
                 Gl.CullFace(CullFaceMode.Back);
                 Gl.ClearColor(_backColor.x, _backColor.y, _backColor.z, 1.0f);
@@ -85,11 +94,11 @@ namespace GlWindow
         }
 
         /// <summary>
-        /// 외부에서 BlitToScreen 호출할 수 있도록
+        /// 지버퍼에서 프론트 스크린으로 복사
         /// </summary>
-        public void BlitRenderTargetToScreen()
+        public void BlitToFrontScreen()
         {
-            if (_useRenderTarget && _gbuffer != null)
+            if (_useGBuffer && _gbuffer != null)
             {
                 Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
                 Gl.Viewport(0, 0, Width, Height);
@@ -99,7 +108,7 @@ namespace GlWindow
 
         public void BlitDebugView(RenderDepthBufferShader shader)
         {
-            if (_useRenderTarget && _gbuffer != null)
+            if (_useGBuffer && _gbuffer != null)
             {
                 Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
                 Gl.Viewport(0, 0, Width, Height);

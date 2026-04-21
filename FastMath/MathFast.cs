@@ -32,9 +32,8 @@ namespace FastMath
             {
                 if (_initialized) return;
 
-                //Console.WriteLine("[MathFast] 초기화 시작...");
+                Console.WriteLine("*** MathFast 초기화 시작...");
                 var sw = Stopwatch.StartNew();
-
                 _tripleSqrtTable = new TripleSqrtTable(sqrtMaxValue);
                 _trigTable = new TrigLookupTable(trigTableSize);
 

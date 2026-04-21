@@ -69,7 +69,7 @@ namespace csgl3d
 
             // GL 생성
             _glControl3 = new GlControl3("임포스터",
-                Application.StartupPath, @"\fonts\fontList.txt", @"\Res\", useRenderTarget: false)
+                Application.StartupPath, @"\fonts\fontList.txt", @"\Res\", useGBuffer: false)
             {
                 Location = new System.Drawing.Point(0, 0),
                 Dock = DockStyle.Fill,
@@ -218,7 +218,7 @@ namespace csgl3d
             int h = _glControl3.Height;
 
             // 기본 프레임버퍼로 전환 및 초기화
-            if (!_glControl3.UseRenderTarget)
+            if (!_glControl3.UseGBuffer)
             {
                 Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
                 Gl.Viewport(0, 0, w, h);

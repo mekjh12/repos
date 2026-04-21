@@ -215,13 +215,13 @@ namespace GlWindow
             Gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, 0);
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
 
-            Console.WriteLine($"✅ G-Buffer RenderTarget 생성 완료: {width}x{height}");
-            Console.WriteLine($"   - Attachment0: RGBA8 (알베도)");
-            Console.WriteLine($"   - Attachment1: RGBA16F (월드 위치)");
-            Console.WriteLine($"   - Attachment2: RGBA16F (법선)");
-            Console.WriteLine($"   - Attachment3: R32F (선형 깊이)");
-            Console.WriteLine($"   - Attachment4: RGBA16F (Structure Buffer)");
-            Console.WriteLine($"   - Depth: Renderbuffer");
+            Console.WriteLine($"*** G-Buffer RenderTarget 생성 완료: {width}x{height}");
+            Console.WriteLine($"\t- Attachment0: RGBA8 (알베도)");
+            Console.WriteLine($"\t- Attachment1: RGBA16F (월드 위치)");
+            Console.WriteLine($"\t- Attachment2: RGBA16F (법선)");
+            Console.WriteLine($"\t- Attachment3: R32F (선형 깊이)");
+            Console.WriteLine($"\t- Attachment4: RGBA16F (Structure Buffer)");
+            Console.WriteLine($"\t- Depth: Renderbuffer");
 
             // 메모리 사용량
             long memoryBytes = (long)width * height * (
@@ -261,12 +261,17 @@ namespace GlWindow
         }
 
         /// <summary>
-        /// FBO의 특정 컬러 버퍼를 화면으로 복사
+        /// FBO의 특정 컬러 버퍼를 대상 프레임버퍼로 복사합니다.
         /// </summary>
-        public void BlitToScreen(int screenWidth, int screenHeight, int attachmentIndex = 0)
+        /// <param name="screenWidth">대상 프레임버퍼의 너비 (픽셀)</param>
+        /// <param name="screenHeight">대상 프레임버퍼의 높이 (픽셀)</param>
+        /// <param name="targetFramebufferId">복사 대상 프레임버퍼 ID. 0이면 기본 화면 프레임버퍼로 복사합니다. (기본값: 0)</param>
+        /// <param name="attachmentIndex">읽어올 컬러 어태치먼트 인덱스. 예를 들어 2이면 <c>GL_COLOR_ATTACHMENT2</c>를 읽습니다. (기본값: 0)</param>
+        /// <param name="blitFramebufferFilter">크기가 다를 때 사용할 필터링 방식. <c>Nearest</c>는 빠르지만 계단 현상이 생길 수 있고, <c>Linear</c>는 부드럽게 보간합니다. (기본값: Nearest)</param>
+        public void BlitToScreen(int screenWidth, int screenHeight, uint targetFramebufferId = 0, int attachmentIndex = 0, BlitFramebufferFilter blitFramebufferFilter = BlitFramebufferFilter.Nearest)
         {
             Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, FramebufferId);
-            Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
+            Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, targetFramebufferId);
 
             // 읽을 attachment 선택
             ReadBufferMode readBuffer = (ReadBufferMode)(Gl.COLOR_ATTACHMENT0 + attachmentIndex);
@@ -276,7 +281,7 @@ namespace GlWindow
                 0, 0, _width, _height,
                 0, 0, screenWidth, screenHeight,
                 ClearBufferMask.ColorBufferBit,
-                BlitFramebufferFilter.Nearest
+                blitFramebufferFilter
             );
 
             Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, 0);

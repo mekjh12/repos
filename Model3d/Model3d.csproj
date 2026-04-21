@@ -24,6 +24,9 @@
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Deterministic>true</Deterministic>
+    <DocumentationFile>bin\Debug\Model3d.xml</DocumentationFile>
+    <NoWarn>1591</NoWarn>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
     <DebugType>pdbonly</DebugType>
@@ -79,7 +82,6 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="RawModel3d.cs" />
     <Compile Include="TangentSpace.cs" />
-    <Compile Include="Texture.cs" />
     <Compile Include="TexturedModel.cs" />
     <Compile Include="TextureStorage.cs" />
     <Compile Include="UnifiedTexturedModel.cs" />

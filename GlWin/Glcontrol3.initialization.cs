@@ -75,7 +75,7 @@ namespace GlWindow
             Gl.Viewport(0, 0, _width, _height);
 
             // 렌더 타겟 리사이즈
-            if (_useRenderTarget && _gbuffer != null)
+            if (_useGBuffer && _gbuffer != null)
             {
                 _gbuffer.Dispose();
                 _gbuffer.Initialize(w, h);
@@ -160,10 +160,9 @@ namespace GlWindow
                 string vendor = Gl.GetString(StringName.Vendor);
                 string renderer = Gl.GetString(StringName.Renderer);
                 string version = Gl.GetString(StringName.Version);
-                Console.WriteLine("---------------------------------------------------");
-                Console.WriteLine($"GPU 제조사: {vendor}");
-                Console.WriteLine($"렌더러: {renderer}");
-                Console.WriteLine($"OpenGL 버전: {version}");
+                Console.WriteLine($"*** GPU 제조사: {vendor}");
+                Console.WriteLine($"\t- 렌더러: {renderer}");
+                Console.WriteLine($"\t- OpenGL 버전: {version}");
 
                 // 버전 파싱 (예: "4.5.0" -> 메이저 버전 4, 마이너 버전 5)
                 string[] parts = version.Split('.');
@@ -182,11 +181,11 @@ namespace GlWindow
                 InitGlControl(shaderPath);
 
                 // 렌더 타겟 초기화
-                if (_useRenderTarget)
+                if (_useGBuffer)
                 {
                     _gbuffer = new GBuffer();
                     _gbuffer.Initialize(Width, Height);
-                    Console.WriteLine($"✅ GlControl3 렌더 타겟 활성화: {Width}x{Height}");
+                    Console.WriteLine($"\t- [성공] GlControl3 렌더 타겟 활성화: {Width}x{Height}");
                 }
 
                 if (_init2d != null) _init2d(Width, Height);

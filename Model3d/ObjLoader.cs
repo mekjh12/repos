@@ -87,7 +87,7 @@ public class ObjLoader
         List<TexturedModel> models = new List<TexturedModel>();
 
         // 각 데이터 타입별 로드
-        Dictionary<TextureType, List<Model3d.Texture>> textures = LoadMaterials(scene, mesh);
+        Dictionary<TextureType, List<Texture>> textures = LoadMaterials(scene, mesh);
 
         if (mesh.HasVertices) LoadObjVertices(mesh, ref positions);
         if (mesh.HasNormals) LoadNormals(mesh, ref normals);
@@ -103,7 +103,7 @@ public class ObjLoader
         if (File.Exists(textureFileName))
         {
             models.Add(new TexturedModel(rawModel,
-                new Model3d.Texture(textureFileName, Model3d.Texture.TextureMapType.Diffuse)));
+                new Texture(textureFileName, Texture.TextureMapType.Diffuse)));
         }
         else
         {
@@ -237,11 +237,11 @@ public class ObjLoader
     /// <summary>
     /// 메시의 모든 텍스처 정보 로드
     /// </summary>
-    private static Dictionary<TextureType, List<Model3d.Texture>> LoadMaterials(
+    private static Dictionary<TextureType, List<Texture>> LoadMaterials(
         Assimp.Scene scene, Assimp.Mesh mesh)
     {
-        Dictionary<TextureType, List<Model3d.Texture>> textures =
-            new Dictionary<TextureType, List<Model3d.Texture>>();
+        Dictionary<TextureType, List<Texture>> textures =
+            new Dictionary<TextureType, List<Texture>>();
         Assimp.Material material = scene.Materials[mesh.MaterialIndex];
 
         // 텍스처 타입별 로드
@@ -255,10 +255,10 @@ public class ObjLoader
     /// <summary>
     /// 지정된 타입의 텍스처 파일 로드
     /// </summary>
-    private static List<Model3d.Texture> LoadMaterialTextures(
+    private static List<Texture> LoadMaterialTextures(
         Assimp.Material mat, Assimp.TextureType typeName)
     {
-        List<Model3d.Texture> textures = new List<Model3d.Texture>();
+        List<Texture> textures = new List<Texture>();
 
         // 해당 타입의 모든 텍스처 처리
         for (int i = 0; i < mat.GetMaterialTextureCount(typeName); i++)

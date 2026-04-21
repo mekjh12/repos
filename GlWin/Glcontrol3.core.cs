@@ -119,8 +119,8 @@ namespace GlWindow
         // ==================================================================================
 
         private GBuffer _gbuffer;
-        private bool _useRenderTarget = false;
-        private bool _autoBlitToScreen = true;
+        private bool _useGBuffer = false;
+        private bool _autoBlitToScreen = false;
 
         // ==================================================================================
         //                              보호된 이벤트
@@ -158,32 +158,36 @@ namespace GlWindow
         public uint Tick { get => _tick; set => _tick = value; }
         public ColorShader ColorShader { get => _colorShader; set => _colorShader = value; }
         public bool IsVisibleUi2d { get => _isVisibleUi2d; set => _isVisibleUi2d = value; }
-        public bool AutoBlitToScreen { get => _autoBlitToScreen; set => _autoBlitToScreen = value; }
         public uint DepthTextureId => _gbuffer?.DepthTextureId ?? 0;
         public uint AlbedoTextureId => _gbuffer?.AlbedoTextureId ?? 0;
         public uint PositionTextureId => _gbuffer?.PositionTextureId ?? 0;
         public uint NormalTextureId => _gbuffer?.NormalTextureId ?? 0;
 
         public GBuffer GBuffer => _gbuffer;
-        public bool UseRenderTarget => _useRenderTarget;
+        public bool UseGBuffer => _useGBuffer;
         public Action<int, Camera> BlitToScreen { get => _blitScreen; set => _blitScreen = value; }
 
         // ==================================================================================
         //                              생성자
         // ==================================================================================
-
         /// <summary>
-        /// 생성자
+        /// GlControl3 생성자
         /// </summary>
         /// <param name="name">컨트롤 이름</param>
-        /// <param name="rootPath">실행파일의 경로</param>
-        /// <param name="fontResourceFileName">폰트 리소스 상대경로</param>
-        /// <param name="ui2dResourcePath">UI2d 리소스 상대경로</param>
-        /// <param name="winMouseUsed">윈도우 마우스 사용 여부</param>
-        /// <param name="isEnableMouse">마우스 활성화 여부</param>
-        /// <param name="useRenderTarget">렌더 타겟 사용 여부 (깊이 버퍼 접근 필요시)</param>
-        public GlControl3(string name, string rootPath, string fontResourceFileName, string ui2dResourcePath, 
-            bool winMouseUsed = false, bool isEnableMouse = true, bool useRenderTarget = true)
+        /// <param name="rootPath">실행 파일의 경로</param>
+        /// <param name="fontResourceFileName">폰트 리소스 상대 경로</param>
+        /// <param name="ui2dResourcePath">UI2D 리소스 상대 경로</param>
+        /// <param name="winMouseUsed">윈도우 마우스 사용 여부 (기본값: false)</param>
+        /// <param name="isEnableMouse">마우스 활성화 여부 (기본값: true)</param>
+        /// <param name="useGBuffer">
+        /// GBuffer(오프스크린 렌더 타겟) 사용 여부 (기본값: true).<br/>
+        /// <c>true</c>면 깊이/알베도/노멀을 텍스처로 FBO에 attach하여 셰이더에서 샘플링 가능.
+        /// SSAO, 그림자, 포그, 아웃라인 등 포스트 프로세싱이 필요한 경우 사용.<br/>
+        /// <c>false</c>면 기본 프레임버퍼에 직접 렌더링하며 포스트 프로세싱 불가.
+        /// </param>
+        /// <param name="autoBlitToScreen">렌더링 완료 후 자동으로 화면에 복사 여부 (기본값: false)</param>
+        public GlControl3(string name, string rootPath, string fontResourceFileName, string ui2dResourcePath,
+            bool winMouseUsed = false, bool isEnableMouse = true, bool useGBuffer = true, bool autoBlitToScreen = false)
         {
             // GL 컨트롤 기본설정
             Location = new Point(0, 0);
@@ -193,7 +197,10 @@ namespace GlWindow
             _formName = name;
 
             // 렌더 타겟 사용 설정
-            _useRenderTarget = useRenderTarget;
+            _useGBuffer = useGBuffer;
+
+            // 자동 화면 복사 설정 - 렌더 타겟(백버퍼) 사용 시, 렌더링 결과를 화면(주화면)에 자동으로 복사할지 여부
+            _autoBlitToScreen = autoBlitToScreen;
 
             // 경로 설정
             _RootPath = rootPath;

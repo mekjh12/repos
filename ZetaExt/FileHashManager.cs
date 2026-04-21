@@ -54,7 +54,8 @@ namespace ZetaExt
         /// </summary>
         private static void LoadHashes()
         {
-            Console.WriteLine("-------------------[파일 해시 로드]------------------------");
+
+            Console.WriteLine("*** 파일 해시");
 
             _fileHashesBackground.Clear();
             _fileHashes.Clear();
@@ -81,7 +82,7 @@ namespace ZetaExt
                         _fileHashesBackground[parts[0]] = parts[1];
                     }
                 }
-                Console.WriteLine($"파일 해시 정보 로드 완료: {_fileHashesBackground.Count}개");
+                Console.WriteLine($"\t-파일 해시 정보 로드 완료: {_fileHashesBackground.Count}개");
             }
             catch (Exception ex)
             {
