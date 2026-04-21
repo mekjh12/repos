@@ -1,6 +1,0 @@
-E:\repos\Shader\ColorShader\color.vert|1B54EAE567EE80F6FB85E95721AF4DF6
-E:\repos\Shader\ColorShader\color.frag|1B54EAE567EE80F6FB85E95721AF4DF6
-E:\repos\Shader\UnlitShader\unlit.vert|1B54EAE567EE80F6FB85E95721AF4DF6
-E:\repos\Shader\UnlitShader\unlit.frag|46F4B4E907D04F72825C4D359E28D0F5
-E:\repos\Shader\InfiniteGridShader\grid.vert|1B54EAE567EE80F6FB85E95721AF4DF6
-E:\repos\Shader\InfiniteGridShader\grid.frag|1B54EAE567EE80F6FB85E95721AF4DF6
