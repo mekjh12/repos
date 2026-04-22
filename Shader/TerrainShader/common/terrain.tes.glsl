@@ -6,7 +6,7 @@
 #version 430
 
 // 공통 헤더 포함
-#include "./../../includes/lib_terrain_height_sampling_v2.glsl"
+#include "./lib_terrain_height_sampling_v2.glsl"
 
 // 테셀레이션 제어 파라미터
 layout (quads, equal_spacing, ccw) in;

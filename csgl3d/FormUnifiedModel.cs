@@ -121,7 +121,7 @@ namespace csgl3d
             _glControl3.InitGridShader(PROJECT_PATH);
 
             // 3D 모델 매니저 및 모델 로드
-            _unifiedModel = ObjLoaderEx.LoadObjUnified(PROJECT_PATH + @"csgl3d\bin\Debug\Res\beech_tree_04.obj");
+            _unifiedModel = ObjLoaderEx.LoadObjUnified(PROJECT_PATH + @"csgl3d\bin\Debug\Res\palm\palm1.obj");
             _unifiedModelRenderer = new UnifiedModelRenderer(_unifiedModel, _unlitShader);
 
             CharacterTextureAtlas.Initialize();

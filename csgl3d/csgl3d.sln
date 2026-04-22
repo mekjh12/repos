@@ -33,6 +33,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Renderer", "..\Renderer\Ren
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BillBoard", "..\BillBoard\BillBoard.csproj", "{D2BFC4E5-3B34-4060-B7AA-D992D6AF82B9}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Terrain", "..\Terrain\Terrain.csproj", "{7B835010-9096-4DD3-BCC9-45EB1B5D45D8}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Noise", "..\Noise\Noise.csproj", "{2C6A08A8-DDAA-4A61-8F6F-9FECCBFBB481}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -99,6 +103,14 @@ Global
 		{D2BFC4E5-3B34-4060-B7AA-D992D6AF82B9}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{D2BFC4E5-3B34-4060-B7AA-D992D6AF82B9}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{D2BFC4E5-3B34-4060-B7AA-D992D6AF82B9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7B835010-9096-4DD3-BCC9-45EB1B5D45D8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7B835010-9096-4DD3-BCC9-45EB1B5D45D8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7B835010-9096-4DD3-BCC9-45EB1B5D45D8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7B835010-9096-4DD3-BCC9-45EB1B5D45D8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2C6A08A8-DDAA-4A61-8F6F-9FECCBFBB481}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2C6A08A8-DDAA-4A61-8F6F-9FECCBFBB481}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2C6A08A8-DDAA-4A61-8F6F-9FECCBFBB481}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2C6A08A8-DDAA-4A61-8F6F-9FECCBFBB481}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

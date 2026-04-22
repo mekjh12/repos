@@ -34,7 +34,7 @@ namespace ZetaExt
             if (_isInitialized)
                 return;
 
-            HASH_CACHE_FILE = Path.Combine(ROOT_FILE_PATH, "FormTools", "bin", "Debug", "file_hashes.txt");
+            HASH_CACHE_FILE = Path.Combine(ROOT_FILE_PATH, "csgl3d", "bin", "Debug", "file_hashes.txt");
 
             // 디렉토리가 없으면 생성
             string directory = Path.GetDirectoryName(HASH_CACHE_FILE);
