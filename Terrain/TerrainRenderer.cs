@@ -1,4 +1,5 @@
-﻿using Common;
+﻿using Camera3d;
+using Common;
 using Common.Abstractions;
 using Geometry;
 using Model3d;
@@ -90,11 +91,16 @@ namespace Terrain
         FarTerrainMesh _farTerrainMesh;
         uint _farTerrainTexId;
         FarTerrainShader _farTerrainShader;
+        FarTerrainNormalShader _farTerrainNormalShader;
 
         // --------------------------------------------------------
         // 속성
         // --------------------------------------------------------
-
+        // --------------------------------------------------------
+        // 속성
+        // --------------------------------------------------------
+        public bool ShowNormals { get; set; } = false;
+        public float NormalLength { get; set; } = 0.3f;
 
         // --------------------------------------------------------
         // 생성자
@@ -111,6 +117,7 @@ namespace Terrain
 
             _shadowShader = new TerrainShadowMapShader(StrRes.PROJECT_PATH);
             _nshader = new TerrainNormalLineShader(StrRes.PROJECT_PATH);
+            _farTerrainNormalShader = new FarTerrainNormalShader(StrRes.PROJECT_PATH);
 
             _streamingManager = streamingManager;
 
@@ -204,7 +211,7 @@ namespace Terrain
 
         public void CreateFaultTexture()
         {
-            _faultTexture = FaultMapGenerator.Generate(512, 512, 45);
+            _faultTexture = FaultTextureMapGenerator.Generate(512, 512, 45);
             //FaultMapGenerator.SaveTexture(_faultTexture, @"C:\Users\mekjh\OneDrive\바탕 화면\fault.png", 512, 512);
         }
 
@@ -422,8 +429,11 @@ namespace Terrain
             _shadowmap.Unbind();
         }
 
-        public void Render(Camera camera, Matrix4x4f vp, Matrix4x4f view)
+        public void Render(Camera camera, CameraUBO cameraUBO,  Matrix4x4f vp, Matrix4x4f view)
         {
+            float prevNearDistance = camera.NEAR;
+            float prevFarDistance = camera.FAR;
+
             // ── 패스 1: 실제 타일 렌더링 + 스텐실 쓰기 ──
             Gl.Enable(EnableCap.StencilTest);
             Gl.StencilMask(0xFF);           // 쓰기 허용
@@ -437,12 +447,23 @@ namespace Terrain
             RenderTerrain(camera, vp, view);
             //RenderRivers(camera);
 
+            // [추가] 법선 디버그 오버레이
+            if (ShowNormals)
+                RenderTerrainNormals();
+
             // ── 패스 2: 원거리 메시 렌더링 + 스텐실 읽기 ──
             Gl.StencilFunc(StencilFunction.Equal, 0, 0xFF);  // 스텐실 0인 곳만
             Gl.StencilMask(0x00);           // 쓰기 금지
             Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Keep);
 
             // 2. 원거리 메시 렌더링
+
+            // 원거리 메시 렌더링을 위해 카메라의 원근 범위를 확장한다.
+            camera.NEAR = 50.0f;
+            camera.FAR = 100_000;
+            camera.Update(0);
+            cameraUBO.UpdateViewProjMatrices(camera.ViewMatrix, camera.ProjectiveMatrix, camera.Position);
+
             _farTerrainShader.Bind();
             {
                 _farTerrainShader.LoadHeightMap(_farTerrainTexId);
@@ -462,9 +483,72 @@ namespace Terrain
             }
             _farTerrainShader.Unbind();
 
+            // [추가] 원거리 법선 디버그
+            if (ShowNormals)
+            {
+                Gl.DepthMask(false);
+                _farTerrainNormalShader.Bind();
+                _farTerrainNormalShader.LoadHeightMap(_farTerrainTexId);
+                _farTerrainNormalShader.LoadHeightScale(Constants.TERRAIN_VERTICAL_SCALE);
+                _farTerrainNormalShader.LoadModel(Matrix4x4f.Identity);
+                _farTerrainNormalShader.LoadNormalLength(NormalLength * 100.0f);  // 원거리라 스케일 키움
+                _farTerrainMesh.Render();
+                _farTerrainNormalShader.Unbind();
+                Gl.DepthMask(true);
+            }
+
             // ── 정리 ──
             Gl.StencilMask(0xFF);
             Gl.Disable(EnableCap.StencilTest);
+
+            // 카메라 원래값 복원
+            camera.NEAR = prevNearDistance;
+            camera.FAR = prevFarDistance;
+            camera.Update(0);
+            cameraUBO.UpdateViewProjMatrices(camera.ViewMatrix, camera.ProjectiveMatrix, camera.Position);
+
+            
+        }
+
+        private void RenderTerrainNormals()
+        {
+            Gl.DepthMask(false);
+            Gl.Disable(EnableCap.CullFace);
+
+            _nshader.Bind();
+            _nshader.LoadHeightScale(Constants.TERRAIN_VERTICAL_SCALE);
+            _nshader.LoadNormalLength(NormalLength);
+
+            Gl.BindVertexArray(_vao);
+            Gl.EnableVertexAttribArray(0);
+            Gl.EnableVertexAttribArray(1);
+            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _ibo);
+            Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
+
+            // 중앙 타일만
+            int cx = _streamingManager.CurrentRegionX;
+            int cy = _streamingManager.CurrentRegionY;
+            DrawNormalTile(cx, cy);
+
+            Gl.DisableVertexAttribArray(1);
+            Gl.DisableVertexAttribArray(0);
+            Gl.BindVertexArray(0);
+
+            _nshader.Unbind();
+            Gl.Enable(EnableCap.CullFace);
+            Gl.DepthMask(true);
+        }
+
+        private void DrawNormalTile(int cx, int cy)
+        {
+            uint textureId = _streamingManager.GetRegionTexture(cx, cy, 0, 0);
+            SetRegion(cx, cy, textureId);
+
+            _nshader.LoadHeightMap(_heightMapTextureId);
+            _nshader.LoadAdjacentHeightMaps(_streamingManager.GetAdjRegionTextures(cx, cy));
+            _nshader.LoadModelMatrix(_worldMatrix);
+
+            Gl.DrawElements(PrimitiveType.Patches, _count, DrawElementsType.UnsignedInt, IntPtr.Zero);
         }
 
         /// <summary>
@@ -544,8 +628,9 @@ namespace Terrain
             _shader.LoadRockTexture(_rockTexture.TextureID);
             _shader.LoadFaultMap(_faultTexture.TextureID);
             _shader.LoadFaultParameters(_faultScale, _displacement, _zoneWidth, _intensity);
-            _shader.LoadIsDetailMap(true);
+            _shader.LoadIsDetailMap(false);
             _shader.LoadHeightScale(Constants.TERRAIN_VERTICAL_SCALE);
+            _shader.LoadColorTexCoordScaling(Constants.TERRAIN_VERTICAL_SCALE);
             _shader.LoadBlendFactor(0.0f);
             _shader.LoadNormalMatrix(Matrix3x3f.Identity);
             Gl.PatchParameter(PatchParameterName.PatchVertices, 4);

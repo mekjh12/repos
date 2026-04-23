@@ -12,7 +12,7 @@ namespace Noise
     /// <summary>
     /// 지형의 지질학적 단층선을 표현하는 보로노이 텍스처 생성기
     /// </summary>
-    public class FaultMapGenerator
+    public class FaultTextureMapGenerator
     {
         /// <summary>
         /// 보로노이 단층 맵 생성

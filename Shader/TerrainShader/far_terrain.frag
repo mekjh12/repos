@@ -33,7 +33,7 @@ uniform float gColorTexcoordScaling = 800.0;
 
 vec4 BlendByHeight(float height)
 {
-    float worldTexScale = gColorTexcoordScaling * 0.0001;
+    float worldTexScale = gColorTexcoordScaling * 0.0009;
     vec2 uv = fragPos.xy * worldTexScale;
 
     if (height < gHeight0)

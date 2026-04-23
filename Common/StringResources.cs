@@ -4,7 +4,7 @@
     {
         //public readonly static string PROJECT_PATH = @"C:\Users\mekjh\OneDrive\바탕 화면\OpenEng3d\";
 
-        public readonly static string PROJECT_PATH = @"E:\repos\";
+        public readonly static string PROJECT_PATH = @"c:\csgl3d\";
 
 
         public readonly static string FONT_RESOURCES_FILENAME = @"\fonts\fontList.txt";
@@ -12,7 +12,7 @@
 
         public readonly static string[] TERRAIN_HEIGHT_FILENAMES = new string[5]
         {
-            "water1.png",
+            "Ground103.png",
             "rocky_terrain_02.png",
             "lowestTile.png",
             "HighTile.png",
@@ -30,11 +30,11 @@
 
         public readonly static string[] TERRAIN_BIOM_TOLEDO_TEXTURES = new string[5]
         {
-            @"toledo\cv_toledo_tagus_riverbed.png",    // 0: 타호 강의 흙탕물/모래 바닥
-            @"toledo\cv_toledo_riverbank_green.png",   // 1: 강변의 덤불과 녹지
-            @"toledo\cv_toledo_arid_clay_hill.png",    // 2: 건조한 황토빛 점토 경사면
-            @"toledo\cv_toledo_fortress_cliff.png",    // 3: 도시를 받치고 있는 거친 암벽
-            @"toledo\cv_toledo_old_cobblestone.png"    // 4: 정상의 중세 돌바닥 (혹은 건조한 암석)
+            @"toledo\Ground103.png",    // 0: 타호 강의 흙탕물/모래 바닥
+            @"toledo\lowestTile.png",   // 1: 강변의 덤불과 녹지
+            @"toledo\lowTile.png",    // 2: 건조한 황토빛 점토 경사면
+            @"toledo\HighTile.png",    // 3: 도시를 받치고 있는 거친 암벽
+            @"toledo\highestTile.png"    // 4: 정상의 중세 돌바닥 (혹은 건조한 암석)
         };
 
 

@@ -165,6 +165,7 @@ namespace GlWindow
 
         public GBuffer GBuffer => _gbuffer;
         public bool UseGBuffer => _useGBuffer;
+        public CameraUBO CameraUBO { get => _cameraUBO; }
         public Action<int, Camera> BlitToScreen { get => _blitScreen; set => _blitScreen = value; }
 
         // ==================================================================================

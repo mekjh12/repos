@@ -56,7 +56,7 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="FaultMapGenerator.cs" />
+    <Compile Include="FaultTextureMapGenerator.cs" />
     <Compile Include="FaultPoint.cs" />
     <Compile Include="FractalBrownianNoise3D.cs" />
     <Compile Include="Perlin.cs" />

@@ -146,7 +146,7 @@ namespace ZetaExt
         /// 모든 변경사항을 파일에 저장하고 종료
         /// 프로그램 종료 시 반드시 호출해야 함
         /// </summary>
-        public static void Finalize()
+        public static void Finalize(string rootPath = "")
         {
             if (!_isInitialized)
                 return;
@@ -174,6 +174,20 @@ namespace ZetaExt
             }
 
             _hasChanges = false;
+
+            // 
+            if (Directory.Exists(rootPath))
+            {
+                // 드라이런: 삭제될 파일 미리 확인
+                Console.WriteLine("=== 드라이런 (삭제 예정 목록) ===");
+                var (preview, _) = ShaderCleaner.DeleteTmpFilesInDirectory(rootPath, dryRun: true);
+                Console.WriteLine($"총 {preview}개 파일이 삭제될 예정입니다.\n");
+
+                // 실제 삭제
+                Console.WriteLine("=== 실제 삭제 시작 ===");
+                var (deleted, failed) = ShaderCleaner.DeleteTmpFilesInDirectory(rootPath);
+                Console.WriteLine($"\n완료: {deleted}개 삭제, {failed}개 실패");
+            }
         }
 
         /// <summary>

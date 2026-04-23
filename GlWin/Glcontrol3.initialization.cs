@@ -1,4 +1,5 @@
 ﻿using Camera3d;
+using Common;
 using Common.Abstractions;
 using OpenGL;
 using System;
@@ -384,7 +385,7 @@ namespace GlWindow
                         IniFile.WritePrivateProfileString("camera", "pitch", camera.CameraPitch);
                         IniFile.WritePrivateProfileString("camera", "dist", (camera as OrbitCamera).Distance);
 
-                        FileHashManager.Finalize();
+                        FileHashManager.Finalize(StrRes.PROJECT_PATH + "\\Shader\\");
 
                         Application.Exit();
                     }

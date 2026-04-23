@@ -79,6 +79,7 @@
     <Compile Include="SkyDomeShader\VolumetricCloudShader.cs" />
     <Compile Include="StencilShader\StencilDebugVisualizer.cs" />
     <Compile Include="StructureShader\StructureDebugShader.cs" />
+    <Compile Include="TerrainShader\FarTerrainNormalShader.cs" />
     <Compile Include="TerrainShader\FarTerrainShader.cs" />
     <Compile Include="TerrainShader\HzbComputeShader.cs" />
     <Compile Include="TerrainShader\shadowmap\TerrainShadowMapShader.cs" />
@@ -143,6 +144,12 @@
     <None Include="TerrainShader\common\terrain.tes.glsl" />
     <None Include="TerrainShader\common\terrain.vert" />
     <None Include="TerrainShader\common\terrain_depth.tes.glsl" />
+    <None Include="TerrainShader\common\terrain_normal_line.frag" />
+    <None Include="TerrainShader\common\terrain_normal_line.geom.glsl" />
+    <None Include="TerrainShader\common\terrain_normal_tes.glsl" />
+    <None Include="TerrainShader\far_terrain_normal.geom" />
+    <None Include="TerrainShader\far_terrain.frag" />
+    <None Include="TerrainShader\far_terrain.vert" />
     <None Include="TerrainShader\new_terrain.frag" />
     <None Include="TerrainShader\shadowmap\shadowmap.frag" />
     <None Include="TerrainShader\shadowmap\shadowmap.tcs.glsl" />

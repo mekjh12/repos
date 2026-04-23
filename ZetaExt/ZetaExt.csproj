@@ -22,7 +22,7 @@
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-	<Deterministic>true</Deterministic>
+    <Deterministic>true</Deterministic>
     <DocumentationFile>bin\Debug\ZetaExt.xml</DocumentationFile>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
@@ -83,6 +83,7 @@
     <Compile Include="RenderLine.cs" />
     <Compile Include="RenderPont.cs" />
     <Compile Include="ScreenCapture.cs" />
+    <Compile Include="ShaderCleaner.cs" />
     <Compile Include="TgaDecoder.cs" />
     <Compile Include="VaoDebugger.cs" />
     <Compile Include="Vertex2F.cs" />

@@ -80,6 +80,10 @@
     <None Include="packages.config" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Camera3d\Camera3d.csproj">
+      <Project>{d2745d2b-6392-4c55-86f0-08c3b2f20bb2}</Project>
+      <Name>Camera3d</Name>
+    </ProjectReference>
     <ProjectReference Include="..\Common\Common.csproj">
       <Project>{bab3bc69-5b76-496c-8838-0d7073281c2e}</Project>
       <Name>Common</Name>

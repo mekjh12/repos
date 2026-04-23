@@ -77,9 +77,12 @@ namespace Occlusion
         /// <param name="projectPath">셰이더 파일이 위치한 프로젝트의 루트 경로</param>
         public HierarchyZBuffer(int width, int height, string projectPath)
         {
+            Console.WriteLine($"HiZBuffer 생성: {width}x{height}"); // ← 추가
+
             // 기본 속성 초기화
             _width = width;
             _height = height;
+
             _levels = (int)Math.Floor(Math.Log(Math.Max(width, height), 2));
             _hzbTextures = new uint[_levels];
 
@@ -183,6 +186,11 @@ namespace Occlusion
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbo);
             int[] drawBuffers = new int[] { Gl.COLOR_ATTACHMENT0 };
             Gl.DrawBuffers(drawBuffers);  // ← GBuffer 5개 MRT 상태 차단
+
+            // ← 추가
+            var status = Gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer);
+            if (status != FramebufferStatus.FramebufferComplete)
+                Console.WriteLine($"FBO 상태 오류: {status}");
         }
 
         /// <summary>
@@ -380,6 +388,11 @@ namespace Occlusion
             // 최대 레벨까지 생성한다.
             if (maxDepth == -1) maxDepth = _levels - 1;
 
+            // ← 추가: 깊이 텍스처를 Attachment에서 분리
+            Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
+                FramebufferAttachment.DepthAttachment,
+                TextureTarget.Texture2d, 0, 0);  // detach
+
             _mipmapShader.Bind();
             for (int i = 0; i <= maxDepth; i++)
             {
@@ -389,13 +402,21 @@ namespace Occlusion
                 _mipmapShader.LoadLastMipSize(new Vertex2i(_width >> i, _height >> i));
                 Gl.Disable(EnableCap.DepthTest);
                 Gl.DrawArrays(PrimitiveType.Points, 0, 1);
+
+                // ← 추가: 이전 드로우의 컬러 출력이 다음 텍스처 샘플링에 보이도록
+                Gl.MemoryBarrier(MemoryBarrierMask.TextureFetchBarrierBit);
+
                 Gl.Enable(EnableCap.DepthTest);
             }
             _mipmapShader.Unbind();
 
             // 프레임버퍼 상태 복원
-            Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0,
+            Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
+                FramebufferAttachment.ColorAttachment0,
                 TextureTarget.Texture2d, _colorTexture, 0);
+            Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
+                FramebufferAttachment.DepthAttachment,
+                TextureTarget.Texture2d, _depthTexture, 0);  // 재연결
         }
 
         /// <summary>
@@ -415,6 +436,9 @@ namespace Occlusion
                 // 현재 프레임 버퍼에서 깊이 데이터 읽기
                 int w = _width >> i;
                 int h = _height >> i;
+
+                // GPU → CPU 읽기 전에 GPU 쓰기 완료 보장
+                Gl.MemoryBarrier(MemoryBarrierMask.TextureFetchBarrierBit);  // ← 추가
 
                 // 텍스처에서 직접 읽기
                 Gl.GetTextureImage(_hzbTextures[i], 0, PixelFormat.Red, PixelType.Float,

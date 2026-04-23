@@ -219,8 +219,8 @@ namespace csgl3d
             _terrainRenderer = new Terrain.TerrainRenderer(_terrainStreamer);
             _terrainRenderer.LoadTerrainLevelTextures(EXE_PATH + @"\Res\Terrain\blend\", StrRes.TERRAIN_BIOM_TOLEDO_TEXTURES);
             _terrainRenderer.LoadDetailTexture(EXE_PATH + StrRes.TERRAIN_DETAILMAP_FILENAMES);
-            _terrainRenderer.LoadRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\rockTile.png");
-            _terrainRenderer.LoadMossRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\water1.png");
+            _terrainRenderer.LoadRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\cv_toledo_fortress_cliff.png");
+            _terrainRenderer.LoadMossRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\rock.png");
             _terrainRenderer.LoadFarTerrainTexture(StrRes.TERRAIN_FAR_HEIGHT_TEXTURES);
             _terrainRenderer.LoadFarTerrainNormalTexture(StrRes.TERRAIN_FAR_NORMAL_TEXTURES);
 
@@ -310,7 +310,11 @@ namespace csgl3d
                 _culledText.Text = _terrainStreamer.CurrentRegionCoords;
 
                 //_camPosText.Text = $"카메라 위치 ({camera.Position.x:F1}, {camera.Position.y:F1}, {camera.Position.z:F1})";
-                _camPosText.Text = $"카메라 위치 ({camera.PivotPosition.x:F1}, {camera.PivotPosition.y:F1}, {camera.PivotPosition.z:F1})";
+                _camPosText.Text = $"카메라 위치 " +
+                    $"({camera.PivotPosition.x:F1}" +
+                    $", {camera.PivotPosition.y:F1}, " +
+                    $"{camera.PivotPosition.z:F1}), " +
+                    $"Dist={camera.Distance}m";
 
                 // 디버그 텍스트 갱신
                 //_culledText.Text = $"풀타일수 {_grassSystem.PoolCount} 활성 타일\n" + _grassSystem.ActiveTileNames;
@@ -367,7 +371,7 @@ namespace csgl3d
             Gl.PolygonMode(MaterialFace.Front, _glControl3.PolygonMode);
 
             // 지형을 렌더링
-            _terrainRenderer.Render(camera, _vp, _view);
+            _terrainRenderer.Render(camera, _glControl3.CameraUBO, _vp, _view);
 
             // 월드 축 렌더링
             if (_isVisibleWorldAxis) _worldAxisRenderer.Render(camera.VPMatrix);
@@ -509,10 +513,12 @@ namespace csgl3d
             int width = _glControl3.Width;
             int height = _glControl3.Height;
 
-            // HiZ 버퍼도 크기에 맞게 재생성   
-            _hiZBuffer = new HierarchyZBuffer(width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);
+            // ← 추가: 유효하지 않은 크기는 무시
+            if (width <= 0 || height <= 0) return;
+            // ← 추가: 초기화 전이면 무시
+            if (_hiZBuffer == null) return;
 
-            // 스텐실 디버그 시각화도 크기에 맞게 초기화
+            _hiZBuffer = new HierarchyZBuffer(width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);
             _stencilDebug.Initialize(width, height);
         }
 
