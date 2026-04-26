@@ -9,6 +9,7 @@ using OpenGL;
 using Shader;
 using System;
 using System.Collections.Generic;
+using ZetaExt;
 
 namespace Terrain
 {
@@ -167,7 +168,7 @@ namespace Terrain
         private void CreateTerrainMesh(int resHigh = 32, int resLow = 2)
         {
             // 영역 크기 계산
-            int tileSize = Constants.TERRAIN_TILE_SIZE - 1;
+            int tileSize = (Constants.TERRAIN_TILE_SIZE - 1);
 
             // 기본 평면 메시 생성 (//.LoadPlaneNxN(resLow / 2, tileSize / resLow);)
             RawModel3d planeNxN = Loader3d.LoadPlaneNxN(resHigh / 2, tileSize / resHigh);
@@ -175,6 +176,7 @@ namespace Terrain
             _ibo = planeNxN.IBO;
             _count = planeNxN.IndexCount;
 
+            // 저해상도 적응형 평면 메시 생성 (엣지만 고해상도)
             for (int i = 0; i < 5; i++)
             {
                 CreateAdaptivePlane(i, resHigh, resLow);
@@ -447,10 +449,6 @@ namespace Terrain
             RenderTerrain(camera, vp, view);
             //RenderRivers(camera);
 
-            // [추가] 법선 디버그 오버레이
-            if (ShowNormals)
-                RenderTerrainNormals();
-
             // ── 패스 2: 원거리 메시 렌더링 + 스텐실 읽기 ──
             Gl.StencilFunc(StencilFunction.Equal, 0, 0xFF);  // 스텐실 0인 곳만
             Gl.StencilMask(0x00);           // 쓰기 금지
@@ -459,43 +457,34 @@ namespace Terrain
             // 2. 원거리 메시 렌더링
 
             // 원거리 메시 렌더링을 위해 카메라의 원근 범위를 확장한다.
-            camera.NEAR = 50.0f;
-            camera.FAR = 100_000;
-            camera.Update(0);
-            cameraUBO.UpdateViewProjMatrices(camera.ViewMatrix, camera.ProjectiveMatrix, camera.Position);
+            camera.NEAR = 50;    // 5km 이상도 렌더링 (실제 지형은 10km 정도지만 여유 있게 설정)
+            camera.FAR = 100_000;   // 50km 이상도 렌더링 (실제 지형은 10km 정도지만 여유 있게 설정)
 
+            // Update() 대신 행렬만 직접 계산(왜냐하면 카메라의 원근 범위만 일시적으로 변경하면 되기 때문)
+            Matrix4x4f farProj = Matrix4x4F.CreateProjectionMatrix(
+                camera.FOV, camera.AspectRatio, camera.NEAR, camera.FAR);
+            Matrix4x4f farView = camera.ViewMatrix;  // View는 그대로
+            cameraUBO.UpdateViewProjMatrices(farView, farProj, camera.Position);
             _farTerrainShader.Bind();
             {
+                _farTerrainShader.LoadDetailMap(_detailTexture == null ? 0 : _detailTexture.TextureID);
                 _farTerrainShader.LoadHeightMap(_farTerrainTexId);
-                _farTerrainShader.LoadNormalMap(_farTerrainNormalTexId);  // ← 추가
-                _farTerrainShader.LoadHeightScale(Constants.TERRAIN_VERTICAL_SCALE);
+                _farTerrainShader.LoadNormalMap(_farTerrainNormalTexId);
+                _farTerrainShader.LoadTerrainHeights(0, 1700);
                 _farTerrainShader.LoadModel(Matrix4x4f.Identity);
+                _farTerrainShader.LoadCameraPivot(camera.PivotPosition);
                 _farTerrainShader.LoadTerrainTextures(
                     _groundTextures[0].TextureID,
                     _groundTextures[1].TextureID,
                     _groundTextures[2].TextureID,
                     _groundTextures[3].TextureID,
                     _groundTextures[4].TextureID);
-                _farTerrainShader.LoadHeightThresholds(0.1f, 0.35f, 0.5f, 0.7f, 0.8f);
+                _farTerrainShader.LoadHeightThresholds(100, 200, 500, 1000, 1800);
                 _farTerrainShader.LoadColorTexCoordScaling(800.0f);
 
                 _farTerrainMesh.Render();
             }
             _farTerrainShader.Unbind();
-
-            // [추가] 원거리 법선 디버그
-            if (ShowNormals)
-            {
-                Gl.DepthMask(false);
-                _farTerrainNormalShader.Bind();
-                _farTerrainNormalShader.LoadHeightMap(_farTerrainTexId);
-                _farTerrainNormalShader.LoadHeightScale(Constants.TERRAIN_VERTICAL_SCALE);
-                _farTerrainNormalShader.LoadModel(Matrix4x4f.Identity);
-                _farTerrainNormalShader.LoadNormalLength(NormalLength * 100.0f);  // 원거리라 스케일 키움
-                _farTerrainMesh.Render();
-                _farTerrainNormalShader.Unbind();
-                Gl.DepthMask(true);
-            }
 
             // ── 정리 ──
             Gl.StencilMask(0xFF);
@@ -504,10 +493,8 @@ namespace Terrain
             // 카메라 원래값 복원
             camera.NEAR = prevNearDistance;
             camera.FAR = prevFarDistance;
-            camera.Update(0);
+            camera.UpdateCameraVectors();
             cameraUBO.UpdateViewProjMatrices(camera.ViewMatrix, camera.ProjectiveMatrix, camera.Position);
-
-            
         }
 
         private void RenderTerrainNormals()
@@ -629,10 +616,13 @@ namespace Terrain
             _shader.LoadFaultMap(_faultTexture.TextureID);
             _shader.LoadFaultParameters(_faultScale, _displacement, _zoneWidth, _intensity);
             _shader.LoadIsDetailMap(false);
-            _shader.LoadHeightScale(Constants.TERRAIN_VERTICAL_SCALE);
+            _shader.LoadBaseMaxHeight(0, 600.0f);
+
             _shader.LoadColorTexCoordScaling(Constants.TERRAIN_VERTICAL_SCALE);
             _shader.LoadBlendFactor(0.0f);
             _shader.LoadNormalMatrix(Matrix3x3f.Identity);
+            _shader.LoadHeightThresholds(100, 200, 500, 800, 1200);
+
             Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
 
             // ── 패스 1: 고해상도 타일 (3×3 = 9개 고정) ──

@@ -32,7 +32,9 @@ namespace Shader
 
         private int loc_time;
 
-        private int loc_heightScale;
+        private int loc_baseHeight;
+        private int loc_maxHeight;
+
         private int loc_normalMatrix;
         private int loc_model;
         private int loc_normalMap;
@@ -97,7 +99,9 @@ namespace Shader
         {
             loc_time = GetUniformLocation("gTime");
 
-            loc_heightScale = GetUniformLocation("heightScale");
+            loc_baseHeight = GetUniformLocation("baseHeight");
+            loc_maxHeight = GetUniformLocation("maxHeight");
+
             loc_normalMatrix = GetUniformLocation("normalMatrix");
             loc_model = GetUniformLocation("model");
 
@@ -146,7 +150,12 @@ namespace Shader
             Gl.Uniform1(loc_time, time);
         }
 
-        public void LoadHeightScale(float value) { Gl.Uniform1(loc_heightScale, value); }
+        public void LoadBaseMaxHeight(float baseHeight, float maxHeight)
+        {
+            Gl.Uniform1(loc_baseHeight, baseHeight);
+            Gl.Uniform1(loc_maxHeight, maxHeight);
+        }
+
         public void LoadModelMatrix(Matrix4x4f model) { LoadUniformMatrix4(loc_model, model); }
         public void LoadNormalMatrix(in Matrix3x3f matrix) { LoadUniformMatrix3(loc_normalMatrix, matrix); }
 

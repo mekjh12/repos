@@ -15,7 +15,8 @@ out float viewDepth;
 
 uniform sampler2D gHeightMap;  // Texture0 그대로
 uniform mat4 model;
-uniform float heightScale;
+uniform float maxHeight;
+uniform float baseHeight;
 
 void main()
 {
@@ -44,7 +45,9 @@ void main()
     vec4 p0  = (p01 - p00) * u + p00;
     vec4 p1  = (p11 - p10) * u + p10;
     vec4 p   = (p1 - p0) * v + p0;
-    p.z = heightScale * height;
+
+    // 높이맵 값에 따라 높이 조정
+    p.z = (maxHeight - baseHeight) * height + baseHeight;
 
     vec4 worldPos = model * p;
     vec4 viewPos  = camera.view * worldPos;

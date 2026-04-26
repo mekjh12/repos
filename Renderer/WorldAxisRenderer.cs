@@ -12,7 +12,7 @@ namespace Renderer
         public WorldAxisRenderer(string projectPath)
         {
             _shader = new WorldAxisShader(projectPath);
-            _length = 5000.0f;
+            _length = 10_000.0f;
             _thick = 5.0f;
         }
 

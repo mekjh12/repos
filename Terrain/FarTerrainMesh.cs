@@ -15,11 +15,11 @@ namespace Terrain
         private int _indexCount;
 
         // 전체 맵 크기 (51200m = 51.2km)
-        private const float MAP_SIZE = 9216.0f;  // 9 × 1024
-        private const int MESH_SIZE = 256;
+        private const float MAP_SIZE = 82_944;
+        private const int MESH_SIZE = 256 * 2;
 
         /// <summary>
-        /// 256×256 버텍스 격자 메시 생성
+        /// 512×512 버텍스 격자 메시 생성
         /// 월드 원점(0,0)에서 MAP_SIZE×MAP_SIZE 크기
         /// </summary>
         public void Initialize()
@@ -33,6 +33,9 @@ namespace Terrain
             int vertCount = (MESH_SIZE + 1) * (MESH_SIZE + 1);
             float[] vertices = new float[vertCount * 5]; // x, y, z, u, v
 
+            float halfMap = MAP_SIZE / 2.0f;
+            float world_transform_offset = 4608;
+
             // 버텍스 생성
             int vi = 0;
             for (int y = 0; y <= MESH_SIZE; y++)
@@ -45,8 +48,8 @@ namespace Terrain
                     float wx = u * MAP_SIZE;
                     float wy = v * MAP_SIZE;
 
-                    vertices[vi++] = wx;
-                    vertices[vi++] = wy;
+                    vertices[vi++] = wx - halfMap + world_transform_offset;
+                    vertices[vi++] = wy - halfMap + world_transform_offset;
                     vertices[vi++] = 0;
                     vertices[vi++] = u;
                     vertices[vi++] = v;

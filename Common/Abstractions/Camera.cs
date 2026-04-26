@@ -221,7 +221,7 @@ namespace Common.Abstractions
         }
 
         /// <summary>카메라의 기저 벡터들을 갱신합니다.</summary>
-        protected abstract void UpdateCameraVectors();
+        public abstract void UpdateCameraVectors();
 
         /// <summary>좌우 회전 (도)</summary>
         public virtual void Yaw(float deltaDegree)

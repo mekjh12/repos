@@ -1,5 +1,6 @@
 ﻿using Common;
 using OpenGL;
+using System;
 
 namespace Shader
 {
@@ -9,10 +10,15 @@ namespace Shader
         const string FRAG = @"\Shader\TerrainShader\far_terrain.frag";
 
         private int loc_heightMap;
-        private int loc_heightScale;
+
+        private int loc_terrainBaseHeight; // ← 추가
+        private int loc_terrainMaxHeight;  // ← 추가 (기존 heightScale 대체)
+                                           
         private int loc_model;
         private int loc_normalMap;  // ← 추가
+        private int loc_cameraPivot;
 
+        private int loc_detailMap;
         private int loc_tex0, loc_tex1, loc_tex2, loc_tex3, loc_tex4;
         private int loc_h0, loc_h1, loc_h2, loc_h3, loc_h4;
         private int loc_colorTexcoordScaling;
@@ -35,14 +41,20 @@ namespace Shader
         {
             loc_heightMap = GetUniformLocation("uHeightMap");   // ← 이건 맞음
             loc_normalMap = GetUniformLocation("uNormalMap");  // ← 추가
-            loc_heightScale = GetUniformLocation("heightScale");  // ← 수정
+
+            // 셰이더 변수명에 맞춰 수정
+            loc_terrainBaseHeight = GetUniformLocation("baseHeight");
+            loc_terrainMaxHeight = GetUniformLocation("maxHeight");
+            
             loc_model = GetUniformLocation("model");        // ← 수정
+            loc_cameraPivot = GetUniformLocation("cameraPivot"); // ← 추가
 
             loc_tex0 = GetUniformLocation("gTextureHeight0");
             loc_tex1 = GetUniformLocation("gTextureHeight1");
             loc_tex2 = GetUniformLocation("gTextureHeight2");
             loc_tex3 = GetUniformLocation("gTextureHeight3");
             loc_tex4 = GetUniformLocation("gTextureHeight4");
+            loc_detailMap = GetUniformLocation("gDetailMap");
 
             loc_h0 = GetUniformLocation("gHeight0");
             loc_h1 = GetUniformLocation("gHeight1");
@@ -51,6 +63,25 @@ namespace Shader
             loc_h4 = GetUniformLocation("gHeight4");
 
             loc_colorTexcoordScaling = GetUniformLocation("gColorTexcoordScaling");
+        }
+
+        public void LoadCameraPivot(Vertex3f pivot)
+        {
+            Gl.Uniform3f(loc_cameraPivot, 1, pivot);
+        }
+
+        // 높이 관련 로드 메서드 분리
+        public void LoadTerrainHeights(float baseHeight, float maxHeight)
+        {
+            Gl.Uniform1(loc_terrainBaseHeight, baseHeight);
+            Gl.Uniform1(loc_terrainMaxHeight, maxHeight);
+        }
+
+        public void LoadDetailMap(uint texId)
+        {
+            Gl.Uniform1(loc_detailMap, 7);
+            Gl.ActiveTexture(TextureUnit.Texture7);
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
         }
 
         // Unit 0: 원거리 높이맵
@@ -69,7 +100,6 @@ namespace Shader
             Gl.BindTexture(TextureTarget.Texture2d, texId);
         }
 
-        public void LoadHeightScale(float v) => Gl.Uniform1(loc_heightScale, v);
         public void LoadModel(Matrix4x4f m) => LoadUniformMatrix4(loc_model, m);
 
         // Unit 1~5: 지형 텍스처 (기존과 동일)

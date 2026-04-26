@@ -219,11 +219,11 @@ namespace Occlusion
         /// 지형을 간단하게 그려 지평선 깊이맵을 생성합니다.
         /// HiZ 목적상 고해상도 타일(3×3)만 렌더링합니다.
         /// </summary>
-        public void RenderTerrainDepth(float heightScale, TerrainDepthRenderData data)
+        public void RenderTerrainDepth(TerrainDepthRenderData data, float baseHeight, float maxHeight)
         {
             TerrainDepthShader shader = _terrainDepthShader;
             shader.Bind();
-            shader.LoadHeightScale(heightScale);
+            shader.LoadBaseMaxTerrainHeight(baseHeight, maxHeight);
             shader.SetInt("gHeightMap", 0);
 
             Gl.PatchParameter(PatchParameterName.PatchVertices, PATCH_VERTICES);
@@ -315,10 +315,9 @@ namespace Occlusion
             UnbindFramebuffer();
 
             // CPU 전송
-            if (_zbuffer != null)
+            if (isTransferToCpu && _zbuffer != null)
             {
-                if (isTransferToCpu)
-                    TransferDepthDataToCPU(maxLevel);
+                TransferDepthDataToCPU(maxLevel);
             }
 
             // ✅ 디버그: 각 레벨 이미지 저장 (정상 작동 24-04-05) 
@@ -334,7 +333,6 @@ namespace Occlusion
             if (maxLevel < 0)
                 maxLevel = _levels - 1;
 
-            // 
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbo);
 
             // 최대 레벨까지 생성한다.
@@ -357,7 +355,6 @@ namespace Occlusion
             Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0,
                 TextureTarget.Texture2d, _colorTexture, 0);
 
-            // 
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
 
             // CPU 전송
@@ -404,8 +401,8 @@ namespace Occlusion
                 Gl.DrawArrays(PrimitiveType.Points, 0, 1);
 
                 // ← 추가: 이전 드로우의 컬러 출력이 다음 텍스처 샘플링에 보이도록
-                Gl.MemoryBarrier(MemoryBarrierMask.TextureFetchBarrierBit);
-
+                Gl.MemoryBarrier(MemoryBarrierMask.TextureFetchBarrierBit
+                               | MemoryBarrierMask.ShaderImageAccessBarrierBit);
                 Gl.Enable(EnableCap.DepthTest);
             }
             _mipmapShader.Unbind();
@@ -438,7 +435,7 @@ namespace Occlusion
                 int h = _height >> i;
 
                 // GPU → CPU 읽기 전에 GPU 쓰기 완료 보장
-                Gl.MemoryBarrier(MemoryBarrierMask.TextureFetchBarrierBit);  // ← 추가
+                Gl.MemoryBarrier(MemoryBarrierMask.PixelBufferBarrierBit);
 
                 // 텍스처에서 직접 읽기
                 Gl.GetTextureImage(_hzbTextures[i], 0, PixelFormat.Red, PixelType.Float,
@@ -457,7 +454,7 @@ namespace Occlusion
         private int _debugLogCount = 0;
         public void ResetDebugLog() => _debugLogCount = 0;
 
-        private const float DEPTH_NORMALIZE_FACTOR = 10000.0f;
+        private const float DEPTH_NORMALIZE_FACTOR = 100000.0f;
 
         private bool TestOcclusion(float minx, float miny, float minz,
                     float maxx, float maxy, float maxz)

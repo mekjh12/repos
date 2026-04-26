@@ -155,6 +155,7 @@
     <None Include="TerrainShader\shadowmap\shadowmap.tcs.glsl" />
     <None Include="TerrainShader\shadowmap\shadowmap.tes.glsl" />
     <None Include="TerrainShader\shadowmap\shadowmap.vert" />
+    <None Include="TerrainShader\terrain_depth.frag" />
     <None Include="UnlitShader\model_normal.frag" />
     <None Include="UnlitShader\model_normal.geom.glsl" />
     <None Include="UnlitShader\model_normal.vert" />

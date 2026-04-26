@@ -33,7 +33,7 @@ namespace Camera3d
             }
         }
 
-        protected override void UpdateCameraVectors()
+        public override void UpdateCameraVectors()
         {
             throw new System.NotImplementedException();
         }

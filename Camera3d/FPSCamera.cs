@@ -36,7 +36,7 @@ namespace Camera3d
             base.Update(deltaTime);
         }
 
-        protected override void UpdateCameraVectors()
+        public override void UpdateCameraVectors()
         {
             Vertex3f direction = Vertex3f.Zero;
             float yawRad = _yaw.ToRadian();

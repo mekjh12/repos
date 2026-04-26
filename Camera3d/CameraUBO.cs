@@ -60,6 +60,12 @@ namespace Camera3d
             Gl.BindBuffer(BufferTarget.UniformBuffer, 0);
         }
 
+        // CameraUBO.cs에 추가
+        public void Rebind()
+        {
+            Gl.BindBufferBase(BufferTarget.UniformBuffer, BINDING_POINT, _uboHandle);
+        }
+
         public void Dispose()
         {
             if (_uboHandle != 0)

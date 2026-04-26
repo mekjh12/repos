@@ -33,7 +33,7 @@
             @"toledo\Ground103.png",    // 0: 타호 강의 흙탕물/모래 바닥
             @"toledo\lowestTile.png",   // 1: 강변의 덤불과 녹지
             @"toledo\lowTile.png",    // 2: 건조한 황토빛 점토 경사면
-            @"toledo\HighTile.png",    // 3: 도시를 받치고 있는 거친 암벽
+            @"toledo\toledo_arid_clay_hill.png",    // 3: 도시를 받치고 있는 거친 암벽
             @"toledo\highestTile.png"    // 4: 정상의 중세 돌바닥 (혹은 건조한 암석)
         };
 

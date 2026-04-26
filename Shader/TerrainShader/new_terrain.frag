@@ -35,11 +35,13 @@ uniform float gValleyThreshold = 0.02;       // 계곡 판단 임계값
 uniform bool gShowValleyDebug = true;        // 디버그 모드 ON/OFF
 
 // 기존 파라미터들
-uniform float gHeight0 = 0.1f;//0.17f
-uniform float gHeight1 = 0.35f;//0.25f
-uniform float gHeight2 = 0.5f;//0.35f
-uniform float gHeight3 = 0.7f;//0.71f
-uniform float gHeight4 = 0.8f;//0.82f
+uniform float gHeight0 = 100;
+uniform float gHeight1 = 200;
+uniform float gHeight2 = 500;
+uniform float gHeight3 = 800;
+uniform float gHeight4 = 1200;
+uniform float maxHeight;
+uniform float baseHeight;
 
 // 지층맵 유니폼
 uniform sampler2D gRockTexture;
@@ -68,8 +70,6 @@ uniform float gTime;
 vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld, float height, float dist);
 vec4 ApplyRoadTexturing(vec3 pos, vec3 normalWorld, vec4 baseColor);
 vec3 ApplyFaultSystem(vec3 worldPos, out float faultZoneMask);
-
-
 vec4 CalculateStructureOutput(float z);
 vec4 GetTriplanarTextureAdvanced(sampler2D tex, vec3 worldPos, vec3 normal, float scale);
 float hash(vec2 p);
@@ -96,14 +96,15 @@ void main()
     float dist = length(fragPos.xyz - camera.cameraPos.xyz);
     
     // 기본 지형 텍스처 블렌딩
-    vec4 texColor = BlendTerrainTexturesAdvanced(fragPos.xyz, normalWorld, height, dist);
+    float realHeight = baseHeight + height * maxHeight;
+    vec4 texColor = BlendTerrainTexturesAdvanced(fragPos.xyz, normalWorld, realHeight, dist);
         
 
     // G-Buffer 출력
     gAlbedo = vec4(texColor.rgb, 1.0);
     gPosition = vec4(fragPos.xyz, 1.0);
     gNormal = vec4(normalWorld, 1.0);//texture(heightMapHighRes, texCoord).r / 
-    gDepth = viewDepth / 10000.0;
+    gDepth = viewDepth / 100000.0;
 
     // Structure에 기록하기
     float z = viewPosOut.z;
@@ -366,8 +367,6 @@ vec4 GetTriplanarTextureAdvanced(sampler2D tex, vec3 worldPos, vec3 normal, floa
     float fade = clamp(dist / 2500.0, 0.0, 1.0);
     return mix(microColor, macroColor, fade);
 }
-
-
 
 //-----------------------------------------------------------------------------
 // ⭐ 계곡 텍스처 적용 함수 (부드러운 블렌딩)

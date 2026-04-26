@@ -295,7 +295,8 @@ namespace csgl3d
 
                 // 카메라 피벗 위치에 대한 지형 높이로 보정하기
                 _cameraPivotPosition = camera.PivotPosition;
-                float? terrainHeight = _terrainStreamer.SampleHeightWorld(worldX, worldY, Constants.TERRAIN_VERTICAL_SCALE);
+                float? terrainHeight = _terrainStreamer.SampleHeightWorld(worldX, worldY, verticalScale: 600.0f, baseHeight: 0.0f);
+
                 _cameraPivotPosition.z = terrainHeight != null ? (float)(terrainHeight + 2.0f) : 0.0f;
                 camera.PivotPosition = _cameraPivotPosition;
 
@@ -303,9 +304,12 @@ namespace csgl3d
                 _hiZBuffer.BindFramebuffer();
                 _hiZBuffer.PrepareRenderSurface();
                 TerrainDepthRenderData depthData = _terrainRenderer.BuildDepthRenderData();
-                _hiZBuffer.RenderTerrainDepth(Constants.TERRAIN_VERTICAL_SCALE, depthData);
+                _hiZBuffer.RenderTerrainDepth(depthData, 0, 600.0f);
                 _hiZBuffer.UnbindFramebuffer();
                 _hiZBuffer.GenerateMipmapsUsingFragment(maxLevel: -1, isTransferToCpu: true);
+
+                // 대기 정보를 셰이더에 업데이트
+                UpdateAtmosphere(duration);
 
                 _culledText.Text = _terrainStreamer.CurrentRegionCoords;
 
@@ -376,8 +380,26 @@ namespace csgl3d
             // 월드 축 렌더링
             if (_isVisibleWorldAxis) _worldAxisRenderer.Render(camera.VPMatrix);
 
-            _gbuffer.Unbind();  // ⭐ G-Buffer 언바인드
-            Gl.MemoryBarrier(MemoryBarrierMask.TextureFetchBarrierBit | MemoryBarrierMask.ShaderImageAccessBarrierBit);
+            _gbuffer.Unbind();
+        }
+
+        private void UpdateAtmosphere(float duration)
+        {
+            _deferredShadingShader.Bind();
+
+            // 태양 정보 (SunLight 클래스 활용)
+            _deferredShadingShader.LoadAtmosphereParams(_sunLight.Direction, new Vertex3f(1.0f, 0.9f, 0.7f), 2.5f);
+
+            // 포그 정보 (원하는 느낌에 따라 조절)
+            _deferredShadingShader.LoadFogParams(
+                0.00001f, // density: 안개 농도
+                0.0002f,   // falloff: 높이에 따른 안개 소멸 속도
+                8000f,   // maxDist
+                new Vertex3f(0.7f, 0.75f, 0.82f) // 안개 색상
+            );
+
+            _deferredShadingShader.LoadTime(duration);
+            _deferredShadingShader.Unbind();
         }
 
         private void BlitToScreen(int deltaTime, Camera camera)
@@ -395,7 +417,6 @@ namespace csgl3d
 
             if (_isVisibleHiZDepthBuffer)
             {
-                // [디버깅] HiZ 깊이 버퍼 시각화 (지형만)
                 Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
                 _hiZBuffer.RenderDepthBuffer(_hzmDepthShader, camera, level: _level);
                 Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode);
@@ -408,17 +429,15 @@ namespace csgl3d
             {
                 _stencilDebug.Visualize(_gbuffer.FramebufferId);
             }
+            else if (_isVisibleGbuffer)
+            {
+                _glControl3.BlitDebugView(_renderDepthShader);
+            }
             else
             {
-                if (_isVisibleGbuffer)
-                {
-                    _glControl3.BlitDebugView(_renderDepthShader);
-                }
-                else
-                {
-                    _deferredRenderer.Render(w, h);
-                }
+                _deferredRenderer.Render(w, h);
             }
+
 
             // ========================================
             // 2D UI 렌더링

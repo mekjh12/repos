@@ -43,7 +43,8 @@ uniform sampler2D adjacentHeightMap6; // 주변 높이맵
 uniform sampler2D adjacentHeightMap7; // 주변 높이맵
 
 uniform mat4 model;             // 모델 행렬
-uniform float heightScale;
+uniform float maxHeight;
+uniform float baseHeight;
 
 void main()
 {   
@@ -78,8 +79,8 @@ void main()
     vec4 p1 = (p11 - p10) * u + p10;
     vec4 p = (p1 - p0) * v + p0;
     
-    // 높이맵 기반 수직 변위 적용 (heightScale는 높이 스케일)
-    p.z = heightScale * Height;
+    // 높이맵 기반 수직 변위 적용
+    p.z = (maxHeight - baseHeight) * Height + baseHeight;
     
     // 최종 위치 계산 (월드 -> 뷰 -> 클립 공간 변환)
     fragPos = model * p;                    // 월드 공간 위치

@@ -14,7 +14,8 @@ out vec2 Tex2[];          // 출력 텍스처 좌표 배열
 
 // 변환 행렬 및 설정
 uniform mat4 model;       // 모델 행렬
-uniform float heightScale = 200.0f; // TES와 동일하게 맞춰주세요 (높이 고려용)
+uniform float maxHeight;    // TES와 동일하게 맞춰주세요 (높이 고려용)
+uniform float baseHeight;    // TES와 동일하게 맞춰주세요 (높이 고려용)
 
 // ----------------------------------------------------------------------------
 // 헬퍼 함수: 패치가 시야(Frustum) 안에 있는지 검사
@@ -23,11 +24,17 @@ bool IsPatchVisible(vec4 p0, vec4 p1, vec4 p2, vec4 p3)
 {
     // 패치의 4개 모서리 (바닥면: 높이 0)
     vec4[] corners = vec4[](p0, p1, p2, p3);
+
+    // 바닥점의 Z값을 bseHeight로 설정
+    corners[0].z = baseHeight;
+    corners[1].z = baseHeight;
+    corners[2].z = baseHeight;
+    corners[3].z = baseHeight;
     
     // 검사할 총 8개의 점 (바닥면 4개 + 최대 높이면 4개)
     // 지형이 솟아오를 수 있으므로 heightScale만큼 z축으로 올린 가상의 천장도 검사해야 함
     // 주의: TES에서 p.z = heightScale * Height 로 쓰므로, Z축이 Up 벡터라고 가정
-    vec4 upVec = vec4(0.0, 0.0, heightScale, 0.0); 
+    vec4 upVec = vec4(0.0, 0.0, maxHeight, 0.0); 
 
     // 모든 점이 Frustum의 특정 평면(예: 왼쪽) 밖에 있는지 카운트
     // 6개 평면: Left, Right, Bottom, Top, Near, Far

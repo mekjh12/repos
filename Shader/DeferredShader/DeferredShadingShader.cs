@@ -18,6 +18,13 @@ namespace Shader
         private int loc_lightProj2;
         private int loc_lightView2;
 
+        private int loc_uSunDirection;
+        private int loc_uSunColor;
+        private int loc_uSunIntensity;
+        private int loc_uFogParams; // x: density, y: falloff, z: maxDist
+        private int loc_uFogColor;
+        private int loc_uTime;
+
 
         public DeferredShadingShader(string projectPath) : base()
         {
@@ -35,11 +42,39 @@ namespace Shader
             loc_lightProj = GetUniformLocation("lightProj");
             loc_lightView2 = GetUniformLocation("lightView2");
             loc_lightProj2 = GetUniformLocation("lightProj2");
+
+            // 라이팅과 관련된 유니폼
+            loc_uSunDirection = GetUniformLocation("uSunDirection");
+            loc_uSunColor = GetUniformLocation("uSunColor");
+            loc_uSunIntensity = GetUniformLocation("uSunIntensity");
+            loc_uFogParams = GetUniformLocation("uFogParams");
+            loc_uFogColor = GetUniformLocation("uFogColor");
+
+            // 애니메이션이나 시간 기반 효과를 위한 유니폼
+            loc_uTime = GetUniformLocation("uTime");
         }
 
         protected override void BindAttributes()
         {
             // 풀스크린 쿼드는 geometry shader에서 생성
+        }
+
+        public void LoadTime(float time)
+        {
+            base.LoadUniform1f(loc_uTime, time);
+        }
+
+        public void LoadAtmosphereParams(Vertex3f sunDir, Vertex3f sunColor, float intensity)
+        {
+            base.LoadUniform3f(loc_uSunDirection, sunDir);
+            base.LoadUniform3f(loc_uSunColor, sunColor);
+            base.LoadUniform1f(loc_uSunIntensity, intensity);
+        }
+
+        public void LoadFogParams(float density, float falloff, float maxDist, Vertex3f color)
+        {
+            base.LoadUniform3f(loc_uFogParams, new Vertex3f(density, falloff, maxDist));
+            base.LoadUniform3f(loc_uFogColor, color);
         }
 
         /// <summary>

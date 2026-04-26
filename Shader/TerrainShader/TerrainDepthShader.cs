@@ -16,7 +16,9 @@ namespace Shader
         const string FRAGMENT_FILE = @"\Shader\TerrainShader\terrain_depth.frag";
 
         // 유니폼 위치 캐싱
-        private int loc_heightScale;
+        private int loc_baseHeight;
+        private int loc_maxHeight;
+
         private int loc_model;
         private int loc_gHeightMap;
         private int loc_vp;             // ← 추가
@@ -44,9 +46,16 @@ namespace Shader
         /// </summary>
         protected override void GetAllUniformLocations()
         {
-            loc_heightScale = GetUniformLocation("heightScale");
             loc_model = GetUniformLocation("model");
             loc_gHeightMap = GetUniformLocation("gHeightMap");
+            loc_baseHeight = GetUniformLocation("baseHeight");
+            loc_maxHeight = GetUniformLocation("maxHeight");
+        }
+
+        public void LoadBaseMaxTerrainHeight(float baseHeight, float maxHeight)
+        {
+            LoadUniform1f(loc_baseHeight, baseHeight);
+            LoadUniform1f(loc_maxHeight, maxHeight);
         }
 
         /// <summary>
@@ -56,14 +65,6 @@ namespace Shader
         protected override void BindAttributes()
         {
             //base.BindAttribute(0, "position");
-        }
-
-        /// <summary>
-        /// 높이 스케일 값을 설정합니다.
-        /// </summary>
-        public void LoadHeightScale(float scale)
-        {
-            LoadUniform1f(loc_heightScale, scale);
         }
 
         public void LoadVPMatrix(in Matrix4x4f matrix)      // ← 추가

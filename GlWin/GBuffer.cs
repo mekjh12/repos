@@ -255,8 +255,8 @@ namespace GlWindow
 
         public void Unbind()
         {
-            Gl.Flush();  // Intel iGPU: MRT 쓰기 완료 보장
-            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+            Gl.Finish();  // Intel iGPU: MRT 쓰기 완료 보장
+            Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
             Gl.DrawBuffer(DrawBufferMode.Back);
         }
 
@@ -270,6 +270,9 @@ namespace GlWindow
         /// <param name="blitFramebufferFilter">크기가 다를 때 사용할 필터링 방식. <c>Nearest</c>는 빠르지만 계단 현상이 생길 수 있고, <c>Linear</c>는 부드럽게 보간합니다. (기본값: Nearest)</param>
         public void BlitToScreen(int screenWidth, int screenHeight, uint targetFramebufferId = 0, int attachmentIndex = 0, BlitFramebufferFilter blitFramebufferFilter = BlitFramebufferFilter.Nearest)
         {
+            // ✅ Blit 전에 동기화
+            Gl.Finish();
+
             Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, FramebufferId);
             Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, targetFramebufferId);
 
@@ -341,7 +344,7 @@ namespace GlWindow
             depthShader.Bind();
             depthShader.LoadIsPerspective(true);
             depthShader.LoadCameraNear(0.1f);    // 실제 카메라 값으로 교체
-            depthShader.LoadCameraFar(10000.0f); // 실제 카메라 값으로 교체
+            depthShader.LoadCameraFar(100000.0f); // 실제 카메라 값으로 교체
             depthShader.LoadDepthTexture(TextureUnit.Texture0, DepthTextureId);
 
             Gl.DrawArrays(PrimitiveType.Points, 0, 1);

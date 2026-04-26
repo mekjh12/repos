@@ -80,7 +80,7 @@ namespace Terrain
             _terrainLowStreamer.SetTileAABBColor(regionX, regionY, color);
         }
 
-        public float? SampleHeightWorld(float worldX, float worldY, float verticalScale)
+        public float? SampleHeightWorld(float worldX, float worldY, float verticalScale, float baseHeight)
         {
             _terrainHighStreamer.GetRegionCoord(worldX, worldY, out int rx, out int ry);
 
@@ -100,7 +100,7 @@ namespace Terrain
                 return null;
             }
 
-            return h.Value * verticalScale;
+            return h.Value * verticalScale + baseHeight;
         }
 
         public uint GetRiverRoadTexture(int px, int py)
