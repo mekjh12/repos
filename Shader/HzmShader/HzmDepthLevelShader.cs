@@ -12,7 +12,7 @@ namespace Shader
     public class HzmDepthLevelShader : ShaderProgramBase
     {
         const string VERTEX_FILE = @"\Shader\HzmShader\dummy.vert";
-        const string GEOMETRY_FILE = @"\Shader\HzmShader\post.gs.glsl";
+        const string GEOMETRY_FILE = @"\Shader\HzmShader\post.geom";
         const string FRAGMENT_FILE = @"\Shader\HzmShader\depth.frag";
 
         // ✅ 유니폼 위치 캐싱

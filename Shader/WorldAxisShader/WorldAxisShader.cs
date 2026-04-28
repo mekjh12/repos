@@ -11,7 +11,7 @@ namespace Shader
     public class WorldAxisShader : ShaderProgramBase
     {
         const string VERTEX_FILE = @"\Shader\WorldAxisShader\world_axis.vert";
-        const string GEOMETRY_FILE = @"\Shader\WorldAxisShader\world_axis.geom.glsl";
+        const string GEOMETRY_FILE = @"\Shader\WorldAxisShader\world_axis.geom";
         const string FRAGMENT_FILE = @"\Shader\WorldAxisShader\world_axis.frag";
 
         // 유니폼 위치

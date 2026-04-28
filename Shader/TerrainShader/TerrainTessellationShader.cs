@@ -26,8 +26,8 @@ namespace Shader
     public class TerrainTessellationShader : ShaderProgramBase
     {
         const string VERTEX_FILE = @"\Shader\TerrainShader\common\terrain.vert";
-        const string TCS_FILE = @"\Shader\TerrainShader\common\terrain.tcs.glsl";
-        const string TES_FILE = @"\Shader\TerrainShader\common\terrain.tes.glsl";
+        const string TCS_FILE = @"\Shader\TerrainShader\common\terrain.tcs";
+        const string TES_FILE = @"\Shader\TerrainShader\common\terrain.tes";
         const string FRAGMENT_FILE = @"\Shader\TerrainShader\new_terrain.frag";
 
         private int loc_time;

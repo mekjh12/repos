@@ -13,7 +13,7 @@ namespace Shader
         int loc_LastMipSize;
 
         const string VERTEx_FILE = @"\Shader\HzmShader\dummy.vert";
-        const string GEOMETRY_FILE = @"\Shader\HzmShader\hi-z.gs.glsl";
+        const string GEOMETRY_FILE = @"\Shader\HzmShader\hi-z.geom";
         const string FRAGMENT_FILE = @"\Shader\HzmShader\hi-z.frag";
 
         public HzmMipmapShader(string projectPath) : base()

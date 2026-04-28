@@ -284,6 +284,13 @@ namespace Common
             //   true + 파일 변경됨 → 기존 GPU 자원 해제 후 재컴파일
             // ─────────────────────────────────────────────────────
 
+            if (_vertFilename != "") ShaderManager.AddLinkedFile($"{shaderName}: {Path.GetFileName(_vertFilename)}");
+            if (_geomFilename != "") ShaderManager.AddLinkedFile($"{shaderName}: {Path.GetFileName(_geomFilename)}");
+            if (_tcsFilename != "") ShaderManager.AddLinkedFile($"{shaderName}: {Path.GetFileName(_tcsFilename)}");
+            if (_tesFilename != "") ShaderManager.AddLinkedFile($"{shaderName}: {Path.GetFileName(_tesFilename)}");
+            if (_fragFilename != "") ShaderManager.AddLinkedFile($"{shaderName}: {Path.GetFileName(_fragFilename)}");
+            if (_compFilename != "") ShaderManager.AddLinkedFile($"{shaderName}: {Path.GetFileName(_compFilename)}");
+
             // 1. 조기 리턴: 변경 사항이 없으면 아무것도 하지 않음
             if (_isInitialized && !AnyShaderFileModified())
             {

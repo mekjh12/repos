@@ -17,6 +17,10 @@ uniform mat4 model;       // 모델 행렬
 uniform float maxHeight;    // TES와 동일하게 맞춰주세요 (높이 고려용)
 uniform float baseHeight;    // TES와 동일하게 맞춰주세요 (높이 고려용)
 
+uniform sampler2D heightMapHighRes; // TES와 동일한 텍스처 바인딩
+uniform float curvatureMax = 0.05;  // 튜닝 파라미터
+uniform float borderMargin = 0.02;  // 경계 판단 마진 (UV 기준)
+
 // ----------------------------------------------------------------------------
 // 헬퍼 함수: 패치가 시야(Frustum) 안에 있는지 검사
 // ----------------------------------------------------------------------------
@@ -70,6 +74,27 @@ bool IsPatchVisible(vec4 p0, vec4 p1, vec4 p2, vec4 p3)
     return true; // Visible
 }
 
+float GetCurvatureFactor(vec2 centerUV, float distanceRatio)
+{
+    
+
+    vec2 texel = 1.0 / textureSize(heightMapHighRes, 0);
+
+    float h  = texture(heightMapHighRes, centerUV).r;
+    float hN = texture(heightMapHighRes, centerUV + vec2(0,  texel.y)).r;
+    float hS = texture(heightMapHighRes, centerUV + vec2(0, -texel.y)).r;
+    float hE = texture(heightMapHighRes, centerUV + vec2( texel.x, 0)).r;
+    float hW = texture(heightMapHighRes, centerUV + vec2(-texel.x, 0)).r;
+
+    float laplacian = abs(hN + hS + hE + hW - 4.0 * h);
+
+    // ★ 핵심 변경: 거리가 멀수록 임계값을 낮춰서 더 쉽게 "평평하다"고 판단
+    float effectiveCurvatureMax = curvatureMax * (1.0 - distanceRatio * 0.8);
+    effectiveCurvatureMax = max(effectiveCurvatureMax, 0.005); // 0이 되지 않도록 하한선
+
+    return clamp(laplacian / effectiveCurvatureMax, 0.0, 1.0);
+}
+
 void main()
 {
     // 1. 통과 데이터 처리 (모든 Invocation에서 수행)
@@ -110,7 +135,7 @@ void main()
         float Len11 = length(ViewSpacePos11.xyz);
 
         const float MIN_DISTANCE = 20.0;   // 거리 조절 (너무 가까우면 과부하)
-        const float MAX_DISTANCE = 800.0;  // 거리 조절
+        const float MAX_DISTANCE = 2800.0;  // 거리 조절
 
         // 거리 정규화 [0, 1]
         float d00 = clamp((Len00 - MIN_DISTANCE) / (MAX_DISTANCE - MIN_DISTANCE), 0.0, 1.0);
@@ -121,11 +146,20 @@ void main()
         const float MIN_TESS = 4.0;   // 멀리 있을 때 최소 레벨
         const float MAX_TESS = 64.0;  // 가까이 있을 때 최대 레벨
 
-        // 엣지 레벨 계산 (mix 함수로 선형 보간)
-        float tessLevel0 = floor(mix(MAX_TESS, MIN_TESS, min(d10, d00)));
-        float tessLevel1 = floor(mix(MAX_TESS, MIN_TESS, min(d00, d01)));
-        float tessLevel2 = floor(mix(MAX_TESS, MIN_TESS, min(d01, d11)));
-        float tessLevel3 = floor(mix(MAX_TESS, MIN_TESS, min(d11, d10)));
+        // 패치 평균 거리비율 (이미 계산된 d00~d11 재활용, 추가 비용 없음)
+        float avgDistanceRatio = (d00 + d01 + d10 + d11) * 0.25;
+
+        vec2 centerUV = (Tex1[0] + Tex1[1] + Tex1[2] + Tex1[3]) * 0.25;
+
+        // distanceRatio 전달
+        float curvatureFactor = GetCurvatureFactor(centerUV, avgDistanceRatio);
+
+        float dynamicMaxTess = mix(MIN_TESS, MAX_TESS, curvatureFactor);
+
+        float tessLevel0 = floor(mix(dynamicMaxTess, MIN_TESS, min(d10, d00)));
+        float tessLevel1 = floor(mix(dynamicMaxTess, MIN_TESS, min(d00, d01)));
+        float tessLevel2 = floor(mix(dynamicMaxTess, MIN_TESS, min(d01, d11)));
+        float tessLevel3 = floor(mix(dynamicMaxTess, MIN_TESS, min(d11, d10)));
 
         // 레벨 적용
         gl_TessLevelOuter[0] = tessLevel0;

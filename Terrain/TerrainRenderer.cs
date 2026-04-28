@@ -615,7 +615,7 @@ namespace Terrain
             _shader.LoadRockTexture(_rockTexture.TextureID);
             _shader.LoadFaultMap(_faultTexture.TextureID);
             _shader.LoadFaultParameters(_faultScale, _displacement, _zoneWidth, _intensity);
-            _shader.LoadIsDetailMap(false);
+            _shader.LoadIsDetailMap(true);
             _shader.LoadBaseMaxHeight(0, 600.0f);
 
             _shader.LoadColorTexCoordScaling(Constants.TERRAIN_VERTICAL_SCALE);

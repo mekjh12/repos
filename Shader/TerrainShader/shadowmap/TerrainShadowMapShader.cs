@@ -11,8 +11,8 @@ namespace Shader
     public class TerrainShadowMapShader : ShaderProgramBase
     {
         const string VERTEX_FILE = @"\Shader\TerrainShader\shadowmap\shadowmap.vert";
-        const string TCS_FILE = @"\Shader\TerrainShader\shadowmap\shadowmap.tcs.glsl";
-        const string TES_FILE = @"\Shader\TerrainShader\shadowmap\shadowmap.tes.glsl";
+        const string TCS_FILE = @"\Shader\TerrainShader\shadowmap\shadowmap.tcs";
+        const string TES_FILE = @"\Shader\TerrainShader\shadowmap\shadowmap.tes";
         const string FRAGMENT_FILE = @"\Shader\TerrainShader\shadowmap\shadowmap.frag";
 
         // 유니폼 위치 캐싱

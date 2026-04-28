@@ -12,7 +12,7 @@ namespace Shader
     public class ModelNormalShader : ShaderProgramBase
     {
         const string VERTEX_FILE = @"\Shader\UnlitShader\model_normal.vert";
-        const string GEOMETRY_FILE = @"\Shader\UnlitShader\model_normal.geom.glsl";
+        const string GEOMETRY_FILE = @"\Shader\UnlitShader\model_normal.geom";
         const string FRAGMENT_FILE = @"\Shader\UnlitShader\model_normal.frag";
 
         // 유니폼 위치

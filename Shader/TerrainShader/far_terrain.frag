@@ -105,7 +105,7 @@ void main()
     // 4. 변조된 고도값으로 텍스처 블렌딩
     vec4 albedo = BlendByHeight(finalModHeight);
     
-    albedo.rgb *= texture(gDetailMap, vUv * 50.0).rgb * 1.5f; 
+    albedo.rgb *= texture(gDetailMap, vUv * 50.0).rgb; 
 
     gAlbedo   = vec4(albedo.rgb, 1.0);
     gPosition = vec4(fragPos.xyz, 1.0);

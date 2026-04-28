@@ -10,7 +10,7 @@ namespace Shader
     public class RenderDepthBufferShader : ShaderProgramBase
     {
         const string VERTEX_FILE = @"\Shader\RenderDepthBufferShader\dummy.vert";
-        const string GEOMETRY_FILE = @"\Shader\RenderDepthBufferShader\post.gs.glsl";
+        const string GEOMETRY_FILE = @"\Shader\RenderDepthBufferShader\post.geom";
         const string FRAGMENT_FILE = @"\Shader\RenderDepthBufferShader\renderdepth.frag";
 
         // ✅ 유니폼 위치 캐싱

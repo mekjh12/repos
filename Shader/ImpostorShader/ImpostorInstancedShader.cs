@@ -14,7 +14,7 @@ namespace Shader
         // 쉐이더 파일 경로 상수 정의
         private const string VERTEX_FILE = @"\Shader\ImpostorShader\impostor_instanced.vert";
         private const string FRAGMENT_FILE = @"\Shader\ImpostorShader\impostor_instanced.frag";
-        private const string GEOMETRY_FILE = @"\Shader\ImpostorShader\impostor_instanced.gem.glsl";
+        private const string GEOMETRY_FILE = @"\Shader\ImpostorShader\impostor_instanced.geom";
 
         // 유니폼 위치 (캐싱)
         private int loc_atlasOffset;        // 제거 예정 (geometry shader에서 계산)

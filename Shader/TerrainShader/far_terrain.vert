@@ -28,7 +28,7 @@ void main()
         p.z = baseHeight + hRatio * (maxHeight - baseHeight) * (dist * 0.0001f);
     }
     else {
-        p.z = 0;//baseHeight + hRatio * (maxHeight - baseHeight);
+        p.z = baseHeight + hRatio * (maxHeight - baseHeight) * (dist * 0.0001f);
     }
 
 
