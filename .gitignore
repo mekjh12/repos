@@ -33,3 +33,4 @@ api/.manifest
 *.base
 "@ | Set-Content .gitignore -Encoding UTF8
 /csgl3d/setup_UnifiedModel.ini
+/csgl3d/setup_Terrain Render.ini
