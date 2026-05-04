@@ -11,12 +11,7 @@
 // 테셀레이션 제어 파라미터
 layout (quads, equal_spacing, ccw) in;
 
-layout(std140, binding = 0) uniform CameraBlock {
-    mat4 view; 
-    mat4 proj; 
-    mat4 vp; 
-    vec4 cameraPos;
-} camera;
+layout(std140, binding = 0) uniform CameraBlock {mat4 view; mat4 proj; mat4 vp; vec4 cameraPos;} camera;
 
 // 테셀레이션 제어 셰이더로부터의 입력
 in vec2 Tex2[];
@@ -28,6 +23,7 @@ out float viewDepth;
 out vec3 viewPosOut;  // Structure Buffer용 카메라 공간 위치
 
 // 높이맵 텍스처
+uniform bool useHighRes = true;         // 고해상도 높이맵 사용 여부
 uniform sampler2D heightMapLowRes;      // 저해상도 높이맵
 uniform sampler2D heightMapHighRes;     // 고해상도 높이맵
 uniform float blendFactor = 1.0f;       // 블렌딩 계수 (0.0-1.0)
@@ -43,8 +39,6 @@ uniform sampler2D adjacentHeightMap6; // 주변 높이맵
 uniform sampler2D adjacentHeightMap7; // 주변 높이맵
 
 uniform mat4 model;             // 모델 행렬
-uniform float maxHeight;
-uniform float baseHeight;
 
 void main()
 {   
@@ -64,9 +58,16 @@ void main()
     Tex3 = (t1 - t0) * v + t0;          // 최종 텍스처 좌표
     
     // 높이맵에서 높이값 샘플링
-    float Height = SampleHeightForChunk(Tex3, heightMapHighRes, 
-	    adjacentHeightMap0, adjacentHeightMap1, adjacentHeightMap2, adjacentHeightMap3, 
-	    adjacentHeightMap4, adjacentHeightMap5, adjacentHeightMap6, adjacentHeightMap7);
+    float Height = 0.0f;
+    
+    // 어차피 고해상도맵, 저해상도맵이 선별하여 유니폼되어 들어오기 때문에, useHighRes 여부에 따라 샘플링 방식만 달리 적용
+    if (useHighRes) {
+        Height = SampleHeightForChunk(Tex3, heightMapHighRes, 
+	        adjacentHeightMap0, adjacentHeightMap1, adjacentHeightMap2, adjacentHeightMap3, 
+	        adjacentHeightMap4, adjacentHeightMap5, adjacentHeightMap6, adjacentHeightMap7);
+    } else {
+        Height = texture(heightMapHighRes, Tex3).r;
+    }
     
     // 패치의 네 꼭지점 위치
     vec4 p00 = gl_in[0].gl_Position;    // 좌하단
@@ -80,7 +81,8 @@ void main()
     vec4 p = (p1 - p0) * v + p0;
     
     // 높이맵 기반 수직 변위 적용
-    p.z = (maxHeight - baseHeight) * Height + baseHeight;
+    p.z = Height;
+
     
     // 최종 위치 계산 (월드 -> 뷰 -> 클립 공간 변환)
     fragPos = model * p;                    // 월드 공간 위치

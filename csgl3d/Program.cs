@@ -12,11 +12,16 @@ namespace csgl3d
         /// 해당 애플리케이션의 주 진입점입니다.
         /// </summary>
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
+            // 첫 번째 인자(args[0])가 파일의 경로입니다.
+            string filePath = "";
+            if (args.Length > 0) filePath = args[0];
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
+            //Application.Run(new FormRaw16Viewer(filePath));
             Application.Run(new FormTerrainRegion());
             //Application.Run(new FormUnifiedModel()); // obj파일이 여러개의 그룹으로 나뉜 경우에 하나의 그룹으로
             //Application.Run(new FormImpostor());

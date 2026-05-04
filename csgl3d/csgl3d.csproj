@@ -84,6 +84,15 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="FormRawViewer.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="FormRawViewer.Designer.cs">
+      <DependentUpon>FormRawViewer.cs</DependentUpon>
+    </Compile>
+    <Compile Include="FormSlopeBlend.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="FormTerrainRegion.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -98,6 +107,9 @@
     </Compile>
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <EmbeddedResource Include="FormRawViewer.resx">
+      <DependentUpon>FormRawViewer.cs</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="FormTerrainRegion.resx">
       <DependentUpon>FormTerrainRegion.cs</DependentUpon>
     </EmbeddedResource>

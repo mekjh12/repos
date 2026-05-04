@@ -42,9 +42,9 @@
 
         public readonly static string TERRAIN_DETAILMAP_FILENAMES = @"\Res\Terrain\blend\detailMap.png";
 
-        public readonly static string TERRAIN_FAR_HEIGHT_TEXTURES = StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Terrain\yangshuo\Tiles\far_terrain.png";
+        public readonly static string TERRAIN_FAR_HEIGHT_TEXTURES = StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Terrain\yangshuo\Tiles\overview_rgb3u8_elev.png";
 
-        public readonly static string TERRAIN_FAR_NORMAL_TEXTURES = StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Terrain\yangshuo\Tiles\far_terrain_normal.png";
+        public readonly static string TERRAIN_FAR_NORMAL_TEXTURES = StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Terrain\yangshuo\Tiles\overview_rgb3u8_normal.png";
 
         //C:\Users\mekjh\OneDrive\바탕 화면\OpenEng3d\FormTools\bin\Debug\Res\Terrain\yangshuo\Tiles
         //C:\Users\mekjh\OneDrive\바탕 화면\OpenEng3d\FormTools\bin\Debug\Res\far_terrain.png

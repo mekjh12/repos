@@ -393,16 +393,17 @@ namespace Occlusion
             _mipmapShader.Bind();
             for (int i = 0; i <= maxDepth; i++)
             {
-                Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2d, _hzbTextures[i], 0);
+                Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, 
+                    TextureTarget.Texture2d, _hzbTextures[i], 0);
                 Gl.Viewport(0, 0, _width >> i, _height >> i);
                 _mipmapShader.LoadDepthBuffer(TextureUnit.Texture0, i == 0 ? _depthTexture : _hzbTextures[i - 1]);
                 _mipmapShader.LoadLastMipSize(new Vertex2i(_width >> i, _height >> i));
                 Gl.Disable(EnableCap.DepthTest);
                 Gl.DrawArrays(PrimitiveType.Points, 0, 1);
 
-                // ← 추가: 이전 드로우의 컬러 출력이 다음 텍스처 샘플링에 보이도록
                 Gl.MemoryBarrier(MemoryBarrierMask.TextureFetchBarrierBit
                                | MemoryBarrierMask.ShaderImageAccessBarrierBit);
+
                 Gl.Enable(EnableCap.DepthTest);
             }
             _mipmapShader.Unbind();
@@ -565,15 +566,18 @@ namespace Occlusion
             if (!Directory.Exists(debugDir))
                 Directory.CreateDirectory(debugDir);
 
+            // GPU에서 각 레벨의 텍스처 데이터를 읽어와 컬러맵 이미지로 저장
             for (int level = 0; level <= maxLevel; level++)
             {
                 string path = Path.Combine(debugDir, $"hzb_level_{level}.png");
                 SaveTextureToImageWithColorMap(level, path);
             }
 
-            // ✅ CPU 버퍼도 같이 저장해서 GPU 읽기와 비교
+            // CPU 버퍼가 존재하면 디버그용으로 저장
             if (_zbuffer != null)
                 HierarchyZBufferDebug.DebugSaveCpuBuffer(_zbuffer, _width, _height, debugDir, maxLevel);
+
+            // CPU 버퍼도 같이 저장해서 GPU 읽기와 비교
         }
 
         /// <summary>
@@ -581,7 +585,7 @@ namespace Occlusion
         /// </summary>
         /// <param name="level">저장할 밉맵 레벨</param>
         /// <param name="filepath">저장할 파일 경로</param>
-        public void SaveTextureToImageWithColorMap(int level, string filepath)
+        private void SaveTextureToImageWithColorMap(int level, string filepath)
         {
             if (!Directory.Exists(filepath))
                 Directory.CreateDirectory(Path.GetDirectoryName(filepath));

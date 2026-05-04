@@ -102,6 +102,7 @@ namespace Terrain
         // --------------------------------------------------------
         public bool ShowNormals { get; set; } = false;
         public float NormalLength { get; set; } = 0.3f;
+        public TerrainTessellationShader Shader => _shader;
 
         // --------------------------------------------------------
         // 생성자
@@ -234,7 +235,7 @@ namespace Terrain
 
         public void LoadFarTerrainTexture(string fileName)
         {
-            _farTerrainTexId = FarTerrainLoader.LoadFarTerrainPNG(fileName);
+            _farTerrainTexId = FarTerrainLoader.LoadFarTerrainPNG(fileName, out float minHeight, out float maxHeight); 
         }
 
         public void LoadRockTexture(string fileName)
@@ -247,30 +248,32 @@ namespace Terrain
         {
             _time += duration;
 
+            // 현재 리전 좌표
             int currentX = _streamingManager.CurrentRegionX;
             int currentY = _streamingManager.CurrentRegionY;
 
+            // 리전이 바뀐 경우에
             if (currentX != _lastRegionX || currentY != _lastRegionY)
             {
                 _lastRegionX = currentX;
                 _lastRegionY = currentY;
+
                 UpdateRegionTravCoords();
 
-                // 리전이 바뀌면 isFridged여도 한 번은 컬링 갱신 필요
-                if (!isFridged)
+                if (!isFridged) 
                     ApplyCulling(vp, view, viewFrustum, hiZBuffer);
             }
             else if (isCameraFrameMoved && !isFridged)
             {
                 ApplyCulling(vp, view, viewFrustum, hiZBuffer);
             }
-            // isFridged == true면 _renderLowCoords, _renderHighCoords 그대로 유지
         }
 
         /// <summary>
         /// 후보 리스트에서 프러스텀/HiZ 컬링을 적용하여 렌더링 리스트를 갱신한다.
         /// </summary>
-        private void ApplyCulling(Matrix4x4f vp, Matrix4x4f view, Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer, bool isFridged = false)
+        private void ApplyCulling(Matrix4x4f vp, Matrix4x4f view, Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer,
+            bool isFridged = false)
         {
             Plane[] frustumPlanes = viewFrustum?.Planes;
 
@@ -308,14 +311,14 @@ namespace Terrain
                     ref TerrainLowCoord coord = ref _travTerrainLowCoords[typeIdx][i];
                     AABB3f? aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
 
-                    // 기본색: 노랑(디버깅)
-                    //_streamingManager.SetTileAABBColor(coord.x, coord.y, new Vertex4f(1, 1, 0, 1));
+                    // 보이는 영역은 노랑(디버깅)
+                    _streamingManager.SetTileAABBColor(coord.x, coord.y, new Vertex4f(1, 1, 0, 1));
 
                     // 프러스텀 컬링
                     if (!IsTileVisible(coord.x, coord.y, frustumPlanes))
                     {
-                        // 디버깅: 컬링된 타일은 AABB를 빨강으로 표시
-                        //_streamingManager.SetTileAABBColor(coord.x, coord.y, new Vertex4f(0, 1, 0, 1));
+                        // 뷰 컬링은 녹색으로 표시
+                        _streamingManager.SetTileAABBColor(coord.x, coord.y, new Vertex4f(0, 1, 0, 1));
                         frustumCulled++;
                         continue;
                     }
@@ -326,7 +329,8 @@ namespace Terrain
                         hizCulled++;
                         if (aabb != null && !hiZBuffer.TestVisibility(vp, view, (AABB3f)aabb))
                         {
-                            //_streamingManager.SetTileAABBColor(coord.x, coord.y, new Vertex4f(1, 0, 0, 1));
+                            // HiZ컬링은 빨강색
+                            _streamingManager.SetTileAABBColor(coord.x, coord.y, new Vertex4f(1, 0, 0, 1));
                             continue;
                         }
                     }
@@ -342,7 +346,6 @@ namespace Terrain
             int totalLowRendered = totalLow - frustumCulled - hizCulled;
             int totalRendered = _renderHighCount + totalLowRendered;
 
-            /*
             if (totalRendered != _lastRenderedCount)
             {
                 _lastRenderedCount = totalRendered;
@@ -352,7 +355,6 @@ namespace Terrain
                                   $"프러스텀컬링: {frustumCulled}  " +
                                   $"HiZ컬링: {hizCulled})");
             }
-            */
         }
 
         public void LoadTerrainLevelTextures(string path, string[] fileNames)
@@ -374,11 +376,13 @@ namespace Terrain
             _normalTexture = textureId;
         }
 
-        public void SetRegion(int coordX, int coordY, uint heightMapTextureId)
+        /// <summary>
+        /// 렌더링할 타일의 월드 위치를 월드 행렬에 설정한다. (타일 중심이 원점이 되도록)
+        /// </summary>
+        public void BindTileRegion(int coordX, int coordY)
         {
             _worldMatrix[3, 0] = coordX * regionSize + WORLD_POSITION_OFFSET;
-            _worldMatrix[3, 1] = coordY * regionSize + WORLD_POSITION_OFFSET; ;
-            _heightMapTextureId = heightMapTextureId;
+            _worldMatrix[3, 1] = coordY * regionSize + WORLD_POSITION_OFFSET;
         }
 
         /// <summary>
@@ -469,6 +473,7 @@ namespace Terrain
             {
                 _farTerrainShader.LoadDetailMap(_detailTexture == null ? 0 : _detailTexture.TextureID);
                 _farTerrainShader.LoadHeightMap(_farTerrainTexId);
+                _farTerrainShader.LoadRockTexture(_rockTexture.TextureID);
                 _farTerrainShader.LoadNormalMap(_farTerrainNormalTexId);
                 _farTerrainShader.LoadTerrainHeights(0, 1700);
                 _farTerrainShader.LoadModel(Matrix4x4f.Identity);
@@ -479,7 +484,7 @@ namespace Terrain
                     _groundTextures[2].TextureID,
                     _groundTextures[3].TextureID,
                     _groundTextures[4].TextureID);
-                _farTerrainShader.LoadHeightThresholds(100, 200, 500, 1000, 1800);
+                _farTerrainShader.LoadHeightThresholds(100, 300, 500, 800, 1200);
                 _farTerrainShader.LoadColorTexCoordScaling(800.0f);
 
                 _farTerrainMesh.Render();
@@ -528,8 +533,8 @@ namespace Terrain
 
         private void DrawNormalTile(int cx, int cy)
         {
-            uint textureId = _streamingManager.GetRegionTexture(cx, cy, 0, 0);
-            SetRegion(cx, cy, textureId);
+            BindTileRegion(cx, cy);
+            _heightMapTextureId = _streamingManager.GetRegionTexture(cx, cy, 0, 0);
 
             _nshader.LoadHeightMap(_heightMapTextureId);
             _nshader.LoadAdjacentHeightMaps(_streamingManager.GetAdjRegionTextures(cx, cy));
@@ -561,6 +566,9 @@ namespace Terrain
 
                     if (absX <= 1 && absY <= 1)
                     {
+                        // 고해상도 타일이 로딩이 안되었으면 저해상도 타일로 지정한다.
+
+
                         ref TerrainHighCoord h = ref _travTerrainHighCoords[_travHighCount++];
                         h.x = cx; h.y = cy; h.dx = dx; h.dy = dy;
                     }
@@ -616,12 +624,11 @@ namespace Terrain
             _shader.LoadFaultMap(_faultTexture.TextureID);
             _shader.LoadFaultParameters(_faultScale, _displacement, _zoneWidth, _intensity);
             _shader.LoadIsDetailMap(true);
-            _shader.LoadBaseMaxHeight(0, 600.0f);
 
             _shader.LoadColorTexCoordScaling(Constants.TERRAIN_VERTICAL_SCALE);
             _shader.LoadBlendFactor(0.0f);
             _shader.LoadNormalMatrix(Matrix3x3f.Identity);
-            _shader.LoadHeightThresholds(100, 200, 500, 800, 1200);
+            _shader.LoadHeightThresholds(100, 300, 500, 800, 1200);
 
             Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
 
@@ -632,17 +639,20 @@ namespace Terrain
             Gl.EnableVertexAttribArray(2);
             Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _ibo);
 
-            // RenderTerrain 패스 1
+            // 고해상도 타일은 항상 최대 9개이므로 컬링 없이 모두 렌더링한다.
             for (int i = 0; i < _renderHighCount; i++)
             {
                 ref TerrainHighCoord coord = ref _renderHighCoords[i];
-                DrawTerrainTile(coord.x, coord.y, coord.dx, coord.dy, _count, vp, view);
+                AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
+                _shader.LoadTileAABBInfo(aabb.Min.z, aabb.Max.z);
+                DrawTerrainTile(true, coord.x, coord.y, coord.dx, coord.dy, _count, vp, view);
             }
 
-            // RenderTerrain 패스 2
+            // ── 패스 2: 저해상도 타일 (타입별로 최대 개수) ──
             for (int typeIdx = 0; typeIdx < 5; typeIdx++)
             {
-                int tileCount = _renderLowCounts[typeIdx];  // ← _render
+                // 저해상도 타일은 타입별로 컬링된 리스트에서 렌더링한다.
+                int tileCount = _renderLowCounts[typeIdx];
                 if (tileCount == 0) continue;
 
                 Gl.BindVertexArray(_vao1[typeIdx]);
@@ -654,8 +664,10 @@ namespace Terrain
                 int count = _count1[typeIdx];
                 for (int i = 0; i < tileCount; i++)
                 {
-                    ref TerrainLowCoord coord = ref _renderLowCoords[typeIdx][i];  // ← _render
-                    DrawTerrainTile(coord.x, coord.y, coord.dx, coord.dy, count, vp, view);
+                    ref TerrainLowCoord coord = ref _renderLowCoords[typeIdx][i];
+                    AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
+                    _shader.LoadTileAABBInfo(aabb.Min.z, aabb.Max.z);
+                    DrawTerrainTile(false, coord.x, coord.y, coord.dx, coord.dy, count, vp, view);
                 }
             }
 
@@ -666,9 +678,8 @@ namespace Terrain
             Gl.BindVertexArray(0);
             _shader.Unbind();
 
-
             // 디버깅을 위한 저해상도 리전 AABB 렌더링
-            //RenderLowRegionAABB(camera);
+            RenderLowRegionAABB(camera);
         }
 
         private void RenderLowRegionAABB(Camera camera)
@@ -678,7 +689,7 @@ namespace Terrain
             Gl.GetInteger(GetPName.PolygonMode, 0, out prevPolygonMode[0]);
             Gl.GetInteger(GetPName.PolygonMode, 1, out prevPolygonMode[1]);
 
-            Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
+            //Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
             _boxShader.Bind();
             for (int i = 0; i < _travTerrainLowCoords.Count; i++)
             {
@@ -695,17 +706,22 @@ namespace Terrain
             Gl.PolygonMode(MaterialFace.FrontAndBack, (PolygonMode)prevPolygonMode[1]);
         }
 
-        private void DrawTerrainTile(int cx, int cy, int dx, int dy, int count, Matrix4x4f vp, Matrix4x4f view)
+        private void DrawTerrainTile(bool isHighRes, int cx, int cy, int dx, int dy, int count, Matrix4x4f vp, Matrix4x4f view)
         {
-            uint textureId = _streamingManager.GetRegionTexture(cx, cy, dx, dy);
-            SetRegion(cx, cy, textureId);
+            // 타일의 높이맵 텍스처 ID를 가져온다. (고해상도/저해상도 모두 같은 텍스처 ID를 사용하지만, 셰이더에서 UV 스케일링으로 구분하여 샘플링한다.)
+            _heightMapTextureId = _streamingManager.GetRegionTexture(cx, cy, dx, dy);
 
+            // 타일의 리전 좌표와 높이맵 텍스처 ID를 셰이더에 전달한다. (월드 행렬도 함께 계산하여 저장)
+            BindTileRegion(cx, cy);
+
+            _shader.LoadUseHighRes(isHighRes);
             _shader.LoadHeightHighResolutionMap(_heightMapTextureId);
             _shader.LoadHeightLowResolutionMap(_heightMapTextureId);
             _shader.LoadAdjacentHeightMaps(_streamingManager.GetAdjRegionTextures(cx, cy));
             _shader.LoadRiverRoadMap(_streamingManager.GetRiverRoadTexture(cx, cy));
             _shader.LoadModelMatrix(_worldMatrix);
             _shader.LoadNormalMap(_streamingManager.GetRegionNormalTexture(cx, cy));
+            _shader.LoadNormalLowMap(_streamingManager.GetRegionNormalLowTexture(cx, cy));
 
             Gl.DrawElements(PrimitiveType.Patches, count, DrawElementsType.UnsignedInt, IntPtr.Zero);
         }
@@ -777,8 +793,8 @@ namespace Terrain
                     int cx = _streamingManager.CurrentRegionX + dx;
                     int cy = _streamingManager.CurrentRegionY + dy;
 
-                    uint textureId = _streamingManager.GetRegionTexture(cx, cy, dx, dy);
-                    SetRegion(cx, cy, textureId); // _worldMatrix, _heightMapTextureId 갱신
+                    _heightMapTextureId = _streamingManager.GetRegionTexture(cx, cy, dx, dy);
+                    BindTileRegion(cx, cy); // HiZ 빌드 _worldMatrix
 
                     tiles[idx++] = (_heightMapTextureId, _worldMatrix);
                 }

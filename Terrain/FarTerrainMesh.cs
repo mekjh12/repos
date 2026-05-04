@@ -1,9 +1,5 @@
 ﻿using OpenGL;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace Terrain
 {
@@ -16,7 +12,7 @@ namespace Terrain
 
         // 전체 맵 크기 (51200m = 51.2km)
         private const float MAP_SIZE = 82_944;
-        private const int MESH_SIZE = 256 * 2;
+        private const int MESH_SIZE = 512;
 
         /// <summary>
         /// 512×512 버텍스 격자 메시 생성
@@ -34,7 +30,7 @@ namespace Terrain
             float[] vertices = new float[vertCount * 5]; // x, y, z, u, v
 
             float halfMap = MAP_SIZE / 2.0f;
-            float world_transform_offset = 4608;
+            float world_transform_offset = 4096;
 
             // 버텍스 생성
             int vi = 0;
@@ -48,8 +44,8 @@ namespace Terrain
                     float wx = u * MAP_SIZE;
                     float wy = v * MAP_SIZE;
 
-                    vertices[vi++] = wx - halfMap + world_transform_offset;
-                    vertices[vi++] = wy - halfMap + world_transform_offset;
+                    vertices[vi++] = wx - halfMap + world_transform_offset + 512;
+                    vertices[vi++] = wy - halfMap + world_transform_offset + 512;
                     vertices[vi++] = 0;
                     vertices[vi++] = u;
                     vertices[vi++] = v;

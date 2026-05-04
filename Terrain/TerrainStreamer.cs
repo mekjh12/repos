@@ -152,6 +152,8 @@ namespace Terrain
             return (uint)(tid == null ? 0 : tid);
         }
 
+        public bool HasCachedTile(int regionX, int regionY) => _loader.HasCachedTile(regionX, regionY);
+
         public void PrintRegion()
         {
             Console.WriteLine("------------------------------");

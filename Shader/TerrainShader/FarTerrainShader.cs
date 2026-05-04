@@ -22,6 +22,9 @@ namespace Shader
         private int loc_tex0, loc_tex1, loc_tex2, loc_tex3, loc_tex4;
         private int loc_h0, loc_h1, loc_h2, loc_h3, loc_h4;
         private int loc_colorTexcoordScaling;
+        private int loc_rockTexture;
+        private int loc_slopeBlendEdge0;
+        private int loc_slopeBlendEdge1;
 
         public FarTerrainShader(string projectPath) : base()
         {
@@ -63,6 +66,10 @@ namespace Shader
             loc_h4 = GetUniformLocation("gHeight4");
 
             loc_colorTexcoordScaling = GetUniformLocation("gColorTexcoordScaling");
+
+            loc_rockTexture = GetUniformLocation("gRockTexture");
+            loc_slopeBlendEdge0 = GetUniformLocation("gSlopeBlendEdge0");
+            loc_slopeBlendEdge1 = GetUniformLocation("gSlopeBlendEdge1");
         }
 
         public void LoadCameraPivot(Vertex3f pivot)
@@ -98,6 +105,20 @@ namespace Shader
             Gl.Uniform1(loc_normalMap, 6);
             Gl.ActiveTexture(TextureUnit.Texture6);
             Gl.BindTexture(TextureTarget.Texture2d, texId);
+        }
+
+        // Unit 8: 바위 텍스처
+        public void LoadRockTexture(uint texId)
+        {
+            Gl.Uniform1(loc_rockTexture, 8);
+            Gl.ActiveTexture(TextureUnit.Texture8);
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+        }
+
+        public void LoadSlopeBlend(float edge0, float edge1)
+        {
+            LoadUniform1f(loc_slopeBlendEdge0, edge0);
+            LoadUniform1f(loc_slopeBlendEdge1, edge1);
         }
 
         public void LoadModel(Matrix4x4f m) => LoadUniformMatrix4(loc_model, m);

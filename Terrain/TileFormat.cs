@@ -15,37 +15,63 @@ namespace Terrain
         public float NormalizeValue;
 
         /// <summary>
-        /// 하이트맵 (16bit -> float)
+        /// 저해상도 지형맵 (16bit -> float)
         /// </summary>
         public static TileFormat HeightmapLowFloat() => new TileFormat
         {
-            TileSize = 129,
+            TileSize = 128,
             ChannelCount = 1,
             PixelFormat = OpenGL.PixelFormat.Red,
             InternalFormat = InternalFormat.R32f,
-            BytesPerChannel = 2, // ushort
-            NormalizeValue = 65535.0f
+            BytesPerChannel = 1,
+            NormalizeValue = 1f
         };
 
         /// <summary>
-        /// 하이트맵 (16bit -> float)
+        /// 고해상도 지형맵 (16bit -> float) CPU에서 디코딩 후 R32f
         /// </summary>
         public static TileFormat HeightmapHighFloat() => new TileFormat
         {
-            TileSize = 1025,
+            TileSize = 1024,
             ChannelCount = 1,
             PixelFormat = OpenGL.PixelFormat.Red,
             InternalFormat = InternalFormat.R32f,
-            BytesPerChannel = 2, // ushort
-            NormalizeValue = 65535.0f
+            BytesPerChannel = 1,
+            NormalizeValue = 1f
+        };
+
+        /// <summary>
+        /// 노말맵 (RGB 8bit) — 셰이더에서 normal = texture * 2.0 - 1.0 언패킹 필요
+        /// </summary>
+        public static TileFormat NormalMapRGB8() => new TileFormat
+        {
+            TileSize = 1024,
+            ChannelCount = 3,
+            PixelFormat = OpenGL.PixelFormat.Rgb,
+            InternalFormat = InternalFormat.Rgb8,
+            BytesPerChannel = 1,
+            NormalizeValue = 255.0f   // GPU 업로드 시 /255 정규화
+        };
+
+        /// <summary>
+        /// 노말맵 저해상도 (RGB 8bit) — 셰이더에서 normal = texture * 2.0 - 1.0 언패킹 필요
+        /// </summary>
+        public static TileFormat NormalMapLowRGB8() => new TileFormat
+        {
+            TileSize = 128,
+            ChannelCount = 3,
+            PixelFormat = OpenGL.PixelFormat.Rgb,
+            InternalFormat = InternalFormat.Rgb8,
+            BytesPerChannel = 1,
+            NormalizeValue = 255.0f
         };
 
         /// <summary>
         /// 노말맵 (RGB 8bit)
         /// </summary>
-        public static TileFormat MapRGB8f() => new TileFormat
+        public static TileFormat MapLowRGB8f() => new TileFormat
         {
-            TileSize = 1025,
+            TileSize = 128,
             ChannelCount = 3,
             PixelFormat = OpenGL.PixelFormat.Rgb,
             InternalFormat = InternalFormat.Rgb8,

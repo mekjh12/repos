@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using Model3d;
 
 namespace Terrain
 {
@@ -42,6 +43,10 @@ namespace Terrain
         private bool _wasLoading = false;
         private bool _uploadJustCompleted = false;
         private readonly bool _keepCpuData;
+
+        // PBO 업로드 대기 큐 (미사용, 향후 PBO 업로드 구현 시 활용 가능)
+        private Queue<(uint pbo, uint texture, int regionX, int regionY, AABB3f aabb, float[] data)> _pboReadyQueue
+            = new Queue<(uint, uint, int, int, AABB3f, float[])>();
 
         // 통계
         private LoaderStatistics _stats = new LoaderStatistics();
@@ -163,6 +168,14 @@ namespace Terrain
                 float h0 = h00 * (1f - s) + h10 * s;
                 float h1 = h01 * (1f - s) + h11 * s;
                 return h0 * (1f - t) + h1 * t;
+            }
+        }
+
+        public bool HasCachedTile(int regionX, int regionY)
+        {
+            lock (_tileCache)
+            {
+                return _tileCache.ContainsKey((regionX, regionY));
             }
         }
 
@@ -288,84 +301,141 @@ namespace Terrain
             return null;
         }
 
+        private uint CreateTextureRawInt(float[] data)
+        {
+            byte[] bytes = new byte[data.Length];
+            for (int i = 0; i < data.Length; i++)
+                bytes[i] = (byte)data[i];       // NormalizeValue=1이므로 그대로 캐스팅
+
+            uint texId = Gl.GenTexture();
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+
+            Gl.TexImage2D(
+                TextureTarget.Texture2d,
+                0,
+                _format.InternalFormat,         // Rgb8ui 또는 R8ui
+                (int)_format.TileSize,
+                (int)_format.TileSize,
+                0,
+                _format.PixelFormat,
+                PixelType.UnsignedByte,         // ← Float 아닌 UnsignedByte
+                bytes
+            );
+
+            Gl.TexParameter(TextureTarget.Texture2d,
+                TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
+            Gl.TexParameter(TextureTarget.Texture2d,
+                TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+
+            return texId;
+        }
+
         /// <summary>
         /// 메인 스레드에서 호출 (GPU 업로드 처리)
         /// </summary>
         public void ProcessUploads()
         {
+            // ── 1단계: uploadQueue → PBO 복사 (CPU→PBO, 논블로킹) ──
             int uploadCount = 0;
-
             while (uploadCount < _maxUploadsPerFrame && _uploadQueue.TryDequeue(out UploadRequest req))
             {
                 var key = (req.RegionX, req.RegionY);
-
-                // 1. 텍스처 생성 전에 캐시 확인
                 lock (_tileCache)
                 {
-                    if (_tileCache.ContainsKey(key))
-                    {
-                        // 이미 있으면 GPU 텍스처 생성 없이 그냥 skip
-                        uploadCount++;
-                        continue;
-                    }
+                    if (_tileCache.ContainsKey(key)) { uploadCount++; continue; }
                 }
 
-                uint textureId = (_format.InternalFormat == InternalFormat.R8)
-                    ? CreateTextureFeature(req.Data)   // 0~255 float → 정규화
-                    : CreateTexture(req.Data);         // 기존 그대로
+                // PBO 생성 & 데이터 복사 (즉시 리턴)
+                uint pbo = Gl.GenBuffer();
+                Gl.BindBuffer(BufferTarget.PixelUnpackBuffer, pbo);
+                Gl.BufferData(BufferTarget.PixelUnpackBuffer,
+                    (uint)(req.Data.Length * sizeof(float)), req.Data, BufferUsage.StreamDraw);
+                Gl.BindBuffer(BufferTarget.PixelUnpackBuffer, 0);
 
-                lock (_tileCache)
-                {
-                    // 3. lock 사이에 다른 곳에서 추가됐을 수도 있으니 한 번 더 확인
-                    if (_tileCache.ContainsKey(key))
-                    {
-                        Gl.DeleteTextures(textureId);  // TOCTOU 방어
-                        uploadCount++;
-                        continue;
-                    }
+                // 텍스처 오브젝트 생성 (데이터 없이)
+                uint texture = Gl.GenTexture();
+                Gl.BindTexture(TextureTarget.Texture2d, texture);
+                Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS, Gl.CLAMP_TO_EDGE);
+                Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, Gl.CLAMP_TO_EDGE);
+                Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, Gl.LINEAR);
+                Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, Gl.LINEAR);
+                Gl.BindTexture(TextureTarget.Texture2d, 0);
 
-                    // 4. 캐시 크기 초과 시 LRU 제거
-                    if (_tileCache.Count >= _maxCacheSize)
-                        EvictOldestTile();
-
-                    // 5. 캐시에 추가
-                    _tileCache[key] = new CachedTile
-                    {
-                        TextureId = textureId,
-                        RegionX = req.RegionX,
-                        RegionY = req.RegionY,
-                        LastAccess = DateTime.Now,
-                        CpuData = _keepCpuData ? req.Data : null,
-                    };
-
-                    // 지형 높이맵은 파일명 형식과 무관하게 항상 AABB 로드
-                    if (_tileFileSuffix == "_low")
-                    {
-                        _tileCache[key].AABB = req.AABB;
-                        //Console.WriteLine($"{req.RegionX},{req.RegionY}={req.AABB.Min} {req.AABB.Max}");
-                    }
-                    else if (_tileFileSuffix == "")
-                    {
-                        _tileCache[key].AABB = req.AABB;
-                        //Console.WriteLine($"HIGH {req.RegionX},{req.RegionY}={req.AABB.Min} {req.AABB.Max}");
-                    }
-
-                    _lruList.AddFirst(key);
-                }
-
-                _stats.LoadedCount++;
+                // 다음 프레임 처리 예약
+                _pboReadyQueue.Enqueue((pbo, texture, req.RegionX, req.RegionY, req.AABB, req.Data));
                 uploadCount++;
             }
 
-            // 로딩 완료 감지
-            bool isLoading = !_loadQueue.IsEmpty || !_uploadQueue.IsEmpty;
-
-            if (_wasLoading && !isLoading)
+            // ── 2단계: PBO → 텍스처 (GPU가 처리, 논블로킹) ──
+            if (_pboReadyQueue.Count > 0)
             {
-                _uploadJustCompleted = true;
+                var (pbo, texture, rx, ry, aabb, data) = _pboReadyQueue.Dequeue();
+                var key = (rx, ry);
+
+                // 디버깅을 위해서 aabb를 출력한다.
+                //Console.WriteLine($"[AsyncLoader] PBO → 텍스처 업로드: Region({rx}, {ry}), AABB({aabb.Min.z}, {aabb.Max.z})");
+
+                Gl.BindTexture(TextureTarget.Texture2d, texture);
+                Gl.BindBuffer(BufferTarget.PixelUnpackBuffer, pbo);
+
+                Gl.TexImage2D(
+                    TextureTarget.Texture2d, 0,
+                    _format.InternalFormat,
+                    (int)_format.TileSize, (int)_format.TileSize,
+                    0, _format.PixelFormat, PixelType.Float,
+                    IntPtr.Zero);  // ← PBO에서 읽음
+
+                Gl.BindBuffer(BufferTarget.PixelUnpackBuffer, 0);
+                Gl.BindTexture(TextureTarget.Texture2d, 0);
+                Gl.DeleteBuffers(pbo);  // PBO 해제
+
+                lock (_tileCache)
+                {
+                    if (!_tileCache.ContainsKey(key))
+                    {
+                        if (_tileCache.Count >= _maxCacheSize)
+                            EvictOldestTile();
+
+                        _tileCache[key] = new CachedTile
+                        {
+                            TextureId = texture,
+                            RegionX = rx,
+                            RegionY = ry,
+                            LastAccess = DateTime.Now,
+                            CpuData = _keepCpuData ? data : null, 
+                            AABB = aabb
+                        };
+                        _lruList.AddFirst(key);
+                        _stats.LoadedCount++;
+                    }
+                    else
+                    {
+                        Gl.DeleteTextures(texture);
+                    }
+                }
             }
 
+            // ── 로딩 완료 감지 ──
+            bool isLoading = !_loadQueue.IsEmpty || !_uploadQueue.IsEmpty || _pboReadyQueue.Count > 0;
+            if (_wasLoading && !isLoading)
+                _uploadJustCompleted = true;
             _wasLoading = isLoading;
+        }
+
+        private float[] DecodeMapboxRGB(byte[] rawBytes, uint size)
+        {
+            float[] result = new float[size * size];
+            for (uint i = 0; i < size * size; i++)
+            {
+                byte r = rawBytes[i * 3 + 0];
+                byte g = rawBytes[i * 3 + 1];
+                byte b = rawBytes[i * 3 + 2];
+                // Mapbox 공식: height = -10000 + (R*65536 + G*256 + B) * 0.1
+                float height = -10000f + (r * 65536 + g * 256 + b) * 0.1f;
+                result[i] = height;
+            }
+            return result;
         }
 
         /// <summary>
@@ -379,7 +449,10 @@ namespace Terrain
                 {
                     try
                     {
-                        AABB3f aabb = LoadAABB(req.FilePath, req.RegionX, req.RegionY);
+                        // 메타 정보에서 AABB박스를 로드한다. (height 범위 정보)
+                        AABB3f aabb = (req.FilePath.EndsWith("_rgb3u8_elev_low.raw"))?
+                            LoadAABB(req.FilePath, req.RegionX, req.RegionY):
+                            aabb = LoadDefaultAABB(req.RegionX, req.RegionY);
 
                         if (_format.InternalFormat == InternalFormat.R8ui)
                         {
@@ -402,11 +475,21 @@ namespace Terrain
                         else
                         {
                             // heightmap, normalmap: 기존 float 경로
-                            float[] data = LoadRawFile(req.FilePath);
+                            float[] data;
+                            if (_tileFileSuffix == "_rgb3u8_elev" || _tileFileSuffix == "_rgb3u8_elev_low")  // High 스트리머
+                            {
+                                byte[] rawBytes = File.ReadAllBytes(req.FilePath);
+                                data = DecodeMapboxRGB(rawBytes, _format.TileSize);
+                            }
+                            else
+                            {
+                                data = LoadRawFile(req.FilePath);
+                            }
+
                             if (data != null)
                             {
                                 _uploadQueue.Enqueue(new UploadRequest
-                                {
+                                { 
                                     Data = data,
                                     RegionX = req.RegionX,
                                     RegionY = req.RegionY,
@@ -417,7 +500,7 @@ namespace Terrain
                     }
                     catch (Exception ex)
                     {
-                        Console.WriteLine($"[AsyncLoader] 로드 실패: {ex.Message}");
+                        //Console.WriteLine($"[AsyncLoader] 로드 실패: {ex.Message}");
                     }
                 }
                 else
@@ -652,37 +735,65 @@ namespace Terrain
             }
         }
 
+        /// <summary>
+        /// AABB상자를 가시성 테스트에서 폐기할 수 있도록 무효한 범위로 설정한다. (예: 완전히 평평한 타일)
+        /// </summary>
+        /// <param name="regionX"></param>
+        /// <param name="regionY"></param>
+        /// <returns></returns>
+        private AABB3f LoadDefaultAABB(int regionX, int regionY)
+        {
+            int tileSize = 1024;
+            float worldX = regionX * tileSize;
+            float worldY = regionY * tileSize;
+            return new AABB3f(
+                new Vertex3f(worldX, worldY, float.MinValue),
+                new Vertex3f(worldX + tileSize, worldY + tileSize, float.MinValue + 1)
+            );
+        }
+
         private AABB3f LoadAABB(string rawFilePath, int regionX, int regionY)
         {
-            int tileSize = Constants.TERRAIN_TILE_SIZE - 1;  // 1024
+            int tileSize = 1024;
             float worldX = regionX * tileSize;
             float worldY = regionY * tileSize;
 
-            string metaPath = rawFilePath.Replace("_low.raw", "_meta.txt");
-            if (!File.Exists(metaPath))
-            {
-                // 메타 없으면 최대 범위 → 항상 visible 판정
-                return new AABB3f(
-                    new Vertex3f(worldX, worldY, 0f),
-                    new Vertex3f(worldX + tileSize, worldY + tileSize, Constants.TERRAIN_VERTICAL_SCALE)
-                );
-            }
+            string metaPath = rawFilePath.Replace("_rgb3u8_elev_low.raw", "_meta.txt");
+            
+            float minHeight = 0f, maxHeight = 1f;
 
-            float minH = 0f, maxH = 1f;
-            foreach (string line in File.ReadAllLines(metaPath))
+            if (File.Exists(metaPath))
             {
-                string[] parts = line.Split('=');
-                if (parts.Length != 2) continue;
-                switch (parts[0].Trim())
+                string[] lines = System.IO.File.ReadAllLines(metaPath);
+                if (lines.Length >= 3)
                 {
-                    case "minHeight": minH = float.Parse(parts[1]); break;
-                    case "maxHeight": maxH = float.Parse(parts[1]); break;
+                    minHeight = float.Parse(lines[1].Replace("minHeight=", ""));
+                    maxHeight = float.Parse(lines[2].Replace("maxHeight=", ""));
+                    //_adjTileAABBs[(rx, ry)] = new Vertex2f(minHeight, maxHeight);
+
+                    //Console.WriteLine($"AABB for tile ({regionX},{regionY}): min={minHeight}, max={maxHeight}");
+
+                    // 높이 범위가 너무 좁으면 AABB를 무효화한다. (예: 완전히 평평한 타일)
+                    if (maxHeight - minHeight > 0.01f)
+                    {
+                        //_adjTileAABBs[(rx, ry)] = new Vertex2f(float.MinValue, float.MinValue + 1);
+                    }
+                }
+                else
+                {
+                    Console.WriteLine($"메타 파일 형식 오류: {metaPath}");
                 }
             }
+            else
+            {
+                //Console.WriteLine("메타 파일 없음: " + filename);
+            }
+
+            //Console.WriteLine($"({regionX},{regionY}) minHeight={minHeight}, maxHeight={maxHeight}");
 
             return new AABB3f(
-                new Vertex3f(worldX, worldY, minH * Constants.TERRAIN_VERTICAL_SCALE),
-                new Vertex3f(worldX + tileSize, worldY + tileSize, maxH * Constants.TERRAIN_VERTICAL_SCALE)
+                new Vertex3f(worldX, worldY, minHeight),
+                new Vertex3f(worldX + tileSize, worldY + tileSize, maxHeight)
             );
         }
 

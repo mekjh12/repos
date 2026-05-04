@@ -19,8 +19,10 @@ in float viewDepth;
 in vec3 viewPosOut;
 
 // 텍스처들
+uniform bool useHighRes;
 uniform sampler2D heightMapHighRes;
 uniform sampler2D gNormalMap;
+uniform sampler2D gNormalLowMap;
 uniform sampler2D gTextureHeight0;
 uniform sampler2D gTextureHeight1;
 uniform sampler2D gTextureHeight2;
@@ -40,8 +42,6 @@ uniform float gHeight1 = 200;
 uniform float gHeight2 = 500;
 uniform float gHeight3 = 800;
 uniform float gHeight4 = 1200;
-uniform float maxHeight;
-uniform float baseHeight;
 
 // 지층맵 유니폼
 uniform sampler2D gRockTexture;
@@ -63,6 +63,8 @@ uniform mat3 normalMatrix;
 uniform bool onFunc = true;
 uniform float gTime;
 
+uniform float gSlopeBlendEdge0 = 0.35;   // smoothstep 시작 (평지→바위 전환 시작)
+uniform float gSlopeBlendEdge1 = 0.60;  // smoothstep 끝   (완전 바위 전환 완료)
 
 //-----------------------------------------------------------------------------
 // 함수 선언
@@ -72,11 +74,24 @@ vec4 ApplyRoadTexturing(vec3 pos, vec3 normalWorld, vec4 baseColor);
 vec3 ApplyFaultSystem(vec3 worldPos, out float faultZoneMask);
 vec4 CalculateStructureOutput(float z);
 vec4 GetTriplanarTextureAdvanced(sampler2D tex, vec3 worldPos, vec3 normal, float scale);
-float hash(vec2 p);
-float noise(vec2 p);
-//vec4 ApplyValleyTexturing(vec2 uv, vec3 normalWorld, vec3 riverMask, vec4 baseColor);
-//vec4 SampleRiverSmooth(vec2 uv);
-//float DetectValleyCurvature(vec2 uv, float currentHeight);
+
+
+//-----------------------------------------------------------------------------
+// 헬퍼 함수: 노이즈
+//-----------------------------------------------------------------------------
+float hash21(vec2 p)
+{
+    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453123);
+}
+
+float noise2d(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+               mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 
 
 //-----------------------------------------------------------------------------
@@ -88,7 +103,13 @@ void main()
     float height = texture(heightMapHighRes, Tex3).r;
     
     // 법선 로드
-    vec3 normalTangent = texture(gNormalMap, Tex3).rgb;
+    vec3 normalTangent;
+    if (useHighRes) {
+        normalTangent = texture(gNormalMap, Tex3).rgb;
+    } else {
+        normalTangent = texture(gNormalLowMap, Tex3).rgb;
+    }
+
     normalTangent = normalTangent * 2.0 - 1.0;
     vec3 normalWorld = normalize(normalMatrix * normalTangent);
 
@@ -96,15 +117,13 @@ void main()
     float dist = length(fragPos.xyz - camera.cameraPos.xyz);
     
     // 기본 지형 텍스처 블렌딩
-    float realHeight = baseHeight + height * maxHeight;
-    vec4 texColor = BlendTerrainTexturesAdvanced(fragPos.xyz, normalWorld, realHeight, dist);
-        
+    vec4 texColor = BlendTerrainTexturesAdvanced(fragPos.xyz, normalWorld, height, dist);
 
     // G-Buffer 출력
-    gAlbedo = vec4(texColor.rgb, 1.0);
+    gAlbedo   = vec4(texColor.rgb, 1.0);
     gPosition = vec4(fragPos.xyz, 1.0);
-    gNormal = vec4(normalWorld, 1.0);//texture(heightMapHighRes, texCoord).r / 
-    gDepth = viewDepth / 100000.0;
+    gNormal   = vec4(normalWorld, 1.0);
+    gDepth    = viewDepth / 100000.0;
 
     // Structure에 기록하기
     float z = viewPosOut.z;
@@ -113,16 +132,16 @@ void main()
 
 
 //-----------------------------------------------------------------------------
-// 지형 텍스처 블렌딩 (기존 코드)
+// 지형 텍스처 블렌딩
 //-----------------------------------------------------------------------------
 vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld, float height, float dist)
 {
     // 높이 기반 텍스처 좌표 계산
-    float worldTexScale = gColorTexcoordScaling * 0.0001; 
+    float worldTexScale = gColorTexcoordScaling * 0.00001f; 
     vec2 topDownUV = worldPos.xy * worldTexScale; 
 
     vec4 heightColor;
-    float Factor;
+
     
     // 높이 기반 기본 색상
     if (height < gHeight0) {
@@ -142,22 +161,49 @@ vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld, float height,
     }
 
     // 경사도 계산
+    // normalWorld.z = cos(θ) 이므로, slope = 1.0 - cos(θ)
+    //
+    // 각도 →  slope 값 대응표
+    // ──────────────────────────
+    //   0°  → 0.000  (완전 평지)
+    //  10°  → 0.015
+    //  20°  → 0.060
+    //  30°  → 0.134
+    //  40°  → 0.234
+    //  50°  → 0.357
+    //  60°  → 0.500
+    //  70°  → 0.658
+    //  80°  → 0.826
+    //  90°  → 1.000  (완전 수직 절벽)
+    // ──────────────────────────
     float slope = 1.0 - clamp(normalWorld.z, 0.0, 1.0);
-    float slopeBlend = smoothstep(0.2, 0.5, slope);
 
-   
+    // 고도 노이즈 변조 (slope 가중치 추가)
+    float noiseScale  = 0.01;
+    float noiseWeight = mix(60.0, 150.0, slope); // 경사가 급할수록 노이즈 변동폭 증가
+    float noiseVal    = noise2d(fragPos.xy * noiseScale);
+
+    // 경사도 기반 고도 오프셋: 경사가 급할수록 바위 텍스처를 끌어옴
+    float slopeOffset    = slope * 250.0;
+    float finalModHeight = height + (noiseVal - 0.5) * noiseWeight + slopeOffset;
+
+    // slope:  0.0──────0.010──────────────0.06──────1.0
+    // b:      0.0       0.0   t²(3-2t)    1.0       1.0
+    //                    └── t=(slope-0.010)/0.05 ──┘
+    float slopeBlend = smoothstep(gSlopeBlendEdge0, gSlopeBlendEdge1, slope);
+
     // 바위 텍스처
     vec4 rockColor = GetTriplanarTextureAdvanced(gRockTexture, worldPos, normalWorld, worldTexScale);
     
     // 단층 시스템
     float faultZoneMask;
-    vec3 displacedPos = ApplyFaultSystem(worldPos, faultZoneMask);
+    vec3 displacedPos    = ApplyFaultSystem(worldPos, faultZoneMask);
     float distBlendFactor = 1.0 - smoothstep(200, 300, dist);
-    float strataInput = (displacedPos.z + displacedPos.y * 0.2) * 10.0;
-    float strataPattern = 0.9 + 0.1 * sin(strataInput) * distBlendFactor;
-    float variation = sin(displacedPos.z * 2.0 + displacedPos.x * 0.5) * 0.05;
+    float strataInput    = (displacedPos.z + displacedPos.y * 0.2) * 10.0;
+    float strataPattern  = 0.9 + 0.1 * sin(strataInput) * distBlendFactor;
+    float variation      = sin(displacedPos.z * 2.0 + displacedPos.x * 0.5) * 0.05;
     strataPattern += variation;
-    vec3 strataColor = mix(vec3(0.9, 0.8, 0.7), vec3(1.0, 1.0, 1.0), strataPattern);
+    vec3 strataColor  = mix(vec3(0.9, 0.8, 0.7), vec3(1.0, 1.0, 1.0), strataPattern);
     vec3 brecciaColor = vec3(0.45, 0.4, 0.35);
     strataColor = mix(strataColor, brecciaColor, faultZoneMask * gFaultZoneIntensity);
     rockColor.rgb *= strataPattern;
@@ -172,75 +218,39 @@ vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld, float height,
     }
 
     if (gIsDetailMap) {
-        finalColor *= texture(gDetailMap, topDownUV * 10.0); 
+        finalColor *= texture(gDetailMap, topDownUV * 15.0f);
     }
     
     return finalColor;
 }
 
 
+//-----------------------------------------------------------------------------
+// 도로 텍스처
+//-----------------------------------------------------------------------------
 vec4 ApplyRoadTexturing(vec3 pos, vec3 normalWorld, vec4 baseColor)
 {
-    // fract 제거 → 타일 경계 불연속 없음
     vec2 uv = pos.xy / 1024.0;
     uv.y = 1.0 - uv.y;
 
-    float raw = texture(gRiverRoadMap, uv).r;
+    float raw        = texture(gRiverRoadMap, uv).r;
     uint featureCode = uint(raw * 255.0 + 0.5);
-    bool isRiver = (featureCode & 1u) != 0u;
 
-    
-    vec4 result = baseColor;
-    vec2 roadUV = pos.xy * (gColorTexcoordScaling * 0.0002);
+    vec2 roadUV   = pos.xy * (gColorTexcoordScaling * 0.0002);
     vec4 roadColor = texture(gTextureHeight4, roadUV);
 
     bool isRoad = (featureCode & 2u) != 0u;
-
     return isRoad ? roadColor : baseColor;
-
-
-
-    vec2 texelSize = vec2(1.0 / 1024.0);
-    int radius = 2;
-    float roadDist = float(radius) + 1.0;
-
-    vec2 subTexel = (fract(uv / texelSize) - 0.5);
-
-    for (int dx = -radius; dx <= radius; dx++)
-    {
-        for (int dy = -radius; dy <= radius; dy++)
-        {
-            vec2 sampleUV = uv + vec2(dx, dy) * texelSize;
-            float s = texture(gRiverRoadMap, sampleUV).r;
-            uint sInfo = uint(s * 255.0 + 0.5);
-            if ((sInfo & 2u) != 0u)
-            {
-                vec2 delta = vec2(dx, dy) - subTexel;
-                float d = length(delta);
-                roadDist = min(roadDist, d);
-            }
-        }
-    }
-
-    float roadBlend = 1.0 - smoothstep(0.5, float(radius), roadDist);
-
-    if (roadBlend > 0.001)
-    {
-        vec2 roadUV = pos.xy * (gColorTexcoordScaling * 0.0002);
-        vec4 roadColor = texture(gTextureHeight4, roadUV);
-        result = mix(result, roadColor, roadBlend * 0.8);
-    }
-
-    return result;
 }
 
+
 //-----------------------------------------------------------------------------
-// 단층 시스템 (기존 코드)
+// 단층 시스템
 //-----------------------------------------------------------------------------
 vec3 ApplyFaultSystem(vec3 worldPos, out float faultZoneMask)
 {
-    vec2 faultUV = worldPos.xy * gFaultMapScale;
-    vec3 faultData = texture(gFaultMap, faultUV).rgb;
+    vec2 faultUV     = worldPos.xy * gFaultMapScale;
+    vec3 faultData   = texture(gFaultMap, faultUV).rgb;
     float displacement = (faultData.r * 2.0 - 1.0) * gFaultDisplacementScale;
     float edgeDistance = faultData.g;
     faultZoneMask = 1.0 - smoothstep(0.0, gFaultZoneWidth, edgeDistance);
@@ -250,100 +260,24 @@ vec3 ApplyFaultSystem(vec3 worldPos, out float faultZoneMask)
 }
 
 
-
 //-----------------------------------------------------------------------------
-// 간단한 2D 노이즈 함수
+// Structure 버퍼 출력
 //-----------------------------------------------------------------------------
-float hash(vec2 p)
-{
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float noise(vec2 p)
-{
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    
-    float a = hash(i);
-    float b = hash(i + vec2(1.0, 0.0));
-    float c = hash(i + vec2(0.0, 1.0));
-    float d = hash(i + vec2(1.0, 1.0));
-    
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-
-
-/*
-vec4 SampleRiverSmooth(vec2 uv)
-{
-    vec2 texSize = vec2(1024.0); // 텍스처 해상도
-    vec2 texelCoord = uv * texSize - 0.5;
-    vec2 f = fract(texelCoord);
-    
-    // smoothstep으로 블록 경계를 부드럽게
-    f = f * f * (3.0 - 2.0 * f); // smoothstep hermite
-    // 더 부드럽게 하려면: f = f*f*f*(f*(f*6.0-15.0)+10.0); // quintic
-    
-    vec2 snapped = (floor(texelCoord) + f + 0.5) / texSize;
-    return texture(gRiverRoadMap, snapped);
-}
-
-
-//-----------------------------------------------------------------------------
-// ⭐ 계곡 감지 함수
-// 주변 8방향 높이를 샘플링하여 현재 위치가 움푹 들어간 곳인지 판단
-//-----------------------------------------------------------------------------
-float DetectValleyCurvature(vec2 uv, float currentHeight)
-{
-    vec2 texelSize = 1.0 / textureSize(heightMapHighRes, 0);
-    float h = texelSize.x * gValleyDetectionRadius;
-    
-    // 9개 포인트 샘플링 (3x3 그리드)
-    float h00 = texture(heightMapHighRes, uv + vec2(-h, h)).r;
-    float h01 = texture(heightMapHighRes, uv + vec2(0, h)).r;
-    float h02 = texture(heightMapHighRes, uv + vec2(h, h)).r;
-    
-    float h10 = texture(heightMapHighRes, uv + vec2(-h, 0)).r;
-    float h11 = currentHeight;  // 중심
-    float h12 = texture(heightMapHighRes, uv + vec2(h, 0)).r;
-    
-    float h20 = texture(heightMapHighRes, uv + vec2(-h, -h)).r;
-    float h21 = texture(heightMapHighRes, uv + vec2(0, -h)).r;
-    float h22 = texture(heightMapHighRes, uv + vec2(h, -h)).r;
-    
-    // 2차 미분 계산 (곡률)
-    float d2x = h10 - 2.0 * h11 + h12;  // X방향 곡률
-    float d2y = h01 - 2.0 * h11 + h21;  // Y방향 곡률
-    
-    // 평균 곡률 (음수 = 오목, 양수 = 볼록)
-    float curvature = (d2x + d2y) * 0.5;
-    
-    // 음수(오목)일 때만 계곡
-    float valleyStrength = smoothstep(-gValleyThreshold, -gValleyThreshold * 2.0, curvature);
-    
-    return valleyStrength;
-}
-
-
-*/
-
-
 vec4 CalculateStructureOutput(float z)
 {
     uint zBits = floatBitsToUint(z);
     uint hBits = zBits & 0xFFFFE000u;
     float h = uintBitsToFloat(hBits);
     
-    // coarse → fine으로 명시적 지정 (GLSL 4.0+, Intel 포함 지원)
     float dzdx = dFdxFine(z) * 64.0;
     float dzdy = dFdyFine(z) * 64.0;
     
     return vec4(dzdx, dzdy, h, z - h);
 }
 
+
 //-----------------------------------------------------------------------------
-// 트라이플래너 매핑 (기존 코드)
+// 트라이플래너 매핑
 //-----------------------------------------------------------------------------
 vec4 GetTriplanarTextureAdvanced(sampler2D tex, vec3 worldPos, vec3 normal, float scale)
 {
@@ -368,32 +302,88 @@ vec4 GetTriplanarTextureAdvanced(sampler2D tex, vec3 worldPos, vec3 normal, floa
     return mix(microColor, macroColor, fade);
 }
 
+
+//=============================================================================
+// ⬇ DEAD CODE (미사용 — 추후 활용 가능)
+//=============================================================================
+
+/*
 //-----------------------------------------------------------------------------
-// ⭐ 계곡 텍스처 적용 함수 (부드러운 블렌딩)
+// 구버전 노이즈 (hash21/noise2d로 대체됨)
+//-----------------------------------------------------------------------------
+float hash(vec2 p)
+{
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash(i);
+    float b = hash(i + vec2(1.0, 0.0));
+    float c = hash(i + vec2(0.0, 1.0));
+    float d = hash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+
+//-----------------------------------------------------------------------------
+// 계곡 텍스처 적용 (미호출)
 //-----------------------------------------------------------------------------
 vec4 ApplyValleyTexturing(vec2 uv, vec3 normalWorld, vec3 riverMask, vec4 baseColor)
 {
-    // riverMask.r 값을 factor로 변환
-    // 0.3 이하: 계곡 아님
-    // 0.3~0.7: 부드러운 전환
-    // 0.7 이상: 완전한 계곡
     float valleyFactor = smoothstep(gValleyBlendStart, gValleyBlendEnd, riverMask.r);
     
-    // 계곡이 아닌 영역은 원본 반환
     if (valleyFactor < 0.001) {
         return baseColor;
     }
     
-    // 계곡 텍스처 샘플링
     vec4 mossRockColor = texture(gMossRockTexture, uv * gValleyTexScale);     
     mossRockColor *= texture(gDetailMap, uv * 10.0); 
 
-    // 경사도 기반 추가 블렌딩 (선택적)
-    // 가파른 경사에서는 계곡 효과를 약화
     float slope = 1.0 - clamp(normalWorld.z, 0.0, 1.0);
-    float slopeFactor = smoothstep(0.6, 0.3, slope);  // 경사가 가파를수록 감소
+    float slopeFactor = smoothstep(0.6, 0.3, slope);
     valleyFactor *= slopeFactor;
     
-    // 최종 블렌딩
     return mix(baseColor, mossRockColor, valleyFactor);
 }
+
+
+//-----------------------------------------------------------------------------
+// 강 부드러운 샘플링 (미호출)
+//-----------------------------------------------------------------------------
+vec4 SampleRiverSmooth(vec2 uv)
+{
+    vec2 texSize    = vec2(1024.0);
+    vec2 texelCoord = uv * texSize - 0.5;
+    vec2 f          = fract(texelCoord);
+    f = f * f * (3.0 - 2.0 * f);
+    vec2 snapped = (floor(texelCoord) + f + 0.5) / texSize;
+    return texture(gRiverRoadMap, snapped);
+}
+
+
+//-----------------------------------------------------------------------------
+// 계곡 감지 (미호출)
+//-----------------------------------------------------------------------------
+float DetectValleyCurvature(vec2 uv, float currentHeight)
+{
+    vec2 texelSize = 1.0 / textureSize(heightMapHighRes, 0);
+    float h = texelSize.x * gValleyDetectionRadius;
+    
+    float h00 = texture(heightMapHighRes, uv + vec2(-h,  h)).r;
+    float h01 = texture(heightMapHighRes, uv + vec2( 0,  h)).r;
+    float h10 = texture(heightMapHighRes, uv + vec2(-h,  0)).r;
+    float h11 = currentHeight;
+    float h12 = texture(heightMapHighRes, uv + vec2( h,  0)).r;
+    float h21 = texture(heightMapHighRes, uv + vec2( 0, -h)).r;
+    
+    float d2x = h10 - 2.0 * h11 + h12;
+    float d2y = h01 - 2.0 * h11 + h21;
+    float curvature = (d2x + d2y) * 0.5;
+    
+    return smoothstep(-gValleyThreshold, -gValleyThreshold * 2.0, curvature);
+}
+*/

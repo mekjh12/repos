@@ -88,7 +88,8 @@ namespace csgl3d
         bool _isDebugTextDirty = true;                      // 디버그 텍스트 갱신 여부
         bool _isVisibleGbuffer = false;                     // G-버퍼 가시화 여부
         bool _isVisibleWorldAxis = false;                   // 월드 축 가시화 여부
-        Vertex3f _cameraPivotPosition;                      // 디버깅용 카메라 피벗 위치 
+        bool _isCaptureHiZBuffer = false;                   // HiZ 버퍼 캡처 여부
+        Vertex3f _cameraPivotPosition;                      // 디버깅용 카메라 피벗 위치
 
         // 스트럭처버퍼 디버그 상태
         private StructureDebugShader _structureBufferShader;
@@ -105,7 +106,6 @@ namespace csgl3d
         // 변수 선언 (FormTerrainRegion 멤버)
         private StencilDebugVisualizer _stencilDebug;
         private bool _showStencilDebug = false;
-
 
         public FormTerrainRegion()
         {
@@ -140,7 +140,7 @@ namespace csgl3d
 
         private void _glControl3_Resize(object sender, EventArgs e)
         {
-            throw new NotImplementedException();
+
         }
 
         private void FormCompleteClosed(object sender, EventArgs e)
@@ -244,6 +244,7 @@ namespace csgl3d
             CharacterTextureAtlas.Initialize();
             TextBillboardShader.Initialize();
             SimpleColorShader.Initialize();
+
         }
 
         public void Start()
@@ -283,19 +284,18 @@ namespace csgl3d
             float worldY = camera.PivotPosition.y;
             float worldZ = camera.PivotPosition.z;
 
-            _terrainStreamer.Update(duration, worldX, worldY);
-
             //_updateTimer.Begin();
 
             // 카메라 위치가 변경되었는지 확인
-            //if (camera.IsCameraFrameMoved) //해결해야 할 부분 (미세한 변화보다 임계치에 대한 변화로)
+            if (camera.IsCameraFrameMoved) //해결해야 할 부분 (미세한 변화보다 임계치에 대한 변화로)
             {
                 // 뷰 프러스텀 업데이트
                 _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera);
 
                 // 카메라 피벗 위치에 대한 지형 높이로 보정하기
                 _cameraPivotPosition = camera.PivotPosition;
-                float? terrainHeight = _terrainStreamer.SampleHeightWorld(worldX, worldY, verticalScale: 600.0f, baseHeight: 0.0f);
+                float? terrainHeight = _terrainStreamer.SampleHeightWorld(worldX, worldY, 
+                    verticalScale: Constants.TERRAIN_VERTICAL_SCALE, baseHeight: 0.0f);
 
                 _cameraPivotPosition.z = terrainHeight != null ? (float)(terrainHeight + 2.0f) : 0.0f;
                 camera.PivotPosition = _cameraPivotPosition;
@@ -304,9 +304,10 @@ namespace csgl3d
                 _hiZBuffer.BindFramebuffer();
                 _hiZBuffer.PrepareRenderSurface();
                 TerrainDepthRenderData depthData = _terrainRenderer.BuildDepthRenderData();
-                _hiZBuffer.RenderTerrainDepth(depthData, 0, 600.0f);
+                _hiZBuffer.RenderTerrainDepth(depthData, 0, Constants.TERRAIN_VERTICAL_SCALE);
                 _hiZBuffer.UnbindFramebuffer();
-                _hiZBuffer.GenerateMipmapsUsingFragment(maxLevel: -1, isTransferToCpu: true);
+                _hiZBuffer.GenerateMipmapsUsingFragment(maxLevel: -1, isTransferToCpu: true, isBufferCaptured: _isCaptureHiZBuffer);
+                if (_isCaptureHiZBuffer) _isCaptureHiZBuffer = false;
 
                 // 대기 정보를 셰이더에 업데이트
                 UpdateAtmosphere(duration);
@@ -328,6 +329,8 @@ namespace csgl3d
             _vp = camera.VPMatrix;
 
             _terrainRenderer.Update(duration, camera.IsCameraFrameMoved, _vp, _view, _viewFrustum, _hiZBuffer, _isFridged);
+
+            _terrainStreamer.Update(duration, worldX, worldY);
 
             //_updateTimer.End();
 
@@ -618,6 +621,10 @@ namespace csgl3d
             else if (e.KeyCode == Keys.D9)
             {
                 _terrainStreamer.Print();
+            }
+            else if (e.KeyCode == Keys.D0)
+            {
+                _isCaptureHiZBuffer = !_isCaptureHiZBuffer;
             }
             else if (e.KeyCode == Keys.OemMinus)
             {
