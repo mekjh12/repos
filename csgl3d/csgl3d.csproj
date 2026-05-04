@@ -110,6 +110,9 @@
     <EmbeddedResource Include="FormRawViewer.resx">
       <DependentUpon>FormRawViewer.cs</DependentUpon>
     </EmbeddedResource>
+    <EmbeddedResource Include="FormSlopeBlend.resx">
+      <DependentUpon>FormSlopeBlend.cs</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="FormTerrainRegion.resx">
       <DependentUpon>FormTerrainRegion.cs</DependentUpon>
     </EmbeddedResource>

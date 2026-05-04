@@ -94,14 +94,13 @@ namespace Terrain
         FarTerrainShader _farTerrainShader;
         FarTerrainNormalShader _farTerrainNormalShader;
 
-        // --------------------------------------------------------
-        // 속성
-        // --------------------------------------------------------
+
         // --------------------------------------------------------
         // 속성
         // --------------------------------------------------------
         public bool ShowNormals { get; set; } = false;
         public float NormalLength { get; set; } = 0.3f;
+        public bool IsDebugMode { get; set; } = false;
         public TerrainTessellationShader Shader => _shader;
 
         // --------------------------------------------------------
@@ -679,7 +678,7 @@ namespace Terrain
             _shader.Unbind();
 
             // 디버깅을 위한 저해상도 리전 AABB 렌더링
-            RenderLowRegionAABB(camera);
+            if (IsDebugMode) RenderLowRegionAABB(camera);
         }
 
         private void RenderLowRegionAABB(Camera camera)

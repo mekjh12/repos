@@ -56,6 +56,7 @@ namespace csgl3d
 
         // 3D 관련 변수들
         HierarchyZBuffer _hiZBuffer;                        // 계층적 Z 버퍼
+        HiZBufferRenderer _hiZBufferRenderer;               // HiZ 버퍼 렌더러
         const int DOWN_LEVEL = 2;                           // 다운샘플링 레벨
 
         // 지형 관련 변수들
@@ -207,6 +208,7 @@ namespace csgl3d
 
             // 계층적 Z 버퍼 초기화
             _hiZBuffer = new HierarchyZBuffer(width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);
+            _hiZBufferRenderer = new HiZBufferRenderer(StrRes.PROJECT_PATH);
 
             // 지형 스트리밍 매니저 초기화
             _terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "yangshuo\\Tiles");
@@ -304,7 +306,7 @@ namespace csgl3d
                 _hiZBuffer.BindFramebuffer();
                 _hiZBuffer.PrepareRenderSurface();
                 TerrainDepthRenderData depthData = _terrainRenderer.BuildDepthRenderData();
-                _hiZBuffer.RenderTerrainDepth(depthData, 0, Constants.TERRAIN_VERTICAL_SCALE);
+                _hiZBufferRenderer.RenderTerrainDepth(depthData, 0, Constants.TERRAIN_VERTICAL_SCALE);
                 _hiZBuffer.UnbindFramebuffer();
                 _hiZBuffer.GenerateMipmapsUsingFragment(maxLevel: -1, isTransferToCpu: true, isBufferCaptured: _isCaptureHiZBuffer);
                 if (_isCaptureHiZBuffer) _isCaptureHiZBuffer = false;

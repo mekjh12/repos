@@ -63,21 +63,40 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="AdjacentHeightMapArray.cs" />
-    <Compile Include="AsyncHeightmapLoader.cs" />
+    <Compile Include="HiZBufferRenderer.cs" />
+    <Compile Include="Loader\AdjacentHeightMapArray.cs" />
+    <Compile Include="Loader\AsyncHeightmapLoader.cs" />
     <Compile Include="FarTerrainLoader.cs" />
     <Compile Include="FarTerrainMesh.cs" />
+    <Compile Include="Shader\FarTerrainNormalShader.cs" />
+    <Compile Include="Shader\FarTerrainShader.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Shader\TerrainDepthShader.cs" />
+    <Compile Include="Shader\TerrainNormalLineShader.cs" />
+    <Compile Include="Shader\TerrainTessellationShader.cs" />
     <Compile Include="TerrainRenderer.cs" />
-    <Compile Include="TerrainStreamer.cs" />
-    <Compile Include="TerrainStreamingManager.cs" />
-    <Compile Include="TiledImageUpscaler.cs" />
-    <Compile Include="TileFormat.cs" />
-    <Compile Include="TileStreamer.cs" />
+    <Compile Include="Loader\TerrainStreamer.cs" />
+    <Compile Include="Loader\TerrainStreamingManager.cs" />
+    <Compile Include="Loader\TiledImageUpscaler.cs" />
+    <Compile Include="Loader\TileFormat.cs" />
+    <Compile Include="Loader\TileStreamer.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
     <None Include="packages.config" />
+    <None Include="Shader\far_terrain.frag" />
+    <None Include="Shader\far_terrain.vert" />
+    <None Include="Shader\far_terrain_normal.geom" />
+    <None Include="Shader\lib_terrain_height_sampling_v2.glsl" />
+    <None Include="Shader\near_terrain.frag" />
+    <None Include="Shader\terrain.tcs" />
+    <None Include="Shader\terrain.tes" />
+    <None Include="Shader\terrain.vert" />
+    <None Include="Shader\terrain_depth.frag" />
+    <None Include="Shader\terrain_depth.tes" />
+    <None Include="Shader\terrain_normal_line.frag" />
+    <None Include="Shader\terrain_normal_line.geom" />
+    <None Include="Shader\terrain_normal_line.tes" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Camera3d\Camera3d.csproj">

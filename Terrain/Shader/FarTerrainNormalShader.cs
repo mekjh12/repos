@@ -1,13 +1,13 @@
 ﻿using Common;
 using OpenGL;
 
-namespace Shader
+namespace Terrain
 {
     public class FarTerrainNormalShader : ShaderProgramBase
     {
-        const string VERT = @"\Shader\TerrainShader\far_terrain.vert";
-        const string GEOM = @"\Shader\TerrainShader\far_terrain_normal.geom";
-        const string FRAG = @"\Shader\TerrainShader\terrain_normal_line.frag";
+        const string VERT = @"\Terrain\Shader\far_terrain.vert";
+        const string GEOM = @"\Terrain\Shader\far_terrain_normal.geom";
+        const string FRAG = @"\Terrain\Shader\terrain_normal_line.frag";
 
         private int loc_heightMap;
         private int loc_heightScale;

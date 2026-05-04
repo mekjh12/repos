@@ -12,6 +12,7 @@ uniform vec3 cameraPivot;
 uniform float centerMapRadius = 9126; // 중심맵 반경 (1024*9 / 2 = 4608)
 uniform float fadeZoneWidth = 200;   // 경계 페이드 거리 (예: 1000~2000 정도)
 
+
 out vec2 vUv;
 out vec4 fragPos;
 out float viewDepth;

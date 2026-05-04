@@ -14,6 +14,7 @@ in float viewDepth;
 in vec3 viewPosOut;
 in float vHRatio;
 
+
 uniform sampler2D uHeightMap;
 uniform sampler2D uNormalMap;
 uniform sampler2D gTextureHeight0;

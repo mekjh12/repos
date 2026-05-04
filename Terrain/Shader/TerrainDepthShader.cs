@@ -1,8 +1,7 @@
-﻿using OpenGL;
-using Common;
-using System;
+﻿using Common;
+using OpenGL;
 
-namespace Shader
+namespace Terrain
 {
     /// <summary>
     /// 지형의 깊이맵 생성을 위한 셰이더입니다. (Zero-allocation)
@@ -10,10 +9,10 @@ namespace Shader
     /// </summary>
     public class TerrainDepthShader : ShaderProgramBase
     {
-        const string VERTEX_FILE = @"\Shader\TerrainShader\common\terrain.vert";
-        const string TCS_FILE = @"\Shader\TerrainShader\common\terrain.tcs";
-        const string TES_FILE = @"\Shader\TerrainShader\common\terrain_depth.tes";
-        const string FRAGMENT_FILE = @"\Shader\TerrainShader\terrain_depth.frag";
+        const string VERTEX_FILE = @"\Terrain\Shader\terrain.vert";
+        const string TCS_FILE = @"\Terrain\Shader\terrain.tcs";
+        const string TES_FILE = @"\Terrain\Shader\terrain_depth.tes";
+        const string FRAGMENT_FILE = @"\Terrain\Shader\terrain_depth.frag";
 
         // 유니폼 위치 캐싱
         private int loc_baseHeight;

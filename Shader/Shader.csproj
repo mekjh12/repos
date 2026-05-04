@@ -79,16 +79,11 @@
     <Compile Include="SkyDomeShader\VolumetricCloudShader.cs" />
     <Compile Include="StencilShader\StencilDebugVisualizer.cs" />
     <Compile Include="StructureShader\StructureDebugShader.cs" />
-    <Compile Include="TerrainShader\FarTerrainNormalShader.cs" />
-    <Compile Include="TerrainShader\FarTerrainShader.cs" />
     <Compile Include="TerrainShader\HzbComputeShader.cs" />
     <Compile Include="TerrainShader\shadowmap\TerrainShadowMapShader.cs" />
     <Compile Include="TerrainShader\SimpleTerrainShader.cs" />
     <Compile Include="TerrainShader\TerrainChunkShader.cs" />
-    <Compile Include="TerrainShader\TerrainDepthShader.cs" />
     <Compile Include="TerrainShader\TerrainImposterShader.cs" />
-    <Compile Include="TerrainShader\TerrainNormalLineShader.cs" />
-    <Compile Include="TerrainShader\TerrainTessellationShader.cs" />
     <Compile Include="UnlitShader\ModelNormalShader.cs" />
     <Compile Include="UnlitShader\UnlitShader.cs" />
     <Compile Include="WorldAxisShader\WorldAxisShader.cs" />
@@ -139,23 +134,10 @@
     <None Include="SkyDomeShader\volumetric_cloud.comp" />
     <None Include="StructureShader\structure_debug.frag" />
     <None Include="StructureShader\structure_debug.vert" />
-    <None Include="TerrainShader\common\lib_terrain_height_sampling_v2.glsl" />
-    <None Include="TerrainShader\common\terrain.tcs" />
-    <None Include="TerrainShader\common\terrain.tes" />
-    <None Include="TerrainShader\common\terrain.vert" />
-    <None Include="TerrainShader\common\terrain_depth.tes" />
-    <None Include="TerrainShader\common\terrain_normal_line.frag" />
-    <None Include="TerrainShader\common\terrain_normal_line.geom" />
-    <None Include="TerrainShader\common\terrain_normal_line.tes" />
-    <None Include="TerrainShader\far_terrain_normal.geom" />
-    <None Include="TerrainShader\far_terrain.frag" />
-    <None Include="TerrainShader\far_terrain.vert" />
-    <None Include="TerrainShader\new_terrain.frag" />
     <None Include="TerrainShader\shadowmap\shadowmap.frag" />
     <None Include="TerrainShader\shadowmap\shadowmap.tcs" />
     <None Include="TerrainShader\shadowmap\shadowmap.tes" />
     <None Include="TerrainShader\shadowmap\shadowmap.vert" />
-    <None Include="TerrainShader\terrain_depth.frag" />
     <None Include="UnlitShader\model_normal.frag" />
     <None Include="UnlitShader\model_normal.geom" />
     <None Include="UnlitShader\model_normal.vert" />
@@ -165,6 +147,8 @@
     <None Include="WorldAxisShader\world_axis.geom" />
     <None Include="WorldAxisShader\world_axis.vert" />
   </ItemGroup>
-  <ItemGroup />
+  <ItemGroup>
+    <Folder Include="TerrainShader\common\" />
+  </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

@@ -30,7 +30,7 @@ namespace Occlusion
         public HierarchicalZBuffer(int width, int height, string projectPath) : base(width, height, projectPath)
         {
             // 셰이더 초기화
-            if (_terrainDepthShader == null) _terrainDepthShader = new TerrainDepthShader(projectPath);
+            //if (_terrainDepthShader == null) _terrainDepthShader = new TerrainDepthShader(projectPath);
 
             // 멀티스레딩 초기화
             InitializeWorkerThreads();

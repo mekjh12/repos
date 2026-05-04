@@ -1,7 +1,7 @@
 ﻿using Common;
 using OpenGL;
 
-namespace Shader
+namespace Terrain
 {
     /// <summary>
     /// 지형 렌더링을 위한 테셀레이션 셰이더입니다. (Zero-allocation)
@@ -26,10 +26,10 @@ namespace Shader
     /// </summary>
     public class TerrainTessellationShader : ShaderProgramBase
     {
-        const string VERTEX_FILE = @"\Shader\TerrainShader\common\terrain.vert";
-        const string TCS_FILE = @"\Shader\TerrainShader\common\terrain.tcs";
-        const string TES_FILE = @"\Shader\TerrainShader\common\terrain.tes";
-        const string FRAGMENT_FILE = @"\Shader\TerrainShader\new_terrain.frag";
+        const string VERTEX_FILE = @"\Terrain\Shader\terrain.vert";
+        const string TCS_FILE = @"\Terrain\Shader\terrain.tcs";
+        const string TES_FILE = @"\Terrain\Shader\terrain.tes";
+        const string FRAGMENT_FILE = @"\Terrain\Shader\near_terrain.frag";
 
         private int loc_time;
 

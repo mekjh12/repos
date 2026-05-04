@@ -449,7 +449,9 @@ namespace Terrain
                 {
                     try
                     {
+                        // ====================================================================================
                         // 메타 정보에서 AABB박스를 로드한다. (height 범위 정보)
+                        // ====================================================================================
                         AABB3f aabb = (req.FilePath.EndsWith("_rgb3u8_elev_low.raw"))?
                             LoadAABB(req.FilePath, req.RegionX, req.RegionY):
                             aabb = LoadDefaultAABB(req.RegionX, req.RegionY);
@@ -474,16 +476,36 @@ namespace Terrain
                         }
                         else
                         {
-                            // heightmap, normalmap: 기존 float 경로
+                            // ====================================================================================
+                            // 높이맵(고,저해상도): Mapbox RGB → float 디코딩 (height = -10000 + (R*65536 + G*256 + B) * 0.1 공식)
+                            // ====================================================================================
                             float[] data;
-                            if (_tileFileSuffix == "_rgb3u8_elev" || _tileFileSuffix == "_rgb3u8_elev_low")  // High 스트리머
+                            if (_tileFileSuffix == "_rgb3u8_elev" || _tileFileSuffix == "_rgb3u8_elev_low")
                             {
                                 byte[] rawBytes = File.ReadAllBytes(req.FilePath);
                                 data = DecodeMapboxRGB(rawBytes, _format.TileSize);
                             }
-                            else
+                            // ====================================================================================
+                            // 노말맵(고,저해상도): RGB8 → float3 디코딩 (normal = texture * 2.0 - 1.0 언패킹)
+                            // ====================================================================================
+                            else if (_tileFileSuffix == "_rgb3u8_normal" || _tileFileSuffix == "_rgb3u8_normal_low")
                             {
                                 data = LoadRawFile(req.FilePath);
+                            }
+                            // ====================================================================================
+                            // 특징맵: byte 그대로 유지 (R8ui) → 셰이더에서 언패킹
+                            // ====================================================================================
+                            else if (_tileFileSuffix == "_feature" )
+                            {
+                                data = LoadRawFile(req.FilePath);
+                            }
+                            // ====================================================================================
+                            // 알 수 없는 형식
+                            // ====================================================================================
+                            else
+                            {
+                                Console.WriteLine($"[AsyncLoader] 알 수 없는 타일 형식: {req.FilePath}");
+                                data = null;
                             }
 
                             if (data != null)

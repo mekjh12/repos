@@ -1,7 +1,7 @@
 ﻿using OpenGL;
 using Common;
 
-namespace Shader
+namespace Terrain
 {
     /// <summary>
     /// 지형의 법선 벡터를 라인으로 시각화하는 셰이더
@@ -11,13 +11,13 @@ namespace Shader
     public class TerrainNormalLineShader : ShaderProgramBase
     {
         // 기존 지형 셰이더 파일 재사용
-        const string VERTEX_FILE = @"\Shader\TerrainShader\common\terrain.vert";
-        const string TCS_FILE = @"\Shader\TerrainShader\common\terrain.tcs";
-        const string TES_FILE = @"\Shader\TerrainShader\common\terrain_normal_line.tes";
+        const string VERTEX_FILE = @"\Terrain\Shader\terrain.vert";
+        const string TCS_FILE = @"\Terrain\Shader\terrain.tcs";
+        const string TES_FILE = @"\Terrain\Shader\terrain_normal_line.tes";
 
         // 법선 라인 전용 셰이더
-        const string GEOM_FILE = @"\Shader\TerrainShader\common\terrain_normal_line.geom";
-        const string FRAGMENT_FILE = @"\Shader\TerrainShader\common\terrain_normal_line.frag";
+        const string GEOM_FILE = @"\Terrain\Shader\terrain_normal_line.geom";
+        const string FRAGMENT_FILE = @"\Terrain\Shader\terrain_normal_line.frag";
 
         private int loc_heightScale;
         private int loc_model;

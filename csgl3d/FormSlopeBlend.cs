@@ -268,5 +268,23 @@ namespace csgl3d
             float t = Math.Max(0f, Math.Min(1f, (x - edge0) / (edge1 - edge0)));
             return t * t * (3f - 2f * t);
         }
+
+        private void InitializeComponent()
+        {
+            this.SuspendLayout();
+            // 
+            // FormSlopeBlend
+            // 
+            this.ClientSize = new System.Drawing.Size(431, 442);
+            this.Name = "FormSlopeBlend";
+            this.Load += new System.EventHandler(this.FormSlopeBlend_Load);
+            this.ResumeLayout(false);
+
+        }
+
+        private void FormSlopeBlend_Load(object sender, EventArgs e)
+        {
+
+        }
     }
 }

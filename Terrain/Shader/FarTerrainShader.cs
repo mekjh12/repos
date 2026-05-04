@@ -2,12 +2,12 @@
 using OpenGL;
 using System;
 
-namespace Shader
+namespace Terrain
 {
     public class FarTerrainShader : ShaderProgramBase
     {
-        const string VERT = @"\Shader\TerrainShader\far_terrain.vert";
-        const string FRAG = @"\Shader\TerrainShader\far_terrain.frag";
+        const string VERT = @"\Terrain\Shader\far_terrain.vert";
+        const string FRAG = @"\Terrain\Shader\far_terrain.frag";
 
         private int loc_heightMap;
 
