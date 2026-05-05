@@ -50,7 +50,7 @@ void main()
 		float heightMultiplier = mix(1.0, 2.0, distanceFactor);
 		p.z *= heightMultiplier;
 	} else {
-        //p.z = 0.0f;
+        p.z = 0.0f;
     }
 
 

@@ -64,6 +64,8 @@
     <Compile Include="FramePerSecond.cs" />
     <Compile Include="FrameTimer.cs" />
     <Compile Include="GPUDownload.cs" />
+    <Compile Include="GpuTimer.cs" />
+    <Compile Include="GpuTimerManager.cs" />
     <Compile Include="GUID.cs" />
     <Compile Include="IniFile.cs" />
     <Compile Include="ListExtensions.cs" />

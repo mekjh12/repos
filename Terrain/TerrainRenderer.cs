@@ -52,6 +52,7 @@ namespace Terrain
         float _zoneWidth = 0.05f;              // 단층 경계면(각력암)의 폭
         float _intensity = 0.1f;               // 단층 흔적의 시각적 강도
 
+        private float _lastHizTime = -1f;
 
         // 고해상도 지형 렌더링 변수들
         uint _vao = 0;
@@ -68,6 +69,35 @@ namespace Terrain
         TerrainStreamingManager _streamingManager;
 
         ShadowMap _shadowmap;
+
+        TerrainDepthRenderData _terrainDepthRenderData;
+
+        /// <summary>
+        /// 현재 렌더링에 필요한 지형 깊이 데이터(TerrainDepthRenderData)를 가져옵니다.
+        /// <para>
+        /// [최적화] 리전 변경(<see cref="IsChangedRegion"/>)이 감지된 경우에만 데이터를 재계산(Build)하고,
+        /// 그 외의 프레임에서는 캐싱된 데이터를 즉시 반환하여 불필요한 연산을 방지합니다.
+        /// </para>
+        /// </summary>
+        /// <remarks>
+        /// 반환되는 구조체는 내부적으로 배열을 포함하지 않는 값 타입이므로, 
+        /// 반환 과정에서 Managed Heap 할당이 발생하지 않습니다.
+        /// </remarks>
+        public TerrainDepthRenderData TerrainDepthRenderData
+        {
+            get
+            {
+                if (IsChangedRegion)
+                {
+                    _terrainDepthRenderData = BuildDepthRenderData();
+                    return _terrainDepthRenderData;
+                }
+                else
+                {
+                    return _terrainDepthRenderData;
+                }
+            }
+        }
 
         // --------------------------------------------------
         // 매프레임 지형을 순회할 때 사용하는 좌표 리스트들
@@ -471,6 +501,15 @@ namespace Terrain
 
             // 2. 원거리 메시 렌더링
 
+            // HiZ 빌드
+            float result = GpuTimerManager.GetMilliseconds("FarTerrainShader");
+            if (result >= 0)
+            {
+                _lastHizTime = result;
+                Console.WriteLine($"FarTerrainShader Render {_lastHizTime:F3}ms");
+            }
+            GpuTimerManager.Begin("FarTerrainShader");
+
             // 원거리 메시 렌더링을 위해 카메라의 원근 범위를 확장한다.
             camera.NEAR = 50;    // 5km 이상도 렌더링 (실제 지형은 10km 정도지만 여유 있게 설정)
             camera.FAR = 100_000;   // 50km 이상도 렌더링 (실제 지형은 10km 정도지만 여유 있게 설정)
@@ -511,6 +550,9 @@ namespace Terrain
             camera.FAR = prevFarDistance;
             camera.UpdateCameraVectors();
             cameraUBO.UpdateViewProjMatrices(camera.ViewMatrix, camera.ProjectiveMatrix, camera.Position);
+
+            GpuTimerManager.End("FarTerrainShader");
+
         }
 
         private void RenderTerrainNormals()

@@ -108,8 +108,6 @@ namespace csgl3d
         private StencilDebugVisualizer _stencilDebug;
         private bool _showStencilDebug = false;
 
-        TerrainDepthRenderData _terrainDepthRenderData;
-
         public FormTerrainRegion()
         {
             InitializeComponent();
@@ -307,14 +305,10 @@ namespace csgl3d
                 _cameraPivotPosition.z = terrainHeight != null ? (float)(terrainHeight + 2.0f) : 0.0f;
                 camera.PivotPosition = _cameraPivotPosition;
 
-                // HiZ 빌드
+                // HiZ 버퍼 렌더링
                 _hiZBuffer.BindFramebuffer();
                 _hiZBuffer.PrepareRenderSurface();
-                if (_terrainRenderer.IsChangedRegion)
-                {
-                    _terrainDepthRenderData = _terrainRenderer.BuildDepthRenderData();
-                }
-                _hiZBufferRenderer.RenderTerrainDepth(_terrainDepthRenderData);         
+                _hiZBufferRenderer.RenderTerrainDepth(_terrainRenderer.TerrainDepthRenderData);         
                 _hiZBuffer.UnbindFramebuffer();
                 _hiZBuffer.GenerateMipmapsUsingFragment(maxLevel: -1, isTransferToCpu: true, isBufferCaptured: _isCaptureHiZBuffer);
                 if (_isCaptureHiZBuffer) _isCaptureHiZBuffer = false;
@@ -339,7 +333,6 @@ namespace csgl3d
             _vp = camera.VPMatrix;
 
             _terrainRenderer.Update(duration, camera.IsCameraFrameMoved, _vp, _view, _viewFrustum, _hiZBuffer, _isFridged);
-
             _terrainStreamer.Update(duration, worldX, worldY);
 
             //_updateTimer.End();
@@ -356,7 +349,6 @@ namespace csgl3d
             _lastVisibleCount = _visibleCount;
             _lastFrustumPassCount = _frustumPassCount;
             _isDebugTextDirty = true;
-
         }
 
         public void RenderFrame(double deltaTime, Vertex4f backcolor, Camera camera)
