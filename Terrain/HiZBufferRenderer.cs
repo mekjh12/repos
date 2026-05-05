@@ -34,11 +34,10 @@ namespace Terrain
         /// 지형을 간단하게 그려 지평선 깊이맵을 생성합니다.
         /// HiZ 목적상 고해상도 타일(3×3)만 렌더링합니다.
         /// </summary>
-        public void RenderTerrainDepth(TerrainDepthRenderData data, float baseHeight, float maxHeight)
+        public void RenderTerrainDepth(TerrainDepthRenderData data)
         {
             TerrainDepthShader shader = _terrainDepthShader;
             shader.Bind();
-            shader.LoadBaseMaxTerrainHeight(baseHeight, maxHeight);
             shader.SetInt("gHeightMap", 0);
 
             Gl.PatchParameter(PatchParameterName.PatchVertices, PATCH_VERTICES);
@@ -50,11 +49,19 @@ namespace Terrain
                 Gl.EnableVertexAttribArray(TEXCOORD_ATTRIB);
                 Gl.BindBuffer(BufferTarget.ElementArrayBuffer, data.IBO);
 
-                foreach (var (heightMapTextureId, worldMatrix) in data.Tiles)
+                // foreach 대신 for 루프 사용
+                for (int i = 0; i < data.ActiveTileCount; i++)
                 {
+                    // 인덱서를 통해 TileData 구조체를 가져옴 (복사 발생, 하지만 힙 할당 없음)
+                    var tile = data[i];
+
+                    shader.LoadBaseMaxTerrainHeight(tile.AabbHeight.x, tile.AabbHeight.y);
+
                     Gl.ActiveTexture(TextureUnit.Texture0);
-                    Gl.BindTexture(TextureTarget.Texture2d, heightMapTextureId);
-                    shader.LoadModelMatrix(worldMatrix);
+                    Gl.BindTexture(TextureTarget.Texture2d, tile.HeightMapTextureId);
+
+                    shader.LoadModelMatrix(tile.WorldMatrix);
+
                     Gl.DrawElements(PrimitiveType.Patches, data.Count, DrawElementsType.UnsignedInt, IntPtr.Zero);
                 }
             }

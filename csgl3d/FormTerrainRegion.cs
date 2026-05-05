@@ -108,6 +108,8 @@ namespace csgl3d
         private StencilDebugVisualizer _stencilDebug;
         private bool _showStencilDebug = false;
 
+        TerrainDepthRenderData _terrainDepthRenderData;
+
         public FormTerrainRegion()
         {
             InitializeComponent();
@@ -278,6 +280,9 @@ namespace csgl3d
                 _isStarted = true;
             }
 
+            // 지형 업데이트 전에 필요한 작업들(예: 리전 변경 등)
+            _terrainRenderer.PreUpdate();
+
             // 라이팅 매니저 UBO 업데이트
             _lightingManager.Update();
 
@@ -305,8 +310,11 @@ namespace csgl3d
                 // HiZ 빌드
                 _hiZBuffer.BindFramebuffer();
                 _hiZBuffer.PrepareRenderSurface();
-                TerrainDepthRenderData depthData = _terrainRenderer.BuildDepthRenderData();
-                _hiZBufferRenderer.RenderTerrainDepth(depthData, 0, Constants.TERRAIN_VERTICAL_SCALE);
+                if (_terrainRenderer.IsChangedRegion)
+                {
+                    _terrainDepthRenderData = _terrainRenderer.BuildDepthRenderData();
+                }
+                _hiZBufferRenderer.RenderTerrainDepth(_terrainDepthRenderData);         
                 _hiZBuffer.UnbindFramebuffer();
                 _hiZBuffer.GenerateMipmapsUsingFragment(maxLevel: -1, isTransferToCpu: true, isBufferCaptured: _isCaptureHiZBuffer);
                 if (_isCaptureHiZBuffer) _isCaptureHiZBuffer = false;

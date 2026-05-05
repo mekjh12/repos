@@ -64,7 +64,6 @@
     <Compile Include="HiZBuffer\HierarchiyCompZBuffer.cs" />
     <Compile Include="HiZBuffer\HierarchyZBuffer.cs" />
     <Compile Include="HiZBuffer\HierarchyZBufferDebug.cs" />
-    <Compile Include="HiZBuffer\TerrainDepthRenderData.cs" />
     <Compile Include="IOcclusionable.cs" />
     <Compile Include="Occluder.cs" />
     <Compile Include="OccluderEntity.cs" />

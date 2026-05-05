@@ -101,6 +101,7 @@ namespace Terrain
         public bool ShowNormals { get; set; } = false;
         public float NormalLength { get; set; } = 0.3f;
         public bool IsDebugMode { get; set; } = false;
+        public bool IsChangedRegion { get; set; } = false;
         public TerrainTessellationShader Shader => _shader;
 
         // --------------------------------------------------------
@@ -242,10 +243,9 @@ namespace Terrain
             _rockTexture = new Texture(fileName);
         }
 
-        public void Update(float duration, bool isCameraFrameMoved, Matrix4x4f vp, Matrix4x4f view,
-                   Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer, bool isFridged = false)
+        public void PreUpdate()
         {
-            _time += duration;
+            IsChangedRegion = false;
 
             // 현재 리전 좌표
             int currentX = _streamingManager.CurrentRegionX;
@@ -256,7 +256,19 @@ namespace Terrain
             {
                 _lastRegionX = currentX;
                 _lastRegionY = currentY;
+                IsChangedRegion = true;
+            }
+        }
 
+        public void Update(float duration, bool isCameraFrameMoved, Matrix4x4f vp, Matrix4x4f view,
+                   Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer, bool isFridged = false)
+        {
+            _time += duration;
+
+            // 리전이 바뀐 경우에 PreUpdate에서 IsChangedRegion 플래그가 설정되고,
+            // Update에서 전체 후보 리스트를 갱신한 후 컬링을 적용하여 렌더링 리스트를 갱신한다.
+            if (IsChangedRegion)
+            {
                 UpdateRegionTravCoords();
 
                 if (!isFridged) 
@@ -782,9 +794,15 @@ namespace Terrain
 
         public TerrainDepthRenderData BuildDepthRenderData()
         {
-            var tiles = new (uint, Matrix4x4f)[9];
-            int idx = 0;
+            // 초기화 (스택 할당)
+            var data = new TerrainDepthRenderData
+            {
+                VAO = _vao,
+                IBO = _ibo,
+                Count = _count
+            };
 
+            int idx = 0;
             for (int dx = -1; dx <= 1; dx++)
             {
                 for (int dy = -1; dy <= 1; dy++)
@@ -792,20 +810,23 @@ namespace Terrain
                     int cx = _streamingManager.CurrentRegionX + dx;
                     int cy = _streamingManager.CurrentRegionY + dy;
 
-                    _heightMapTextureId = _streamingManager.GetRegionTexture(cx, cy, dx, dy);
-                    BindTileRegion(cx, cy); // HiZ 빌드 _worldMatrix
+                    uint textureId = _streamingManager.GetRegionTexture(cx, cy, dx, dy);
+                    AABB3f aabb = _streamingManager.GetTileAABB(cx, cy);
 
-                    tiles[idx++] = (_heightMapTextureId, _worldMatrix);
+                    BindTileRegion(cx, cy); // _worldMatrix 갱신
+
+                    // 인덱서를 통해 구조체 필드에 직접 기록
+                    data[idx++] = new TileData
+                    {
+                        HeightMapTextureId = textureId,
+                        WorldMatrix = _worldMatrix,
+                        AabbHeight = new Vertex2f(aabb.Min.z, aabb.Max.z)
+                    };
                 }
             }
 
-            return new TerrainDepthRenderData
-            {
-                VAO = _vao,
-                IBO = _ibo,
-                Count = _count,
-                Tiles = tiles
-            };
+            data.ActiveTileCount = idx;
+            return data;
         }
 
         // --------------------------------------------------------

@@ -74,6 +74,7 @@
     <Compile Include="Shader\TerrainDepthShader.cs" />
     <Compile Include="Shader\TerrainNormalLineShader.cs" />
     <Compile Include="Shader\TerrainTessellationShader.cs" />
+    <Compile Include="TerrainDepthRenderData.cs" />
     <Compile Include="TerrainRenderer.cs" />
     <Compile Include="Loader\TerrainStreamer.cs" />
     <Compile Include="Loader\TerrainStreamingManager.cs" />
