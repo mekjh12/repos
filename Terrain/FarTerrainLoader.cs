@@ -45,7 +45,7 @@ namespace Terrain
                         int idx = (flippedY * width + x) * 3;
 
                         normalData[idx] = r / 255.0f;
-                        normalData[idx + 1] = g / 255.0f;
+                        normalData[idx + 1] = 1.0f - (g / 255.0f);
                         normalData[idx + 2] = b / 255.0f;
                     }
                 }

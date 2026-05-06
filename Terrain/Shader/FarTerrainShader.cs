@@ -26,6 +26,11 @@ namespace Terrain
         private int loc_slopeBlendEdge0;
         private int loc_slopeBlendEdge1;
 
+        private int loc_regionX;
+        private int loc_regionY;
+        private int loc_cameraRegionX;
+        private int loc_cameraRegionY;
+
         public FarTerrainShader(string projectPath) : base()
         {
             _name = this.GetType().Name;
@@ -70,6 +75,23 @@ namespace Terrain
             loc_rockTexture = GetUniformLocation("gRockTexture");
             loc_slopeBlendEdge0 = GetUniformLocation("gSlopeBlendEdge0");
             loc_slopeBlendEdge1 = GetUniformLocation("gSlopeBlendEdge1");
+
+            loc_regionX = GetUniformLocation("regionX");
+            loc_regionY = GetUniformLocation("regionY");
+            loc_cameraRegionX = GetUniformLocation("cameraRegionX");
+            loc_cameraRegionY = GetUniformLocation("cameraRegionY");
+        }
+
+        public void LoadRegionOffset(int regionX, int regionY)
+        {
+            Gl.Uniform1(loc_regionX, regionX);
+            Gl.Uniform1(loc_regionY, regionY);
+        }
+
+        public void LoadCameraRegionOffset(int cameraRegionX, int cameraRegionY)
+        {
+            Gl.Uniform1(loc_cameraRegionX, cameraRegionX);
+            Gl.Uniform1(loc_cameraRegionY, cameraRegionY);
         }
 
         public void LoadCameraPivot(Vertex3f pivot)

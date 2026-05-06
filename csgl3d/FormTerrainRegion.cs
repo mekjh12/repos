@@ -278,9 +278,6 @@ namespace csgl3d
                 _isStarted = true;
             }
 
-            // 지형 업데이트 전에 필요한 작업들(예: 리전 변경 등)
-            _terrainRenderer.PreUpdate();
-
             // 라이팅 매니저 UBO 업데이트
             _lightingManager.Update();
 
@@ -332,10 +329,8 @@ namespace csgl3d
             _view = camera.ViewMatrix;
             _vp = camera.VPMatrix;
 
-            _terrainRenderer.Update(duration, camera.IsCameraFrameMoved, _vp, _view, _viewFrustum, _hiZBuffer, _isFridged);
+            _terrainRenderer.Update(duration, camera, _vp, _view, _viewFrustum, _hiZBuffer, _isFridged);
             _terrainStreamer.Update(duration, worldX, worldY);
-
-            //_updateTimer.End();
 
             // 렌더링 루프에서
             _fpsText.Text = $"FPS: {FramePerSecond.FPS:F1}";

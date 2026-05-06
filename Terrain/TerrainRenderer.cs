@@ -20,7 +20,7 @@ namespace Terrain
     {
         const float WORLD_POSITION_OFFSET = (Constants.TERRAIN_TILE_SIZE - 1) / 2;
         const int regionSize = (Constants.TERRAIN_TILE_SIZE - 1);
-
+        private const float TERRAIN_REGION_WIDTH = 9124.0f;
         TerrainTessellationShader _shader;
         TerrainNormalLineShader _nshader;
         TerrainShadowMapShader _shadowShader;
@@ -72,6 +72,9 @@ namespace Terrain
 
         TerrainDepthRenderData _terrainDepthRenderData;
 
+        int _currentRegionX = int.MinValue;
+        int _currentRegionY = int.MinValue;
+
         /// <summary>
         /// 현재 렌더링에 필요한 지형 깊이 데이터(TerrainDepthRenderData)를 가져옵니다.
         /// <para>
@@ -87,7 +90,7 @@ namespace Terrain
         {
             get
             {
-                if (IsChangedRegion)
+                if (IsChangedTile)
                 {
                     _terrainDepthRenderData = BuildDepthRenderData();
                     return _terrainDepthRenderData;
@@ -102,8 +105,8 @@ namespace Terrain
         // --------------------------------------------------
         // 매프레임 지형을 순회할 때 사용하는 좌표 리스트들
         // --------------------------------------------------
-        private int _lastRegionX = int.MinValue;
-        private int _lastRegionY = int.MinValue;
+        private int _lastTileX = int.MinValue;
+        private int _lastTileY = int.MinValue;
         private int _lastRenderedCount;
 
         // 리전 기준 전체 후보 리스트 (컬링 전)
@@ -131,7 +134,7 @@ namespace Terrain
         public bool ShowNormals { get; set; } = false;
         public float NormalLength { get; set; } = 0.3f;
         public bool IsDebugMode { get; set; } = false;
-        public bool IsChangedRegion { get; set; } = false;
+        public bool IsChangedTile { get; set; } = false;
         public TerrainTessellationShader Shader => _shader;
 
         // --------------------------------------------------------
@@ -273,41 +276,48 @@ namespace Terrain
             _rockTexture = new Texture(fileName);
         }
 
-        public void PreUpdate()
-        {
-            IsChangedRegion = false;
-
-            // 현재 리전 좌표
-            int currentX = _streamingManager.CurrentRegionX;
-            int currentY = _streamingManager.CurrentRegionY;
-
-            // 리전이 바뀐 경우에
-            if (currentX != _lastRegionX || currentY != _lastRegionY)
-            {
-                _lastRegionX = currentX;
-                _lastRegionY = currentY;
-                IsChangedRegion = true;
-            }
-        }
-
-        public void Update(float duration, bool isCameraFrameMoved, Matrix4x4f vp, Matrix4x4f view,
+        public void Update(float duration, Camera camera, Matrix4x4f vp, Matrix4x4f view,
                    Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer, bool isFridged = false)
         {
+            // 시간 누적
             _time += duration;
+
+            // 현재 리전 좌표를 저장하여 다음 프레임과 비교할 수 있도록 한다.
+            _currentRegionX = (int)(camera.Position.x / TERRAIN_REGION_WIDTH) + 4;
+            _currentRegionY = (int)(camera.Position.y / TERRAIN_REGION_WIDTH) + 4;
+
+            // 현재 리전 좌표
+            int currentTileX = _streamingManager.CurrentTileX;
+            int currentTileY = _streamingManager.CurrentTileY;
+
+            // 리전이 바뀐 경우에
+            if (currentTileX != _lastTileX || currentTileY != _lastTileY)
+            {
+                _lastTileX = currentTileX;
+                _lastTileY = currentTileY;
+                IsChangedTile = true;
+            }
+            else
+            {
+                IsChangedTile = false;
+            }
 
             // 리전이 바뀐 경우에 PreUpdate에서 IsChangedRegion 플래그가 설정되고,
             // Update에서 전체 후보 리스트를 갱신한 후 컬링을 적용하여 렌더링 리스트를 갱신한다.
-            if (IsChangedRegion)
+            if (IsChangedTile)
             {
                 UpdateRegionTravCoords();
 
                 if (!isFridged) 
                     ApplyCulling(vp, view, viewFrustum, hiZBuffer);
             }
-            else if (isCameraFrameMoved && !isFridged)
+            else if (camera.IsCameraFrameMoved && !isFridged)
             {
                 ApplyCulling(vp, view, viewFrustum, hiZBuffer);
             }
+
+            // 원거리 단일 메시 지형 업데이트
+            _farTerrainMesh.Update(camera, viewFrustum);
         }
 
         /// <summary>
@@ -537,7 +547,16 @@ namespace Terrain
                 _farTerrainShader.LoadHeightThresholds(100, 300, 500, 800, 1200);
                 _farTerrainShader.LoadColorTexCoordScaling(800.0f);
 
-                _farTerrainMesh.Render();
+                _farTerrainShader.LoadCameraRegionOffset(_currentRegionX, _currentRegionY);
+                foreach (var region in _farTerrainMesh.VisibleRegions)
+                {
+                    int rx = region.X;
+                    int ry = region.Y;
+                    _farTerrainShader.LoadRegionOffset(rx, ry);
+                    int lod = Math.Max(Math.Abs(_currentRegionX - rx), Math.Abs(_currentRegionY - ry)) - 1;
+                    lod = lod.Clamp(0, 2);
+                    _farTerrainMesh.Render(lod);
+                }
             }
             _farTerrainShader.Unbind();
 
@@ -571,8 +590,8 @@ namespace Terrain
             Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
 
             // 중앙 타일만
-            int cx = _streamingManager.CurrentRegionX;
-            int cy = _streamingManager.CurrentRegionY;
+            int cx = _streamingManager.CurrentTileX;
+            int cy = _streamingManager.CurrentTileY;
             DrawNormalTile(cx, cy);
 
             Gl.DisableVertexAttribArray(1);
@@ -602,8 +621,8 @@ namespace Terrain
         private void UpdateRegionTravCoords()
         {
             int tileLowRadius = _streamingManager.LowTileRadius;
-            int originX = _streamingManager.CurrentRegionX;
-            int originY = _streamingManager.CurrentRegionY;
+            int originX = _streamingManager.CurrentTileX;
+            int originY = _streamingManager.CurrentTileY;
 
             _travHighCount = 0;
             for (int i = 0; i < 5; i++) _travLowCounts[i] = 0;
@@ -849,8 +868,8 @@ namespace Terrain
             {
                 for (int dy = -1; dy <= 1; dy++)
                 {
-                    int cx = _streamingManager.CurrentRegionX + dx;
-                    int cy = _streamingManager.CurrentRegionY + dy;
+                    int cx = _streamingManager.CurrentTileX + dx;
+                    int cy = _streamingManager.CurrentTileY + dy;
 
                     uint textureId = _streamingManager.GetRegionTexture(cx, cy, dx, dy);
                     AABB3f aabb = _streamingManager.GetTileAABB(cx, cy);

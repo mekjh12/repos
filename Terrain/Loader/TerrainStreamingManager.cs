@@ -29,8 +29,8 @@ namespace Terrain
         public string CurrentRegionCoords => _terrainHighStreamer.CurrentRegionCoords;
         public int HighTileRadius => _terrainHighStreamer.TileRadius;
         public int LowTileRadius => _terrainLowStreamer.TileRadius;
-        public int CurrentRegionX => _terrainLowStreamer.CurrentRegionX;
-        public int CurrentRegionY => _terrainLowStreamer.CurrentRegionY;
+        public int CurrentTileX => _terrainLowStreamer.CurrentTileX;
+        public int CurrentTileY => _terrainLowStreamer.CurrentTileY;
 
 
         public TerrainStreamingManager(string folder)
@@ -62,8 +62,8 @@ namespace Terrain
         {
             // 현재 리전 좌표
             int tileRadius = _terrainLowStreamer.TileRadius;
-            int currentRegionX = _terrainLowStreamer.CurrentRegionX;
-            int currentRegionY = _terrainLowStreamer.CurrentRegionY;
+            int currentRegionX = _terrainLowStreamer.CurrentTileX;
+            int currentRegionY = _terrainLowStreamer.CurrentTileY;
 
             // 리전이 바뀐 경우에만 업데이트한다. (리전 중심이 바뀌었을 때, 주변 타일들의 AABB 정보 초기화 및 텍스처 아이디 업데이트)
             if (currentRegionX != _lastRegionX || currentRegionY != _lastRegionY)
@@ -86,7 +86,7 @@ namespace Terrain
                 _terrainFeatureStreamer.IsLoadingComplete &&
                 _terrainNormalLowMapStreamer.IsLoadingComplete)
             {
-                Console.WriteLine("*** 로딩완료 " + _terrainLowStreamer.CurrentRegionX + "," + _terrainLowStreamer.CurrentRegionY);
+                Console.WriteLine("*** 로딩완료 " + _terrainLowStreamer.CurrentTileX + "," + _terrainLowStreamer.CurrentTileY);
                 _terrainHighStreamer.IsLoadingComplete = false;
                 _terrainLowStreamer.IsLoadingComplete = false;
                 _terrainNormalMapStreamer.IsLoadingComplete = false;
@@ -190,8 +190,8 @@ namespace Terrain
         private void UpdateAdjTilesTextureIds()
         {
             int _tileRadius = _terrainLowStreamer.TileRadius;
-            int _currentRegionX = _terrainLowStreamer.CurrentRegionX;
-            int _currentRegionY = _terrainLowStreamer.CurrentRegionY;
+            int _currentTileX = _terrainLowStreamer.CurrentTileX;
+            int _currentTileY = _terrainLowStreamer.CurrentTileY;
             int highRadius = _terrainHighStreamer.TileRadius; // 1
 
             _adjRegionTilesTextures.Clear();
@@ -200,8 +200,8 @@ namespace Terrain
             {
                 for (int dx = -_tileRadius; dx <= _tileRadius; dx++)
                 {
-                    int rx = _currentRegionX + dx;
-                    int ry = _currentRegionY + dy;
+                    int rx = _currentTileX + dx;
+                    int ry = _currentTileY + dy;
 
                     uint[] textures = new uint[8];
 
@@ -211,8 +211,8 @@ namespace Terrain
                         int ny = ry + _adjDy[i];
 
                         // 인접 타일이 고해상도 범위 내인지 판별
-                        int relX = nx - _currentRegionX;
-                        int relY = ny - _currentRegionY;
+                        int relX = nx - _currentTileX;
+                        int relY = ny - _currentTileY;
 
                         if (Math.Abs(relX) <= highRadius && Math.Abs(relY) <= highRadius)
                         {

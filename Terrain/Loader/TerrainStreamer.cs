@@ -16,8 +16,8 @@ namespace Terrain
         private string _heightmapBasePath;
         private bool _isLoadingComplete = false;
 
-        private int _currentRegionX = 0;
-        private int _currentRegionY = 0;
+        private int _currentTileX = 0;
+        private int _currentTileY = 0;
         private readonly int _tileRadius = 3;
 
         private HashSet<string> _loadedRegions = new HashSet<string>();
@@ -28,9 +28,9 @@ namespace Terrain
         // 속성
         // ------------------------------------------------------------------------
 
-        public string CurrentRegionCoords => $"{_currentRegionX}x{_currentRegionY}";
-        public int CurrentRegionX => _currentRegionX;
-        public int CurrentRegionY => _currentRegionY;
+        public string CurrentRegionCoords => $"{_currentTileX}x{_currentTileY}";
+        public int CurrentTileX => _currentTileX;
+        public int CurrentTileY => _currentTileY;
         public uint CurrentMapTextureId => GetCurrentTexture();
         public int TileRadius => _tileRadius;
         public bool IsLoadingComplete
@@ -70,10 +70,10 @@ namespace Terrain
             GetRegionCoord(worldX, worldY, out int newRegionX, out int newRegionY);
 
             // 리전 변경 시 주변 타일 로드/언로드 처리
-            if (newRegionX != _currentRegionX || newRegionY != _currentRegionY)
+            if (newRegionX != _currentTileX || newRegionY != _currentTileY)
             {
-                _currentRegionX = newRegionX;
-                _currentRegionY = newRegionY;
+                _currentTileX = newRegionX;
+                _currentTileY = newRegionY;
 
                 UpdateVisibleRegions();
             }
@@ -101,8 +101,8 @@ namespace Terrain
             {
                 for (int dx = -_tileRadius; dx <= _tileRadius; dx++)
                 {
-                    int rx = _currentRegionX + dx;
-                    int ry = _currentRegionY + dy;
+                    int rx = _currentTileX + dx;
+                    int ry = _currentTileY + dy;
                     string key = $"{rx}_{ry}";
 
                     _newVisibleRegions.Add(key);
@@ -136,7 +136,7 @@ namespace Terrain
             _loadedRegions = _newVisibleRegions;
             _newVisibleRegions = temp;
 
-            Console.WriteLine($"[Streaming] 리전 이동: ({_currentRegionX}, {_currentRegionY}), 로드된 타일: {_loadedRegions.Count}");
+            Console.WriteLine($"[Streaming] 타일 이동: ({_currentTileX}, {_currentTileY}), 로드된 타일: {_loadedRegions.Count}");
         }
 
         // ------------------------------------------------------------------------
@@ -184,7 +184,7 @@ namespace Terrain
         /// </summary>
         private uint GetCurrentTexture()
         {
-            uint? tid = _loader.GetTileTexture(_currentRegionX, _currentRegionY);
+            uint? tid = _loader.GetTileTexture(_currentTileX, _currentTileY);
             uint mapTextureId = (uint)(tid == null ? 0 : tid);
             return mapTextureId;
         }
