@@ -21,6 +21,7 @@ namespace csgl3d
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
+            //Application.Run(new FormTileSplit());
             //Application.Run(new FormRaw16Viewer(filePath));
             Application.Run(new FormTerrainRegion());
             //Application.Run(new FormUnifiedModel()); // obj파일이 여러개의 그룹으로 나뉜 경우에 하나의 그룹으로

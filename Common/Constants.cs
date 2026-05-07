@@ -14,6 +14,6 @@
         public static float CAMERA_MOVE_DELTA = 0.10f;
         public const int GROUND_FOG_MAX_INSTANCES = 5_000;
 
-        public const int TERRAIN_TILE_SIZE = 1025;          // 1024+1
+        public const int TERRAIN_TILE_SIZE = 1024;          // 1024+1
     }
 }

@@ -28,8 +28,8 @@ float SampleHeightForChunk(
     )
 {
     // 상수 정의
-    const float EDGE_THRESHOLD = 0.001f;
-    const float OPPOSITE_EDGE = 0.999f;
+    const float EDGE_THRESHOLD = 0.0001f;
+    const float OPPOSITE_EDGE = 0.9999f;
     
     // 먼저 빠른 중앙 케이스 체크 (대부분의 픽셀)
     if(texCoord.x >= EDGE_THRESHOLD && texCoord.x <= OPPOSITE_EDGE && 
@@ -49,8 +49,7 @@ float SampleHeightForChunk(
         clamp(texCoord.x, EDGE_THRESHOLD, OPPOSITE_EDGE),
         clamp(texCoord.y, EDGE_THRESHOLD, OPPOSITE_EDGE)
     );
-       
-    
+           
     // 공통으로 사용할 모서리 좌표 정의
     vec2 topLeft = vec2(EDGE_THRESHOLD, EDGE_THRESHOLD);
     vec2 topRight = vec2(OPPOSITE_EDGE, EDGE_THRESHOLD);
@@ -74,6 +73,7 @@ float SampleHeightForChunk(
                 + texture(adjacentHeightMap3, topRight).r
                 + texture(adjacentHeightMap4, bottomRight).r);
     }
+
     if(isLeftEdge && isBottomEdge) {
         // 왼쪽 아래 모서리
         return 0.25f * (orgHeight 

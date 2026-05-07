@@ -12,21 +12,22 @@ namespace Terrain
     {
         private const float WORLD_POSITION_OFFSET = 0.0f;
 
-        private AsyncHeightmapLoader _loader;
-        private string _heightmapBasePath;
+        private readonly AsyncHeightmapLoader _loader;
+        private readonly string _heightmapBasePath;
         private bool _isLoadingComplete = false;
 
         private int _currentTileX = 0;
         private int _currentTileY = 0;
         private readonly int _tileRadius = 3;
+        private readonly string _tileFileSuffix = "";
 
-        private HashSet<string> _loadedRegions = new HashSet<string>();
-        private HashSet<string> _newVisibleRegions = new HashSet<string>();
-        private HashSet<string> _toUnloadRegions = new HashSet<string>();
+        private HashSet<string> _loadedTiles = new HashSet<string>();
+        private HashSet<string> _newVisibleTiles = new HashSet<string>();
+        private HashSet<string> _toUnloadTiles = new HashSet<string>();
 
-        // ------------------------------------------------------------------------
+        // ────────────────────────────────────────────────
         // 속성
-        // ------------------------------------------------------------------------
+        // ────────────────────────────────────────────────
 
         public string CurrentRegionCoords => $"{_currentTileX}x{_currentTileY}";
         public int CurrentTileX => _currentTileX;
@@ -35,124 +36,179 @@ namespace Terrain
         public int TileRadius => _tileRadius;
         public bool IsLoadingComplete
         {
-            get => _isLoadingComplete; set => _isLoadingComplete = value;
+            get => _isLoadingComplete;
+            set => _isLoadingComplete = value;
         }
 
-        private string _tileFileSuffix = "";
+        // ────────────────────────────────────────────────
+        // 생성자 (Start/Stop 제거)
+        // ────────────────────────────────────────────────
 
-        // ------------------------------------------------------------------------
-        // 생성자
-        // ------------------------------------------------------------------------
-
-        public TerrainStreamer(string heightmapBasePath, int tileRadius, int maxUploadsPerFrame = 1,
-            string tileFileSuffix = "",  TileFormat tileFormat = default, bool keepCpuData = false)
+        public TerrainStreamer(
+            string heightmapBasePath,
+            int tileRadius,
+            int maxUploadsPerFrame = 1,
+            string tileFileSuffix = "",
+            TileFormat tileFormat = default,
+            bool keepCpuData = false)
         {
             _tileRadius = tileRadius;
             _tileFileSuffix = tileFileSuffix;
             _heightmapBasePath = heightmapBasePath;
 
-            _loader = new AsyncHeightmapLoader(tileFileSuffix, tileFormat, maxCacheSize: 128, maxUploadsPerFrame, keepCpuData);
-            _loader.Start(_tileFileSuffix);
+            _loader = new AsyncHeightmapLoader(
+                tileFileSuffix,
+                tileFormat,
+                maxCacheSize: 128,
+                maxUploadsPerFrame: maxUploadsPerFrame,
+                keepCpuData: keepCpuData);
+
+            // Start() / Stop() 제거: 워커 스레드 없음
         }
 
-        public float? SampleHeightByUV(int regionX, int regionY, float u, float v)
-            => _loader.SampleHeightByUV(regionX, regionY, u, v);
+        // ────────────────────────────────────────────────
+        // 높이 샘플링
+        // ────────────────────────────────────────────────
 
-        public float? SampleHeight(int regionX, int regionY, float localX, float localY)
-            => _loader.SampleHeight(regionX, regionY, localX, localY);
+        public float? SampleHeightByUV(int tileX, int tileY, float u, float v)
+            => _loader.SampleHeightByUV(tileX, tileY, u, v);
+
+        public float? SampleHeight(int tileX, int tileY, float localX, float localY)
+            => _loader.SampleHeight(tileX, tileY, localX, localY);
+
+        // ────────────────────────────────────────────────
+        // 스트리밍 업데이트 (매 프레임)
+        // ────────────────────────────────────────────────
 
         /// <summary>
         /// 플레이어 위치 업데이트 (메인 스레드)
         /// </summary>
         public void UpdateStreaming(float duration, float worldX, float worldY)
         {
-            // 월드 좌표 -> 리전 좌표
-            GetRegionCoord(worldX, worldY, out int newRegionX, out int newRegionY);
+            // 월드 좌표 → 타일 좌표
+            GetTileCoord(worldX, worldY, out int newTileX, out int newTileY);
 
-            // 리전 변경 시 주변 타일 로드/언로드 처리
-            if (newRegionX != _currentTileX || newRegionY != _currentTileY)
+            // 타일 변경 시 주변 타일 로드/언로드
+            if (newTileX != _currentTileX || newTileY != _currentTileY)
             {
-                _currentTileX = newRegionX;
-                _currentTileY = newRegionY;
-
-                UpdateVisibleRegions();
+                _currentTileX = newTileX;
+                _currentTileY = newTileY;
+                UpdateVisibleTiles();
             }
 
-            // GPU 업로드 처리 (매 프레임)
+            // 서브타일 업로드 처리 (매 프레임, 서브타일 1개)
             _loader.ProcessUploads();
 
-            // 주변 타일 업로드가 모두 완료되면
+            // 업로드 완료 감지
             if (_loader.CheckUploadCompleted())
-            {
                 _isLoadingComplete = true;
-                //Console.WriteLine($"로딩완료 {_tileFileSuffix} {_currentRegionX}x{_currentRegionY}");
-            }
         }
 
-        /// <summary>
-        /// 주변 + 현재 타일 로드/언로드
-        /// </summary>
-        private void UpdateVisibleRegions()
-        {
-            _newVisibleRegions.Clear();
+        // ────────────────────────────────────────────────
+        // 타일 로드/언로드
+        // ────────────────────────────────────────────────
 
-            // 현재 + 주변
+        /// <summary>
+        /// 현재 타일 기준 반경 내 타일 로드, 벗어난 타일 언로드
+        /// </summary>
+        private void UpdateVisibleTiles()
+        {
+            _newVisibleTiles.Clear();
+
             for (int dy = -_tileRadius; dy <= _tileRadius; dy++)
             {
                 for (int dx = -_tileRadius; dx <= _tileRadius; dx++)
                 {
-                    int rx = _currentTileX + dx;
-                    int ry = _currentTileY + dy;
-                    string key = $"{rx}_{ry}";
+                    int tx = _currentTileX + dx;
+                    int ty = _currentTileY + dy;
+                    string key = $"{tx}_{ty}";
 
-                    _newVisibleRegions.Add(key);
+                    _newVisibleTiles.Add(key);
 
                     int priority = Math.Abs(dx) + Math.Abs(dy);
-                    string filePath = GetHeightmapPath(rx, ry);
-                    //Console.WriteLine($"{_isLowRes} {rx}x{ry}={filePath}");
-
-                    _loader.RequestLoad(filePath, rx, ry, priority);
+                    string path = GetTilePath(tx, ty);
+                    _loader.RequestLoad(path, tx, ty, priority);
                 }
             }
 
-            // 재사용 (GC 압력 감소)
-            _toUnloadRegions.Clear();
-            foreach (string key in _loadedRegions)
+            // 범위 벗어난 타일 언로드
+            _toUnloadTiles.Clear();
+            foreach (string key in _loadedTiles)
             {
-                if (!_newVisibleRegions.Contains(key))
-                {
-                    _toUnloadRegions.Add(key);
-                }
+                if (!_newVisibleTiles.Contains(key))
+                    _toUnloadTiles.Add(key);
             }
 
-            foreach (string key in _toUnloadRegions)
+            foreach (string key in _toUnloadTiles)
             {
-                var (x, y) = ParseRegionKey(key);
+                var (x, y) = ParseTileKey(key);
                 _loader.UnloadTile(x, y);
             }
 
-            // Swap (메모리 재사용)
-            var temp = _loadedRegions;
-            _loadedRegions = _newVisibleRegions;
-            _newVisibleRegions = temp;
+            // Swap (GC 압력 감소)
+            var temp = _loadedTiles;
+            _loadedTiles = _newVisibleTiles;
+            _newVisibleTiles = temp;
 
-            Console.WriteLine($"[Streaming] 타일 이동: ({_currentTileX}, {_currentTileY}), 로드된 타일: {_loadedRegions.Count}");
+            Console.WriteLine($"[Streaming] 타일 이동: ({_currentTileX}, {_currentTileY}), " +
+                              $"로드된 타일: {_loadedTiles.Count}");
         }
 
-        // ------------------------------------------------------------------------
-        // 기타 메소드
-        // ------------------------------------------------------------------------
+        // ────────────────────────────────────────────────
+        // 텍스처 조회
+        // ────────────────────────────────────────────────
+
+        public uint GetRegionTexture(int tileX, int tileY)
+        {
+            uint? tid = _loader.GetTileTexture(tileX, tileY);
+            return tid ?? 0;
+        }
+
+        public bool HasCachedTile(int tileX, int tileY)
+            => _loader.HasCachedTile(tileX, tileY);
+
+        private uint GetCurrentTexture()
+        {
+            uint? tid = _loader.GetTileTexture(_currentTileX, _currentTileY);
+            return tid ?? 0;
+        }
+
+        // ────────────────────────────────────────────────
+        // AABB
+        // ────────────────────────────────────────────────
+
+        public AABB3f GetTileAABB(int tileX, int tileY)
+            => _loader.GetTileAABB(tileX, tileY);
+
+        public void SetTileAABBColor(int tileX, int tileY, Vertex4f color)
+            => _loader.SetTileAABBColor(tileX, tileY, color);
+
+        // ────────────────────────────────────────────────
+        // 유틸
+        // ────────────────────────────────────────────────
 
         /// <summary>
-        /// 특정 리전의 텍스처 가져오기
+        /// 월드 좌표 → 타일 좌표
         /// </summary>
-        public uint GetRegionTexture(int regionX, int regionY)
+        public void GetTileCoord(float worldX, float worldY, out int tileX, out int tileY)
         {
-            uint? tid = _loader.GetTileTexture(regionX, regionY);
-            return (uint)(tid == null ? 0 : tid);
+            int size = Constants.TERRAIN_TILE_SIZE;
+            tileX = (int)Math.Floor((worldX + WORLD_POSITION_OFFSET) / size);
+            tileY = (int)Math.Floor((worldY + WORLD_POSITION_OFFSET) / size);
         }
 
-        public bool HasCachedTile(int regionX, int regionY) => _loader.HasCachedTile(regionX, regionY);
+        // 하위 호환용 (TerrainStreamingManager에서 GetRegionCoord 호출)
+        public void GetRegionCoord(float worldX, float worldY, out int regionX, out int regionY)
+            => GetTileCoord(worldX, worldY, out regionX, out regionY);
+
+        private string GetTilePath(int tileX, int tileY)
+            => $"{_heightmapBasePath}/tile_{tileX}_{tileY}{_tileFileSuffix}.raw";
+
+        private static (int x, int y) ParseTileKey(string key)
+        {
+            string[] parts = key.Split('_');
+            return (int.Parse(parts[0]), int.Parse(parts[1]));
+        }
 
         public void PrintRegion()
         {
@@ -161,63 +217,13 @@ namespace Terrain
             {
                 string txt = "";
                 for (int j = 0; j < 9; j++)
-                {
-                    uint idx = GetRegionTexture(j, i);
-                    txt += $"{idx},";
-                }
+                    txt += $"{GetRegionTexture(j, i)},";
                 Console.WriteLine(txt);
             }
         }
 
-        public AABB3f GetTileAABB(int regionX, int regionY)
-        {
-            return _loader.GetTileAABB(regionX, regionY);
-        }
+        public void PrintStats() => _loader.PrintStats();
 
-        public void SetTileAABBColor(int regionX, int regionY, Vertex4f color)
-        {
-            _loader.SetTileAABBColor(regionX, regionY, color);
-        }
-
-        /// <summary>
-        /// 현재 플레이어 리전의 텍스처
-        /// </summary>
-        private uint GetCurrentTexture()
-        {
-            uint? tid = _loader.GetTileTexture(_currentTileX, _currentTileY);
-            uint mapTextureId = (uint)(tid == null ? 0 : tid);
-            return mapTextureId;
-        }
-
-        private string GetHeightmapPath(int x, int y)
-        {
-            return $"{_heightmapBasePath}/tile_{x}_{y}{_tileFileSuffix}.raw";
-        }
-
-        /// <summary>
-        /// 월드 좌표 -> 리전 좌표
-        /// </summary>
-        public void GetRegionCoord(float worldX, float worldY, out int regionX, out int regionY)
-        {
-            int size = Constants.TERRAIN_TILE_SIZE - 1;
-            regionX = (int)Math.Floor((worldX + WORLD_POSITION_OFFSET) / size);
-            regionY = (int)Math.Floor((worldY + WORLD_POSITION_OFFSET) / size);
-        }
-
-        private (int x, int y) ParseRegionKey(string key)
-        {
-            string[] parts = key.Split('_');
-            return (int.Parse(parts[0]), int.Parse(parts[1]));
-        }
-
-        public void PrintStats()
-        {
-            _loader.PrintStats();
-        }
-
-        public void Cleanup()
-        {
-            _loader.Cleanup();
-        }
+        public void Cleanup() => _loader.Cleanup();
     }
 }

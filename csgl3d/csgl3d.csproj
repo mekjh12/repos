@@ -99,6 +99,12 @@
     <Compile Include="FormTerrainRegion.Designer.cs">
       <DependentUpon>FormTerrainRegion.cs</DependentUpon>
     </Compile>
+    <Compile Include="FormTileSplit.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="FormTileSplit.Designer.cs">
+      <DependentUpon>FormTileSplit.cs</DependentUpon>
+    </Compile>
     <Compile Include="FormUnifiedModel.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -115,6 +121,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="FormTerrainRegion.resx">
       <DependentUpon>FormTerrainRegion.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="FormTileSplit.resx">
+      <DependentUpon>FormTileSplit.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="FormUnifiedModel.resx">
       <DependentUpon>FormUnifiedModel.cs</DependentUpon>

@@ -18,8 +18,8 @@ namespace Terrain
     /// </summary>
     public class TerrainRenderer
     {
-        const float WORLD_POSITION_OFFSET = (Constants.TERRAIN_TILE_SIZE - 1) / 2;
-        const int regionSize = (Constants.TERRAIN_TILE_SIZE - 1);
+        const float WORLD_POSITION_OFFSET = 512.0f;
+        const int regionSize = 1024;
         private const float TERRAIN_REGION_WIDTH = 9124.0f;
         TerrainTessellationShader _shader;
         TerrainNormalLineShader _nshader;
@@ -202,7 +202,7 @@ namespace Terrain
         private void CreateTerrainMesh(int resHigh = 32, int resLow = 2)
         {
             // 영역 크기 계산
-            int tileSize = (Constants.TERRAIN_TILE_SIZE - 1);
+            int tileSize = Constants.TERRAIN_TILE_SIZE;
 
             // 기본 평면 메시 생성 (//.LoadPlaneNxN(resLow / 2, tileSize / resLow);)
             RawModel3d planeNxN = Loader3d.LoadPlaneNxN(resHigh / 2, tileSize / resHigh);
@@ -221,7 +221,7 @@ namespace Terrain
 
         private void CreateAdaptivePlane(int index, int resHigh = 32, int resLow = 2)
         {
-            int tileSize = Constants.TERRAIN_TILE_SIZE - 1;
+            int tileSize = Constants.TERRAIN_TILE_SIZE;
 
             bool[] edgeFlags = new bool[4];
 

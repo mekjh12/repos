@@ -112,7 +112,7 @@ namespace Terrain
         {
             _terrainHighStreamer.GetRegionCoord(worldX, worldY, out int rx, out int ry);
 
-            int tileSize = Constants.TERRAIN_TILE_SIZE - 1;
+            int tileSize = Constants.TERRAIN_TILE_SIZE;
             float u = ((worldX - rx * tileSize) / tileSize).Clamp(0f, 1f);
             float v = ((worldY - ry * tileSize) / tileSize).Clamp(0f, 1f);
 

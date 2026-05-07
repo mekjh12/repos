@@ -66,7 +66,7 @@ void main()
 	        adjacentHeightMap0, adjacentHeightMap1, adjacentHeightMap2, adjacentHeightMap3, 
 	        adjacentHeightMap4, adjacentHeightMap5, adjacentHeightMap6, adjacentHeightMap7);
     } else {
-        Height = texture(heightMapHighRes, Tex3).r;
+        Height = texture(heightMapLowRes, Tex3).r;
     }
     
     // 패치의 네 꼭지점 위치
