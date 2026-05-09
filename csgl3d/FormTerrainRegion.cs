@@ -211,7 +211,8 @@ namespace csgl3d
             _hiZBufferRenderer = new HiZBufferRenderer(StrRes.PROJECT_PATH);
 
             // 지형 스트리밍 매니저 초기화
-            _terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "yangshuo\\Tiles");
+            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "yangshuo\\Tiles");
+            _terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "bacson\\Tiles");
 
             // 스텐실 디버그 시각화 초기화
             _stencilDebug = new StencilDebugVisualizer();
@@ -259,9 +260,6 @@ namespace csgl3d
             // 디퍼드 렌더러 초기화
             _gbuffer = _glControl3.GBuffer;
             _deferredRenderer = new DeferredRenderer(_gbuffer, _deferredShadingShader);
-
-            // 지형 단층맵 만들기
-            _terrainRenderer.CreateFaultTexture();
 
             Constants.CAMERA_MOVE_DELTA = 10.0f;
         }
@@ -313,7 +311,7 @@ namespace csgl3d
                 // 대기 정보를 셰이더에 업데이트
                 UpdateAtmosphere(duration);
 
-                _culledText.Text = _terrainStreamer.CurrentRegionCoords;
+                _culledText.Text = _terrainStreamer.CurrentTileCoords;
 
                 //_camPosText.Text = $"카메라 위치 ({camera.Position.x:F1}, {camera.Position.y:F1}, {camera.Position.z:F1})";
                 _camPosText.Text = $"카메라 위치 " +

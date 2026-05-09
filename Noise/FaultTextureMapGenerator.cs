@@ -110,6 +110,9 @@ namespace Noise
             Gl.TexParameteri(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, Gl.REPEAT);
             Gl.GenerateMipmap(TextureTarget.Texture2d);
 
+            // 디버깅용으로 PNG 저장 (원하는 경로로 변경)
+            //bitmap.Save(@"C:\Users\mekjh\OneDrive\바탕 화면\fault.png");
+
             bitmap.Dispose();
 
             return texture;

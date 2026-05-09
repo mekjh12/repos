@@ -8,30 +8,39 @@ namespace Terrain
 {
     public class TerrainStreamingManager
     {
-        private string _terrainFolder;
-
-        // 지형 관련 변수들
-        private TerrainStreamer _terrainHighStreamer;           // 지형 고해상도 스트리머
-        private TerrainStreamer _terrainLowStreamer;            // 지형 저해상도 스트리머
-        private TerrainStreamer _terrainNormalMapStreamer;      // 지형 노말맵 스트리머
-        private TerrainStreamer _terrainNormalLowMapStreamer;   // 지형 노말맵 저해상도 스트리머
-        private Dictionary<(int, int), uint[]> _adjRegionTilesTextures;     // 주변 인접 텍스처들
-        //private Dictionary<(int, int), Vertex2f> _adjTileAABBs;   // 주변 타일들의 AABB 정보 (min, max)
-        private int _lastRegionX = int.MinValue;
-        private int _lastRegionY = int.MinValue;
-        private TerrainStreamer _terrainFeatureStreamer;
-
         // 8방향 오프셋을 static readonly로
         private static readonly int[] _adjDx = { 1, 1, 0, -1, -1, -1, 0, 1 };
         private static readonly int[] _adjDy = { 0, 1, 1, 1, 0, -1, -1, -1 };
 
+        // 스트리머들이 사용할 폴더 경로
+        private string _terrainFolder;
+
+        // --------------------------------------------------------
+        // 지형 관련 변수들
+        // --------------------------------------------------------
+        private TerrainStreamer _terrainHighStreamer;           // 지형 고해상도 스트리머
+        private TerrainStreamer _terrainLowStreamer;            // 지형 저해상도 스트리머
+        private TerrainStreamer _terrainNormalMapStreamer;      // 지형 노말맵 스트리머
+        private TerrainStreamer _terrainNormalLowMapStreamer;   // 지형 노말맵 저해상도 스트리머
+        private TerrainStreamer _terrainFeatureStreamer;        // 지형 특성맵 스트리머 (강, 도로 등)
+
+        private Dictionary<(int, int), uint[]> _adjTilesTextures;   // 주변 인접 텍스처들
+        //private Dictionary<(int, int), Vertex2f> _adjTileAABBs;   // 주변 타일들의 AABB 정보 (min, max)
+        private int _lastTileX = int.MinValue;
+        private int _lastTileY = int.MinValue;
+
+        // --------------------------------------------------------
         // 속성
-        public string CurrentRegionCoords => _terrainHighStreamer.CurrentRegionCoords;
+        // --------------------------------------------------------
+        public string CurrentTileCoords => _terrainHighStreamer.CurrentTileCoords;
         public int HighTileRadius => _terrainHighStreamer.TileRadius;
         public int LowTileRadius => _terrainLowStreamer.TileRadius;
         public int CurrentTileX => _terrainLowStreamer.CurrentTileX;
         public int CurrentTileY => _terrainLowStreamer.CurrentTileY;
 
+        // --------------------------------------------------------
+        // 생성자
+        // --------------------------------------------------------
 
         public TerrainStreamingManager(string folder)
         {
@@ -53,23 +62,23 @@ namespace Terrain
             _terrainFeatureStreamer = new TerrainStreamer(
                 folder, tileRadius: 3, maxUploadsPerFrame: 1, tileFileSuffix: "_feature", TileFormat.FeatureMap(), keepCpuData: false);
 
-            _adjRegionTilesTextures = new Dictionary<(int, int), uint[]>();
+            _adjTilesTextures = new Dictionary<(int, int), uint[]>();
 
             //_adjTileAABBs = new Dictionary<(int, int), Vertex2f>(7 * 7);
         }
 
         public void Update(float duration, float x, float y)
         {
-            // 현재 리전 좌표
+            // 현재 타일 좌표
             int tileRadius = _terrainLowStreamer.TileRadius;
-            int currentRegionX = _terrainLowStreamer.CurrentTileX;
-            int currentRegionY = _terrainLowStreamer.CurrentTileY;
+            int currentTileX = _terrainLowStreamer.CurrentTileX;
+            int currentTileY = _terrainLowStreamer.CurrentTileY;
 
-            // 리전이 바뀐 경우에만 업데이트한다. (리전 중심이 바뀌었을 때, 주변 타일들의 AABB 정보 초기화 및 텍스처 아이디 업데이트)
-            if (currentRegionX != _lastRegionX || currentRegionY != _lastRegionY)
+            // 타일이 바뀐 경우에만 업데이트한다.
+            if (currentTileX != _lastTileX || currentTileY != _lastTileY)
             {
-                _lastRegionX = currentRegionX;
-                _lastRegionY = currentRegionY;
+                _lastTileX = currentTileX;
+                _lastTileY = currentTileY;
             }            
 
             // 스트리머를 업데이트한다. 
@@ -98,19 +107,63 @@ namespace Terrain
             }
         }
 
-        public AABB3f GetTileAABB(int regionX, int regionY)
+        private void UpdateAdjTilesTextureIds()
         {
-            return _terrainLowStreamer.GetTileAABB(regionX, regionY);
+            int _tileRadius = _terrainLowStreamer.TileRadius;
+            int _currentTileX = _terrainLowStreamer.CurrentTileX;
+            int _currentTileY = _terrainLowStreamer.CurrentTileY;
+            int highRadius = _terrainHighStreamer.TileRadius; // 1
+
+            _adjTilesTextures.Clear();
+
+            for (int dy = -_tileRadius; dy <= _tileRadius; dy++)
+            {
+                for (int dx = -_tileRadius; dx <= _tileRadius; dx++)
+                {
+                    int tx = _currentTileX + dx;
+                    int ty = _currentTileY + dy;
+
+                    uint[] textures = new uint[8];
+
+                    for (int i = 0; i < 8; i++)
+                    {
+                        int nx = tx + _adjDx[i];
+                        int ny = ty + _adjDy[i];
+
+                        // 인접 타일이 고해상도 범위 내인지 판별
+                        int relX = nx - _currentTileX;
+                        int relY = ny - _currentTileY;
+
+                        if (Math.Abs(relX) <= highRadius && Math.Abs(relY) <= highRadius)
+                        {
+                            // 고해상도 우선, 없으면 저해상도 폴백
+                            uint tex = _terrainHighStreamer.GetTileTexture(nx, ny);
+                            textures[i] = tex != 0 ? tex : _terrainLowStreamer.GetTileTexture(nx, ny);
+                        }
+                        else
+                        {
+                            textures[i] = _terrainLowStreamer.GetTileTexture(nx, ny);
+                        }
+                    }
+
+                    _adjTilesTextures.Add((tx, ty), textures);
+                }
+            }
         }
 
-        public void SetTileAABBColor(int regionX, int regionY, Vertex4f color)
+        public AABB3f GetTileAABB(int tileX, int tileY)
         {
-            _terrainLowStreamer.SetTileAABBColor(regionX, regionY, color);
+            return _terrainLowStreamer.GetTileAABB(tileX, tileY);
+        }
+
+        public void SetTileAABBColor(int tileX, int tileY, Vertex4f color)
+        {
+            _terrainLowStreamer.SetTileAABBColor(tileX, tileY, color);
         }
 
         public float? SampleHeightWorld(float worldX, float worldY, float verticalScale, float baseHeight)
         {
-            _terrainHighStreamer.GetRegionCoord(worldX, worldY, out int rx, out int ry);
+            _terrainHighStreamer.GetTileCoord(worldX, worldY, out int rx, out int ry);
 
             int tileSize = Constants.TERRAIN_TILE_SIZE;
             float u = ((worldX - rx * tileSize) / tileSize).Clamp(0f, 1f);
@@ -133,50 +186,47 @@ namespace Terrain
 
         public uint GetRiverRoadTexture(int px, int py)
         {
-            return _terrainFeatureStreamer.GetRegionTexture(px, py);
+            return _terrainFeatureStreamer.GetTileTexture(px, py);
         }
 
-        /// <summary>
-        /// 특정 리전의 텍스처 가져오기
-        /// </summary>
-        public uint GetRegionTexture(int regionX, int regionY, int dx, int dy)
+        public uint GetTileTexture(int tileX, int tileY, int dx, int dy)
         {
             if (Math.Abs(dx) <= 1 && Math.Abs(dy) <= 1)
             {
-                uint tex = _terrainHighStreamer.GetRegionTexture(regionX, regionY);
-                return tex != 0 ? tex : _terrainLowStreamer.GetRegionTexture(regionX, regionY);
+                uint tex = _terrainHighStreamer.GetTileTexture(tileX, tileY);
+                return tex != 0 ? tex : _terrainLowStreamer.GetTileTexture(tileX, tileY);
             }
             else
             {
-                return _terrainLowStreamer.GetRegionTexture(regionX, regionY);
+                return _terrainLowStreamer.GetTileTexture(tileX, tileY);
             }
         }
 
-        public uint GetRegionNormalTexture(int regionX, int regionY)
+        public uint GetTileNormalTexture(int tileX, int tileY)
         {
-            return _terrainNormalMapStreamer.GetRegionTexture(regionX, regionY);
+            return _terrainNormalMapStreamer.GetTileTexture(tileX, tileY);
         }
 
-        public uint GetRegionNormalLowTexture(int regionX, int regionY)
+        public uint GetTileNormalLowTexture(int tileX, int tileY)
         {
-            return _terrainNormalLowMapStreamer.GetRegionTexture(regionX, regionY);
+            return _terrainNormalLowMapStreamer.GetTileTexture(tileX, tileY);
         }
 
-        public uint[] GetAdjRegionTextures(int regionX, int regionY)
+        public uint[] GetAdjTileTextures(int tileX, int tileY)
         {
-            _adjRegionTilesTextures.TryGetValue((regionX, regionY), out uint[] result);
+            _adjTilesTextures.TryGetValue((tileX, tileY), out uint[] result);
             return result;
         }
 
         public void Print()
         {
-            _terrainLowStreamer.PrintRegion();
-            _terrainHighStreamer.PrintRegion();
-            _terrainNormalMapStreamer.PrintRegion();
-            _terrainFeatureStreamer.PrintRegion();
-            _terrainNormalLowMapStreamer.PrintRegion();
+            _terrainLowStreamer.PrintTiles();
+            _terrainHighStreamer.PrintTiles();
+            _terrainNormalMapStreamer.PrintTiles();
+            _terrainFeatureStreamer.PrintTiles();
+            _terrainNormalLowMapStreamer.PrintTiles();
 
-            foreach (var key in _adjRegionTilesTextures)
+            foreach (var key in _adjTilesTextures)
             {
                 string txt = $"{key.Key}=";
                 foreach (var item in key.Value)
@@ -187,49 +237,6 @@ namespace Terrain
             }
         }
 
-        private void UpdateAdjTilesTextureIds()
-        {
-            int _tileRadius = _terrainLowStreamer.TileRadius;
-            int _currentTileX = _terrainLowStreamer.CurrentTileX;
-            int _currentTileY = _terrainLowStreamer.CurrentTileY;
-            int highRadius = _terrainHighStreamer.TileRadius; // 1
-
-            _adjRegionTilesTextures.Clear();
-
-            for (int dy = -_tileRadius; dy <= _tileRadius; dy++)
-            {
-                for (int dx = -_tileRadius; dx <= _tileRadius; dx++)
-                {
-                    int rx = _currentTileX + dx;
-                    int ry = _currentTileY + dy;
-
-                    uint[] textures = new uint[8];
-
-                    for (int i = 0; i < 8; i++)
-                    {
-                        int nx = rx + _adjDx[i];
-                        int ny = ry + _adjDy[i];
-
-                        // 인접 타일이 고해상도 범위 내인지 판별
-                        int relX = nx - _currentTileX;
-                        int relY = ny - _currentTileY;
-
-                        if (Math.Abs(relX) <= highRadius && Math.Abs(relY) <= highRadius)
-                        {
-                            // 고해상도 우선, 없으면 저해상도 폴백
-                            uint tex = _terrainHighStreamer.GetRegionTexture(nx, ny);
-                            textures[i] = tex != 0 ? tex : _terrainLowStreamer.GetRegionTexture(nx, ny);
-                        }
-                        else
-                        {
-                            textures[i] = _terrainLowStreamer.GetRegionTexture(nx, ny);
-                        }
-                    }
-
-                    _adjRegionTilesTextures.Add((rx, ry), textures);
-                }
-            }
-        }
 
     }
 }

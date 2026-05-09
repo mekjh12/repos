@@ -66,8 +66,10 @@ void main()
 	        adjacentHeightMap0, adjacentHeightMap1, adjacentHeightMap2, adjacentHeightMap3, 
 	        adjacentHeightMap4, adjacentHeightMap5, adjacentHeightMap6, adjacentHeightMap7);
     } else {
-        Height = texture(heightMapLowRes, Tex3).r;
+        Height = texture(heightMapHighRes, Tex3).r;
     }
+
+    Height = texture(heightMapHighRes, Tex3).r;
     
     // 패치의 네 꼭지점 위치
     vec4 p00 = gl_in[0].gl_Position;    // 좌하단
@@ -82,7 +84,6 @@ void main()
     
     // 높이맵 기반 수직 변위 적용
     p.z = Height;
-
     
     // 최종 위치 계산 (월드 -> 뷰 -> 클립 공간 변환)
     fragPos = model * p;                    // 월드 공간 위치

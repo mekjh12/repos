@@ -29,7 +29,7 @@ namespace Terrain
         // 속성
         // ────────────────────────────────────────────────
 
-        public string CurrentRegionCoords => $"{_currentTileX}x{_currentTileY}";
+        public string CurrentTileCoords => $"{_currentTileX}x{_currentTileY}";
         public int CurrentTileX => _currentTileX;
         public int CurrentTileY => _currentTileY;
         public uint CurrentMapTextureId => GetCurrentTexture();
@@ -96,7 +96,7 @@ namespace Terrain
                 UpdateVisibleTiles();
             }
 
-            // 서브타일 업로드 처리 (매 프레임, 서브타일 1개)
+            // 서브 타일 업로드 처리 (매 프레임, 서브타일 1개)
             _loader.ProcessUploads();
 
             // 업로드 완료 감지
@@ -158,7 +158,7 @@ namespace Terrain
         // 텍스처 조회
         // ────────────────────────────────────────────────
 
-        public uint GetRegionTexture(int tileX, int tileY)
+        public uint GetTileTexture(int tileX, int tileY)
         {
             uint? tid = _loader.GetTileTexture(tileX, tileY);
             return tid ?? 0;
@@ -197,10 +197,6 @@ namespace Terrain
             tileY = (int)Math.Floor((worldY + WORLD_POSITION_OFFSET) / size);
         }
 
-        // 하위 호환용 (TerrainStreamingManager에서 GetRegionCoord 호출)
-        public void GetRegionCoord(float worldX, float worldY, out int regionX, out int regionY)
-            => GetTileCoord(worldX, worldY, out regionX, out regionY);
-
         private string GetTilePath(int tileX, int tileY)
             => $"{_heightmapBasePath}/tile_{tileX}_{tileY}{_tileFileSuffix}.raw";
 
@@ -210,14 +206,14 @@ namespace Terrain
             return (int.Parse(parts[0]), int.Parse(parts[1]));
         }
 
-        public void PrintRegion()
+        public void PrintTiles()
         {
             Console.WriteLine("------------------------------");
             for (int i = 0; i < 9; i++)
             {
                 string txt = "";
                 for (int j = 0; j < 9; j++)
-                    txt += $"{GetRegionTexture(j, i)},";
+                    txt += $"{GetTileTexture(j, i)},";
                 Console.WriteLine(txt);
             }
         }
