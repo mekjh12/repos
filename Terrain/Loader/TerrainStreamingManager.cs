@@ -189,22 +189,34 @@ namespace Terrain
             return _terrainFeatureStreamer.GetTileTexture(px, py);
         }
 
-        public uint GetTileTexture(int tileX, int tileY, int dx, int dy)
+        public uint GetTileTexture(int tileX, int tileY)
         {
-            if (Math.Abs(dx) <= 1 && Math.Abs(dy) <= 1)
+            if (_terrainHighStreamer.IsTileReady(tileX, tileY))
             {
+                // 중심 타일과 인접 타일은 고해상도 텍스처를 우선 가져온다.
                 uint tex = _terrainHighStreamer.GetTileTexture(tileX, tileY);
                 return tex != 0 ? tex : _terrainLowStreamer.GetTileTexture(tileX, tileY);
             }
             else
             {
+                // 그 외 타일은 저해상도 텍스처만 가져온다.
                 return _terrainLowStreamer.GetTileTexture(tileX, tileY);
             }
         }
 
         public uint GetTileNormalTexture(int tileX, int tileY)
         {
-            return _terrainNormalMapStreamer.GetTileTexture(tileX, tileY);
+            if (_terrainNormalMapStreamer.IsTileReady(tileX, tileY))
+            {
+                // 중심 타일과 인접 타일은 고해상도 텍스처를 우선 가져온다.
+                uint tex = _terrainNormalMapStreamer.GetTileTexture(tileX, tileY);
+                return tex != 0 ? tex : _terrainNormalLowMapStreamer.GetTileTexture(tileX, tileY);
+            }
+            else
+            {
+                // 그 외 타일은 저해상도 텍스처만 가져온다.
+                return _terrainNormalLowMapStreamer.GetTileTexture(tileX, tileY);
+            }
         }
 
         public uint GetTileNormalLowTexture(int tileX, int tileY)

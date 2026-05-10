@@ -1,4 +1,5 @@
 ﻿using Common;
+using Model3d;
 using OpenGL;
 using System;
 using System.Collections.Generic;
@@ -9,7 +10,6 @@ namespace Terrain
     /// <summary>
     /// 서브타일 기반 하이트맵 로더
     /// 프레임당 서브타일(256×256) 1개씩 IO → 변환 → GPU 업로드 완결
-    /// 워커 스레드 없음, PBO 없음
     /// </summary>
     public class AsyncHeightmapLoader
     {
@@ -23,14 +23,11 @@ namespace Terrain
         private readonly bool _keepCpuData;
 
         // ── LRU 캐시 ──
-        private readonly Dictionary<(int, int), CachedTile> _tileCache
-            = new Dictionary<(int, int), CachedTile>();
-        private readonly LinkedList<(int, int)> _lruList
-            = new LinkedList<(int, int)>();
+        private readonly Dictionary<(int, int), CachedTile> _tileCache = new Dictionary<(int, int), CachedTile>();
+        private readonly LinkedList<(int, int)> _lruList = new LinkedList<(int, int)>();
 
         // ── 서브타일 로딩 진행 큐 ──
-        private readonly Queue<TileLoadState> _activeTiles
-            = new Queue<TileLoadState>();
+        private readonly Queue<TileLoadState> _activeTiles = new Queue<TileLoadState>();
 
         // ── 완료 감지 ──
         private bool _uploadJustCompleted = false;
@@ -61,6 +58,9 @@ namespace Terrain
             public DateTime LastAccess;
             public float[] CpuData;
             public AABB3f AABB;
+            public int TotalSubTiles;      // 전체 서브타일 수
+            public int UploadedSubTiles;   // 업로드 완료된 서브타일 수
+            public bool IsFullyUploaded => UploadedSubTiles >= TotalSubTiles && TotalSubTiles > 0;
         }
 
         public class LoaderStatistics
@@ -92,6 +92,12 @@ namespace Terrain
             _maxCacheSize = maxCacheSize;
             _tileFileSuffix = tileFileSuffix;
             _keepCpuData = keepCpuData;
+        }
+
+        public bool IsTileUploadComplete(int tileX, int tileY)
+        {
+            if (!_tileCache.TryGetValue((tileX, tileY), out var entry)) return false;
+            return entry.IsFullyUploaded;
         }
 
         // ────────────────────────────────────────────────

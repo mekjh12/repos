@@ -112,11 +112,10 @@ namespace Terrain
         Texture _riverMap;          // 강 텍스처
         Texture _mossRockTexture;   // 이끼 낀 바위 텍스처
 
-
-
-
-        uint _heightMapTextureId = 0;
-        TerrainDepthRenderData _terrainDepthRenderData;
+        // --------------------------------------------------
+        // 속도 향상을 위한 재사용 변수들
+        // --------------------------------------------------
+        uint _heightMapTextureId = 0;       // 현재 타일의 높이맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
 
         // --------------------------------------------------
         // 미정리 변수
@@ -127,69 +126,6 @@ namespace Terrain
         int _riverCount = 0;
         ShadowMap _shadowmap;
 
-        /// <summary>
-        /// 현재 렌더링에 필요한 지형 깊이 데이터(TerrainDepthRenderData)를 가져옵니다.
-        /// <para>
-        /// [최적화] 리전 변경(<see cref="IsChangedRegion"/>)이 감지된 경우에만 데이터를 재계산(Build)하고,
-        /// 그 외의 프레임에서는 캐싱된 데이터를 즉시 반환하여 불필요한 연산을 방지합니다.
-        /// </para>
-        /// </summary>
-        /// <remarks>
-        /// 반환되는 구조체는 내부적으로 배열을 포함하지 않는 값 타입이므로, 
-        /// 반환 과정에서 Managed Heap 할당이 발생하지 않습니다.
-        /// </remarks>
-        public TerrainDepthRenderData TerrainDepthRenderData
-        {
-            get
-            {
-                if (IsChangedTile)
-                {
-                    _terrainDepthRenderData = BuildDepthRenderData();
-                    return _terrainDepthRenderData;
-                }
-                else
-                {
-                    return _terrainDepthRenderData;
-                }
-            }
-        }
-
-        public TerrainDepthRenderData BuildDepthRenderData()
-        {
-            // 초기화 (스택 할당)
-            var data = new TerrainDepthRenderData
-            {
-                VAO = _vao,
-                IBO = _ibo,
-                Count = _count
-            };
-
-            int idx = 0;
-            for (int dx = -1; dx <= 1; dx++)
-            {
-                for (int dy = -1; dy <= 1; dy++)
-                {
-                    int cx = _streamingManager.CurrentTileX + dx;
-                    int cy = _streamingManager.CurrentTileY + dy;
-
-                    uint textureId = _streamingManager.GetTileTexture(cx, cy, dx, dy);
-                    AABB3f aabb = _streamingManager.GetTileAABB(cx, cy);
-
-                    BuildTileWorldMatrix(cx, cy); // _worldMatrix 갱신
-
-                    // 인덱서를 통해 구조체 필드에 직접 기록
-                    data[idx++] = new TileData
-                    {
-                        HeightMapTextureId = textureId,
-                        WorldMatrix = _worldMatrix,
-                        AabbHeight = new Vertex2f(aabb.Min.z, aabb.Max.z)
-                    };
-                }
-            }
-
-            data.ActiveTileCount = idx;
-            return data;
-        }
 
         // --------------------------------------------------------
         // 속성
@@ -198,6 +134,7 @@ namespace Terrain
         public float NormalLength { get; set; } = 0.3f;
         public bool IsDebugMode { get; set; } = false;
         public bool IsChangedTile { get; set; } = false;
+        public uint HeightMapTextureId => _heightMapTextureId;
 
         // --------------------------------------------------------
         // 생성자
@@ -252,6 +189,76 @@ namespace Terrain
             _faultTexture = FaultTextureMapGenerator.Generate(512, 512, 45);
 
         }
+
+        #region HiZ 버퍼 렌더링에 필요한 타일 데이터 구조체
+        // --------------------------------------------------
+        // HiZ 버퍼 렌더링에 필요한 데이터 캐싱
+        // --------------------------------------------------
+        TerrainDepthRenderData _terrainDepthRenderData;
+
+        /// <summary>
+        /// HiZ버퍼 렌더링에 필요한 데이터를 제공합니다. 
+        /// 타일이 변경된 경우에만 새로 구축하고 타일이 변경되지 않았으면 이전에 구축된 데이터를 반환합니다.
+        /// </remarks>
+        public TerrainDepthRenderData TerrainDepthRenderData
+        {
+            get
+            {
+                if (IsChangedTile)
+                {
+                    _terrainDepthRenderData = BuildTerrainDepthRenderData();
+                    return _terrainDepthRenderData;
+                }
+                else
+                {
+                    return _terrainDepthRenderData;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 중앙과 주변 8개 타일에 대한 텍스처 ID와 AABB 정보를 기반으로 TerrainDepthRenderData 구조체를 구축합니다.
+        /// </summary>
+        /// <returns></returns>
+        private TerrainDepthRenderData BuildTerrainDepthRenderData()
+        {
+            // 초기화 (스택 할당)
+            TerrainDepthRenderData data = new TerrainDepthRenderData
+            {
+                VAO = _vao,
+                IBO = _ibo,
+                Count = _count
+            };
+
+            // 중앙 타일과 주변 8개 타일에 대한 텍스처 ID와 AABB 정보를 가져와서 구조체에 기록
+            int idx = 0;
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    int cx = _streamingManager.CurrentTileX + dx;
+                    int cy = _streamingManager.CurrentTileY + dy;
+
+                    uint textureId = _streamingManager.GetTileTexture(cx, cy);
+                    AABB3f aabb = _streamingManager.GetTileAABB(cx, cy);
+
+                    // 타일의 월드 변환을 위해서 xy축으로만 평행이동시킨다.
+                    BuildTileWorldMatrix(cx, cy);
+
+                    // 인덱서를 통해 구조체 필드에 직접 기록
+                    data[idx++] = new TileData
+                    {
+                        HeightMapTextureId = textureId,
+                        WorldMatrix = _worldMatrix,
+                        AABBHeight = new Vertex2f(aabb.Min.z, aabb.Max.z)
+                    };
+                }
+            }
+
+            data.ActiveTileCount = idx;
+            return data;
+        }
+        #endregion
 
         #region 메시 생성 영역
         private void CreateRiverMesh(int patchGridSize = 32)
@@ -310,32 +317,32 @@ namespace Terrain
         #endregion
 
         #region 텍스처 로드 영역
-        public void LoadMossRockTexture(string fileName)
+        public void SetMossRockTexture(string fileName)
         {
             _mossRockTexture = new Texture(fileName);
         }
 
-        public void LoadRiverMapTexture(string fileName)
+        public void SetRiverMapTexture(string fileName)
         {
             _riverMap = new Texture(fileName);
         }
 
-        public void LoadFarTerrainNormalTexture(string fileName)
+        public void SetFarTerrainNormalTexture(string fileName)
         {
             _farTerrainNormalTexId = FarTerrainLoader.LoadFarTerrainNormalPNG(fileName);
         }
 
-        public void LoadFarTerrainTexture(string fileName)
+        public void SetFarTerrainTexture(string fileName)
         {
             _farTerrainTexId = FarTerrainLoader.LoadFarTerrainPNG(fileName, out float minHeight, out float maxHeight); 
         }
 
-        public void LoadRockTexture(string fileName)
+        public void SetRockTexture(string fileName)
         {
             _rockTexture = new Texture(fileName);
         }
 
-        public void LoadTerrainLevelTextures(string path, string[] fileNames)
+        public void SetTerrainLevelTextures(string path, string[] fileNames)
         {
             _groundTextures = new Texture[fileNames.Length];
             for (int i = 0; i < fileNames.Length; i++)
@@ -344,7 +351,7 @@ namespace Terrain
             }
         }
 
-        public void LoadDetailTexture(string fileName)
+        public void SetDetailTexture(string fileName)
         {
             _detailTexture = new Texture(fileName);
         }
@@ -668,7 +675,6 @@ namespace Terrain
             _shader.LoadFaultMap(_faultTexture.TextureID);
             _shader.LoadFaultParameters(_faultScale, _displacement, _zoneWidth, _intensity);
             _shader.LoadIsDetailMap(true);
-
             _shader.LoadColorTexCoordScaling(Constants.TERRAIN_VERTICAL_SCALE);
             _shader.LoadBlendFactor(0.0f);
             _shader.LoadNormalMatrix(Matrix3x3f.Identity);
@@ -728,8 +734,9 @@ namespace Terrain
 
         private void DrawTerrainTile(bool isHighRes, int cx, int cy, int dx, int dy, int count, Matrix4x4f vp, Matrix4x4f view)
         {
-            // 타일의 높이맵 텍스처 ID를 가져온다. (고해상도/저해상도 모두 같은 텍스처 ID를 사용하지만, 셰이더에서 UV 스케일링으로 구분하여 샘플링한다.)
-            _heightMapTextureId = _streamingManager.GetTileTexture(cx, cy, dx, dy);
+            // 타일의 높이맵 텍스처 ID를 가져온다.
+            // (고해상도/저해상도 모두 같은 텍스처 ID를 사용하지만, 셰이더에서 UV 스케일링으로 구분하여 샘플링한다.)
+            _heightMapTextureId = _streamingManager.GetTileTexture(cx, cy);
 
             // 타일의 리전 좌표와 높이맵 텍스처 ID를 셰이더에 전달한다. (월드 행렬도 함께 계산하여 저장)
             BuildTileWorldMatrix(cx, cy);
@@ -858,7 +865,7 @@ namespace Terrain
         private void DrawNormalTile(int cx, int cy)
         {
             BuildTileWorldMatrix(cx, cy);
-            _heightMapTextureId = _streamingManager.GetTileTexture(cx, cy, 0, 0);
+            _heightMapTextureId = _streamingManager.GetTileTexture(cx, cy);
 
             _nshader.LoadHeightMap(_heightMapTextureId);
             _nshader.LoadAdjacentHeightMaps(_streamingManager.GetAdjTileTextures(cx, cy));

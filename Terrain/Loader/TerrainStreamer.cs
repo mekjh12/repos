@@ -66,6 +66,11 @@ namespace Terrain
             // Start() / Stop() 제거: 워커 스레드 없음
         }
 
+        public bool IsTileReady(int tileX, int tileY)
+        { 
+            return _loader.IsTileUploadComplete(tileX, tileY);
+        }
+
         // ────────────────────────────────────────────────
         // 높이 샘플링
         // ────────────────────────────────────────────────

@@ -53,9 +53,9 @@ namespace Terrain
                 for (int i = 0; i < data.ActiveTileCount; i++)
                 {
                     // 인덱서를 통해 TileData 구조체를 가져옴 (복사 발생, 하지만 힙 할당 없음)
-                    var tile = data[i];
+                    TileData tile = data[i];
 
-                    shader.LoadBaseMaxTerrainHeight(tile.AabbHeight.x, tile.AabbHeight.y);
+                    shader.LoadBaseMaxTerrainHeight(tile.AABBHeight.x, tile.AABBHeight.y);
 
                     Gl.ActiveTexture(TextureUnit.Texture0);
                     Gl.BindTexture(TextureTarget.Texture2d, tile.HeightMapTextureId);

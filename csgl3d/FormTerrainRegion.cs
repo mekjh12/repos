@@ -220,12 +220,12 @@ namespace csgl3d
 
             // 지형 렌더러 초기화
             _terrainRenderer = new Terrain.TerrainRenderer(_terrainStreamer);
-            _terrainRenderer.LoadTerrainLevelTextures(EXE_PATH + @"\Res\Terrain\blend\", StrRes.TERRAIN_BIOM_TOLEDO_TEXTURES);
-            _terrainRenderer.LoadDetailTexture(EXE_PATH + StrRes.TERRAIN_DETAILMAP_FILENAMES);
-            _terrainRenderer.LoadRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\cv_toledo_fortress_cliff.png");
-            _terrainRenderer.LoadMossRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\rock.png");
-            _terrainRenderer.LoadFarTerrainTexture(StrRes.TERRAIN_FAR_HEIGHT_TEXTURES);
-            _terrainRenderer.LoadFarTerrainNormalTexture(StrRes.TERRAIN_FAR_NORMAL_TEXTURES);
+            _terrainRenderer.SetTerrainLevelTextures(EXE_PATH + @"\Res\Terrain\blend\", StrRes.TERRAIN_BIOM_TOLEDO_TEXTURES);
+            _terrainRenderer.SetDetailTexture(EXE_PATH + StrRes.TERRAIN_DETAILMAP_FILENAMES);
+            _terrainRenderer.SetRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\cv_toledo_fortress_cliff.png");
+            _terrainRenderer.SetMossRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\rock.png");
+            _terrainRenderer.SetFarTerrainTexture(StrRes.TERRAIN_FAR_HEIGHT_TEXTURES);
+            _terrainRenderer.SetFarTerrainNormalTexture(StrRes.TERRAIN_FAR_NORMAL_TEXTURES);
 
             LoadTerrainRegionCompleted();
 
