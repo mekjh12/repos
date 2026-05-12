@@ -9,6 +9,15 @@ namespace csgl3d
 {
     public partial class FormTileSplit : Form
     {
+        // ── 1025×1025 타일 슬라이스 상수 ──
+        // 1025 = 41 × 25  → 프레임당 1슬라이스 로딩 시 25프레임에 타일 1장 완성
+        private const int HighResTileSize = 1025;   // 고해상도 타일 크기 (경계 공유)
+        private const int SliceHeight = 41;     // 슬라이스 높이 (행 수)
+        private const int SliceCount = 25;     // 슬라이스 개수 (1025 / 41)
+
+        // 저해상도 타일 상수
+        private const int LowResTileSize = 129;    // 저해상도 타일 크기 (경계 공유)
+
         private CancellationTokenSource _cts;
 
         public FormTileSplit()
@@ -18,7 +27,9 @@ namespace csgl3d
 
         private void FormTileSplit_Load(object sender, EventArgs e)
         {
-            AddLog("타일 → 서브타일 변환기 준비 완료");
+            AddLog("타일 → 슬라이스 변환기 준비 완료");
+            AddLog($"고해상도: {HighResTileSize}×{HighResTileSize} → {SliceHeight}행 × {SliceCount}슬라이스");
+            AddLog($"저해상도: {LowResTileSize}×{LowResTileSize} → 분할 없음");
         }
 
         // ── 폴더 선택 ──
@@ -27,7 +38,7 @@ namespace csgl3d
             if (folderBrowserDialog.ShowDialog() == DialogResult.OK)
             {
                 txtInputDir.Text = folderBrowserDialog.SelectedPath;
-                btnScan_Click(sender, e);  // 선택 즉시 스캔
+                btnScan_Click(sender, e);
             }
         }
 
@@ -45,7 +56,7 @@ namespace csgl3d
 
             // 서브타일 파일(_0x0_ 포함)은 제외, 원본만 표시
             var files = Directory.GetFiles(dir, $"*{suffix}.raw")
-                .Where(f => !Path.GetFileName(f).Contains("_0x"))
+                .Where(f => !Path.GetFileName(f).Contains("_s"))   // _s0_, _s1_ ... 슬라이스 제외
                 .OrderBy(f => f)
                 .ToArray();
 
@@ -53,9 +64,8 @@ namespace csgl3d
             foreach (var f in files)
                 lstFiles.Items.Add(Path.GetFileName(f));
 
-            lblFileCount.Text = $"파일: {files.Length}개  " +
-                                $"(서브타일 예상: {files.Length * GetChunksPerTile() * GetChunksPerTile()}개)";
-
+            int expectedSlices = files.Count(f => IsHighRes(f, suffix)) * SliceCount;
+            lblFileCount.Text = $"파일: {files.Length}개  (슬라이스 예상: {expectedSlices}개)";
             AddLog($"스캔 완료: {files.Length}개 타일 발견");
         }
 
@@ -69,12 +79,10 @@ namespace csgl3d
             if (lstFiles.Items.Count == 0) { MessageBox.Show("스캔을 먼저 실행하세요."); return; }
 
             var files = Directory.GetFiles(dir, $"*{suffix}.raw")
-                .Where(f => !Path.GetFileName(f).Contains("_0x"))
+                .Where(f => !Path.GetFileName(f).Contains("_s"))
                 .OrderBy(f => f)
                 .ToArray();
 
-            int subTileSize = GetSubTileSize();
-            int chunksPerTile = GetChunksPerTile();
             int channelCount = GetChannelCount(suffix);
             bool skipExisting = chkSkipExisting.Checked;
             bool deleteOrig = chkDeleteOriginal.Checked;
@@ -82,8 +90,7 @@ namespace csgl3d
             SetUIBusy(true);
             _cts = new CancellationTokenSource();
 
-            int total = files.Length;
-            int done = 0;
+            int total = files.Length, done = 0;
 
             await Task.Run(() =>
             {
@@ -92,14 +99,12 @@ namespace csgl3d
                     if (_cts.Token.IsCancellationRequested) break;
 
                     string fileName = Path.GetFileNameWithoutExtension(filePath);
-                    // tile_3_5_rgb3u8_elev → tile_3_5
                     string baseName = fileName.Replace(suffix.TrimStart('_'), "").TrimEnd('_');
 
                     try
                     {
                         SplitTile(filePath, dir, baseName, suffix,
-                                  subTileSize, chunksPerTile, channelCount,
-                                  skipExisting, deleteOrig);
+                                  channelCount, skipExisting, deleteOrig);
                     }
                     catch (Exception ex)
                     {
@@ -108,7 +113,6 @@ namespace csgl3d
 
                     done++;
                     int pct = done * 100 / total;
-
                     Invoke((Action)(() =>
                     {
                         progressBar.Value = pct;
@@ -123,67 +127,72 @@ namespace csgl3d
             progressBar.Value = 100;
         }
 
-        // ── 타일 분할 핵심 로직 ──
+        // ── 타일 분할 핵심 로직 ──────────────────────────────────────────────
+        // 고해상도(1025×1025): 수평 슬라이스 25개 (1025×41) 로 분할
+        // 저해상도(129×129)  : 분할 없음 (그대로 사용)
+        // ────────────────────────────────────────────────────────────────────
         private void SplitTile(
             string filePath, string outDir, string baseName, string suffix,
-            int subTileSize, int chunksPerTile, int channelCount,
-            bool skipExisting, bool deleteOrig)
+            int channelCount, bool skipExisting, bool deleteOrig)
         {
-            int tileSize = 1024;
-            int bytesPerPixel = channelCount; // 1채널=1byte, 3채널=3byte
-            int rowBytes = tileSize * bytesPerPixel;
-            int chunkBytes = subTileSize * subTileSize * bytesPerPixel;
+            byte[] fullData = File.ReadAllBytes(filePath);
+            int bytesPerPixel = channelCount;
 
-            // 이미 분할 완료 여부 체크
+            // ── 파일 크기로 고/저해상도 판별 ──
+            int expectedHigh = HighResTileSize * HighResTileSize * bytesPerPixel; // 1025*1025*3
+            int expectedLow = LowResTileSize * LowResTileSize * bytesPerPixel; // 129*129*3
+
+            if (fullData.Length == expectedLow)
+            {
+                // 저해상도 → 분할 없음
+                AddLog($"[저해상도 건너뜀] {baseName} ({LowResTileSize}×{LowResTileSize})");
+                return;
+            }
+
+            if (fullData.Length != expectedHigh)
+            {
+                AddLog($"[경고] 크기 불일치: {Path.GetFileName(filePath)}" +
+                       $" ({fullData.Length} bytes)" +
+                       $" 예상: {expectedHigh} (고해상도) 또는 {expectedLow} (저해상도)");
+                return;
+            }
+
+            // ── 고해상도 → 슬라이스 분할 ──
+            // skipExisting: 모든 슬라이스가 이미 존재하면 건너뜀
             if (skipExisting)
             {
                 bool allExist = true;
-                for (int cy = 0; cy < chunksPerTile && allExist; cy++)
-                    for (int cx = 0; cx < chunksPerTile && allExist; cx++)
-                    {
-                        string p = BuildChunkPath(outDir, baseName, cx, cy, suffix);
-                        if (!File.Exists(p)) allExist = false;
-                    }
+                for (int s = 0; s < SliceCount && allExist; s++)
+                    if (!File.Exists(BuildSlicePath(outDir, baseName, s, suffix)))
+                        allExist = false;
 
                 if (allExist)
                 {
-                    AddLog($"[건너뜀] {baseName}");
+                    AddLog($"[건너뜀] {baseName} (슬라이스 {SliceCount}개 이미 존재)");
                     return;
                 }
             }
 
-            byte[] fullData = File.ReadAllBytes(filePath);
-            int expectedSize = tileSize * tileSize * bytesPerPixel;
-            if (fullData.Length != expectedSize)
+            // 슬라이스 행폭: 1025픽셀 × 채널 수
+            int rowBytes = HighResTileSize * bytesPerPixel;  // 1025 * 3 = 3075
+            int sliceBytes = SliceHeight * rowBytes;            // 41 * 3075 = 126,075
+
+            for (int s = 0; s < SliceCount; s++)
             {
-                AddLog($"[경고] 크기 불일치: {Path.GetFileName(filePath)} " +
-                       $"({fullData.Length} != {expectedSize})");
-                return;
+                string outPath = BuildSlicePath(outDir, baseName, s, suffix);
+                if (skipExisting && File.Exists(outPath)) continue;
+
+                byte[] slice = new byte[sliceBytes];
+
+                // 슬라이스 s: 행 s*41 ~ s*41+40 (41행)
+                int srcOffset = s * SliceHeight * rowBytes;
+                Array.Copy(fullData, srcOffset, slice, 0, sliceBytes);
+
+                File.WriteAllBytes(outPath, slice);
             }
 
-            for (int cy = 0; cy < chunksPerTile; cy++)
-            {
-                for (int cx = 0; cx < chunksPerTile; cx++)
-                {
-                    string outPath = BuildChunkPath(outDir, baseName, cx, cy, suffix);
-                    if (skipExisting && File.Exists(outPath)) continue;
-
-                    byte[] chunk = new byte[chunkBytes];
-
-                    // 행 단위로 복사 (cx, cy 오프셋 반영)
-                    for (int row = 0; row < subTileSize; row++)
-                    {
-                        int srcRow = cy * subTileSize + row;
-                        int srcOffset = srcRow * rowBytes + cx * subTileSize * bytesPerPixel;
-                        int dstOffset = row * subTileSize * bytesPerPixel;
-                        Array.Copy(fullData, srcOffset, chunk, dstOffset, subTileSize * bytesPerPixel);
-                    }
-
-                    File.WriteAllBytes(outPath, chunk);
-                }
-            }
-
-            AddLog($"[완료] {baseName} → {chunksPerTile * chunksPerTile}개 서브타일");
+            AddLog($"[완료] {baseName} → 슬라이스 {SliceCount}개" +
+                   $" (각 {HighResTileSize}×{SliceHeight}, {sliceBytes:N0} bytes)");
 
             if (deleteOrig)
             {
@@ -192,8 +201,10 @@ namespace csgl3d
             }
         }
 
-        private string BuildChunkPath(string dir, string baseName, int cx, int cy, string suffix)
-            => Path.Combine(dir, $"{baseName}_{cx}x{cy}{suffix}.raw");
+        // ── 경로 빌더 ──
+        // 슬라이스 파일명: tile_3_5_s00_rgb3u8_elev.raw ~ tile_3_5_s24_rgb3u8_elev.raw
+        private string BuildSlicePath(string dir, string baseName, int sliceIdx, string suffix)
+            => Path.Combine(dir, $"{baseName}_s{sliceIdx:D2}{suffix}.raw");
 
         // ── 취소 ──
         private void btnCancel_Click(object sender, EventArgs e)
@@ -203,18 +214,16 @@ namespace csgl3d
         }
 
         // ── 유틸 ──
-        private int GetSubTileSize()
+        private bool IsHighRes(string filePath, string suffix)
         {
-            switch (cmbSubTileSize.SelectedIndex)
-            {
-                case 0: return 512;
-                case 1: return 256;
-                default: return 128;
-            }
+            int channelCount = GetChannelCount(suffix);
+            int bytesPerPixel = channelCount;
+            long fileSize = new FileInfo(filePath).Length;
+            return fileSize == (long)HighResTileSize * HighResTileSize * bytesPerPixel;
         }
 
-        private int GetChunksPerTile() => 1024 / GetSubTileSize();
-        private int GetChannelCount(string suffix) => suffix.Contains("feature") ? 1 : 3;
+        private int GetChannelCount(string suffix)
+            => suffix.Contains("feature") ? 1 : 3;
 
         private void SetUIBusy(bool busy)
         {
@@ -223,7 +232,6 @@ namespace csgl3d
             btnBrowseInput.Enabled = !busy;
             btnScan.Enabled = !busy;
             cmbSuffix.Enabled = !busy;
-            cmbSubTileSize.Enabled = !busy;
         }
 
         private void AddLog(string msg)
@@ -237,5 +245,6 @@ namespace csgl3d
             }
         }
 
+        private void FormTileSplit_Load_1(object sender, EventArgs e) { }
     }
 }

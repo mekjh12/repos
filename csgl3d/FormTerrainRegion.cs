@@ -212,6 +212,7 @@ namespace csgl3d
 
             // 지형 스트리밍 매니저 초기화
             //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "yangshuo\\Tiles");
+            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "soca\\Tiles");
             _terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "bacson\\Tiles");
 
             // 스텐실 디버그 시각화 초기화

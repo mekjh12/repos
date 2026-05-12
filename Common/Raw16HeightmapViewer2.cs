@@ -194,7 +194,9 @@ namespace Common
             _currentFile = filePath;
             _isLoaded = true;
 
-            Console.WriteLine($"[Viewer] elev 로드 완료: {Path.GetFileName(filePath)} ({_width}×{_width})");
+            // LoadElev() 안
+            Console.WriteLine($"[Viewer] elev 로드 완료: {Path.GetFileName(filePath)} ({_width}×{_width})" +
+                              (_width == 1025 ? "  [경계공유 타일]" : ""));
             Console.WriteLine($"[Viewer] 고도 범위: {_mapboxMinElev:F1}m ~ {_mapboxMaxElev:F1}m");
             return true;
         }
@@ -289,8 +291,14 @@ namespace Common
         // 사이즈 역산
         // ─────────────────────────────────────────────────────────
 
+        // ─────────────────────────────────────────────────────────
+        // 사이즈 역산
+        // ─────────────────────────────────────────────────────────
+
         /// <summary>
-        /// fileSize == side × side × channels × bpp  AND  side == 2^n 을 만족하는 side 역산.
+        /// fileSize == side × side × channels × bpp 를 만족하는 side 역산.
+        /// 지원 크기: 2의 거듭제곱(128, 256, 512, 1024) 또는
+        ///            2의 거듭제곱+1(129, 257, 513, 1025) — 경계 공유 타일
         /// </summary>
         private static bool TryCalcSquarePow2Size(long fileSize, int channels, int bpp, out int side)
         {
@@ -301,8 +309,15 @@ namespace Common
             long pixels = fileSize / bytesPerPixel;
             int s = (int)Math.Round(Math.Sqrt(pixels));
 
-            if ((long)s * s != pixels) return false; // 정사각형 아님
-            if (s <= 0 || (s & (s - 1)) != 0) return false; // 2의 거듭제곱 아님
+            if ((long)s * s != pixels) return false;   // 정사각형 아님
+            if (s <= 0) return false;
+
+            // 2의 거듭제곱 OR 2의 거듭제곱+1 허용
+            // 예) 1024(2^10) ✓  1025(2^10+1) ✓  129(2^7+1) ✓  128(2^7) ✓
+            bool isPow2 = (s & (s - 1)) == 0;
+            bool isPow2Plus1 = s > 1 && ((s - 1) & (s - 2)) == 0;
+
+            if (!isPow2 && !isPow2Plus1) return false;
 
             side = s;
             return true;

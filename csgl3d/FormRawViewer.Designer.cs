@@ -37,6 +37,7 @@
             this.ClientSize = new System.Drawing.Size(800, 450);
             this.Name = "FormRaw16Viewer";
             this.Text = "FormRawViewer";
+            this.Load += new System.EventHandler(this.FormRaw16Viewer_Load_1);
             this.ResumeLayout(false);
 
         }

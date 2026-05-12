@@ -15,11 +15,11 @@ namespace Terrain
         public float NormalizeValue;
 
         /// <summary>
-        /// 저해상도 지형맵 (16bit -> float)
+        /// 저해상도 지형맵 — 129×129 (= 128+1, 경계 공유)
         /// </summary>
         public static TileFormat HeightmapLowFloat() => new TileFormat
         {
-            TileSize = 128,
+            TileSize = 129,
             ChannelCount = 1,
             PixelFormat = OpenGL.PixelFormat.Red,
             InternalFormat = InternalFormat.R32f,
@@ -28,11 +28,12 @@ namespace Terrain
         };
 
         /// <summary>
-        /// 고해상도 지형맵 (16bit -> float) CPU에서 디코딩 후 R32f
+        /// 고해상도 지형맵 — 1025×1025 (= 1024+1, 경계 공유)
+        /// CPU에서 Mapbox RGB 디코딩 후 R32f 업로드
         /// </summary>
         public static TileFormat HeightmapHighFloat() => new TileFormat
         {
-            TileSize = 1024,
+            TileSize = 1025,
             ChannelCount = 1,
             PixelFormat = OpenGL.PixelFormat.Red,
             InternalFormat = InternalFormat.R32f,
@@ -41,24 +42,26 @@ namespace Terrain
         };
 
         /// <summary>
-        /// 노말맵 (RGB 8bit) — 셰이더에서 normal = texture * 2.0 - 1.0 언패킹 필요
+        /// 노말맵 고해상도 — 1025×1025 (= 1024+1, 경계 공유)
+        /// 셰이더에서 normal = texture * 2.0 - 1.0 언패킹 필요
         /// </summary>
         public static TileFormat NormalMapRGB8() => new TileFormat
         {
-            TileSize = 1024,
+            TileSize = 1025,
             ChannelCount = 3,
             PixelFormat = OpenGL.PixelFormat.Rgb,
             InternalFormat = InternalFormat.Rgb8,
             BytesPerChannel = 1,
-            NormalizeValue = 255.0f   // GPU 업로드 시 /255 정규화
+            NormalizeValue = 255.0f
         };
 
         /// <summary>
-        /// 노말맵 저해상도 (RGB 8bit) — 셰이더에서 normal = texture * 2.0 - 1.0 언패킹 필요
+        /// 노말맵 저해상도 — 129×129 (= 128+1, 경계 공유)
+        /// 셰이더에서 normal = texture * 2.0 - 1.0 언패킹 필요
         /// </summary>
         public static TileFormat NormalMapLowRGB8() => new TileFormat
         {
-            TileSize = 128,
+            TileSize = 129,
             ChannelCount = 3,
             PixelFormat = OpenGL.PixelFormat.Rgb,
             InternalFormat = InternalFormat.Rgb8,
@@ -67,43 +70,43 @@ namespace Terrain
         };
 
         /// <summary>
-        /// 노말맵 (RGB 8bit)
+        /// 노말맵 저해상도 — 129×129 (= 128+1, 경계 공유)
         /// </summary>
         public static TileFormat MapLowRGB8f() => new TileFormat
         {
-            TileSize = 128,
+            TileSize = 129,
             ChannelCount = 3,
             PixelFormat = OpenGL.PixelFormat.Rgb,
             InternalFormat = InternalFormat.Rgb8,
-            BytesPerChannel = 1, // byte
+            BytesPerChannel = 1,
             NormalizeValue = 255.0f
         };
 
         /// <summary>
-        /// 노말맵 (RGB 16bit -> float, [-1, 1] 범위로 언패킹 필요)
+        /// 노말맵 (RGB 16bit → float, [-1, 1] 범위로 언패킹 필요)
         /// </summary>
         public static TileFormat NormalMapRGB16f() => new TileFormat
         {
             TileSize = 1025,
             ChannelCount = 3,
             PixelFormat = OpenGL.PixelFormat.Rgb,
-            InternalFormat = InternalFormat.Rgb16,  // 또는 Rgb32f
-            BytesPerChannel = 2, // ushort
+            InternalFormat = InternalFormat.Rgb16,
+            BytesPerChannel = 2,
             NormalizeValue = 65535.0f
         };
 
         /// <summary>
-        /// 지형 정보 비트플래그 맵 (R8ui, 정수 포맷)
+        /// 지형 정보 비트플래그 맵 — 1025×1025 (= 1024+1, 경계 공유)
         /// bit0=강, bit1=길, bit2=초원, bit3=숲, bit4=설원, bit5=도시, bit6=암석
         /// </summary>
         public static TileFormat FeatureMap() => new TileFormat
         {
             TileSize = 1025,
             ChannelCount = 1,
-            PixelFormat = PixelFormat.Red,  // 정수 포맷 필수
-            InternalFormat = InternalFormat.R8,          // 정규화 없음
-            BytesPerChannel = 1,                           // byte
-            NormalizeValue = 1.0f                          // 정수 포맷은 정규화 없음
+            PixelFormat = PixelFormat.Red,
+            InternalFormat = InternalFormat.R8,
+            BytesPerChannel = 1,
+            NormalizeValue = 1.0f
         };
 
         public int GetExpectedFileSize()

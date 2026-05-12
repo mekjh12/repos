@@ -327,5 +327,10 @@ namespace csgl3d
         }
 
         private void FormRaw16Viewer_Load(object sender, EventArgs e) { }
+
+        private void FormRaw16Viewer_Load_1(object sender, EventArgs e)
+        {
+
+        }
     }
 }

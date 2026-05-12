@@ -4,18 +4,24 @@ using OpenGL;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace Terrain
 {
     /// <summary>
-    /// 서브타일 기반 하이트맵 로더
-    /// 프레임당 서브타일(256×256) 1개씩 IO → 변환 → GPU 업로드 완결
+    /// 하이트맵 로더
+    /// 타일 전체를 한 번에 IO → 변환 → GPU 업로드
+    ///
+    /// 고해상도 타일: 1025×1025 (= 1024+1, 경계 공유) → 한 프레임에 1장
+    /// 저해상도 타일: 129×129   (= 128+1, 경계 공유) → 한 프레임에 1장
     /// </summary>
     public class AsyncHeightmapLoader
     {
-        // ── 서브타일 상수 ──
-        private const int SubTileSize = 256;
-        private const int SubTilesPerAxis = 4;       // 1024 / 256
+        // ── 슬라이스 상수 (고해상도 전용) ──
+        private const int TileSize = 1025;
+
+        // ── 저해상도 상수 ──
+        private const int LowTileSize = 129;    // 128+1, 경계 공유
 
         private readonly TileFormat _format;
         private readonly int _maxCacheSize;
@@ -23,11 +29,14 @@ namespace Terrain
         private readonly bool _keepCpuData;
 
         // ── LRU 캐시 ──
-        private readonly Dictionary<(int, int), CachedTile> _tileCache = new Dictionary<(int, int), CachedTile>();
-        private readonly LinkedList<(int, int)> _lruList = new LinkedList<(int, int)>();
+        private readonly Dictionary<(int, int), CachedTile> _tileCache
+            = new Dictionary<(int, int), CachedTile>();
+        private readonly LinkedList<(int, int)> _lruList
+            = new LinkedList<(int, int)>();
 
-        // ── 서브타일 로딩 진행 큐 ──
-        private readonly Queue<TileLoadState> _activeTiles = new Queue<TileLoadState>();
+        // ── 슬라이스 로딩 진행 큐 ──
+        private readonly Queue<TileLoadState> _activeTiles
+            = new Queue<TileLoadState>();
 
         // ── 완료 감지 ──
         private bool _uploadJustCompleted = false;
@@ -44,11 +53,9 @@ namespace Terrain
             public uint TextureId;
             public int TileX, TileY;
             public AABB3f AABB;
-            public int NextSubTileX;             // 0~3
-            public int NextSubTileY;             // 0~3
             public string TileDir;
-            public float[] CpuBuffer;               // keepCpuData=true 일 때만
-            public bool IsComplete => NextSubTileY >= SubTilesPerAxis;
+            public float[] CpuBuffer;
+            public bool IsComplete;   // 단순 플래그로 변경
         }
 
         private class CachedTile
@@ -58,9 +65,6 @@ namespace Terrain
             public DateTime LastAccess;
             public float[] CpuData;
             public AABB3f AABB;
-            public int TotalSubTiles;      // 전체 서브타일 수
-            public int UploadedSubTiles;   // 업로드 완료된 서브타일 수
-            public bool IsFullyUploaded => UploadedSubTiles >= TotalSubTiles && TotalSubTiles > 0;
         }
 
         public class LoaderStatistics
@@ -85,7 +89,7 @@ namespace Terrain
             string tileFileSuffix,
             TileFormat format,
             int maxCacheSize = 128,
-            int maxUploadsPerFrame = 1,      // 하위 호환용, 현재 미사용
+            int maxUploadsPerFrame = 1,     // 하위 호환용, 현재 미사용
             bool keepCpuData = false)
         {
             _format = format;
@@ -96,8 +100,10 @@ namespace Terrain
 
         public bool IsTileUploadComplete(int tileX, int tileY)
         {
-            if (!_tileCache.TryGetValue((tileX, tileY), out var entry)) return false;
-            return entry.IsFullyUploaded;
+            lock (_tileCache)
+            {
+                return _tileCache.ContainsKey((tileX, tileY));
+            }
         }
 
         // ────────────────────────────────────────────────
@@ -106,7 +112,7 @@ namespace Terrain
 
         /// <summary>
         /// 타일 로드 요청
-        /// filePath: 기존 전체 타일 경로 (서브타일 경로 조립에 디렉토리만 사용)
+        /// filePath: 타일 경로 (디렉토리 추출에만 사용)
         /// </summary>
         public void RequestLoad(string filePath, int tileX, int tileY, int priority = 0)
         {
@@ -125,32 +131,25 @@ namespace Terrain
 
             // 이미 진행 중인 타일인지 확인
             foreach (var active in _activeTiles)
-            {
                 if (active.TileX == tileX && active.TileY == tileY) return;
-            }
 
             _stats.CacheMisses++;
 
             string tileDir = Path.GetDirectoryName(filePath);
-            // ← 메타 파일은 elev_low 전용, 나머지는 DefaultAABB
             AABB3f aabb = (_tileFileSuffix == "_rgb3u8_elev_low")
                 ? LoadAABB(filePath, tileX, tileY)
                 : LoadDefaultAABB(tileX, tileY);
 
-
-            uint textureId = CreateEmptyTexture();
-
             _activeTiles.Enqueue(new TileLoadState
             {
-                TextureId = textureId,
+                TextureId = 0,         // ProcessUploads에서 생성
                 TileX = tileX,
                 TileY = tileY,
                 AABB = aabb,
-                NextSubTileX = 0,
-                NextSubTileY = 0,
                 TileDir = tileDir,
+                IsComplete = false,
                 CpuBuffer = _keepCpuData && IsHighRes()
-                    ? new float[(int)(_format.TileSize * _format.TileSize)]
+                    ? new float[TileSize * TileSize]
                     : null
             });
         }
@@ -173,15 +172,15 @@ namespace Terrain
                 }
             }
 
-            // 진행 중인 서브타일 로딩도 취소
+            // 진행 중인 슬라이스 로딩 취소
             // Queue는 임의 제거가 안 되므로 완료 플래그로 처리
             foreach (var active in _activeTiles)
             {
                 if (active.TileX == tileX && active.TileY == tileY)
                 {
-                    // NextSubTileY를 최대값으로 올려 IsComplete = true → Dequeue 시 버려짐
-                    active.NextSubTileY = SubTilesPerAxis;
-                    Gl.DeleteTextures(active.TextureId);
+                    active.IsComplete = true;   // Dequeue 시 버려짐
+                    if (active.TextureId != 0)
+                        Gl.DeleteTextures(active.TextureId);
                     active.TextureId = 0;
                     break;
                 }
@@ -209,9 +208,7 @@ namespace Terrain
         public bool HasCachedTile(int tileX, int tileY)
         {
             lock (_tileCache)
-            {
                 return _tileCache.ContainsKey((tileX, tileY));
-            }
         }
 
         /// <summary>
@@ -237,75 +234,46 @@ namespace Terrain
         }
 
         /// <summary>
-        /// 고해상도 (1024): 서브타일 1개씩 처리
+        /// 고해상도 (1025×1025): 파일 전체를 한 번에 처리
         /// </summary>
         private void ProcessHighRes()
         {
             if (_activeTiles.Count == 0) return;
 
-            TileLoadState state = _activeTiles.Peek();
+            TileLoadState state = _activeTiles.Dequeue();
 
-            // 취소된 타일 (UnloadTile 호출로 TextureId=0 인 경우)
-            if (state.TextureId == 0)
-            {
-                _activeTiles.Dequeue();
-                return;
-            }
+            if (state.IsComplete) return;   // 취소된 타일
 
             var key = (state.TileX, state.TileY);
-
-            // 이미 캐시에 등록된 경우 (중복 방지)
             lock (_tileCache)
             {
-                if (_tileCache.ContainsKey(key))
-                {
-                    Gl.DeleteTextures(state.TextureId);
-                    _activeTiles.Dequeue();
-                    return;
-                }
+                if (_tileCache.ContainsKey(key)) return;
             }
 
-            int sx = state.NextSubTileX;
-            int sy = state.NextSubTileY;
+            // ── GL 컨텍스트 보장된 시점에 텍스처 생성 ──
+            state.TextureId = CreateEmptyTexture();
 
-            // ── IO ──
-            string path = BuildSubTilePath(state.TileDir, state.TileX, state.TileY, sx, sy);
+            string path = BuildTilePath(state.TileDir, state.TileX, state.TileY);
             if (!File.Exists(path))
             {
-                Console.WriteLine($"[Loader] 서브타일 없음: {path}");
-                _activeTiles.Dequeue();
+                Console.WriteLine($"[Loader] 타일 없음: {path}");
                 Gl.DeleteTextures(state.TextureId);
                 return;
             }
 
-            byte[] raw = File.ReadAllBytes(path);   // ~128KB
+            byte[] raw = File.ReadAllBytes(path);
 
-            // ── 변환 + GPU 업로드 ──
-            UploadSubTile(state, sx, sy, raw);
+            UploadFullHighResTile(state.TextureId, raw);
 
-            // ── CPU 버퍼 누적 (keepCpuData) ──
             if (state.CpuBuffer != null)
-                AccumulateCpuBuffer(state.CpuBuffer, raw, sx, sy);
+                DecodeToCpuBuffer(state.CpuBuffer, raw);
 
-            // ── 다음 서브타일로 ──
-            state.NextSubTileX++;
-            if (state.NextSubTileX >= SubTilesPerAxis)
-            {
-                state.NextSubTileX = 0;
-                state.NextSubTileY++;
-            }
-
-            // ── 완료 ──
-            if (state.IsComplete)
-            {
-                _activeTiles.Dequeue();
-                RegisterToCache(state);
-                _uploadJustCompleted = true;
-            }
+            RegisterToCache(state);
+            _uploadJustCompleted = true;
         }
 
         /// <summary>
-        /// 저해상도 (128): 파일 전체를 한 번에 처리
+        /// 저해상도 (129×129): 파일 전체를 한 번에 처리
         /// </summary>
         private void ProcessLowRes()
         {
@@ -313,17 +281,16 @@ namespace Terrain
 
             TileLoadState state = _activeTiles.Dequeue();
 
-            if (state.TextureId == 0) return;   // 취소된 타일
+            if (state.IsComplete) return;   // 취소된 타일
 
             var key = (state.TileX, state.TileY);
             lock (_tileCache)
             {
-                if (_tileCache.ContainsKey(key))
-                {
-                    Gl.DeleteTextures(state.TextureId);
-                    return;
-                }
+                if (_tileCache.ContainsKey(key)) return;
             }
+
+            // ── GL 컨텍스트 보장된 시점에 텍스처 생성 ──
+            state.TextureId = CreateEmptyTexture();
 
             string path = BuildLowResTilePath(state.TileDir, state.TileX, state.TileY);
             if (!File.Exists(path))
@@ -335,10 +302,8 @@ namespace Terrain
 
             byte[] raw = File.ReadAllBytes(path);
 
-            // 변환 → 텍스처 전체 업로드
             UploadFullTile(state.TextureId, raw);
 
-            // CPU 버퍼 (저해상도도 keepCpuData 지원)
             float[] cpuData = null;
             if (_keepCpuData)
                 cpuData = DecodeLowResToCpu(raw);
@@ -352,78 +317,91 @@ namespace Terrain
         // ────────────────────────────────────────────────
 
         /// <summary>
-        /// 서브타일 1개를 TexSubImage2D로 업로드
+        /// 고해상도 타일 전체를 업로드 (1025×1025)
         /// </summary>
-        private void UploadSubTile(TileLoadState state, int sx, int sy, byte[] raw)
+        private void UploadFullHighResTile(uint textureId, byte[] raw)
         {
-            int tileSize = (int)_format.TileSize;
-            int xOffset = sx * SubTileSize;
-            int yOffset = sy * SubTileSize;
-
-            Gl.BindTexture(TextureTarget.Texture2d, state.TextureId);
+            Gl.BindTexture(TextureTarget.Texture2d, textureId);
 
             if (_tileFileSuffix == "_rgb3u8_elev")
             {
-                // Mapbox RGB → R16F
-                ushort[] half = DecodeMapboxRGBToHalf(raw);
-                Gl.TexSubImage2D(
-                    TextureTarget.Texture2d, 0,
-                    xOffset, yOffset,
-                    SubTileSize, SubTileSize,
-                    PixelFormat.Red, PixelType.HalfFloat,
-                    half);
+                // Mapbox RGB → R32F
+                float[] f32 = DecodeMapboxRGBToR32F(raw);
+                var handle = GCHandle.Alloc(f32, GCHandleType.Pinned);
+                try
+                {
+                    Gl.TexSubImage2D(
+                        TextureTarget.Texture2d, 0,
+                        0, 0, TileSize, TileSize,
+                        PixelFormat.Red, PixelType.Float,   // ← HalfFloat → Float
+                        handle.AddrOfPinnedObject());
+                }
+                finally { handle.Free(); }
             }
             else if (_tileFileSuffix == "_rgb3u8_normal")
             {
-                // RGB byte 그대로 → Rgb8
-                Gl.TexSubImage2D(
-                    TextureTarget.Texture2d, 0,
-                    xOffset, yOffset,
-                    SubTileSize, SubTileSize,
-                    PixelFormat.Rgb, PixelType.UnsignedByte,
-                    raw);
+                var handle = GCHandle.Alloc(raw, GCHandleType.Pinned);
+                try
+                {
+                    Gl.TexSubImage2D(
+                        TextureTarget.Texture2d, 0,
+                        0, 0, TileSize, TileSize,
+                        PixelFormat.Rgb, PixelType.UnsignedByte,
+                        handle.AddrOfPinnedObject());
+                }
+                finally { handle.Free(); }
             }
             else if (_tileFileSuffix == "_feature")
             {
-                // byte 그대로 → R8
-                Gl.TexSubImage2D(
-                    TextureTarget.Texture2d, 0,
-                    xOffset, yOffset,
-                    SubTileSize, SubTileSize,
-                    PixelFormat.Red, PixelType.UnsignedByte,
-                    raw);
+                var handle = GCHandle.Alloc(raw, GCHandleType.Pinned);
+                try
+                {
+                    Gl.TexSubImage2D(
+                        TextureTarget.Texture2d, 0,
+                        0, 0, TileSize, TileSize,
+                        PixelFormat.Red, PixelType.UnsignedByte,
+                        handle.AddrOfPinnedObject());
+                }
+                finally { handle.Free(); }
             }
 
             Gl.BindTexture(TextureTarget.Texture2d, 0);
         }
 
         /// <summary>
-        /// 저해상도 타일 전체를 TexImage2D로 업로드
+        /// 저해상도 타일 전체를 업로드 (129×129)
         /// </summary>
         private void UploadFullTile(uint textureId, byte[] raw)
         {
-            int size = (int)_format.TileSize;
-
             Gl.BindTexture(TextureTarget.Texture2d, textureId);
 
             if (_tileFileSuffix == "_rgb3u8_elev_low")
             {
-                ushort[] half = DecodeMapboxRGBToHalf(raw);
-                Gl.TexImage2D(
-                    TextureTarget.Texture2d, 0,
-                    InternalFormat.R16f,
-                    size, size, 0,
-                    PixelFormat.Red, PixelType.HalfFloat,
-                    half);
+                // Mapbox RGB → R32F
+                float[] f32 = DecodeMapboxRGBToR32F(raw);
+                var handle = GCHandle.Alloc(f32, GCHandleType.Pinned);
+                try
+                {
+                    Gl.TexSubImage2D(
+                        TextureTarget.Texture2d, 0,
+                        0, 0, LowTileSize, LowTileSize,
+                        PixelFormat.Red, PixelType.Float,   // ← HalfFloat → Float
+                        handle.AddrOfPinnedObject());
+                }
+                finally { handle.Free(); }
             }
             else if (_tileFileSuffix == "_rgb3u8_normal_low")
             {
-                Gl.TexImage2D(
-                    TextureTarget.Texture2d, 0,
-                    InternalFormat.Rgb8,
-                    size, size, 0,
-                    PixelFormat.Rgb, PixelType.UnsignedByte,
-                    raw);
+                var handle = GCHandle.Alloc(raw, GCHandleType.Pinned);
+                try
+                {
+                    Gl.TexSubImage2D(
+                        TextureTarget.Texture2d, 0,
+                        0, 0, LowTileSize, LowTileSize,
+                        PixelFormat.Rgb, PixelType.UnsignedByte,
+                        handle.AddrOfPinnedObject());
+                }
+                finally { handle.Free(); }
             }
 
             Gl.BindTexture(TextureTarget.Texture2d, 0);
@@ -435,11 +413,11 @@ namespace Terrain
 
         /// <summary>
         /// 빈 텍스처 생성 (GPU 메모리 선점)
+        /// TexStorage2D: 불변 스토리지 할당 — AMD 드라이버에서 안정적
+        /// 고해상도: 1025×1025, 저해상도: 129×129
         /// </summary>
         private uint CreateEmptyTexture()
         {
-            int size = (int)_format.TileSize;
-
             uint texId = Gl.GenTexture();
             Gl.BindTexture(TextureTarget.Texture2d, texId);
 
@@ -450,33 +428,21 @@ namespace Terrain
 
             if (IsHighRes())
             {
-                // 서브타일 방식: InternalFormat 결정
                 InternalFormat internalFmt = _tileFileSuffix == "_rgb3u8_normal"
                     ? InternalFormat.Rgb8
                     : _tileFileSuffix == "_feature"
                         ? InternalFormat.R8
-                        : InternalFormat.R16f;   // _rgb3u8_elev
+                        : InternalFormat.R32f;   // ← R16f → R32f
 
-                PixelFormat pixFmt = _tileFileSuffix == "_rgb3u8_normal"
-                    ? PixelFormat.Rgb
-                    : PixelFormat.Red;
-
-                Gl.TexImage2D(
-                    TextureTarget.Texture2d, 0,
-                    internalFmt,
-                    size, size, 0,
-                    pixFmt, PixelType.UnsignedByte,
-                    IntPtr.Zero);
+                Gl.TexStorage2D(TextureTarget.Texture2d, 1, internalFmt, TileSize, TileSize);
             }
             else
             {
-                // 저해상도: 포맷 그대로
-                Gl.TexImage2D(
-                    TextureTarget.Texture2d, 0,
-                    _format.InternalFormat,
-                    size, size, 0,
-                    _format.PixelFormat, PixelType.UnsignedByte,
-                    IntPtr.Zero);
+                InternalFormat lowFmt = _tileFileSuffix == "_rgb3u8_normal_low"
+                    ? InternalFormat.Rgb8
+                    : InternalFormat.R32f;       // ← elev_low
+
+                Gl.TexStorage2D(TextureTarget.Texture2d, 1, lowFmt, LowTileSize, LowTileSize);
             }
 
             Gl.BindTexture(TextureTarget.Texture2d, 0);
@@ -487,78 +453,41 @@ namespace Terrain
         // 변환 유틸
         // ────────────────────────────────────────────────
 
+        // ────────────────────────────────────────────────
+        // 변환 유틸
+        // ────────────────────────────────────────────────
+
         /// <summary>
-        /// Mapbox RGB → R16F (ushort half-float)
+        /// Mapbox RGB → float[] (R32F)
         /// height = -10000 + (R*65536 + G*256 + B) * 0.1
         /// </summary>
-        private static ushort[] DecodeMapboxRGBToHalf(byte[] rgb)
+        private static float[] DecodeMapboxRGBToR32F(byte[] rgb)
         {
             int count = rgb.Length / 3;
-            var result = new ushort[count];
-
+            var result = new float[count];
             for (int i = 0; i < count; i++)
             {
-                byte r = rgb[i * 3 + 0];
+                byte r = rgb[i * 3];
                 byte g = rgb[i * 3 + 1];
                 byte b = rgb[i * 3 + 2];
-                float h = -10000f + (r * 65536 + g * 256 + b) * 0.1f;
-                result[i] = FloatToHalf(h);
+                result[i] = -10000f + (r * 65536 + g * 256 + b) * 0.1f;
             }
             return result;
         }
 
         /// <summary>
-        /// float → half (ushort) 비트 변환 (.NET Framework 4.7.2 호환)
+        /// 고해상도 raw → CpuBuffer 디코딩 (float, 실제 높이값)
+        /// 1025×1025 전체를 한 번에 디코딩
         /// </summary>
-        private static ushort FloatToHalf(float value)
+        private static void DecodeToCpuBuffer(float[] cpuBuffer, byte[] raw)
         {
-            int bits = BitConverter.ToInt32(BitConverter.GetBytes(value), 0);
-
-            int sign = (bits >> 31) & 0x1;
-            int exponent = (bits >> 23) & 0xFF;
-            int mantissa = bits & 0x7FFFFF;
-
-            // 특수값 처리 (NaN, Inf)
-            if (exponent == 0xFF)
-                return (ushort)((sign << 15) | 0x7C00 | (mantissa != 0 ? 0x200 : 0));
-
-            // float 지수 → half 지수 (bias: 127 → 15)
-            int halfExp = exponent - 127 + 15;
-
-            if (halfExp >= 31)   // 오버플로 → Inf
-                return (ushort)((sign << 15) | 0x7C00);
-
-            if (halfExp <= 0)    // 언더플로 → 0 또는 서브노멀
+            int total = TileSize * TileSize;
+            for (int i = 0; i < total; i++)
             {
-                if (halfExp < -10) return (ushort)(sign << 15);
-                mantissa = (mantissa | 0x800000) >> (1 - halfExp);
-                return (ushort)((sign << 15) | (mantissa >> 13));
-            }
-
-            return (ushort)((sign << 15) | (halfExp << 10) | (mantissa >> 13));
-        }
-
-        /// <summary>
-        /// 서브타일 raw → CpuBuffer 누적 (float, 실제 높이값)
-        /// </summary>
-        private static void AccumulateCpuBuffer(float[] cpuBuffer, byte[] raw, int sx, int sy)
-        {
-            int tileSize = 1024;
-
-            for (int row = 0; row < SubTileSize; row++)
-            {
-                for (int col = 0; col < SubTileSize; col++)
-                {
-                    int srcIdx = (row * SubTileSize + col) * 3;
-                    byte r = raw[srcIdx];
-                    byte g = raw[srcIdx + 1];
-                    byte b = raw[srcIdx + 2];
-                    float h = -10000f + (r * 65536 + g * 256 + b) * 0.1f;
-
-                    int dstIdx = (sy * SubTileSize + row) * tileSize
-                               + (sx * SubTileSize + col);
-                    cpuBuffer[dstIdx] = h;
-                }
+                byte r = raw[i * 3];
+                byte g = raw[i * 3 + 1];
+                byte b = raw[i * 3 + 2];
+                cpuBuffer[i] = -10000f + (r * 65536 + g * 256 + b) * 0.1f;
             }
         }
 
@@ -605,7 +534,7 @@ namespace Terrain
                     TileY = state.TileY,
                     LastAccess = DateTime.Now,
                     CpuData = cpuData ?? state.CpuBuffer,
-                    AABB = state.AABB
+                    AABB = state.AABB,
                 };
                 _lruList.AddFirst(key);
                 _stats.LoadedCount++;
@@ -637,6 +566,10 @@ namespace Terrain
         // 높이 샘플링 (CPU)
         // ────────────────────────────────────────────────
 
+        /// <summary>
+        /// UV 기반 높이 샘플링 (bilinear)
+        /// u, v: 0~1 범위, 타일 내 정규화 좌표
+        /// </summary>
         public float? SampleHeightByUV(int tileX, int tileY, float u, float v)
         {
             lock (_tileCache)
@@ -644,7 +577,7 @@ namespace Terrain
                 if (!_tileCache.TryGetValue((tileX, tileY), out CachedTile tile)) return null;
                 if (tile.CpuData == null) return null;
 
-                int size = (int)_format.TileSize;
+                int size = IsHighRes() ? TileSize : LowTileSize;
 
                 float texelX = u * size - 0.5f;
                 float texelY = v * size - 0.5f;
@@ -668,6 +601,10 @@ namespace Terrain
             }
         }
 
+        /// <summary>
+        /// 로컬 픽셀 좌표 기반 높이 샘플링 (bilinear)
+        /// localX, localY: 타일 내 픽셀 좌표 (0 ~ TileSize-1)
+        /// </summary>
         public float? SampleHeight(int tileX, int tileY, float localX, float localY)
         {
             lock (_tileCache)
@@ -675,7 +612,7 @@ namespace Terrain
                 if (!_tileCache.TryGetValue((tileX, tileY), out CachedTile tile)) return null;
                 if (tile.CpuData == null) return null;
 
-                int size = (int)_format.TileSize;
+                int size = IsHighRes() ? TileSize : LowTileSize;
 
                 float texelX = localX - 0.5f;
                 float texelY = localY - 0.5f;
@@ -698,6 +635,35 @@ namespace Terrain
                 return h0 * (1.0f - t) + h1 * t;
             }
         }
+
+        // ────────────────────────────────────────────────
+        // 경로 유틸
+        // ────────────────────────────────────────────────
+
+        /// <summary>
+        /// 고해상도 타일 파일 경로
+        /// 예) tile_3_5_rgb3u8_elev.raw
+        /// </summary>
+        private string BuildTilePath(string tileDir, int tileX, int tileY)
+        {
+            return Path.Combine(tileDir,
+                $"tile_{tileX}_{tileY}{_tileFileSuffix}.raw");
+        }
+
+        /// <summary>
+        /// 저해상도 타일 파일 경로
+        /// 예) tile_3_5_rgb3u8_elev_low.raw
+        /// </summary>
+        private string BuildLowResTilePath(string tileDir, int tileX, int tileY)
+        {
+            return Path.Combine(tileDir,
+                $"tile_{tileX}_{tileY}{_tileFileSuffix}.raw");
+        }
+
+        /// <summary>
+        /// 고해상도(1025) 여부 판단
+        /// </summary>
+        private bool IsHighRes() => _format.TileSize >= 1025;
 
         // ────────────────────────────────────────────────
         // AABB
@@ -727,21 +693,21 @@ namespace Terrain
 
         private AABB3f LoadDefaultAABB(int tileX, int tileY)
         {
-            int tileSize = 1024;
-            float worldX = tileX * tileSize;
-            float worldY = tileY * tileSize;
+            // 월드 커버리지는 타일당 1024m (경계 공유 픽셀은 월드 크기에 영향 없음)
+            const int worldTileSize = 1024;
+            float worldX = tileX * worldTileSize;
+            float worldY = tileY * worldTileSize;
             return new AABB3f(
                 new Vertex3f(worldX, worldY, float.MinValue),
-                new Vertex3f(worldX + tileSize, worldY + tileSize, float.MinValue + 1));
+                new Vertex3f(worldX + worldTileSize, worldY + worldTileSize, float.MinValue + 1));
         }
 
         private AABB3f LoadAABB(string rawFilePath, int tileX, int tileY)
         {
-            int tileSize = 1024;
-            float worldX = tileX * tileSize;
-            float worldY = tileY * tileSize;
+            const int worldTileSize = 1024;
+            float worldX = tileX * worldTileSize;
+            float worldY = tileY * worldTileSize;
 
-            // _rgb3u8_elev_low.raw → _meta.txt
             string metaPath = rawFilePath.Replace("_rgb3u8_elev_low.raw", "_meta.txt");
             float minHeight = 0f;
             float maxHeight = 1f;
@@ -762,37 +728,8 @@ namespace Terrain
 
             return new AABB3f(
                 new Vertex3f(worldX, worldY, minHeight),
-                new Vertex3f(worldX + tileSize, worldY + tileSize, maxHeight));
+                new Vertex3f(worldX + worldTileSize, worldY + worldTileSize, maxHeight));
         }
-
-        // ────────────────────────────────────────────────
-        // 경로 유틸
-        // ────────────────────────────────────────────────
-
-        /// <summary>
-        /// 서브타일 파일 경로
-        /// 예) tile_3_5_0x0_rgb3u8_elev.raw
-        /// </summary>
-        private string BuildSubTilePath(string tileDir, int tileX, int tileY, int sx, int sy)
-        {
-            return Path.Combine(tileDir,
-                $"tile_{tileX}_{tileY}_{sx}x{sy}{_tileFileSuffix}.raw");
-        }
-
-        /// <summary>
-        /// 저해상도 타일 파일 경로 (서브타일 없음)
-        /// 예) tile_3_5_rgb3u8_elev_low.raw
-        /// </summary>
-        private string BuildLowResTilePath(string tileDir, int tileX, int tileY)
-        {
-            return Path.Combine(tileDir,
-                $"tile_{tileX}_{tileY}{_tileFileSuffix}.raw");
-        }
-
-        /// <summary>
-        /// 고해상도(1024) 여부 판단
-        /// </summary>
-        private bool IsHighRes() => _format.TileSize >= 1024;
 
         // ────────────────────────────────────────────────
         // 통계 / 정리

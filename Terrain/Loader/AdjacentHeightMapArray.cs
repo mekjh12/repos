@@ -18,11 +18,12 @@ namespace Terrain
 
             Gl.BindTexture(TextureTarget.Texture2dArray, TextureArrayId);
 
-            // 8레이어짜리 배열 할당 (R16F 또는 R32F)
+            // 8레이어짜리 배열 할당
+            // R32f: 고해상도 elev와 동일한 포맷 (경계 공유 1025×1025 기준)
             Gl.TexStorage3D(
                 TextureTarget.Texture2dArray,
                 1,                          // mipmap 레벨
-                InternalFormat.R16f,        // 높이맵이니까 단일 채널이면 충분
+                InternalFormat.R32f,        // ← R16f → R32f (elev 포맷 통일)
                 width, height,
                 LAYER_COUNT                 // 8개 레이어
             );
@@ -38,6 +39,7 @@ namespace Terrain
         /// <summary>
         /// 특정 레이어(방향)의 높이맵 데이터를 업데이트합니다.
         /// layerIndex: 0=R, 1=RU, 2=U, 3=LU, 4=L, 5=LD, 6=D, 7=RD
+        /// heightData: float[] — R32f 포맷 (실제 미터 단위 고도값)
         /// </summary>
         public void UpdateLayer(int layerIndex, int width, int height, float[] heightData)
         {
@@ -49,7 +51,7 @@ namespace Terrain
                 0, 0, layerIndex,   // xoffset, yoffset, 레이어 인덱스
                 width, height, 1,   // 너비, 높이, 레이어 수(1개씩)
                 PixelFormat.Red,
-                PixelType.Float,
+                PixelType.Float,    // ← R32f 포맷에 맞게 Float
                 heightData
             );
 
@@ -59,10 +61,10 @@ namespace Terrain
         /// <summary>
         /// 기존 2D 텍스처에서 픽셀을 읽어서 레이어에 복사합니다.
         /// FBO를 통해 GPU→GPU 복사하는 방식.
+        /// 소스 텍스처도 R32f 포맷이어야 합니다.
         /// </summary>
         public void CopyFromTexture2D(uint sourceTexId, int layerIndex, int width, int height)
         {
-            // 임시 FBO로 소스 텍스처를 읽어서 배열에 복사
             uint fbo = Gl.GenFramebuffer();
             Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, fbo);
             Gl.FramebufferTexture2D(
@@ -72,12 +74,11 @@ namespace Terrain
                 sourceTexId, 0
             );
 
-            // 배열 텍스처의 해당 레이어에 복사
             Gl.BindTexture(TextureTarget.Texture2dArray, TextureArrayId);
             Gl.CopyTexSubImage3D(
                 TextureTarget.Texture2dArray,
                 0,
-                0, 0, layerIndex,  // 대상 레이어
+                0, 0, layerIndex,
                 0, 0,
                 width, height
             );
