@@ -48,7 +48,7 @@ namespace Terrain
             _terrainFolder = folder;
 
             _terrainHighStreamer = new TerrainStreamer(
-                folder, tileRadius: 1, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_elev", TileFormat.HeightmapHighFloat(), keepCpuData: true);
+                folder, tileRadius: 1, maxUploadsPerFrame: 1, tileFileSuffix: "_height", TileFormat.HeightmapHighFloat(), keepCpuData: true);
 
             _terrainLowStreamer = new TerrainStreamer(
                 folder, tileRadius: 3, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_elev_low", TileFormat.HeightmapLowFloat(), keepCpuData: true);

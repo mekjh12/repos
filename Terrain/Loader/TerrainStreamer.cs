@@ -102,7 +102,7 @@ namespace Terrain
             }
 
             // 서브 타일 업로드 처리 (매 프레임, 서브타일 1개)
-            _loader.ProcessUploads();
+            _loader.Update();
 
             // 업로드 완료 감지
             if (_loader.CheckUploadCompleted())

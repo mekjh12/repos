@@ -11,18 +11,10 @@ namespace Terrain
     /// <summary>
     /// 하이트맵 로더
     /// 타일 전체를 한 번에 IO → 변환 → GPU 업로드
-    ///
-    /// 고해상도 타일: 1025×1025 (= 1024+1, 경계 공유) → 한 프레임에 1장
-    /// 저해상도 타일: 129×129   (= 128+1, 경계 공유) → 한 프레임에 1장
     /// </summary>
     public class AsyncHeightmapLoader
     {
-        // ── 슬라이스 상수 (고해상도 전용) ──
-        private const int TileSize = 1025;
-
-        // ── 저해상도 상수 ──
-        private const int LowTileSize = 129;    // 128+1, 경계 공유
-
+        private readonly uint TileSize = 0;
         private readonly TileFormat _format;
         private readonly int _maxCacheSize;
         private readonly string _tileFileSuffix;
@@ -96,6 +88,7 @@ namespace Terrain
             _maxCacheSize = maxCacheSize;
             _tileFileSuffix = tileFileSuffix;
             _keepCpuData = keepCpuData;
+            TileSize = _format.TileSize;
         }
 
         public bool IsTileUploadComplete(int tileX, int tileY)
@@ -222,11 +215,12 @@ namespace Terrain
         }
 
         // ────────────────────────────────────────────────
-        // ProcessUploads : 메인 스레드, 매 프레임 호출
+        // Update : 메인 스레드, 매 프레임 호출
         // ────────────────────────────────────────────────
 
-        public void ProcessUploads()
+        public void Update()
         {
+            // 한 프레임에 한 개의 타일만 로딩한다.
             if (IsHighRes())
                 ProcessHighRes();
             else
@@ -265,11 +259,19 @@ namespace Terrain
 
             UploadFullHighResTile(state.TextureId, raw);
 
-            if (state.CpuBuffer != null)
-                DecodeToCpuBuffer(state.CpuBuffer, raw);
+            if (state.CpuBuffer != null) LoadFloat32ToCpuBuffer(state.CpuBuffer, raw);
 
             RegisterToCache(state);
             _uploadJustCompleted = true;
+        }
+
+        /// <summary>
+        /// float32 RAW → CpuBuffer 직독 (변환 없음)
+        /// JS Float32Array와 동일한 리틀엔디언, Buffer.BlockCopy 1회
+        /// </summary>
+        private static void LoadFloat32ToCpuBuffer(float[] cpuBuffer, byte[] raw)
+        {
+            System.Buffer.BlockCopy(raw, 0, cpuBuffer, 0, raw.Length);
         }
 
         /// <summary>
@@ -293,9 +295,10 @@ namespace Terrain
             state.TextureId = CreateEmptyTexture();
 
             string path = BuildLowResTilePath(state.TileDir, state.TileX, state.TileY);
+
             if (!File.Exists(path))
             {
-                Console.WriteLine($"[Loader] 저해상도 타일 없음: {path}");
+                //Console.WriteLine($"[Loader] 저해상도 타일 없음: {path}");
                 Gl.DeleteTextures(state.TextureId);
                 return;
             }
@@ -305,8 +308,8 @@ namespace Terrain
             UploadFullTile(state.TextureId, raw);
 
             float[] cpuData = null;
-            if (_keepCpuData)
-                cpuData = DecodeLowResToCpu(raw);
+
+            //if (_keepCpuData) cpuData = DecodeLowResToCpu(raw);
 
             RegisterToCache(state, cpuData);
             _uploadJustCompleted = true;
@@ -322,34 +325,53 @@ namespace Terrain
         private void UploadFullHighResTile(uint textureId, byte[] raw)
         {
             Gl.BindTexture(TextureTarget.Texture2d, textureId);
+            int tileSize = (int)_format.TileSize;
 
-            if (_tileFileSuffix == "_rgb3u8_elev")
+            if (_tileFileSuffix == "_height")
             {
-                // Mapbox RGB → R32F
+                // Float32 직독 → R32F (변환 없음)
+                float[] f32 = new float[raw.Length / 4];
+                System.Buffer.BlockCopy(raw, 0, f32, 0, raw.Length);
+                var handle = GCHandle.Alloc(f32, GCHandleType.Pinned);
+                try
+                {
+                    Gl.TexSubImage2D(
+                        TextureTarget.Texture2d, 0,
+                        0, 0, tileSize, tileSize,
+                        PixelFormat.Red, PixelType.Float,
+                        handle.AddrOfPinnedObject());
+                }
+                finally { handle.Free(); }
+            }
+            else if (_tileFileSuffix == "_rgb3u8_elev")
+            {
+                // 기존 Mapbox RGB → R32F (레거시 호환)
                 float[] f32 = DecodeMapboxRGBToR32F(raw);
                 var handle = GCHandle.Alloc(f32, GCHandleType.Pinned);
                 try
                 {
                     Gl.TexSubImage2D(
                         TextureTarget.Texture2d, 0,
-                        0, 0, TileSize, TileSize,
-                        PixelFormat.Red, PixelType.Float,   // ← HalfFloat → Float
+                        0, 0, tileSize, tileSize,
+                        PixelFormat.Red, PixelType.Float,
                         handle.AddrOfPinnedObject());
                 }
                 finally { handle.Free(); }
             }
             else if (_tileFileSuffix == "_rgb3u8_normal")
             {
+                /*
                 var handle = GCHandle.Alloc(raw, GCHandleType.Pinned);
                 try
                 {
                     Gl.TexSubImage2D(
                         TextureTarget.Texture2d, 0,
-                        0, 0, TileSize, TileSize,
+                        0, 0, tileSize, tileSize,
                         PixelFormat.Rgb, PixelType.UnsignedByte,
                         handle.AddrOfPinnedObject());
                 }
                 finally { handle.Free(); }
+                */
             }
             else if (_tileFileSuffix == "_feature")
             {
@@ -358,7 +380,7 @@ namespace Terrain
                 {
                     Gl.TexSubImage2D(
                         TextureTarget.Texture2d, 0,
-                        0, 0, TileSize, TileSize,
+                        0, 0, tileSize, tileSize,
                         PixelFormat.Red, PixelType.UnsignedByte,
                         handle.AddrOfPinnedObject());
                 }
@@ -367,13 +389,14 @@ namespace Terrain
 
             Gl.BindTexture(TextureTarget.Texture2d, 0);
         }
-
         /// <summary>
         /// 저해상도 타일 전체를 업로드 (129×129)
         /// </summary>
         private void UploadFullTile(uint textureId, byte[] raw)
         {
             Gl.BindTexture(TextureTarget.Texture2d, textureId);
+
+            int tileSize = (int)_format.TileSize;
 
             if (_tileFileSuffix == "_rgb3u8_elev_low")
             {
@@ -384,7 +407,7 @@ namespace Terrain
                 {
                     Gl.TexSubImage2D(
                         TextureTarget.Texture2d, 0,
-                        0, 0, LowTileSize, LowTileSize,
+                        0, 0, tileSize, tileSize,
                         PixelFormat.Red, PixelType.Float,   // ← HalfFloat → Float
                         handle.AddrOfPinnedObject());
                 }
@@ -397,7 +420,7 @@ namespace Terrain
                 {
                     Gl.TexSubImage2D(
                         TextureTarget.Texture2d, 0,
-                        0, 0, LowTileSize, LowTileSize,
+                        0, 0, tileSize, tileSize,
                         PixelFormat.Rgb, PixelType.UnsignedByte,
                         handle.AddrOfPinnedObject());
                 }
@@ -419,6 +442,7 @@ namespace Terrain
         private uint CreateEmptyTexture()
         {
             uint texId = Gl.GenTexture();
+            int tileSize = (int)_format.TileSize;
             Gl.BindTexture(TextureTarget.Texture2d, texId);
 
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS, Gl.CLAMP_TO_EDGE);
@@ -434,7 +458,7 @@ namespace Terrain
                         ? InternalFormat.R8
                         : InternalFormat.R32f;   // ← R16f → R32f
 
-                Gl.TexStorage2D(TextureTarget.Texture2d, 1, internalFmt, TileSize, TileSize);
+                Gl.TexStorage2D(TextureTarget.Texture2d, 1, internalFmt, tileSize, tileSize);
             }
             else
             {
@@ -442,16 +466,12 @@ namespace Terrain
                     ? InternalFormat.Rgb8
                     : InternalFormat.R32f;       // ← elev_low
 
-                Gl.TexStorage2D(TextureTarget.Texture2d, 1, lowFmt, LowTileSize, LowTileSize);
+                Gl.TexStorage2D(TextureTarget.Texture2d, 1, lowFmt, tileSize, tileSize);
             }
 
             Gl.BindTexture(TextureTarget.Texture2d, 0);
             return texId;
         }
-
-        // ────────────────────────────────────────────────
-        // 변환 유틸
-        // ────────────────────────────────────────────────
 
         // ────────────────────────────────────────────────
         // 변환 유틸
@@ -479,9 +499,9 @@ namespace Terrain
         /// 고해상도 raw → CpuBuffer 디코딩 (float, 실제 높이값)
         /// 1025×1025 전체를 한 번에 디코딩
         /// </summary>
-        private static void DecodeToCpuBuffer(float[] cpuBuffer, byte[] raw)
+        private static void DecodeToCpuBuffer(float[] cpuBuffer, byte[] raw, int tileSize)
         {
-            int total = TileSize * TileSize;
+            int total = tileSize * tileSize;
             for (int i = 0; i < total; i++)
             {
                 byte r = raw[i * 3];
@@ -577,7 +597,7 @@ namespace Terrain
                 if (!_tileCache.TryGetValue((tileX, tileY), out CachedTile tile)) return null;
                 if (tile.CpuData == null) return null;
 
-                int size = IsHighRes() ? TileSize : LowTileSize;
+                int size = (int)_format.TileSize;// IsHighRes() ? TileSize : LowTileSize;
 
                 float texelX = u * size - 0.5f;
                 float texelY = v * size - 0.5f;
@@ -612,7 +632,7 @@ namespace Terrain
                 if (!_tileCache.TryGetValue((tileX, tileY), out CachedTile tile)) return null;
                 if (tile.CpuData == null) return null;
 
-                int size = IsHighRes() ? TileSize : LowTileSize;
+                int size = (int)_format.TileSize; // IsHighRes() ? TileSize : LowTileSize;
 
                 float texelX = localX - 0.5f;
                 float texelY = localY - 0.5f;
@@ -708,8 +728,9 @@ namespace Terrain
             float worldX = tileX * worldTileSize;
             float worldY = tileY * worldTileSize;
 
-            string metaPath = rawFilePath.Replace("_rgb3u8_elev_low.raw", "_meta.txt");
-            float minHeight = 0f;
+            string metaPath = rawFilePath
+                .Replace("_rgb3u8_elev_low.raw", "_meta.txt")
+                .Replace("_height.raw", "_meta.txt"); float minHeight = 0f;
             float maxHeight = 1f;
 
             if (File.Exists(metaPath))
