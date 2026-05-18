@@ -19,6 +19,8 @@ namespace Common.Abstractions
     /// <summary>3D 카메라의 기본 기능을 제공하는 추상 클래스입니다.</summary>
     public abstract class Camera : ICamera
     {
+        private readonly string[] directions = new string[] { "동", "북동", "북", "북서", "서", "남서", "남", "남동" };
+
         private const float MAX_VARIANCE = 20;          // 프레임당 최대 회전 각도 (도)
 
         protected string _name = "";                    // 카메라 식별자
@@ -76,7 +78,6 @@ namespace Common.Abstractions
                 const float CIRCLE = 360.0f;      // 원 각도
                 const float STEP = 45.0f;         // 방위각 간격
                 const float RANGE = 22.5f;        // 방위 범위
-                string[] directions = new string[] { "동", "북동", "북", "북서", "서", "남서", "남", "남동" };
 
                 // yaw 각도 정규화 (0~360도 범위로)
                 float angle = _yaw % CIRCLE;

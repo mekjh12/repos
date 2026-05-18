@@ -9,6 +9,7 @@ namespace Camera3d
     {
         public static float Epsilon = 0.5f;
         private const float MIN_FARAWAY_DISTANCE = 0.1f;
+        private const float MAX_FARAWAY_DISTANCE = 10_000.0f;
         private Vertex3f _orbitPosition;
         private float _prevCameraDistance;                   // 이전 카메라 피봇 거리
 
@@ -101,6 +102,7 @@ namespace Camera3d
         {
             _distance += deltaDistance;
             if (_distance < MIN_FARAWAY_DISTANCE) { _distance = MIN_FARAWAY_DISTANCE; }
+            else if (_distance > MAX_FARAWAY_DISTANCE) { _distance = MAX_FARAWAY_DISTANCE; }
         }
 
         public override void GoForward(float deltaDistance)

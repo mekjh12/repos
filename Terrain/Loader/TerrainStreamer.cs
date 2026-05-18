@@ -2,6 +2,7 @@
 using OpenGL;
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace Terrain
 {
@@ -16,10 +17,13 @@ namespace Terrain
         private readonly string _heightmapBasePath;
         private bool _isLoadingComplete = false;
 
-        private int _currentTileX = 0;
-        private int _currentTileY = 0;
+        private int _currentTileX = int.MinValue;
+        private int _currentTileY = int.MinValue;
+
         private readonly int _tileRadius = 3;
         private readonly string _tileFileSuffix = "";
+
+        private int _pendingTileCount = 0;  // 추가
 
         private HashSet<string> _loadedTiles = new HashSet<string>();
         private HashSet<string> _newVisibleTiles = new HashSet<string>();
@@ -93,18 +97,17 @@ namespace Terrain
             // 월드 좌표 → 타일 좌표
             GetTileCoord(worldX, worldY, out int newTileX, out int newTileY);
 
-            // 타일 변경 시 주변 타일 로드/언로드
             if (newTileX != _currentTileX || newTileY != _currentTileY)
             {
                 _currentTileX = newTileX;
                 _currentTileY = newTileY;
+                _isLoadingComplete = false;  // 이동하면 리셋
                 UpdateVisibleTiles();
             }
 
-            // 서브 타일 업로드 처리 (매 프레임, 서브타일 1개)
             _loader.Update();
 
-            // 업로드 완료 감지
+            // 큐가 비어야 완료
             if (_loader.CheckUploadCompleted())
                 _isLoadingComplete = true;
         }
@@ -119,6 +122,7 @@ namespace Terrain
         private void UpdateVisibleTiles()
         {
             _newVisibleTiles.Clear();
+            _pendingTileCount = 0;  // 리셋
 
             for (int dy = -_tileRadius; dy <= _tileRadius; dy++)
             {
@@ -127,12 +131,12 @@ namespace Terrain
                     int tx = _currentTileX + dx;
                     int ty = _currentTileY + dy;
                     string key = $"{tx}_{ty}";
-
                     _newVisibleTiles.Add(key);
 
                     int priority = Math.Abs(dx) + Math.Abs(dy);
                     string path = GetTilePath(tx, ty);
                     _loader.RequestLoad(path, tx, ty, priority);
+                    _pendingTileCount++;
                 }
             }
 
@@ -203,7 +207,7 @@ namespace Terrain
         }
 
         private string GetTilePath(int tileX, int tileY)
-            => $"{_heightmapBasePath}/tile_{tileX}_{tileY}{_tileFileSuffix}.raw";
+            => Path.Combine(_heightmapBasePath, $"tile_{tileX}_{tileY}{_tileFileSuffix}.raw");
 
         private static (int x, int y) ParseTileKey(string key)
         {

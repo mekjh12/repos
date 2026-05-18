@@ -26,9 +26,11 @@ namespace Common
 
         public enum DataTag
         {
-            Elev,       // Mapbox Terrain-RGB 고도
-            Normal,     // 노말맵
-            Raw         // 기타 / fallback → RGB 원본 출력
+            Elev,
+            ElevLow,      // ← 추가
+            Normal,
+            NormalLow,    // ← 추가
+            Raw
         }
 
         public enum ColorMode
@@ -73,8 +75,9 @@ namespace Common
 
         public bool IsLoaded => _isLoaded;
         public DataTag Tag => _dataTag;
-        public bool IsElev => _dataTag == DataTag.Elev;
-        public bool IsNormalMap => _dataTag == DataTag.Normal;
+        public bool IsElev => _dataTag == DataTag.Elev || _dataTag == DataTag.ElevLow;
+        public bool IsNormalMap => _dataTag == DataTag.Normal || _dataTag == DataTag.NormalLow;
+        public bool IsLowRes => _dataTag == DataTag.ElevLow || _dataTag == DataTag.NormalLow;
         public string PixFmt => _pixFmt;
         public string CurrentFile => _currentFile;
         public ColorMode CurrentColorMode => _colorMode;
@@ -126,6 +129,31 @@ namespace Common
             {
                 byte[] rawBytes = File.ReadAllBytes(filePath);
 
+                // ── 여기에 삽입 ───────────────────────────────────────────
+                if (dataTag == DataTag.Elev || dataTag == DataTag.ElevLow)
+                {
+                    long totalBytes = rawBytes.Length;
+                    long pixelsF = totalBytes / 4;
+                    int sF = (int)Math.Round(Math.Sqrt(pixelsF));
+                    if (totalBytes % 4 == 0 && (long)sF * sF == pixelsF)
+                    {
+                        channels = 1;
+                        bpp = 4;
+                        pixFmt = "r32f";
+                    }
+                    else
+                    {
+                        long pixelsR = totalBytes / 3;
+                        int sR = (int)Math.Round(Math.Sqrt(pixelsR));
+                        if (totalBytes % 3 == 0 && (long)sR * sR == pixelsR)
+                        {
+                            channels = 3;
+                            bpp = 1;
+                            pixFmt = "rgb3u8";
+                        }
+                    }
+                }
+
                 // ── 사이즈 역산 ───────────────────────────
                 if (!TryCalcSquarePow2Size(rawBytes.Length, channels, bpp, out int side))
                 {
@@ -146,7 +174,8 @@ namespace Common
                                   $"  fmt={pixFmt}(ch={channels}, bpp={bpp})" +
                                   $"  tag={dataTag}  size={side}×{side}");
 
-                return dataTag == DataTag.Elev
+                // 수정 후
+                return (dataTag == DataTag.Elev || dataTag == DataTag.ElevLow)
                     ? LoadElev(rawBytes, filePath)
                     : LoadRgbRaw(rawBytes, filePath);
             }
@@ -167,24 +196,37 @@ namespace Common
             _normalizedData = new float[_width * _width];
             _elevationData = new float[_width * _width];
 
-            // Mapbox Terrain-RGB: elevation = -10000 + (R×65536 + G×256 + B) × 0.1
             _mapboxMinElev = float.MaxValue;
             _mapboxMaxElev = float.MinValue;
 
-            int stride = _channels * _bpp;
-            for (int i = 0; i < _width * _width; i++)
+            // ── r32f: Float32 직접 읽기 ──────────────────────────────
+            if (_bpp == 4 && _channels == 1)
             {
-                byte r = rawBytes[i * stride + 0];
-                byte g = rawBytes[i * stride + 1];
-                byte b = rawBytes[i * stride + 2];
-                float elev = -10000f + (r * 65536 + g * 256 + b) * 0.1f;
-
-                _elevationData[i] = elev;
-                if (elev < _mapboxMinElev) _mapboxMinElev = elev;
-                if (elev > _mapboxMaxElev) _mapboxMaxElev = elev;
+                for (int i = 0; i < _width * _width; i++)
+                {
+                    float elev = BitConverter.ToSingle(rawBytes, i * 4);
+                    _elevationData[i] = elev;
+                    if (elev < _mapboxMinElev) _mapboxMinElev = elev;
+                    if (elev > _mapboxMaxElev) _mapboxMaxElev = elev;
+                }
+            }
+            // ── rgb3u8: Mapbox Terrain-RGB ───────────────────────────
+            else
+            {
+                int stride = _channels * _bpp;
+                for (int i = 0; i < _width * _width; i++)
+                {
+                    byte r = rawBytes[i * stride + 0];
+                    byte g = rawBytes[i * stride + 1];
+                    byte b = rawBytes[i * stride + 2];
+                    float elev = -10000f + (r * 65536 + g * 256 + b) * 0.1f;
+                    _elevationData[i] = elev;
+                    if (elev < _mapboxMinElev) _mapboxMinElev = elev;
+                    if (elev > _mapboxMaxElev) _mapboxMaxElev = elev;
+                }
             }
 
-            // 0~1 정규화 (시각화용)
+            // 0~1 정규화
             float range = _mapboxMaxElev - _mapboxMinElev;
             for (int i = 0; i < _elevationData.Length; i++)
                 _normalizedData[i] = range > 0.001f
@@ -194,7 +236,6 @@ namespace Common
             _currentFile = filePath;
             _isLoaded = true;
 
-            // LoadElev() 안
             Console.WriteLine($"[Viewer] elev 로드 완료: {Path.GetFileName(filePath)} ({_width}×{_width})" +
                               (_width == 1025 ? "  [경계공유 타일]" : ""));
             Console.WriteLine($"[Viewer] 고도 범위: {_mapboxMinElev:F1}m ~ {_mapboxMaxElev:F1}m");
@@ -245,30 +286,56 @@ namespace Common
                 return false;
 
             // 뒤에서부터 토큰을 역방향으로 추출 (음수 X/Y 대응)
-            // tile_-1_3_rgb3u8_elev → dataTag=elev, pixFmt=rgb3u8, Y=3, X=-1
+            // tile_-1_3_rf32_elev → dataTag=elev, pixFmt=rgb3u8, Y=3, X=-1
 
-            if (!TryPopToken(ref name, out string tagStr)) return false; // "elev"
-            if (!TryPopToken(ref name, out string fmtStr)) return false; // "rgb3u8"
-            if (!TryPopToken(ref name, out string yStr)) return false; // "3"
-            if (!TryPopToken(ref name, out string xStr)) return false; // "-1"  (남은 "tile_-1" 의 마지막)
+            // 수정 후 — tagStr을 먼저 꺼낸 뒤 "low"이면 한 토큰 더 합치기
+            if (!TryPopToken(ref name, out string tagStr)) return false;
+
+            if (tagStr.Equals("low", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryPopToken(ref name, out string baseTag)) return false;
+                tagStr = baseTag + "_low";
+            }
+
+            if (!TryPopToken(ref name, out string fmtStr)) return false;
+            if (!TryPopToken(ref name, out string yStr)) return false;
+            if (!TryPopToken(ref name, out string xStr)) return false;
 
             // tileX / tileY
             if (!int.TryParse(xStr, out tileX)) return false;
             if (!int.TryParse(yStr, out tileY)) return false;
 
             // pixFmt 파싱: rgb3u8 → channels=3, bpp=1
-            Match m = PixFmtRegex.Match(fmtStr);
-            if (!m.Success) return false;
+            //              rf32   → channels=1, bpp=4
+            if (fmtStr.Equals("rf32", StringComparison.OrdinalIgnoreCase) || fmtStr.Equals("r32f", StringComparison.OrdinalIgnoreCase))
+            {
+                channels = 1;
+                bpp = 4;
+                pixFmt = fmtStr;
+            }
+            else
+            {
+                Match m = PixFmtRegex.Match(fmtStr);
+                if (!m.Success) return false;
+                if (!int.TryParse(m.Groups[2].Value, out channels)) return false;
+                if (!int.TryParse(m.Groups[3].Value, out int bits)) return false;
+                if (bits % 8 != 0) return false;
+                bpp = bits / 8;
+                pixFmt = fmtStr;
+            }
 
-            if (!int.TryParse(m.Groups[2].Value, out channels)) return false;
-            if (!int.TryParse(m.Groups[3].Value, out int bits)) return false;
-            if (bits % 8 != 0) return false;
-            bpp = bits / 8;
-            pixFmt = fmtStr;
+            // 수정 후 — tagStr이 "low"이면 앞 토큰까지 합쳐서 판별
+            if (tagStr.Equals("low", StringComparison.OrdinalIgnoreCase))
+            {
+                // name에서 토큰 하나 더 꺼내기 (예: "normal" 또는 "elev")
+                if (!TryPopToken(ref name, out string baseTag)) return false;
+                tagStr = baseTag + "_low";   // "normal_low" / "elev_low"
+            }
 
-            // dataTag 판별
             dataTag = tagStr.Equals("elev", StringComparison.OrdinalIgnoreCase) ? DataTag.Elev
+                    : tagStr.Equals("elev_low", StringComparison.OrdinalIgnoreCase) ? DataTag.ElevLow
                     : tagStr.Equals("normal", StringComparison.OrdinalIgnoreCase) ? DataTag.Normal
+                    : tagStr.Equals("normal_low", StringComparison.OrdinalIgnoreCase) ? DataTag.NormalLow
                     : DataTag.Raw;
 
             return true;
@@ -309,12 +376,13 @@ namespace Common
             long pixels = fileSize / bytesPerPixel;
             int s = (int)Math.Round(Math.Sqrt(pixels));
 
-            if ((long)s * s != pixels) return false;   // 정사각형 아님
+            if ((long)s * s != pixels) return false;
             if (s <= 0) return false;
 
-            // 2의 거듭제곱 OR 2의 거듭제곱+1 허용
-            // 예) 1024(2^10) ✓  1025(2^10+1) ✓  129(2^7+1) ✓  128(2^7) ✓
+            // 2의 거듭제곱: 128, 256, 512, 1024 ...
             bool isPow2 = (s & (s - 1)) == 0;
+
+            // 2의 거듭제곱+1: 129, 257, 513, 1025 ...
             bool isPow2Plus1 = s > 1 && ((s - 1) & (s - 2)) == 0;
 
             if (!isPow2 && !isPow2Plus1) return false;
@@ -352,7 +420,7 @@ namespace Common
                         int offset = y * bStride + x * 3;
                         Color color;
 
-                        if (_dataTag == DataTag.Elev)
+                        if (_dataTag == DataTag.Elev || _dataTag == DataTag.ElevLow)
                         {
                             color = GetColorForHeight(_normalizedData[index]);
                         }

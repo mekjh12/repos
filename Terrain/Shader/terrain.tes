@@ -24,8 +24,7 @@ out vec3 viewPosOut;  // Structure Buffer용 카메라 공간 위치
 
 // 높이맵 텍스처
 uniform bool useHighRes = true;         // 고해상도 높이맵 사용 여부
-uniform sampler2D heightMapLowRes;      // 저해상도 높이맵
-uniform sampler2D heightMapHighRes;     // 고해상도 높이맵
+uniform sampler2D heightTextureMap;     // 높이맵(고해상, 저해상도 상관없음)
 uniform float blendFactor = 1.0f;       // 블렌딩 계수 (0.0-1.0)
 
 // 주변 높이맵 텍스처
@@ -62,14 +61,12 @@ void main()
     
     // 어차피 고해상도맵, 저해상도맵이 선별하여 유니폼되어 들어오기 때문에, useHighRes 여부에 따라 샘플링 방식만 달리 적용
     if (useHighRes) {
-        Height = SampleHeightForChunk(Tex3, heightMapHighRes, 
+        Height = SampleHeightForChunk(Tex3, heightTextureMap, 
 	        adjacentHeightMap0, adjacentHeightMap1, adjacentHeightMap2, adjacentHeightMap3, 
 	        adjacentHeightMap4, adjacentHeightMap5, adjacentHeightMap6, adjacentHeightMap7);
     } else {
-        Height = texture(heightMapHighRes, Tex3).r;
+        Height = texture(heightTextureMap, Tex3).r;
     }
-
-    Height = texture(heightMapHighRes, Tex3).r;
     
     // 패치의 네 꼭지점 위치
     vec4 p00 = gl_in[0].gl_Position;    // 좌하단

@@ -209,9 +209,12 @@ namespace Terrain
         /// </summary>
         public bool CheckUploadCompleted()
         {
-            bool result = _uploadJustCompleted;
-            if (result) _uploadJustCompleted = false;
-            return result;
+            if (_uploadJustCompleted && _activeTiles.Count == 0)
+            {
+                _uploadJustCompleted = false;
+                return true;
+            }
+            return false;
         }
 
         // ────────────────────────────────────────────────
@@ -250,10 +253,16 @@ namespace Terrain
             string path = BuildTilePath(state.TileDir, state.TileX, state.TileY);
             if (!File.Exists(path))
             {
-                Console.WriteLine($"[Loader] 타일 없음: {path}");
+                //Console.WriteLine($"[Loader] 타일 없음: {path}");
                 Gl.DeleteTextures(state.TextureId);
                 return;
             }
+
+            // ── 디버그 ──
+            Console.WriteLine($"[Upload] ({state.TileX},{state.TileY}) suffix={_tileFileSuffix}");
+            Console.WriteLine($"         path={path}");
+            Console.WriteLine($"         texId={state.TextureId}");
+            // ────────────
 
             byte[] raw = File.ReadAllBytes(path);
 
@@ -294,7 +303,7 @@ namespace Terrain
             // ── GL 컨텍스트 보장된 시점에 텍스처 생성 ──
             state.TextureId = CreateEmptyTexture();
 
-            string path = BuildLowResTilePath(state.TileDir, state.TileX, state.TileY);
+            string path = BuildTilePath(state.TileDir, state.TileX, state.TileY);
 
             if (!File.Exists(path))
             {
@@ -309,7 +318,7 @@ namespace Terrain
 
             float[] cpuData = null;
 
-            //if (_keepCpuData) cpuData = DecodeLowResToCpu(raw);
+            if (_keepCpuData) cpuData = DecodeLowResToCpu(raw);
 
             RegisterToCache(state, cpuData);
             _uploadJustCompleted = true;
@@ -327,7 +336,7 @@ namespace Terrain
             Gl.BindTexture(TextureTarget.Texture2d, textureId);
             int tileSize = (int)_format.TileSize;
 
-            if (_tileFileSuffix == "_height")
+            if (_tileFileSuffix == "_r32f_elev")
             {
                 // Float32 직독 → R32F (변환 없음)
                 float[] f32 = new float[raw.Length / 4];
@@ -360,21 +369,22 @@ namespace Terrain
             }
             else if (_tileFileSuffix == "_rgb3u8_normal")
             {
-                /*
                 var handle = GCHandle.Alloc(raw, GCHandleType.Pinned);
                 try
                 {
+                    Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 1);  // ← 추가
                     Gl.TexSubImage2D(
                         TextureTarget.Texture2d, 0,
                         0, 0, tileSize, tileSize,
                         PixelFormat.Rgb, PixelType.UnsignedByte,
                         handle.AddrOfPinnedObject());
+                    Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 4);  // ← 복원
                 }
                 finally { handle.Free(); }
-                */
             }
             else if (_tileFileSuffix == "_feature")
             {
+                /*
                 var handle = GCHandle.Alloc(raw, GCHandleType.Pinned);
                 try
                 {
@@ -385,6 +395,7 @@ namespace Terrain
                         handle.AddrOfPinnedObject());
                 }
                 finally { handle.Free(); }
+                */
             }
 
             Gl.BindTexture(TextureTarget.Texture2d, 0);
@@ -400,8 +411,9 @@ namespace Terrain
 
             if (_tileFileSuffix == "_rgb3u8_elev_low")
             {
-                // Mapbox RGB → R32F
-                float[] f32 = DecodeMapboxRGBToR32F(raw);
+                float[] f32 = new float[raw.Length / 4];
+                System.Buffer.BlockCopy(raw, 0, f32, 0, raw.Length);
+                
                 var handle = GCHandle.Alloc(f32, GCHandleType.Pinned);
                 try
                 {
@@ -418,11 +430,13 @@ namespace Terrain
                 var handle = GCHandle.Alloc(raw, GCHandleType.Pinned);
                 try
                 {
+                    Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 1);  // ← 추가
                     Gl.TexSubImage2D(
                         TextureTarget.Texture2d, 0,
                         0, 0, tileSize, tileSize,
                         PixelFormat.Rgb, PixelType.UnsignedByte,
                         handle.AddrOfPinnedObject());
+                    Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 4);  // ← 복원
                 }
                 finally { handle.Free(); }
             }
@@ -514,17 +528,10 @@ namespace Terrain
         /// <summary>
         /// 저해상도 전체 raw → float[] CPU 데이터
         /// </summary>
-        private static float[] DecodeLowResToCpu(byte[] rgb)
+        private static float[] DecodeLowResToCpu(byte[] raw)
         {
-            int count = rgb.Length / 3;
-            var result = new float[count];
-            for (int i = 0; i < count; i++)
-            {
-                byte r = rgb[i * 3];
-                byte g = rgb[i * 3 + 1];
-                byte b = rgb[i * 3 + 2];
-                result[i] = -10000f + (r * 65536 + g * 256 + b) * 0.1f;
-            }
+            float[] result = new float[raw.Length / 4];
+            System.Buffer.BlockCopy(raw, 0, result, 0, raw.Length);
             return result;
         }
 

@@ -17,7 +17,6 @@ uniform mat4 model;         // 모델 행렬
 uniform float maxHeight;    // 가시성 검사를 위한 AABB박스의 최대 높이
 uniform float baseHeight;   // 가시성 검사를 위한 AABB박스의 바닥 높이
 
-uniform sampler2D heightMapHighRes; // TES와 동일한 텍스처 바인딩
 uniform float curvatureMax = 0.05;  // 튜닝 파라미터
 uniform float borderMargin = 0.02;  // 경계 판단 마진 (UV 기준)
 

@@ -2,6 +2,7 @@
 using OpenGL;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using ZetaExt;
 
 namespace Terrain
@@ -13,7 +14,7 @@ namespace Terrain
         private static readonly int[] _adjDy = { 0, 1, 1, 1, 0, -1, -1, -1 };
 
         // 스트리머들이 사용할 폴더 경로
-        private string _terrainFolder;
+        private readonly string _terrainFolder;
 
         // --------------------------------------------------------
         // 지형 관련 변수들
@@ -30,6 +31,14 @@ namespace Terrain
         private int _lastTileY = int.MinValue;
 
         // --------------------------------------------------------
+        // 먼 타일 로딩 안정성 체크 변수들
+        // --------------------------------------------------------
+        private readonly string _farTerrainTextureFileName = "";        // 먼 지형 텍스처 파일 이름
+        private readonly string _farTerrainNormalTextureFileName = "";  // 먼 지형 노말맵 텍스처 파일 이름
+        private readonly uint _farTerrainTexId = 0;                     // 먼 지형 텍스처 아이디
+        private readonly uint _farTerrainNormalTexId = 0;               // 먼 지형 노말맵 텍스처 아이디
+
+        // --------------------------------------------------------
         // 속성
         // --------------------------------------------------------
         public string CurrentTileCoords => _terrainHighStreamer.CurrentTileCoords;
@@ -37,34 +46,55 @@ namespace Terrain
         public int LowTileRadius => _terrainLowStreamer.TileRadius;
         public int CurrentTileX => _terrainLowStreamer.CurrentTileX;
         public int CurrentTileY => _terrainLowStreamer.CurrentTileY;
+        public uint FarTerrainTextureId => _farTerrainTexId;
+        public uint FarTerrainNormalTextureId => _farTerrainNormalTexId;
+
 
         // --------------------------------------------------------
         // 생성자
         // --------------------------------------------------------
 
-        public TerrainStreamingManager(string folder)
+        public TerrainStreamingManager(string folder, string mapName)
         {
             // 폴더 경로는 스트리머들이 사용할 것이므로 멤버 변수로 저장한다.
-            _terrainFolder = folder;
+            _terrainFolder = folder + mapName + @"\Tiles";
 
             _terrainHighStreamer = new TerrainStreamer(
-                folder, tileRadius: 1, maxUploadsPerFrame: 1, tileFileSuffix: "_height", TileFormat.HeightmapHighFloat(), keepCpuData: true);
+                _terrainFolder, tileRadius: 1, maxUploadsPerFrame: 1, tileFileSuffix: "_r32f_elev", TileFormat.HeightmapHighFloat(), keepCpuData: true);
 
             _terrainLowStreamer = new TerrainStreamer(
-                folder, tileRadius: 3, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_elev_low", TileFormat.HeightmapLowFloat(), keepCpuData: true);
+                _terrainFolder, tileRadius: 3, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_elev_low", TileFormat.HeightmapLowFloat(), keepCpuData: true);
 
             _terrainNormalMapStreamer = new TerrainStreamer(
-                folder, tileRadius: 3, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_normal", TileFormat.NormalMapRGB8(), keepCpuData: false);
+                _terrainFolder, tileRadius: 3, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_normal", TileFormat.NormalMapRGB8(), keepCpuData: false);
 
             _terrainNormalLowMapStreamer = new TerrainStreamer(
-                folder, tileRadius: 3, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_normal_low", TileFormat.MapLowRGB8f(), keepCpuData: false);
+                _terrainFolder, tileRadius: 3, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_normal_low", TileFormat.MapLowRGB8f(), keepCpuData: false);
 
             _terrainFeatureStreamer = new TerrainStreamer(
-                folder, tileRadius: 3, maxUploadsPerFrame: 1, tileFileSuffix: "_feature", TileFormat.FeatureMap(), keepCpuData: false);
+                _terrainFolder, tileRadius: 3, maxUploadsPerFrame: 1, tileFileSuffix: "_feature", TileFormat.FeatureMap(), keepCpuData: false);
 
             _adjTilesTextures = new Dictionary<(int, int), uint[]>();
 
             //_adjTileAABBs = new Dictionary<(int, int), Vertex2f>(7 * 7);
+
+            // 원거리 타일의 텍스처 파일 이름을 초기화한다.
+            // 이 값들은 먼 지형이 안정적으로 로드된 후에 한 번만 설정되어야 한다.
+            _farTerrainTextureFileName = _terrainFolder + "\\overview_rgb3u8_elev.png";
+            _farTerrainNormalTextureFileName = _terrainFolder + "\\overview_rgb3u8_normal.png";
+
+            // 먼 지형 텍스처를 로드하여 스트리머에 설정한다.
+            if (File.Exists(_farTerrainTextureFileName) && File.Exists(_farTerrainNormalTextureFileName))
+            {
+                _farTerrainTexId = FarTerrainLoader.LoadFarTerrainPNG(_farTerrainTextureFileName,
+                    out float minHeight, out float maxHeight);
+                _farTerrainNormalTexId = FarTerrainLoader.LoadFarTerrainNormalPNG(_farTerrainNormalTextureFileName);
+            }
+            else
+            {
+                Console.WriteLine("먼 지형 높이맵 텍스처 파일이 존재하지 않습니다: " + _farTerrainTextureFileName);
+                Console.WriteLine("먼 지형 법선맵 텍스처 파일이 존재하지 않습니다: " + _farTerrainNormalTextureFileName);
+            }
         }
 
         public void Update(float duration, float x, float y)
@@ -86,21 +116,21 @@ namespace Terrain
             _terrainLowStreamer.UpdateStreaming(duration, x, y);
             _terrainNormalMapStreamer.UpdateStreaming(duration, x, y);
             _terrainNormalLowMapStreamer.UpdateStreaming(duration, x, y);
-            _terrainFeatureStreamer.UpdateStreaming(duration, x, y);
+            //_terrainFeatureStreamer.UpdateStreaming(duration, x, y);
 
             // 각 스트리머는 내부적으로 로딩이 완료되었는지 체크한다.
             if (_terrainHighStreamer.IsLoadingComplete && 
                 _terrainLowStreamer.IsLoadingComplete && 
                 _terrainNormalMapStreamer.IsLoadingComplete && 
-                _terrainFeatureStreamer.IsLoadingComplete &&
+                //_terrainFeatureStreamer.IsLoadingComplete &&
                 _terrainNormalLowMapStreamer.IsLoadingComplete)
             {
                 Console.WriteLine("*** 로딩완료 " + _terrainLowStreamer.CurrentTileX + "," + _terrainLowStreamer.CurrentTileY);
                 _terrainHighStreamer.IsLoadingComplete = false;
                 _terrainLowStreamer.IsLoadingComplete = false;
                 _terrainNormalMapStreamer.IsLoadingComplete = false;
-                _terrainFeatureStreamer.IsLoadingComplete = false;
                 _terrainNormalLowMapStreamer.IsLoadingComplete = false;
+                //_terrainFeatureStreamer.IsLoadingComplete = false;
 
                 // 주변 타일들의 텍스처 아이디를 업데이트한다.
                 UpdateAdjTilesTextureIds();
@@ -206,17 +236,20 @@ namespace Terrain
 
         public uint GetTileNormalTexture(int tileX, int tileY)
         {
+            // 고해상도 법선맵 우선
             if (_terrainNormalMapStreamer.IsTileReady(tileX, tileY))
             {
-                // 중심 타일과 인접 타일은 고해상도 텍스처를 우선 가져온다.
                 uint tex = _terrainNormalMapStreamer.GetTileTexture(tileX, tileY);
-                return tex != 0 ? tex : _terrainNormalLowMapStreamer.GetTileTexture(tileX, tileY);
+                if (tex != 0) return tex;
             }
-            else
-            {
-                // 그 외 타일은 저해상도 텍스처만 가져온다.
-                return _terrainNormalLowMapStreamer.GetTileTexture(tileX, tileY);
-            }
+
+            // 저해상도 법선맵 폴백
+            uint lowTex = _terrainNormalLowMapStreamer.GetTileTexture(tileX, tileY);
+            if (lowTex != 0) return lowTex;
+
+            // ── 둘 다 없으면 0 반환하지 말고 명시적으로 로그 ──
+            Console.WriteLine($"[NormalMap 없음] ({tileX},{tileY}) → 법선맵 미준비");
+            return 0;
         }
 
         public uint GetTileNormalLowTexture(int tileX, int tileY)

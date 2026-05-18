@@ -116,6 +116,7 @@ namespace Terrain
         // 속도 향상을 위한 재사용 변수들
         // --------------------------------------------------
         uint _heightMapTextureId = 0;       // 현재 타일의 높이맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
+        uint _normalMapTextureId = 0;       // 현재 타일의 노멀맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
 
         // --------------------------------------------------
         // 미정리 변수
@@ -327,16 +328,6 @@ namespace Terrain
             _riverMap = new Texture(fileName);
         }
 
-        public void SetFarTerrainNormalTexture(string fileName)
-        {
-            _farTerrainNormalTexId = FarTerrainLoader.LoadFarTerrainNormalPNG(fileName);
-        }
-
-        public void SetFarTerrainTexture(string fileName)
-        {
-            _farTerrainTexId = FarTerrainLoader.LoadFarTerrainPNG(fileName, out float minHeight, out float maxHeight); 
-        }
-
         public void SetRockTexture(string fileName)
         {
             _rockTexture = new Texture(fileName);
@@ -350,6 +341,17 @@ namespace Terrain
                 _groundTextures[i] = new Texture(path + fileNames[i]);
             }
         }
+
+
+        public void SetFarTerrainTexture(uint farTexId, uint farNormalTexId)
+        {
+            // 먼 지형 텍스처 아이디를 업데이트한다.
+            if (farTexId != 0)
+                _farTerrainTexId = farTexId;
+            if (farNormalTexId != 0)
+                _farTerrainNormalTexId = farNormalTexId;
+        }
+
 
         public void SetDetailTexture(string fileName)
         {
@@ -682,7 +684,9 @@ namespace Terrain
 
             Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
 
+            // ───────────────────────────────────────────
             // ── 패스 1: 고해상도 타일 (3×3 = 9개 고정) ──
+            // ───────────────────────────────────────────
             Gl.BindVertexArray(_vao);
             Gl.EnableVertexAttribArray(0);
             Gl.EnableVertexAttribArray(1);
@@ -695,10 +699,12 @@ namespace Terrain
                 ref TerrainTileCoord coord = ref _renderHighCoords[i];
                 AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
                 _shader.LoadTileAABBInfo(aabb.Min.z, aabb.Max.z);
-                DrawTerrainTile(true, coord.x, coord.y, coord.dx, coord.dy, _count, vp, view);
+                DrawTerrainTile(isHighRes: true, coord.x, coord.y, _count);
             }
 
+            // ──────────────────────────────────────────────
             // ── 패스 2: 저해상도 타일 (타입별로 최대 개수) ──
+            // ──────────────────────────────────────────────
             for (int typeIdx = 0; typeIdx < 5; typeIdx++)
             {
                 // 저해상도 타일은 타입별로 컬링된 리스트에서 렌더링한다.
@@ -717,7 +723,7 @@ namespace Terrain
                     ref TerrainTileCoord coord = ref _renderLowCoords[typeIdx][i];
                     AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
                     _shader.LoadTileAABBInfo(aabb.Min.z, aabb.Max.z);
-                    DrawTerrainTile(false, coord.x, coord.y, coord.dx, coord.dy, count, vp, view);
+                    DrawTerrainTile(isHighRes: false, coord.x, coord.y, _count);
                 }
             }
 
@@ -732,24 +738,24 @@ namespace Terrain
             if (IsDebugMode) RenderLowRegionAABB(camera);
         }
 
-        private void DrawTerrainTile(bool isHighRes, int cx, int cy, int dx, int dy, int count, Matrix4x4f vp, Matrix4x4f view)
+        private void DrawTerrainTile(bool isHighRes, int cx, int cy, int count)
         {
-            // 타일의 높이맵 텍스처 ID를 가져온다.
-            // (고해상도/저해상도 모두 같은 텍스처 ID를 사용하지만, 셰이더에서 UV 스케일링으로 구분하여 샘플링한다.)
+            // 높이맵과 노멀맵 텍스처 ID를 스트리밍 매니저에서 가져온다.
             _heightMapTextureId = _streamingManager.GetTileTexture(cx, cy);
+            _normalMapTextureId = _streamingManager.GetTileNormalTexture(cx, cy);
 
             // 타일의 리전 좌표와 높이맵 텍스처 ID를 셰이더에 전달한다. (월드 행렬도 함께 계산하여 저장)
             BuildTileWorldMatrix(cx, cy);
+            _shader.LoadModelMatrix(_worldMatrix);
 
+            // 텍스쳐 유닛 설정
             _shader.LoadUseHighRes(isHighRes);
-            _shader.LoadHeightHighResolutionMap(_heightMapTextureId);
-            _shader.LoadHeightLowResolutionMap(_heightMapTextureId);
+            _shader.LoadHeightMapTexture(_heightMapTextureId);
+            _shader.LoadNormalMap(_normalMapTextureId);
             _shader.LoadAdjacentHeightMaps(_streamingManager.GetAdjTileTextures(cx, cy));
             _shader.LoadRiverRoadMap(_streamingManager.GetRiverRoadTexture(cx, cy));
-            _shader.LoadModelMatrix(_worldMatrix);
-            _shader.LoadNormalMap(_streamingManager.GetTileNormalTexture(cx, cy));
-            _shader.LoadNormalLowMap(_streamingManager.GetTileNormalLowTexture(cx, cy));
 
+            // 타일 렌더링
             Gl.DrawElements(PrimitiveType.Patches, count, DrawElementsType.UnsignedInt, IntPtr.Zero);
         }
 

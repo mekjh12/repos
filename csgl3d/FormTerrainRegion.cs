@@ -211,22 +211,22 @@ namespace csgl3d
             _hiZBufferRenderer = new HiZBufferRenderer(StrRes.PROJECT_PATH);
 
             // 지형 스트리밍 매니저 초기화
-            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "yangshuo\\Tiles");
+            _terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "yangshuo");
             //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "soca\\Tiles");
-            _terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "bacson\\Tiles");
+            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "bacson\\Tiles");
+            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "qilian\\Tiles");
 
             // 스텐실 디버그 시각화 초기화
             _stencilDebug = new StencilDebugVisualizer();
             _stencilDebug.Initialize(_glControl3.Width, _glControl3.Height);
 
             // 지형 렌더러 초기화
-            _terrainRenderer = new Terrain.TerrainRenderer(_terrainStreamer);
+            _terrainRenderer = new TerrainRenderer(_terrainStreamer);
+            _terrainRenderer.SetFarTerrainTexture(_terrainStreamer.FarTerrainTextureId, _terrainStreamer.FarTerrainNormalTextureId);
             _terrainRenderer.SetTerrainLevelTextures(EXE_PATH + @"\Res\Terrain\blend\", StrRes.TERRAIN_BIOM_TOLEDO_TEXTURES);
-            _terrainRenderer.SetDetailTexture(EXE_PATH + StrRes.TERRAIN_DETAILMAP_FILENAMES);
+            _terrainRenderer.SetDetailTexture(StrRes.TERRAIN_DETAILMAP_FILENAMES);
             _terrainRenderer.SetRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\cv_toledo_fortress_cliff.png");
             _terrainRenderer.SetMossRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\rock.png");
-            _terrainRenderer.SetFarTerrainTexture(StrRes.TERRAIN_FAR_HEIGHT_TEXTURES);
-            _terrainRenderer.SetFarTerrainNormalTexture(StrRes.TERRAIN_FAR_NORMAL_TEXTURES);
 
             LoadTerrainRegionCompleted();
 

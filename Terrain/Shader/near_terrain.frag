@@ -20,9 +20,8 @@ in vec3 viewPosOut;
 
 // 텍스처들
 uniform bool useHighRes;
-uniform sampler2D heightMapHighRes;
+uniform sampler2D heightTextureMap;
 uniform sampler2D gNormalMap;
-uniform sampler2D gNormalLowMap;
 uniform sampler2D gTextureHeight0;
 uniform sampler2D gTextureHeight1;
 uniform sampler2D gTextureHeight2;
@@ -100,18 +99,15 @@ float noise2d(vec2 p)
 void main()
 {
     // 높이 샘플링
-    float height = texture(heightMapHighRes, Tex3).r;
+    float height = texture(heightTextureMap, Tex3).r;
     
     // 법선 로드
-    vec3 normalTangent;
-    if (useHighRes) {
-        normalTangent = texture(gNormalMap, Tex3).rgb;
-    } else {
-        normalTangent = texture(gNormalLowMap, Tex3).rgb;
-    }
+    vec3 normalTangent = texture(gNormalMap, Tex3).rgb * 2.0 - 1.0;
+    //vec3 normalWorld = normalize(normalMatrix * normalTangent);
+    vec3 normalWorld = normalize(texture(gNormalMap, Tex3).rgb * 2.0 - 1.0);
 
-    normalTangent = normalTangent * 2.0 - 1.0;
-    vec3 normalWorld = normalize(normalMatrix * normalTangent);
+    // normalWorld = vec3(0, 0, 1);
+    // gNormal에 raw RGB 그대로 출력
 
     // 카메라와의 거리
     float dist = length(fragPos.xyz - camera.cameraPos.xyz);
@@ -120,7 +116,7 @@ void main()
     vec4 texColor = BlendTerrainTexturesAdvanced(fragPos.xyz, normalWorld, height, dist);
 
     // G-Buffer 출력
-    gAlbedo   = vec4(texColor.rgb, 1.0);
+    gAlbedo   = vec4(texColor.rgb , 1.0);
     gPosition = vec4(fragPos.xyz, 1.0);
     gNormal   = vec4(normalWorld, 1.0);
     gDepth    = viewDepth / 100000.0;
