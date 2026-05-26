@@ -43,14 +43,14 @@ namespace Terrain
 
         /// <summary>
         /// 노말맵 고해상도 — 1025×1025 (= 1024+1, 경계 공유)
-        /// 셰이더에서 normal = texture * 2.0 - 1.0 언패킹 필요
+        /// R=nx, G=ny, B=nz, A=featuremap(biome bitflag)
         /// </summary>
         public static TileFormat NormalMapRGB8() => new TileFormat
         {
             TileSize = 1025,
-            ChannelCount = 3,
-            PixelFormat = OpenGL.PixelFormat.Rgb,
-            InternalFormat = InternalFormat.Rgb8,
+            ChannelCount = 4,                          // 3 → 4
+            PixelFormat = OpenGL.PixelFormat.Rgba,     // Rgb → Rgba
+            InternalFormat = InternalFormat.Rgba8,     // Rgb8 → Rgba8
             BytesPerChannel = 1,
             NormalizeValue = 255.0f
         };
@@ -70,14 +70,15 @@ namespace Terrain
         };
 
         /// <summary>
-        /// 노말맵 저해상도 — 129×129 (= 128+1, 경계 공유)
+        /// 노말맵 저해상도 — 129×129
+        /// R=nx, G=ny, B=nz, A=featuremap(biome bitflag)
         /// </summary>
         public static TileFormat MapLowRGB8f() => new TileFormat
         {
             TileSize = 129,
-            ChannelCount = 3,
-            PixelFormat = OpenGL.PixelFormat.Rgb,
-            InternalFormat = InternalFormat.Rgb8,
+            ChannelCount = 4,                          // 3 → 4
+            PixelFormat = OpenGL.PixelFormat.Rgba,     // Rgb → Rgba
+            InternalFormat = InternalFormat.Rgba8,     // Rgb8 → Rgba8
             BytesPerChannel = 1,
             NormalizeValue = 255.0f
         };

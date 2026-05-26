@@ -9,8 +9,10 @@ layout(std140, binding = 0) uniform CameraBlock {
 uniform sampler2D uHeightMap;
 uniform mat4 model;
 uniform vec3 cameraPivot;
-uniform float centerMapRadius = 9126; // 중심맵 반경 (1024*9 / 2 = 4608)
-uniform float fadeZoneWidth = 200;   // 경계 페이드 거리 (예: 1000~2000 정도)
+uniform float centerMapRadius = 3584; // 중심맵 반경 (1024*9 / 2 = 4608)
+uniform float fadeZoneWidth = 1500.0;   // 경계 페이드 거리 (예: 1000~2000 정도)
+const  float NEAR_ZONE_DEPRESSION = 500.0;  // 값 자체는 줄여도 됨
+
 uniform int regionX;
 uniform int regionY;
 uniform int cameraRegionX;
@@ -42,25 +44,13 @@ void main()
     fragPos    = model * p;
     float distanceToCamera = length(fragPos.xyz - cameraPivot);
 
-    p.z = height;//
+    p.z = height - NEAR_ZONE_DEPRESSION * (1.0 - blend);
 
     // T-Junction Crack 방지를 위하여 Skirting기법을 적용한다.
     if (regionX > cameraRegionX && texCoord.x < 0.005f) p.z -= 50.0f;
     if (regionX < cameraRegionX && texCoord.x > 0.995f) p.z -= 50.0f;
     if (regionY > cameraRegionY && texCoord.y < 0.005f) p.z -= 50.0f;
     if (regionY < cameraRegionY && texCoord.y > 0.995f) p.z -= 50.0f;
-
-    // 중심맵 반경을 벗어나면 높이가 거리에 따라 점점 높아지도록 조정 (최대 1.5배까지)
-    
-    // 중심맵 반경의 절반으로 임계값 계산
-    float threshold = (1024*7 / 2.0)*0.99f;
-
-    if (abs(offsetFromCenter.x) > threshold || abs(offsetFromCenter.y) > threshold) {
-        float distanceFactor = (distanceToCamera - centerMapRadius) / 9126;
-		distanceFactor = clamp(distanceFactor, 0.0, 1.0);
-		float heightMultiplier = mix(1.0, 2.0, distanceFactor);
-		p.z *= heightMultiplier;
-	}
 
     // 프래그먼트 셰이더로 전달할 데이터 계산
     vec4 viewPos = camera.view * fragPos;
@@ -70,13 +60,12 @@ void main()
     vUv        = mapTexCoord;
     vHRatio    = height;
 
+
     gl_Position = camera.vp * fragPos;
 
-    // 카메라 근처에서는 원거리 지형이 LOD가 낮아 현재 주변에서보다 높이가 높게 보이는 경우가 발생할 수 있기 때문에, 
-    // 중심맵 반경의 절반을 임계값으로 설정하여 그 안쪽에서는 원거리 지형이 보이지 않도록 한다.
-    // 폐기하는 방법은 gl_Position을 클립 범위를 초과하도록 설정하여 컬링하는 것이다.
-    if (abs(offsetFromCenter.x) < 1024.0f && abs(offsetFromCenter.y) < 1024.0f) {
-        gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // 클립 범위(-1~1) 초과 → 컬링
-    }
+    // 원거리 지형과 고해상도 맵이 겹치는 지역은 원거리 지형이 고해상도맵의 높이보다 높게 보이는 현상이 발생할 수 있다.
+    // 낮으면 문제가 없는데 높으면 원거리 지형이 고해상도 맵보다 높게 보이는 현상이 발생한다.
+    // 왜냐하면 원거리 지형의 버텍스 간격이 더 크기 때문에 중간에 만약 고해상도 지형이 낮게 생기면
+    // 원거리 지형이 고해상도 맵보다 높게 보이는 현상이 발생한다.
 
 }

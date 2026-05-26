@@ -212,6 +212,7 @@ namespace csgl3d
 
             // 지형 스트리밍 매니저 초기화
             _terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "yangshuo");
+            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "moraine");
             //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "soca\\Tiles");
             //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "bacson\\Tiles");
             //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "qilian\\Tiles");
@@ -227,6 +228,7 @@ namespace csgl3d
             _terrainRenderer.SetDetailTexture(StrRes.TERRAIN_DETAILMAP_FILENAMES);
             _terrainRenderer.SetRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\cv_toledo_fortress_cliff.png");
             _terrainRenderer.SetMossRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\rock.png");
+            _terrainRenderer.SetRoadTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\road.png");
 
             LoadTerrainRegionCompleted();
 

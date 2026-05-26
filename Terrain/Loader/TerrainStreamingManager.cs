@@ -234,21 +234,30 @@ namespace Terrain
             }
         }
 
-        public uint GetTileNormalTexture(int tileX, int tileY)
+        public uint GetTileNormalTexture(int tileX, int tileY, out bool isHighRes)
         {
             // 고해상도 법선맵 우선
             if (_terrainNormalMapStreamer.IsTileReady(tileX, tileY))
             {
                 uint tex = _terrainNormalMapStreamer.GetTileTexture(tileX, tileY);
-                if (tex != 0) return tex;
+                if (tex != 0)
+                {
+                    isHighRes = true;
+                    return tex;
+                }
             }
 
             // 저해상도 법선맵 폴백
             uint lowTex = _terrainNormalLowMapStreamer.GetTileTexture(tileX, tileY);
-            if (lowTex != 0) return lowTex;
+            if (lowTex != 0)
+            {
+                isHighRes = false;
+                return lowTex;
+            }
 
             // ── 둘 다 없으면 0 반환하지 말고 명시적으로 로그 ──
             Console.WriteLine($"[NormalMap 없음] ({tileX},{tileY}) → 법선맵 미준비");
+            isHighRes = false;
             return 0;
         }
 

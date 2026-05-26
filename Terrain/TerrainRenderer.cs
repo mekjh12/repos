@@ -111,6 +111,7 @@ namespace Terrain
         Texture _faultTexture;      // 단층 텍스처
         Texture _riverMap;          // 강 텍스처
         Texture _mossRockTexture;   // 이끼 낀 바위 텍스처
+        Texture _roadTexture;       // 도로 텍스처
 
         // --------------------------------------------------
         // 속도 향상을 위한 재사용 변수들
@@ -331,6 +332,11 @@ namespace Terrain
         public void SetRockTexture(string fileName)
         {
             _rockTexture = new Texture(fileName);
+        }
+
+        public void SetRoadTexture(string fileName)
+        {
+            _roadTexture = new Texture(fileName);
         }
 
         public void SetTerrainLevelTextures(string path, string[] fileNames)
@@ -673,6 +679,7 @@ namespace Terrain
                 _groundTextures[2].TextureID, _groundTextures[3].TextureID,
                 _groundTextures[4].TextureID);
             _shader.LoadMossRockTexture(_mossRockTexture.TextureID);
+            _shader.LoadRoadTexture(_roadTexture.TextureID);
             _shader.LoadRockTexture(_rockTexture.TextureID);
             _shader.LoadFaultMap(_faultTexture.TextureID);
             _shader.LoadFaultParameters(_faultScale, _displacement, _zoneWidth, _intensity);
@@ -742,14 +749,14 @@ namespace Terrain
         {
             // 높이맵과 노멀맵 텍스처 ID를 스트리밍 매니저에서 가져온다.
             _heightMapTextureId = _streamingManager.GetTileTexture(cx, cy);
-            _normalMapTextureId = _streamingManager.GetTileNormalTexture(cx, cy);
+            _normalMapTextureId = _streamingManager.GetTileNormalTexture(cx, cy, out bool isNormalHighRes);
 
             // 타일의 리전 좌표와 높이맵 텍스처 ID를 셰이더에 전달한다. (월드 행렬도 함께 계산하여 저장)
             BuildTileWorldMatrix(cx, cy);
             _shader.LoadModelMatrix(_worldMatrix);
 
             // 텍스쳐 유닛 설정
-            _shader.LoadUseHighRes(isHighRes);
+            _shader.LoadUseHighRes(isNormalHighRes);
             _shader.LoadHeightMapTexture(_heightMapTextureId);
             _shader.LoadNormalMap(_normalMapTextureId);
             _shader.LoadAdjacentHeightMaps(_streamingManager.GetAdjTileTextures(cx, cy));

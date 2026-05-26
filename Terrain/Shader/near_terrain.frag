@@ -57,6 +57,10 @@ uniform float gValleyBlendStart = 0.3;    // 블렌딩 시작 지점
 uniform float gValleyBlendEnd = 0.7;      // 블렌딩 종료 지점 (완전히 계곡 텍스처)
 uniform float gValleyTexScale = 2000.0f;  // 계곡 텍스처 스케일
 
+// 도로 텍스처 유니폼
+uniform sampler2D gRoadTexture;
+
+
 uniform float gColorTexcoordScaling = 800.0f;
 uniform mat3 normalMatrix;
 uniform bool onFunc = true;
@@ -114,6 +118,11 @@ void main()
     
     // 기본 지형 텍스처 블렌딩
     vec4 texColor = BlendTerrainTexturesAdvanced(fragPos.xyz, normalWorld, height, dist);
+
+    if (useHighRes) 
+    {
+        //texColor *= vec4(1, 0, 0, 1); // 고해상도 텍스처 샘플링 시 빨간색으로 강조 (디버그용)
+    }
 
     // G-Buffer 출력
     gAlbedo   = vec4(texColor.rgb , 1.0);
@@ -229,11 +238,11 @@ vec4 ApplyRoadTexturing(vec3 pos, vec3 normalWorld, vec4 baseColor)
     vec2 uv = pos.xy / 1024.0;
     uv.y = 1.0 - uv.y;
 
-    float raw        = texture(gRiverRoadMap, uv).r;
-    uint featureCode = uint(raw * 255.0 + 0.5);
+    // gRiverRoadMap → gNormalMap A채널
+    uint featureCode = uint(texture(gNormalMap, Tex3).a * 255.0 + 0.5);
 
-    vec2 roadUV   = pos.xy * (gColorTexcoordScaling * 0.0002);
-    vec4 roadColor = texture(gTextureHeight4, roadUV);
+    vec2 roadUV    = pos.xy * (gColorTexcoordScaling * 0.0002);
+    vec4 roadColor = texture(gRoadTexture, roadUV);
 
     bool isRoad = (featureCode & 2u) != 0u;
     return isRoad ? roadColor : baseColor;

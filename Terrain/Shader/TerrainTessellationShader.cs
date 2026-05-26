@@ -43,6 +43,8 @@ namespace Terrain
         private const int UNIT_FAULT_MAP = 17;
         private const int UNIT_RIVER_MAP = 18;
         private const int UNIT_MOSS_ROCK = 19;
+        private const int UNIT_ROAD_TEXTURE = 20;
+
         // ────────────────────────────────────────────────────────────────────
 
         private int loc_time;
@@ -74,6 +76,7 @@ namespace Terrain
         private int loc_rockMap;
         private int loc_riverRoadMap;
         private int loc_mossRockTexture;
+        private int loc_roadTexture;
 
         // --- 높이 임계값 유니폼 로케이션 ---
         private int loc_height0;
@@ -141,6 +144,7 @@ namespace Terrain
             loc_isDetailMap = GetUniformLocation("gIsDetailMap");
             loc_rockTexture = GetUniformLocation("gRockTexture");
             loc_riverRoadMap = GetUniformLocation("gRiverRoadMap");
+            loc_roadTexture = GetUniformLocation("gRoadTexture");
 
             loc_height0 = GetUniformLocation("gHeight0");
             loc_height1 = GetUniformLocation("gHeight1");
@@ -319,6 +323,14 @@ namespace Terrain
         {
             Gl.Uniform1(loc_mossRockTexture, UNIT_MOSS_ROCK);
             Gl.ActiveTexture(TextureUnit.Texture0 + UNIT_MOSS_ROCK);
+            Gl.BindTexture(TextureTarget.Texture2d, texture);
+        }
+
+        // Unit 20: 도로 텍스처
+        public void LoadRoadTexture(uint texture)
+        {
+            Gl.Uniform1(loc_roadTexture, UNIT_ROAD_TEXTURE);
+            Gl.ActiveTexture(TextureUnit.Texture0 + UNIT_ROAD_TEXTURE);
             Gl.BindTexture(TextureTarget.Texture2d, texture);
         }
     }

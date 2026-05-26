@@ -2,9 +2,12 @@
 using Model3d;
 using OpenGL;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Terrain
 {
@@ -21,14 +24,14 @@ namespace Terrain
         private readonly bool _keepCpuData;
 
         // ── LRU 캐시 ──
-        private readonly Dictionary<(int, int), CachedTile> _tileCache
-            = new Dictionary<(int, int), CachedTile>();
-        private readonly LinkedList<(int, int)> _lruList
-            = new LinkedList<(int, int)>();
+        private readonly Dictionary<(int, int), CachedTile> _tileCache = new Dictionary<(int, int), CachedTile>();
+        private readonly LinkedList<(int, int)> _lruList = new LinkedList<(int, int)>();
 
-        // ── 슬라이스 로딩 진행 큐 ──
-        private readonly Queue<TileLoadState> _activeTiles
-            = new Queue<TileLoadState>();
+        // 변경 후
+        private readonly ConcurrentQueue<TileUploadReady> _uploadQueue = new ConcurrentQueue<TileUploadReady>(); //백그라운드 완료 → GPU 업로드 대기 큐
+        private readonly Dictionary<(int, int), (CancellationTokenSource Cts, TileUploadReady Ready)> _activeTasks
+            = new Dictionary<(int, int), (CancellationTokenSource, TileUploadReady)>(); // 타일별 취소 토큰 (Task 취소 + IsCancelled 플래그 접근용)
+        private int _pendingTaskCount = 0;  // 진행 중인 Task 수 (CheckUploadCompleted 판단용)
 
         // ── 완료 감지 ──
         private bool _uploadJustCompleted = false;
@@ -48,6 +51,20 @@ namespace Terrain
             public string TileDir;
             public float[] CpuBuffer;
             public bool IsComplete;   // 단순 플래그로 변경
+        }
+
+        /// <summary>
+        /// 백그라운드 완료 후 GPU 업로드 대기 데이터
+        /// </summary>
+        private class TileUploadReady
+        {
+            public int TileX, TileY;
+            public AABB3f AABB;
+            public float[] FloatData;   // R32f 높이맵 (heightmap용)
+            public byte[] ByteData;    // raw bytes (normalmap용)
+            public float[] CpuBuffer;   // CPU 높이 데이터 (keepCpuData용)
+
+            public volatile bool IsCancelled; // UnloadTile()이 오면 true
         }
 
         private class CachedTile
@@ -111,6 +128,7 @@ namespace Terrain
         {
             var key = (tileX, tileY);
 
+            // 캐시 히트 (기존 그대로)
             lock (_tileCache)
             {
                 if (_tileCache.ContainsKey(key))
@@ -122,9 +140,11 @@ namespace Terrain
                 }
             }
 
-            // 이미 진행 중인 타일인지 확인
-            foreach (var active in _activeTiles)
-                if (active.TileX == tileX && active.TileY == tileY) return;
+            // 이미 진행 중인지 확인 (기존 foreach → 딕셔너리로 교체)
+            lock (_activeTasks)
+            {
+                if (_activeTasks.ContainsKey(key)) return;
+            }
 
             _stats.CacheMisses++;
 
@@ -133,18 +153,67 @@ namespace Terrain
                 ? LoadAABB(filePath, tileX, tileY)
                 : LoadDefaultAABB(tileX, tileY);
 
-            _activeTiles.Enqueue(new TileLoadState
+            // ── 여기서부터 변경 ──
+
+            var ready = new TileUploadReady { TileX = tileX, TileY = tileY, AABB = aabb };
+            var cts = new CancellationTokenSource();
+
+            lock (_activeTasks)
+                _activeTasks[key] = (cts, ready);
+
+            Interlocked.Increment(ref _pendingTaskCount);
+
+            Task.Run(() =>
             {
-                TextureId = 0,         // ProcessUploads에서 생성
-                TileX = tileX,
-                TileY = tileY,
-                AABB = aabb,
-                TileDir = tileDir,
-                IsComplete = false,
-                CpuBuffer = _keepCpuData && IsHighRes()
-                    ? new float[TileSize * TileSize]
-                    : null
-            });
+                try
+                {
+                    // ① 취소 확인 (IO 전)
+                    if (cts.Token.IsCancellationRequested) return;
+
+                    string path = BuildTilePath(tileDir, tileX, tileY);
+                    if (!File.Exists(path)) return;
+
+                    byte[] raw = File.ReadAllBytes(path); // ← 백그라운드에서 실행
+
+                    // ② 취소 확인 (디코딩 전)
+                    if (cts.Token.IsCancellationRequested) return;
+
+                    // ③ suffix에 따라 디코딩 (백그라운드)
+                    if (_tileFileSuffix == "_r32f_elev" || _tileFileSuffix == "_rgb3u8_elev_low")
+                    {
+                        float[] f32 = new float[raw.Length / 4];
+                        System.Buffer.BlockCopy(raw, 0, f32, 0, raw.Length);
+                        ready.FloatData = f32;
+
+                        if (_keepCpuData && IsHighRes())
+                        {
+                            ready.CpuBuffer = new float[f32.Length];
+                            Array.Copy(f32, ready.CpuBuffer, f32.Length);
+                        }
+                        else if (_keepCpuData)
+                        {
+                            ready.CpuBuffer = f32;
+                        }
+                    }
+                    else if (_tileFileSuffix == "_rgb3u8_elev")
+                    {
+                        ready.FloatData = DecodeMapboxRGBToR32F(raw); // 무거운 루프
+                    }
+                    else
+                    {
+                        ready.ByteData = raw; // normal map 등 raw 그대로
+                    }
+
+                    // ④ 취소 확인 (큐 삽입 전)
+                    if (cts.Token.IsCancellationRequested) return;
+
+                    _uploadQueue.Enqueue(ready); // ← 메인 스레드에 신호
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _pendingTaskCount);
+                }
+            }, cts.Token);
         }
 
         /// <summary>
@@ -154,6 +223,7 @@ namespace Terrain
         {
             var key = (tileX, tileY);
 
+            // 캐시에서 삭제 (기존 그대로)
             lock (_tileCache)
             {
                 if (_tileCache.TryGetValue(key, out CachedTile tile))
@@ -165,17 +235,15 @@ namespace Terrain
                 }
             }
 
-            // 진행 중인 슬라이스 로딩 취소
-            // Queue는 임의 제거가 안 되므로 완료 플래그로 처리
-            foreach (var active in _activeTiles)
+            // Task 취소 + 큐에 들어간 것도 플래그 처리
+            lock (_activeTasks)
             {
-                if (active.TileX == tileX && active.TileY == tileY)
+                if (_activeTasks.TryGetValue(key, out var entry))
                 {
-                    active.IsComplete = true;   // Dequeue 시 버려짐
-                    if (active.TextureId != 0)
-                        Gl.DeleteTextures(active.TextureId);
-                    active.TextureId = 0;
-                    break;
+                    entry.Cts.Cancel();        // Task 취소 신호
+                    entry.Ready.IsCancelled = true; // 큐에 이미 있어도 Update()에서 버려짐
+                    entry.Cts.Dispose();
+                    _activeTasks.Remove(key);
                 }
             }
         }
@@ -209,7 +277,10 @@ namespace Terrain
         /// </summary>
         public bool CheckUploadCompleted()
         {
-            if (_uploadJustCompleted && _activeTiles.Count == 0)
+            // 큐도 비고 진행 중인 Task도 없어야 완료
+            if (_uploadJustCompleted
+                && _uploadQueue.IsEmpty
+                && _pendingTaskCount == 0)
             {
                 _uploadJustCompleted = false;
                 return true;
@@ -223,55 +294,107 @@ namespace Terrain
 
         public void Update()
         {
-            // 한 프레임에 한 개의 타일만 로딩한다.
-            if (IsHighRes())
-                ProcessHighRes();
-            else
-                ProcessLowRes();
-        }
+            if (!_uploadQueue.TryDequeue(out TileUploadReady ready)) return;
 
-        /// <summary>
-        /// 고해상도 (1025×1025): 파일 전체를 한 번에 처리
-        /// </summary>
-        private void ProcessHighRes()
-        {
-            if (_activeTiles.Count == 0) return;
+            // 취소된 타일 버림
+            if (ready.IsCancelled) return;
 
-            TileLoadState state = _activeTiles.Dequeue();
+            var key = (ready.TileX, ready.TileY);
 
-            if (state.IsComplete) return;   // 취소된 타일
-
-            var key = (state.TileX, state.TileY);
+            // 캐시 중복 확인
             lock (_tileCache)
             {
                 if (_tileCache.ContainsKey(key)) return;
             }
 
-            // ── GL 컨텍스트 보장된 시점에 텍스처 생성 ──
-            state.TextureId = CreateEmptyTexture();
+            // ── 여기서부터는 메인 스레드(GL 컨텍스트) 전용 ──
+            uint texId = CreateEmptyTexture();   // GL
 
-            string path = BuildTilePath(state.TileDir, state.TileX, state.TileY);
-            if (!File.Exists(path))
+            if (ready.FloatData != null)
             {
-                //Console.WriteLine($"[Loader] 타일 없음: {path}");
-                Gl.DeleteTextures(state.TextureId);
-                return;
+                UploadFloatData(texId, ready.FloatData);
+            }
+            else if (ready.ByteData != null)
+            {
+                UploadByteData(texId, ready.ByteData);
             }
 
-            // ── 디버그 ──
-            Console.WriteLine($"[Upload] ({state.TileX},{state.TileY}) suffix={_tileFileSuffix}");
-            Console.WriteLine($"         path={path}");
-            Console.WriteLine($"         texId={state.TextureId}");
-            // ────────────
+            // 취소 토큰 정리
+            lock (_activeTasks)
+            {
+                if (_activeTasks.TryGetValue(key, out var entry))
+                {
+                    entry.Cts.Dispose();
+                    _activeTasks.Remove(key);
+                }
+            }
 
-            byte[] raw = File.ReadAllBytes(path);
+            // 캐시 등록
+            RegisterToCache(new TileLoadState
+            {
+                TextureId = texId,
+                TileX = ready.TileX,
+                TileY = ready.TileY,
+                AABB = ready.AABB,
+                CpuBuffer = ready.CpuBuffer
+            });
 
-            UploadFullHighResTile(state.TextureId, raw);
-
-            if (state.CpuBuffer != null) LoadFloat32ToCpuBuffer(state.CpuBuffer, raw);
-
-            RegisterToCache(state);
             _uploadJustCompleted = true;
+        }
+
+        /// <summary>
+        /// float[] 데이터를 GPU에 업로드 (R32f)
+        /// heightmap 계열 전용 — 백그라운드에서 이미 디코딩 완료된 데이터
+        /// </summary>
+        private void UploadFloatData(uint textureId, float[] f32)
+        {
+            int tileSize = (int)_format.TileSize;
+
+            Gl.BindTexture(TextureTarget.Texture2d, textureId);
+
+            var handle = GCHandle.Alloc(f32, GCHandleType.Pinned);
+            try
+            {
+                Gl.TexSubImage2D(
+                    TextureTarget.Texture2d, 0,
+                    0, 0, tileSize, tileSize,
+                    PixelFormat.Red, PixelType.Float,
+                    handle.AddrOfPinnedObject());
+            }
+            finally
+            {
+                handle.Free();
+            }
+
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+        }
+
+        /// <summary>
+        /// byte[] 데이터를 GPU에 업로드 (RGB8)
+        /// normalmap 계열 전용 — raw bytes 그대로 업로드
+        /// </summary>
+        private void UploadByteData(uint textureId, byte[] raw)
+        {
+            int tileSize = (int)_format.TileSize;
+
+            Gl.BindTexture(TextureTarget.Texture2d, textureId);
+
+            var handle = GCHandle.Alloc(raw, GCHandleType.Pinned);
+            try
+            {
+                // RGB → RGBA (4바이트 정렬이라 UnpackAlignment 1 불필요)
+                Gl.TexSubImage2D(
+                    TextureTarget.Texture2d, 0,
+                    0, 0, tileSize, tileSize,
+                    PixelFormat.Rgba, PixelType.UnsignedByte,  // Rgb → Rgba
+                    handle.AddrOfPinnedObject());
+            }
+            finally
+            {
+                handle.Free();
+            }
+
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
         }
 
         /// <summary>
@@ -281,47 +404,6 @@ namespace Terrain
         private static void LoadFloat32ToCpuBuffer(float[] cpuBuffer, byte[] raw)
         {
             System.Buffer.BlockCopy(raw, 0, cpuBuffer, 0, raw.Length);
-        }
-
-        /// <summary>
-        /// 저해상도 (129×129): 파일 전체를 한 번에 처리
-        /// </summary>
-        private void ProcessLowRes()
-        {
-            if (_activeTiles.Count == 0) return;
-
-            TileLoadState state = _activeTiles.Dequeue();
-
-            if (state.IsComplete) return;   // 취소된 타일
-
-            var key = (state.TileX, state.TileY);
-            lock (_tileCache)
-            {
-                if (_tileCache.ContainsKey(key)) return;
-            }
-
-            // ── GL 컨텍스트 보장된 시점에 텍스처 생성 ──
-            state.TextureId = CreateEmptyTexture();
-
-            string path = BuildTilePath(state.TileDir, state.TileX, state.TileY);
-
-            if (!File.Exists(path))
-            {
-                //Console.WriteLine($"[Loader] 저해상도 타일 없음: {path}");
-                Gl.DeleteTextures(state.TextureId);
-                return;
-            }
-
-            byte[] raw = File.ReadAllBytes(path);
-
-            UploadFullTile(state.TextureId, raw);
-
-            float[] cpuData = null;
-
-            if (_keepCpuData) cpuData = DecodeLowResToCpu(raw);
-
-            RegisterToCache(state, cpuData);
-            _uploadJustCompleted = true;
         }
 
         // ────────────────────────────────────────────────
@@ -467,18 +549,18 @@ namespace Terrain
             if (IsHighRes())
             {
                 InternalFormat internalFmt = _tileFileSuffix == "_rgb3u8_normal"
-                    ? InternalFormat.Rgb8
+                    ? InternalFormat.Rgba8                  // Rgb8 → Rgba8
                     : _tileFileSuffix == "_feature"
                         ? InternalFormat.R8
-                        : InternalFormat.R32f;   // ← R16f → R32f
+                        : InternalFormat.R32f;
 
                 Gl.TexStorage2D(TextureTarget.Texture2d, 1, internalFmt, tileSize, tileSize);
             }
             else
             {
                 InternalFormat lowFmt = _tileFileSuffix == "_rgb3u8_normal_low"
-                    ? InternalFormat.Rgb8
-                    : InternalFormat.R32f;       // ← elev_low
+                    ? InternalFormat.Rgba8                  // Rgb8 → Rgba8
+                    : InternalFormat.R32f;
 
                 Gl.TexStorage2D(TextureTarget.Texture2d, 1, lowFmt, tileSize, tileSize);
             }
@@ -762,7 +844,6 @@ namespace Terrain
         // ────────────────────────────────────────────────
         // 통계 / 정리
         // ────────────────────────────────────────────────
-
         public LoaderStatistics GetStatistics() => _stats;
 
         public void PrintStats()
@@ -772,12 +853,29 @@ namespace Terrain
             Console.WriteLine($"캐시 크기:       {_tileCache.Count}/{_maxCacheSize}");
             Console.WriteLine($"캐시 히트:       {_stats.CacheHits}");
             Console.WriteLine($"캐시 미스:       {_stats.CacheMisses}");
-            Console.WriteLine($"대기 중 타일:    {_activeTiles.Count}");
+            Console.WriteLine($"IO 진행 중:      {_pendingTaskCount}");        // Task.Run 중인 것
+            Console.WriteLine($"업로드 대기:     {_uploadQueue.Count}");       // IO 끝, GL 대기
+            Console.WriteLine($"전체 대기:       {_pendingTaskCount + _uploadQueue.Count}");
             Console.WriteLine("═══════════════════════════════════");
         }
 
         public void Cleanup()
         {
+            // 진행 중인 Task 전부 취소
+            lock (_activeTasks)
+            {
+                foreach (var entry in _activeTasks.Values)
+                {
+                    entry.Cts.Cancel();
+                    entry.Cts.Dispose();
+                }
+                _activeTasks.Clear();
+            }
+
+            // 큐 비우기
+            while (_uploadQueue.TryDequeue(out _)) { }
+
+            // 캐시 정리 (기존 그대로)
             lock (_tileCache)
             {
                 foreach (var tile in _tileCache.Values)
@@ -786,7 +884,6 @@ namespace Terrain
                 _lruList.Clear();
             }
 
-            _activeTiles.Clear();
             Console.WriteLine("[Loader] 정리 완료");
         }
     }
