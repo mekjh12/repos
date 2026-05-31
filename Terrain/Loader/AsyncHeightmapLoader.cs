@@ -8,6 +8,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using static Terrain.AsyncHeightmapLoader;
 
 namespace Terrain
 {
@@ -17,6 +18,7 @@ namespace Terrain
     /// </summary>
     public class AsyncHeightmapLoader
     {
+        private readonly InterpolateMethod _interpolateMethod;
         private readonly uint TileSize = 0;
         private readonly TileFormat _format;
         private readonly int _maxCacheSize;
@@ -97,10 +99,12 @@ namespace Terrain
         public AsyncHeightmapLoader(
             string tileFileSuffix,
             TileFormat format,
+            InterpolateMethod method,
             int maxCacheSize = 128,
             int maxUploadsPerFrame = 1,     // 하위 호환용, 현재 미사용
             bool keepCpuData = false)
         {
+            _interpolateMethod = method;
             _format = format;
             _maxCacheSize = maxCacheSize;
             _tileFileSuffix = tileFileSuffix;
@@ -543,8 +547,8 @@ namespace Terrain
 
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS, Gl.CLAMP_TO_EDGE);
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, Gl.CLAMP_TO_EDGE);
-            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, Gl.LINEAR);
-            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, Gl.LINEAR);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, (int)_interpolateMethod);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, (int)_interpolateMethod);
 
             if (IsHighRes())
             {

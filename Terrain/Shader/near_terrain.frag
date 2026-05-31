@@ -30,7 +30,7 @@ uniform sampler2D gTextureHeight4;
 uniform sampler2D gDetailMap;
 uniform bool gIsDetailMap = true;
 
-// ⭐ 계곡 감지 파라미터
+// 계곡 감지 파라미터
 uniform float gValleyDetectionRadius = 5.0;  // 계곡 감지 반경 (텍셀 단위)
 uniform float gValleyThreshold = 0.02;       // 계곡 판단 임계값
 uniform bool gShowValleyDebug = true;        // 디버그 모드 ON/OFF
@@ -59,7 +59,6 @@ uniform float gValleyTexScale = 2000.0f;  // 계곡 텍스처 스케일
 
 // 도로 텍스처 유니폼
 uniform sampler2D gRoadTexture;
-
 
 uniform float gColorTexcoordScaling = 800.0f;
 uniform mat3 normalMatrix;
@@ -218,9 +217,7 @@ vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld, float height,
     vec4 finalColor = mix(heightColor, rockColor, slopeBlend);
     
     // 도로 텍스처 적용
-    if (slopeBlend < 0.2) {
-        finalColor = ApplyRoadTexturing(worldPos, normalWorld, finalColor);
-    }
+    finalColor = ApplyRoadTexturing(worldPos, normalWorld, finalColor);
 
     if (gIsDetailMap) {
         finalColor *= texture(gDetailMap, topDownUV * 15.0f);
@@ -233,21 +230,97 @@ vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld, float height,
 //-----------------------------------------------------------------------------
 // 도로 텍스처
 //-----------------------------------------------------------------------------
+
+// 주어진 UV의 알파 채널에서 도로 플래그(bit 1) 확인
+bool IsRoad(vec2 uv) {
+    uint code = uint(texture(gNormalMap, uv).a * 255.0 + 0.5);
+    return (code & 2u) != 0u;
+}
+
+// 도로 인접 정보: bitmask (bit0=+X, bit1=-X, bit2=+Y, bit3=-Y)
+// roadCount도 함께 반환
+uint SampleAdjacentRoads(vec2 texelSize, out int roadCount) {
+    const vec2 dirs4[4] = vec2[](vec2(1,0), vec2(-1,0), vec2(0,1), vec2(0,-1));
+    uint mask = 0u;
+    roadCount = 0;
+    for (int i = 0; i < 4; i++) {
+        if (IsRoad(Tex3 + dirs4[i] * texelSize)) {
+            mask |= (1u << i);
+            roadCount++;
+        }
+    }
+    return mask;
+}
+
+// 인접 도로 없을 때: 대각선 방향 블렌드 가중치 계산
+float CalcDiagonalBlend(vec2 texelSize, float fx, float fy) {
+    const vec2 diagDirs[4] = vec2[](vec2(1,1), vec2(-1,1), vec2(-1,-1), vec2(1,-1));
+    for (int i = 0; i < 4; i++) {
+        if (IsRoad(Tex3 + diagDirs[i] * texelSize)) {
+            // 대각선 방향별 선형 블렌드 경계
+            if      (i == 0) return  fx + fy - 1.0;   // +X+Y
+            else if (i == 1) return -fx + fy;          // -X+Y
+            else if (i == 2) return -fx - fy + 1.0;   // -X-Y
+            else             return  fx - fy;          // +X-Y
+        }
+    }
+    return 0.0;
+}
+
+// 인접 도로 수/방향에 따른 블렌드 가중치 계산
+float CalcRoadBlendWeight(uint roadMask, int roadCount, float fx, float fy) {
+    if (roadCount >= 3) return 1.0;
+
+    if (roadCount == 1) {
+        // 유일한 인접 도로 방향으로 가중치
+        if      ((roadMask & 1u) != 0u) return fx;          // +X
+        else if ((roadMask & 2u) != 0u) return 1.0 - fx;   // -X
+        else if ((roadMask & 4u) != 0u) return fy;          // +Y
+        else                            return 1.0 - fy;   // -Y
+    }
+
+    if (roadCount == 2) {
+        // 두 인접 방향의 조합: 코너 블렌드
+        float ex = (roadMask & 1u) != 0u ?        fx : (1.0 - fx); // +X or -X
+        float ey = (roadMask & 4u) != 0u ?        fy : (1.0 - fy); // +Y or -Y
+        bool hasX = (roadMask & 3u) != 0u;
+        bool hasY = (roadMask & 12u) != 0u;
+        if (hasX && hasY) return min(ex + ey, 1.0);
+    }
+
+    return 0.0;
+}
+
 vec4 ApplyRoadTexturing(vec3 pos, vec3 normalWorld, vec4 baseColor)
 {
-    vec2 uv = pos.xy / 1024.0;
-    uv.y = 1.0 - uv.y;
+    // 현재 픽셀이 도로면 즉시 반환 (샘플링 최소화)
+    if (IsRoad(Tex3)) {
+        vec2 roadUV = pos.xy * (gColorTexcoordScaling * 0.0002);
+        return texture(gRoadTexture, roadUV);
+    }
 
-    // gRiverRoadMap → gNormalMap A채널
-    uint featureCode = uint(texture(gNormalMap, Tex3).a * 255.0 + 0.5);
-
+    vec2 texelSize = 1.0 / vec2(textureSize(gNormalMap, 0));
     vec2 roadUV    = pos.xy * (gColorTexcoordScaling * 0.0002);
     vec4 roadColor = texture(gRoadTexture, roadUV);
 
-    bool isRoad = (featureCode & 2u) != 0u;
-    return isRoad ? roadColor : baseColor;
-}
+    // 상하좌우 인접 도로 샘플링
+    int  roadCount;
+    uint roadMask = SampleAdjacentRoads(texelSize, roadCount);
 
+    vec2  withinTexel = fract(Tex3 / texelSize);
+    float fx = withinTexel.x;
+    float fy = withinTexel.y;
+
+    float blendWeight;
+    if (roadMask == 0u) {
+        // 인접 도로 없음: 대각선 방향 블렌드 시도 (최대 4회 샘플)
+        blendWeight = CalcDiagonalBlend(texelSize, fx, fy);
+    } else {
+        blendWeight = CalcRoadBlendWeight(roadMask, roadCount, fx, fy);
+    }
+
+    return mix(baseColor, roadColor, clamp(blendWeight, 0.0, 1.0));
+}
 
 //-----------------------------------------------------------------------------
 // 단층 시스템

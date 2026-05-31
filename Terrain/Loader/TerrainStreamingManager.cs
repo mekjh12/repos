@@ -60,19 +60,19 @@ namespace Terrain
             _terrainFolder = folder + mapName + @"\Tiles";
 
             _terrainHighStreamer = new TerrainStreamer(
-                _terrainFolder, tileRadius: 1, maxUploadsPerFrame: 1, tileFileSuffix: "_r32f_elev", TileFormat.HeightmapHighFloat(), keepCpuData: true);
+                _terrainFolder, tileRadius: 1, InterpolateMethod.Linear, maxUploadsPerFrame: 1, tileFileSuffix: "_r32f_elev", TileFormat.HeightmapHighFloat(), keepCpuData: true);
 
             _terrainLowStreamer = new TerrainStreamer(
-                _terrainFolder, tileRadius: 3, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_elev_low", TileFormat.HeightmapLowFloat(), keepCpuData: true);
+                _terrainFolder, tileRadius: 3, InterpolateMethod.Linear, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_elev_low", TileFormat.HeightmapLowFloat(), keepCpuData: true);
 
             _terrainNormalMapStreamer = new TerrainStreamer(
-                _terrainFolder, tileRadius: 3, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_normal", TileFormat.NormalMapRGB8(), keepCpuData: false);
+                _terrainFolder, tileRadius: 3, InterpolateMethod.Linear, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_normal", TileFormat.NormalMapRGB8(), keepCpuData: false);
 
             _terrainNormalLowMapStreamer = new TerrainStreamer(
-                _terrainFolder, tileRadius: 3, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_normal_low", TileFormat.MapLowRGB8f(), keepCpuData: false);
+                _terrainFolder, tileRadius: 3, InterpolateMethod.Linear, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_normal_low", TileFormat.MapLowRGB8f(), keepCpuData: false);
 
             _terrainFeatureStreamer = new TerrainStreamer(
-                _terrainFolder, tileRadius: 3, maxUploadsPerFrame: 1, tileFileSuffix: "_feature", TileFormat.FeatureMap(), keepCpuData: false);
+                _terrainFolder, tileRadius: 3, InterpolateMethod.Nearest, maxUploadsPerFrame: 1, tileFileSuffix: "_feature", TileFormat.FeatureMap(), keepCpuData: false);
 
             _adjTilesTextures = new Dictionary<(int, int), uint[]>();
 

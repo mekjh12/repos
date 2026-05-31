@@ -3,6 +3,7 @@ using OpenGL;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using static Terrain.AsyncHeightmapLoader;
 
 namespace Terrain
 {
@@ -51,6 +52,7 @@ namespace Terrain
         public TerrainStreamer(
             string heightmapBasePath,
             int tileRadius,
+            InterpolateMethod method,
             int maxUploadsPerFrame = 1,
             string tileFileSuffix = "",
             TileFormat tileFormat = default,
@@ -63,6 +65,7 @@ namespace Terrain
             _loader = new AsyncHeightmapLoader(
                 tileFileSuffix,
                 tileFormat,
+                method,
                 maxCacheSize: 128,
                 maxUploadsPerFrame: maxUploadsPerFrame,
                 keepCpuData: keepCpuData);

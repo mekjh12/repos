@@ -2,6 +2,8 @@
 
 namespace Terrain
 {
+    public enum InterpolateMethod { Nearest = Gl.NEAREST, Linear = Gl.LINEAR };
+
     /// <summary>
     /// 타일 형식 설정 구조체
     /// </summary>
