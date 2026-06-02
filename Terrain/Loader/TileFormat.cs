@@ -11,7 +11,26 @@ namespace Terrain
     {
         public uint TileSize;
         public uint ChannelCount;
+
+        /// <summary>
+        /// CPU → GPU 전달 시 채널 구성<br/>
+        /// Red         : 채널 1개, 부동소수점 텍스처용<br/>
+        /// RedInteger  : 채널 1개, 정수 텍스처용  ← R8ui, R16ui 등에 필수<br/>
+        /// Rgb         : 채널 3개 (R, G, B 순)<br/>
+        /// Rgba        : 채널 4개 (R, G, B, A 순)<br/>
+        /// Bgra        : 채널 4개 (B, G, R, A 순) ← Windows Bitmap이 이 순서
+        /// </summary>
         public PixelFormat PixelFormat;
+
+        /// <summary>
+        /// GPU 내부 저장 포맷<br/>
+        /// R8        : 채널 1개, 8비트, 부동소수점 (0.0~1.0 정규화)<br/>
+        /// R8ui      : 채널 1개, 8비트, 부호없는 정수(0~255)<br/>
+        /// R16f      : 채널 1개, 16비트 반정밀도 float<br/>
+        /// R32f      : 채널 1개, 32비트 단정밀도 float<br/>
+        /// Rgba8     : 채널 4개, 각 8비트, 부동소수점 정규화<br/>
+        /// Rgb8      : 채널 3개, 각 8비트, 부동소수점 정규화
+        /// </summary>
         public InternalFormat InternalFormat;
         public int BytesPerChannel;
         public float NormalizeValue;
@@ -50,9 +69,9 @@ namespace Terrain
         public static TileFormat NormalMapRGB8() => new TileFormat
         {
             TileSize = 1025,
-            ChannelCount = 4,                          // 3 → 4
-            PixelFormat = OpenGL.PixelFormat.Rgba,     // Rgb → Rgba
-            InternalFormat = InternalFormat.Rgba8,     // Rgb8 → Rgba8
+            ChannelCount = 4,                        // 3 → 4
+            PixelFormat = OpenGL.PixelFormat.Rgba,   // Rgb → Rgba
+            InternalFormat = InternalFormat.Rgba8,
             BytesPerChannel = 1,
             NormalizeValue = 255.0f
         };
@@ -64,9 +83,9 @@ namespace Terrain
         public static TileFormat NormalMapLowRGB8() => new TileFormat
         {
             TileSize = 129,
-            ChannelCount = 3,
-            PixelFormat = OpenGL.PixelFormat.Rgb,
-            InternalFormat = InternalFormat.Rgb8,
+            ChannelCount = 4,
+            PixelFormat = OpenGL.PixelFormat.Rgba,
+            InternalFormat = InternalFormat.Rgba8,
             BytesPerChannel = 1,
             NormalizeValue = 255.0f
         };
@@ -106,8 +125,8 @@ namespace Terrain
         {
             TileSize = 1025,
             ChannelCount = 1,
-            PixelFormat = PixelFormat.Red,
-            InternalFormat = InternalFormat.R8,
+            PixelFormat = PixelFormat.RedInteger,// ← CPU가 주는 데이터 형식
+            InternalFormat = InternalFormat.R8ui,
             BytesPerChannel = 1,
             NormalizeValue = 1.0f
         };

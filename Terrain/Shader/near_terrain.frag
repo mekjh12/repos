@@ -22,6 +22,7 @@ in vec3 viewPosOut;
 uniform bool useHighRes;
 uniform sampler2D heightTextureMap;
 uniform sampler2D gNormalMap;
+uniform usampler2D gFeatureMap;
 uniform sampler2D gTextureHeight0;
 uniform sampler2D gTextureHeight1;
 uniform sampler2D gTextureHeight2;
@@ -233,7 +234,7 @@ vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld, float height,
 
 // 주어진 UV의 알파 채널에서 도로 플래그(bit 1) 확인
 bool IsRoad(vec2 uv) {
-    uint code = uint(texture(gNormalMap, uv).a * 255.0 + 0.5);
+    uint code = uint(texture(gFeatureMap, uv).r * 255.0 + 0.5);
     return (code & 2u) != 0u;
 }
 
@@ -299,7 +300,7 @@ vec4 ApplyRoadTexturing(vec3 pos, vec3 normalWorld, vec4 baseColor)
         return texture(gRoadTexture, roadUV);
     }
 
-    vec2 texelSize = 1.0 / vec2(textureSize(gNormalMap, 0));
+    vec2 texelSize = 1.0 / vec2(textureSize(gFeatureMap, 0));
     vec2 roadUV    = pos.xy * (gColorTexcoordScaling * 0.0002);
     vec4 roadColor = texture(gRoadTexture, roadUV);
 

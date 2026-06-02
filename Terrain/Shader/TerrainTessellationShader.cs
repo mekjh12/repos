@@ -10,17 +10,19 @@ namespace Terrain
     /// 텍스처 유닛 할당:
     /// - Unit  0: 고해상도 높이맵 (heightTextureMap)
     /// - Unit  1: 노말맵 (normalMap)
-    /// - Unit  2~9: 인접 청크 높이맵 8개 (adjacentHeightMap0~7: R, RU, U, LU, L, LD, D, RD)
-    /// - Unit 10: 지형 텍스처 0 (gTextureHeight0)
-    /// - Unit 11: 지형 텍스처 1 (gTextureHeight1)
-    /// - Unit 12: 지형 텍스처 2 (gTextureHeight2)
-    /// - Unit 13: 지형 텍스처 3 (gTextureHeight3)
-    /// - Unit 14: 지형 텍스처 4 (gTextureHeight4)
-    /// - Unit 15: 디테일맵 (detailMap)
-    /// - Unit 16: 암석 텍스처 (rockTexture)
-    /// - Unit 17: 단층맵 (faultMap)
-    /// - Unit 18: 강 맵 (riverMap)
-    /// - Unit 19: 이끼 암석 텍스처 (mossRockTexture)
+    /// - Unit  2: 피처맵 (featureMap)
+    /// - Unit  3~10: 인접 청크 높이맵 8개 (adjacentHeightMap0~7: R, RU, U, LU, L, LD, D, RD)
+    /// - Unit 11: 지형 텍스처 0 (gTextureHeight0)
+    /// - Unit 12: 지형 텍스처 1 (gTextureHeight1)
+    /// - Unit 13: 지형 텍스처 2 (gTextureHeight2)
+    /// - Unit 14: 지형 텍스처 3 (gTextureHeight3)
+    /// - Unit 15: 지형 텍스처 4 (gTextureHeight4)
+    /// - Unit 16: 디테일맵 (detailMap)
+    /// - Unit 17: 암석 텍스처 (rockTexture)
+    /// - Unit 18: 단층맵 (faultMap)
+    /// - Unit 19: 강 맵 (riverMap)
+    /// - Unit 20: 이끼 암석 텍스처 (mossRockTexture)
+    /// - Unit 21: 도로 텍스처 (roadTexture)
     /// </summary>
     public class TerrainTessellationShader : ShaderProgramBase
     {
@@ -32,18 +34,19 @@ namespace Terrain
         // ─── 텍스처 유닛 상수 ───────────────────────────────────────────────
         private const int UNIT_HEIGHT_MAP = 0;
         private const int UNIT_NORMAL_MAP = 1;
-        private const int UNIT_ADJACENT_START = 2;   // 2~9 (8개)
-        private const int UNIT_TEXTURE_HEIGHT_0 = 10;
-        private const int UNIT_TEXTURE_HEIGHT_1 = 11;
-        private const int UNIT_TEXTURE_HEIGHT_2 = 12;
-        private const int UNIT_TEXTURE_HEIGHT_3 = 13;
-        private const int UNIT_TEXTURE_HEIGHT_4 = 14;
-        private const int UNIT_DETAIL_MAP = 15;
-        private const int UNIT_ROCK_TEXTURE = 16;
-        private const int UNIT_FAULT_MAP = 17;
-        private const int UNIT_RIVER_MAP = 18;
-        private const int UNIT_MOSS_ROCK = 19;
-        private const int UNIT_ROAD_TEXTURE = 20;
+        private const int UNIT_FEATURE_MAP = 2;   // ★ 신규
+        private const int UNIT_ADJACENT_START = 3;   // 3~10 (8개)
+        private const int UNIT_TEXTURE_HEIGHT_0 = 11;
+        private const int UNIT_TEXTURE_HEIGHT_1 = 12;
+        private const int UNIT_TEXTURE_HEIGHT_2 = 13;
+        private const int UNIT_TEXTURE_HEIGHT_3 = 14;
+        private const int UNIT_TEXTURE_HEIGHT_4 = 15;
+        private const int UNIT_DETAIL_MAP = 16;
+        private const int UNIT_ROCK_TEXTURE = 17;
+        private const int UNIT_FAULT_MAP = 18;
+        private const int UNIT_RIVER_MAP = 19;
+        private const int UNIT_MOSS_ROCK = 20;
+        private const int UNIT_ROAD_TEXTURE = 21;
 
         // ────────────────────────────────────────────────────────────────────
 
@@ -62,6 +65,9 @@ namespace Terrain
         private int loc_heightTextureMap;
         private int loc_blendFactor;
         private int[] loc_adjacentHeightMaps = new int[8];
+
+        // 피처맵
+        private int loc_featureMap;
 
         // --- 지형 텍스처 유니폼 로케이션 ---
         private int loc_textureHeight0;
@@ -132,6 +138,8 @@ namespace Terrain
 
             for (int i = 0; i < 8; i++)
                 loc_adjacentHeightMaps[i] = GetUniformLocation($"adjacentHeightMap{i}");
+
+            loc_featureMap = GetUniformLocation("gFeatureMap");   // ★ 신규
 
             loc_normalMap = GetUniformLocation("gNormalMap");
 
@@ -245,8 +253,16 @@ namespace Terrain
             Gl.BindTexture(TextureTarget.Texture2d, normalMapTexture);
         }
 
+        // Unit 2: 피처맵 ★ 신규
+        public void LoadFeatureMap(uint featureTexture)
+        {
+            Gl.Uniform1(loc_featureMap, UNIT_FEATURE_MAP);
+            Gl.ActiveTexture(TextureUnit.Texture0 + UNIT_FEATURE_MAP);
+            Gl.BindTexture(TextureTarget.Texture2d, featureTexture);
+        }
+
         /// <summary>
-        /// Unit 2~9: 인접 청크의 높이맵 텍스처들을 로드합니다.
+        /// Unit 3~10: 인접 청크의 높이맵 텍스처들을 로드합니다.
         /// 순서: R, RU, U, LU, L, LD, D, RD (시계방향)
         /// </summary>
         public void LoadAdjacentHeightMaps(uint[] adjacentHeightMaps)
@@ -262,7 +278,7 @@ namespace Terrain
             }
         }
 
-        // Unit 10~14: 지형 텍스처 0~4
+        // Unit 11~15: 지형 텍스처 0~4
         public void LoadTerrainTextures(uint tex0, uint tex1, uint tex2, uint tex3, uint tex4)
         {
             Gl.Uniform1(loc_textureHeight0, UNIT_TEXTURE_HEIGHT_0);
@@ -286,7 +302,7 @@ namespace Terrain
             Gl.BindTexture(TextureTarget.Texture2d, tex4);
         }
 
-        // Unit 15: 디테일맵
+        // Unit 16: 디테일맵
         public void LoadDetailMap(uint texture)
         {
             Gl.Uniform1(loc_detailMap, UNIT_DETAIL_MAP);
@@ -294,7 +310,7 @@ namespace Terrain
             Gl.BindTexture(TextureTarget.Texture2d, texture);
         }
 
-        // Unit 16: 암석 텍스처
+        // Unit 17: 암석 텍스처
         public void LoadRockTexture(uint texture)
         {
             Gl.Uniform1(loc_rockTexture, UNIT_ROCK_TEXTURE);
@@ -302,7 +318,7 @@ namespace Terrain
             Gl.BindTexture(TextureTarget.Texture2d, texture);
         }
 
-        // Unit 17: 단층맵
+        // Unit 18: 단층맵
         public void LoadFaultMap(uint texture)
         {
             Gl.Uniform1(loc_faultMap, UNIT_FAULT_MAP);
@@ -310,7 +326,7 @@ namespace Terrain
             Gl.BindTexture(TextureTarget.Texture2d, texture);
         }
 
-        // Unit 18: 강 맵
+        // Unit 19: 강 맵
         public void LoadRiverRoadMap(uint texture)
         {
             Gl.Uniform1(loc_riverRoadMap, UNIT_RIVER_MAP);
@@ -318,7 +334,7 @@ namespace Terrain
             Gl.BindTexture(TextureTarget.Texture2d, texture);
         }
 
-        // Unit 19: 이끼 암석 텍스처
+        // Unit 20: 이끼 암석 텍스처
         public void LoadMossRockTexture(uint texture)
         {
             Gl.Uniform1(loc_mossRockTexture, UNIT_MOSS_ROCK);
@@ -326,7 +342,7 @@ namespace Terrain
             Gl.BindTexture(TextureTarget.Texture2d, texture);
         }
 
-        // Unit 20: 도로 텍스처
+        // Unit 21: 도로 텍스처
         public void LoadRoadTexture(uint texture)
         {
             Gl.Uniform1(loc_roadTexture, UNIT_ROAD_TEXTURE);

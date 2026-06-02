@@ -60,19 +60,24 @@ namespace Terrain
             _terrainFolder = folder + mapName + @"\Tiles";
 
             _terrainHighStreamer = new TerrainStreamer(
-                _terrainFolder, tileRadius: 1, InterpolateMethod.Linear, maxUploadsPerFrame: 1, tileFileSuffix: "_r32f_elev", TileFormat.HeightmapHighFloat(), keepCpuData: true);
+                _terrainFolder, tileRadius: 1, InterpolateMethod.Linear, maxUploadsPerFrame: 1, 
+                tileFileSuffix: "_r32f_elev", TileFormat.HeightmapHighFloat(), keepCpuData: true);
 
             _terrainLowStreamer = new TerrainStreamer(
-                _terrainFolder, tileRadius: 3, InterpolateMethod.Linear, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_elev_low", TileFormat.HeightmapLowFloat(), keepCpuData: true);
+                _terrainFolder, tileRadius: 3, InterpolateMethod.Linear, maxUploadsPerFrame: 1, 
+                tileFileSuffix: "_rgb3u8_elev_low", TileFormat.HeightmapLowFloat(), keepCpuData: true);
 
             _terrainNormalMapStreamer = new TerrainStreamer(
-                _terrainFolder, tileRadius: 3, InterpolateMethod.Linear, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_normal", TileFormat.NormalMapRGB8(), keepCpuData: false);
+                _terrainFolder, tileRadius: 3, InterpolateMethod.Linear, maxUploadsPerFrame: 1, 
+                tileFileSuffix: "_rgb3u8_normal", TileFormat.NormalMapRGB8(), keepCpuData: false);
 
             _terrainNormalLowMapStreamer = new TerrainStreamer(
-                _terrainFolder, tileRadius: 3, InterpolateMethod.Linear, maxUploadsPerFrame: 1, tileFileSuffix: "_rgb3u8_normal_low", TileFormat.MapLowRGB8f(), keepCpuData: false);
+                _terrainFolder, tileRadius: 3, InterpolateMethod.Linear, maxUploadsPerFrame: 1, 
+                tileFileSuffix: "_rgb3u8_normal_low", TileFormat.MapLowRGB8f(), keepCpuData: false);
 
             _terrainFeatureStreamer = new TerrainStreamer(
-                _terrainFolder, tileRadius: 3, InterpolateMethod.Nearest, maxUploadsPerFrame: 1, tileFileSuffix: "_feature", TileFormat.FeatureMap(), keepCpuData: false);
+                _terrainFolder, tileRadius: 3, InterpolateMethod.Nearest, maxUploadsPerFrame: 1, 
+                tileFileSuffix: "_u8_feature", TileFormat.FeatureMap(), keepCpuData: false);
 
             _adjTilesTextures = new Dictionary<(int, int), uint[]>();
 
@@ -116,13 +121,13 @@ namespace Terrain
             _terrainLowStreamer.UpdateStreaming(duration, x, y);
             _terrainNormalMapStreamer.UpdateStreaming(duration, x, y);
             _terrainNormalLowMapStreamer.UpdateStreaming(duration, x, y);
-            //_terrainFeatureStreamer.UpdateStreaming(duration, x, y);
+            _terrainFeatureStreamer.UpdateStreaming(duration, x, y);
 
             // 각 스트리머는 내부적으로 로딩이 완료되었는지 체크한다.
             if (_terrainHighStreamer.IsLoadingComplete && 
                 _terrainLowStreamer.IsLoadingComplete && 
                 _terrainNormalMapStreamer.IsLoadingComplete && 
-                //_terrainFeatureStreamer.IsLoadingComplete &&
+                _terrainFeatureStreamer.IsLoadingComplete &&
                 _terrainNormalLowMapStreamer.IsLoadingComplete)
             {
                 Console.WriteLine("*** 로딩완료 " + _terrainLowStreamer.CurrentTileX + "," + _terrainLowStreamer.CurrentTileY);
@@ -130,7 +135,7 @@ namespace Terrain
                 _terrainLowStreamer.IsLoadingComplete = false;
                 _terrainNormalMapStreamer.IsLoadingComplete = false;
                 _terrainNormalLowMapStreamer.IsLoadingComplete = false;
-                //_terrainFeatureStreamer.IsLoadingComplete = false;
+                _terrainFeatureStreamer.IsLoadingComplete = false;
 
                 // 주변 타일들의 텍스처 아이디를 업데이트한다.
                 UpdateAdjTilesTextureIds();
@@ -232,6 +237,11 @@ namespace Terrain
                 // 그 외 타일은 저해상도 텍스처만 가져온다.
                 return _terrainLowStreamer.GetTileTexture(tileX, tileY);
             }
+        }
+
+        public uint GetTileFeatureTexture(int tileX, int tileY)
+        {
+            return _terrainFeatureStreamer.GetTileTexture(tileX, tileY);
         }
 
         public uint GetTileNormalTexture(int tileX, int tileY, out bool isHighRes)

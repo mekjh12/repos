@@ -118,6 +118,7 @@ namespace Terrain
         // --------------------------------------------------
         uint _heightMapTextureId = 0;       // 현재 타일의 높이맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
         uint _normalMapTextureId = 0;       // 현재 타일의 노멀맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
+        uint _featureMapTextureId = 0;      // 현재 타일의 피처맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
 
         // --------------------------------------------------
         // 미정리 변수
@@ -750,6 +751,7 @@ namespace Terrain
             // 높이맵과 노멀맵 텍스처 ID를 스트리밍 매니저에서 가져온다.
             _heightMapTextureId = _streamingManager.GetTileTexture(cx, cy);
             _normalMapTextureId = _streamingManager.GetTileNormalTexture(cx, cy, out bool isNormalHighRes);
+            _featureMapTextureId = _streamingManager.GetTileFeatureTexture(cx, cy);
 
             // 타일의 리전 좌표와 높이맵 텍스처 ID를 셰이더에 전달한다. (월드 행렬도 함께 계산하여 저장)
             BuildTileWorldMatrix(cx, cy);
@@ -759,6 +761,8 @@ namespace Terrain
             _shader.LoadUseHighRes(isNormalHighRes);
             _shader.LoadHeightMapTexture(_heightMapTextureId);
             _shader.LoadNormalMap(_normalMapTextureId);
+            _shader.LoadFeatureMap(_featureMapTextureId);
+
             _shader.LoadAdjacentHeightMaps(_streamingManager.GetAdjTileTextures(cx, cy));
             _shader.LoadRiverRoadMap(_streamingManager.GetRiverRoadTexture(cx, cy));
 

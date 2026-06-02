@@ -381,22 +381,24 @@ namespace Terrain
         {
             int tileSize = (int)_format.TileSize;
 
-            Gl.BindTexture(TextureTarget.Texture2d, textureId);
+            // 정수 포맷(R8ui 등)은 PixelStore 정렬을 1로 명시해야 AMD에서 안전
+            Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
 
+            Gl.BindTexture(TextureTarget.Texture2d, textureId);
+            
             var handle = GCHandle.Alloc(raw, GCHandleType.Pinned);
             try
             {
-                // RGB → RGBA (4바이트 정렬이라 UnpackAlignment 1 불필요)
                 Gl.TexSubImage2D(
                     TextureTarget.Texture2d, 0,
                     0, 0, tileSize, tileSize,
-                    PixelFormat.Rgba, PixelType.UnsignedByte,  // Rgb → Rgba
+                    _format.PixelFormat,
+                    PixelType.UnsignedByte,
                     handle.AddrOfPinnedObject());
             }
-            finally
-            {
-                handle.Free();
-            }
+            finally { handle.Free(); }
+
+            Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 4);
 
             Gl.BindTexture(TextureTarget.Texture2d, 0);
         }
@@ -458,13 +460,12 @@ namespace Terrain
                 var handle = GCHandle.Alloc(raw, GCHandleType.Pinned);
                 try
                 {
-                    Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 1);  // ← 추가
                     Gl.TexSubImage2D(
                         TextureTarget.Texture2d, 0,
                         0, 0, tileSize, tileSize,
-                        PixelFormat.Rgb, PixelType.UnsignedByte,
+                        PixelFormat.Rgb, 
+                        PixelType.UnsignedByte,
                         handle.AddrOfPinnedObject());
-                    Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 4);  // ← 복원
                 }
                 finally { handle.Free(); }
             }
@@ -486,6 +487,7 @@ namespace Terrain
 
             Gl.BindTexture(TextureTarget.Texture2d, 0);
         }
+
         /// <summary>
         /// 저해상도 타일 전체를 업로드 (129×129)
         /// </summary>
@@ -516,13 +518,11 @@ namespace Terrain
                 var handle = GCHandle.Alloc(raw, GCHandleType.Pinned);
                 try
                 {
-                    Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 1);  // ← 추가
                     Gl.TexSubImage2D(
                         TextureTarget.Texture2d, 0,
                         0, 0, tileSize, tileSize,
                         PixelFormat.Rgb, PixelType.UnsignedByte,
                         handle.AddrOfPinnedObject());
-                    Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 4);  // ← 복원
                 }
                 finally { handle.Free(); }
             }
@@ -550,24 +550,7 @@ namespace Terrain
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, (int)_interpolateMethod);
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, (int)_interpolateMethod);
 
-            if (IsHighRes())
-            {
-                InternalFormat internalFmt = _tileFileSuffix == "_rgb3u8_normal"
-                    ? InternalFormat.Rgba8                  // Rgb8 → Rgba8
-                    : _tileFileSuffix == "_feature"
-                        ? InternalFormat.R8
-                        : InternalFormat.R32f;
-
-                Gl.TexStorage2D(TextureTarget.Texture2d, 1, internalFmt, tileSize, tileSize);
-            }
-            else
-            {
-                InternalFormat lowFmt = _tileFileSuffix == "_rgb3u8_normal_low"
-                    ? InternalFormat.Rgba8                  // Rgb8 → Rgba8
-                    : InternalFormat.R32f;
-
-                Gl.TexStorage2D(TextureTarget.Texture2d, 1, lowFmt, tileSize, tileSize);
-            }
+            Gl.TexStorage2D(TextureTarget.Texture2d, 1, _format.InternalFormat, tileSize, tileSize);
 
             Gl.BindTexture(TextureTarget.Texture2d, 0);
             return texId;

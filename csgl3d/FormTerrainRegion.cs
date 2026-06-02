@@ -211,8 +211,8 @@ namespace csgl3d
             _hiZBufferRenderer = new HiZBufferRenderer(StrRes.PROJECT_PATH);
 
             // 지형 스트리밍 매니저 초기화
-            _terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "zhangjiajie");
-            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "yangshuo");
+            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "zhangjiajie");
+            _terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "yangshuo");
 
             //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "moraine");
             //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "soca\\Tiles");
