@@ -758,13 +758,13 @@ namespace Terrain
             _shader.LoadModelMatrix(_worldMatrix);
 
             // 텍스쳐 유닛 설정
-            _shader.LoadUseHighRes(isNormalHighRes);
+            _shader.LoadUseHighRes(isHighRes);
             _shader.LoadHeightMapTexture(_heightMapTextureId);
             _shader.LoadNormalMap(_normalMapTextureId);
             _shader.LoadFeatureMap(_featureMapTextureId);
 
             _shader.LoadAdjacentHeightMaps(_streamingManager.GetAdjTileTextures(cx, cy));
-            _shader.LoadRiverRoadMap(_streamingManager.GetRiverRoadTexture(cx, cy));
+            _shader.LoadRiverRoadMap(_riverMap.TextureID);// _streamingManager.GetRiverRoadTexture(cx, cy));
 
             // 타일 렌더링
             Gl.DrawElements(PrimitiveType.Patches, count, DrawElementsType.UnsignedInt, IntPtr.Zero);

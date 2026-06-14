@@ -231,6 +231,7 @@ namespace csgl3d
             _terrainRenderer.SetRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\cv_toledo_fortress_cliff.png");
             _terrainRenderer.SetMossRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\rock.png");
             _terrainRenderer.SetRoadTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\grass_1.png");
+            _terrainRenderer.SetRiverMapTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\stone.png");
 
             LoadTerrainRegionCompleted();
 

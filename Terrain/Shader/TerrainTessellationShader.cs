@@ -151,7 +151,7 @@ namespace Terrain
             loc_detailMap = GetUniformLocation("gDetailMap");
             loc_isDetailMap = GetUniformLocation("gIsDetailMap");
             loc_rockTexture = GetUniformLocation("gRockTexture");
-            loc_riverRoadMap = GetUniformLocation("gRiverRoadMap");
+            loc_riverRoadMap = GetUniformLocation("gRiverMap");
             loc_roadTexture = GetUniformLocation("gRoadTexture");
 
             loc_height0 = GetUniformLocation("gHeight0");
