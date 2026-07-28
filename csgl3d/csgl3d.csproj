@@ -111,6 +111,15 @@
     <Compile Include="FormUnifiedModel.Designer.cs">
       <DependentUpon>FormUnifiedModel.cs</DependentUpon>
     </Compile>
+    <Compile Include="FormWaterFlow.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="FormWaterFlow.Designer.cs">
+      <DependentUpon>FormWaterFlow.cs</DependentUpon>
+    </Compile>
+    <Compile Include="LabeledSlider.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <EmbeddedResource Include="FormRawViewer.resx">
@@ -127,6 +136,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="FormUnifiedModel.resx">
       <DependentUpon>FormUnifiedModel.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="FormWaterFlow.resx">
+      <DependentUpon>FormWaterFlow.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Properties\Resources.resx">
       <Generator>ResXFileCodeGenerator</Generator>

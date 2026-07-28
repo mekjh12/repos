@@ -3,6 +3,7 @@ using OpenGL;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Terrain.Loader;
 using ZetaExt;
 
 namespace Terrain
@@ -24,6 +25,7 @@ namespace Terrain
         private TerrainStreamer _terrainNormalMapStreamer;      // 지형 노말맵 스트리머
         private TerrainStreamer _terrainNormalLowMapStreamer;   // 지형 노말맵 저해상도 스트리머
         private TerrainStreamer _terrainFeatureStreamer;        // 지형 특성맵 스트리머 (강, 도로 등)
+        private WaterMeshStreamer _waterMeshStreamer;           // 수면 메시 스트리머
 
         private Dictionary<(int, int), uint[]> _adjTilesTextures;   // 주변 인접 텍스처들
         //private Dictionary<(int, int), Vertex2f> _adjTileAABBs;   // 주변 타일들의 AABB 정보 (min, max)
@@ -79,6 +81,8 @@ namespace Terrain
                 _terrainFolder, tileRadius: 3, InterpolateMethod.Nearest, maxUploadsPerFrame: 1, 
                 tileFileSuffix: "_u8_feature", TileFormat.FeatureMap(), keepCpuData: false);
 
+            _waterMeshStreamer = new WaterMeshStreamer(_terrainFolder, tileRadius: 3);
+
             _adjTilesTextures = new Dictionary<(int, int), uint[]>();
 
             //_adjTileAABBs = new Dictionary<(int, int), Vertex2f>(7 * 7);
@@ -122,6 +126,7 @@ namespace Terrain
             _terrainNormalMapStreamer.UpdateStreaming(duration, x, y);
             _terrainNormalLowMapStreamer.UpdateStreaming(duration, x, y);
             _terrainFeatureStreamer.UpdateStreaming(duration, x, y);
+            _waterMeshStreamer.UpdateStreaming(x, y);
 
             // 각 스트리머는 내부적으로 로딩이 완료되었는지 체크한다.
             if (_terrainHighStreamer.IsLoadingComplete && 
@@ -244,6 +249,11 @@ namespace Terrain
             return _terrainFeatureStreamer.GetTileTexture(tileX, tileY);
         }
 
+        public bool TryGetWaterMesh(int tileX, int tileY, out uint vao, out uint indexCount)
+        {
+            return _waterMeshStreamer.TryGetMesh(tileX, tileY, out vao, out indexCount);
+        }
+
         public uint GetTileNormalTexture(int tileX, int tileY, out bool isHighRes)
         {
             // 고해상도 법선맵 우선
@@ -299,6 +309,11 @@ namespace Terrain
                 }
                 Console.WriteLine(txt);
             }
+        }
+
+        public void Cleanup()
+        {
+            _waterMeshStreamer.Cleanup();
         }
 
 

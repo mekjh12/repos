@@ -32,7 +32,18 @@ out vec4 fragColor;
 
 // UBO
 layout(std140, binding = 0) uniform CameraBlock { mat4 view; mat4 proj; mat4 vp; vec4 cameraPos;} camera;
-layout(std140, binding = 1) uniform LightingBlock { vec3 ambientColor; vec3 lightDirection; vec3 lightColor;} lighting;
+
+// Light UBO
+layout(std140, binding = 1) uniform LightingBlock {
+    vec3  ambientColor;    // offset  0  (ambientColor × ambientIntensity)
+    float _pad1;           // offset 12
+    vec3  lightDirection;  // offset 16  (태양→지표 방향)
+    float _pad2;           // offset 28
+    vec3  lightColor;      // offset 32  (sunColor × sunIntensity)
+    float _pad3;           // offset 44
+} lighting;
+
+//layout(std140, binding = 1) uniform LightingBlock { vec3 ambientColor; vec3 lightDirection; vec3 lightColor;} lighting;
 
 // ── 고성능 3D 노이즈 함수 (Pseudo-random) ──
 float hash(float n) { return fract(sin(n) * 43758.5453123); }

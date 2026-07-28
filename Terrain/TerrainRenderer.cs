@@ -100,6 +100,7 @@ namespace Terrain
         TerrainNormalLineShader _nshader;
         TerrainShadowMapShader _shadowShader;
         AABBBoxShader _boxShader;
+        WaterSurfaceShader _waterShader;
 
         // --------------------------------------------------
         // 텍스처
@@ -112,6 +113,7 @@ namespace Terrain
         Texture _riverMap;          // 강 텍스처
         Texture _mossRockTexture;   // 이끼 낀 바위 텍스처
         Texture _roadTexture;       // 도로 텍스처
+        Texture _waterNormalTexture; // 수면 노멀맵 텍스처
 
         // --------------------------------------------------
         // 속도 향상을 위한 재사용 변수들
@@ -119,6 +121,7 @@ namespace Terrain
         uint _heightMapTextureId = 0;       // 현재 타일의 높이맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
         uint _normalMapTextureId = 0;       // 현재 타일의 노멀맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
         uint _featureMapTextureId = 0;      // 현재 타일의 피처맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
+        uint _waterNormalMapTexId = 0;      // 수면 노멀맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
 
         // --------------------------------------------------
         // 미정리 변수
@@ -152,6 +155,7 @@ namespace Terrain
             _boxShader = ShaderManager.Instance.GetShader<AABBBoxShader>();
             _shadowShader = new TerrainShadowMapShader(StrRes.PROJECT_PATH);
             _nshader = new TerrainNormalLineShader(StrRes.PROJECT_PATH);
+            _waterShader = new WaterSurfaceShader(StrRes.PROJECT_PATH);
 
             _streamingManager = streamingManager;
 
@@ -328,6 +332,12 @@ namespace Terrain
         public void SetRiverMapTexture(string fileName)
         {
             _riverMap = new Texture(fileName);
+        }
+
+        public void SetWaterNormalMapTexture(string fileName)
+        {
+            _waterNormalTexture = new Texture(fileName);
+            _waterNormalMapTexId = _waterNormalTexture.TextureID;
         }
 
         public void SetRockTexture(string fileName)
@@ -612,7 +622,7 @@ namespace Terrain
             if (result >= 0)
             {
                 _lastHizTime = result;
-                Console.WriteLine($"FarTerrainShader Render {_lastHizTime:F3}ms");
+                //Console.WriteLine($"FarTerrainShader Render {_lastHizTime:F3}ms");
             }
             GpuTimerManager.Begin("FarTerrainShader");
 
@@ -667,6 +677,79 @@ namespace Terrain
             cameraUBO.UpdateViewProjMatrices(camera.ViewMatrix, camera.ProjectiveMatrix, camera.Position);
 
             GpuTimerManager.End("FarTerrainShader");
+        }
+
+        public void RenderWaterSurface(Camera camera, Matrix4x4f vp,
+            uint gPositionTexId, uint gAlbedoTexId, uint skyTexId, 
+            int screenW, int screenH, float waveScale)
+        {
+            int currentTileX = _streamingManager.CurrentTileX;
+            int currentTileY = _streamingManager.CurrentTileY;
+            int tileRadius = _streamingManager.LowTileRadius;
+            const int TILE_SIZE = Constants.TERRAIN_TILE_SIZE;
+
+            _waterShader.Bind();
+            Gl.Disable(EnableCap.CullFace);
+
+            _waterShader.LoadWaterColor(0.1f, 0.4f, 0.8f, 0.5f);
+            _waterShader.LoadWaterOffset(-0.3f);
+            _waterShader.LoadFresnelPower(3.0f);
+            _waterShader.LoadFresnelColor(0.8f, 0.9f, 1.0f, 1.0f);
+            _waterShader.LoadTime(_time);
+            _waterShader.LoadFlowSpeed(0.01f);
+
+            _waterShader.LoadGPosition(gPositionTexId);
+            _waterShader.LoadGAlbedo(gAlbedoTexId);
+            _waterShader.LoadScreenSize(screenW, screenH);
+            _waterShader.LoadSSRStrength(0.4f);
+            _waterShader.LoadFoamDepth(1.0f);
+            _waterShader.LoadFoamStrength(0.6f);
+            _waterShader.LoadSkyTexture(skyTexId);
+            _waterShader.LoadWaveScale(waveScale);
+
+
+            for (int dy = -tileRadius; dy <= tileRadius; dy++)
+            {
+                for (int dx = -tileRadius; dx <= tileRadius; dx++)
+                {
+                    int tileX = currentTileX + dx;
+                    int tileY = currentTileY + dy;
+
+                    // VAO + indexCount만 받음 (IBO는 VAO 안에 이미 묶여 있음)
+                    if (!_streamingManager.TryGetWaterMesh(tileX, tileY, out uint vao, out uint indexCount))
+                        continue;
+
+                    uint featureTexId = _streamingManager.GetTileFeatureTexture(tileX, tileY);
+                    uint heightTexId = _streamingManager.GetTileTexture(tileX, tileY);
+
+                    // 월드 매트릭스
+                    //   [0,0] [1,1] : xy 스케일 (0~1 → 타일 월드 크기)
+                    //   [2,2]       : 1.0 유지 (z는 이미 실제 높이)
+                    //   [3,0] [3,1] : 타일 월드 오프셋
+                    _worldMatrix = Matrix4x4f.Identity;
+                    _worldMatrix[0, 0] = TILE_SIZE;
+                    _worldMatrix[1, 1] = TILE_SIZE;
+                    _worldMatrix[2, 2] = 1.0f;
+                    _worldMatrix[3, 0] = tileX * TILE_SIZE;
+                    _worldMatrix[3, 1] = tileY * TILE_SIZE;
+
+                    _waterShader.LoadModelMatrix(_worldMatrix);
+                    _waterShader.LoadFeatureMap(featureTexId);
+                    _waterShader.LoadHeightTextureMap(heightTexId);
+
+                    // VAO 바인딩 → 드로우 → 언바인드
+                    Gl.BindVertexArray(vao);
+                    Gl.DrawElements(PrimitiveType.Triangles,
+                        (int)indexCount, DrawElementsType.UnsignedInt, IntPtr.Zero);
+                    Gl.BindVertexArray(0);
+
+                    _waterShader.LoadWaterNormalMap(_waterNormalMapTexId);
+                }
+            }
+
+            _worldMatrix = Matrix4x4f.Identity;
+            Gl.Enable(EnableCap.CullFace);
+            _waterShader.Unbind();
         }
 
         public void RenderTerrain(Camera camera, Matrix4x4f vp, Matrix4x4f view)

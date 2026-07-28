@@ -73,7 +73,7 @@ uniform float gSlopeBlendEdge1 = 0.60;  // smoothstep 끝   (완전 바위 전�
 // 함수 선언
 //-----------------------------------------------------------------------------
 vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld, float height, float dist);
-vec4 ApplyFeatureTexturing(vec3 pos, uint featureBit, sampler2D featureTex, float uvScale, vec4 baseColor);
+vec4 ApplyFeatureTexturing(vec3 pos, vec3 normal, uint featureBit, sampler2D featureTex, float uvScale, vec4 baseColor);
 vec3 ApplyFaultSystem(vec3 worldPos, out float faultZoneMask);
 vec4 CalculateStructureOutput(float z);
 vec4 GetTriplanarTextureAdvanced(sampler2D tex, vec3 worldPos, vec3 normal, float scale);
@@ -103,11 +103,13 @@ bool HasFeature(vec2 uv, uint bit) {
     return (code & bit) != 0u;
 }
 
-bool IsRoad(vec2 uv)  { return HasFeature(uv, 2u); }
-bool IsRiver(vec2 uv) { return HasFeature(uv, 1u); }
-
 const uint FEATURE_RIVER = 1u;
 const uint FEATURE_ROAD  = 2u;
+const uint FEATURE_RIVER_EDGE = 4u;
+
+bool IsRoad(vec2 uv)  { return HasFeature(uv, FEATURE_ROAD); }
+bool IsRiver(vec2 uv) { return HasFeature(uv, FEATURE_RIVER); }
+bool IsRiverEdge(vec2 uv) { return !HasFeature(uv, FEATURE_RIVER_EDGE); }
 
 //-----------------------------------------------------------------------------
 // 메인 함수
@@ -230,11 +232,15 @@ vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld, float height,
 
     // 도로 텍스처 적용 (경계 블렌딩)
     finalColor = ApplyFeatureTexturing(
-        worldPos, FEATURE_ROAD, gRoadTexture,
+        worldPos, normalWorld, FEATURE_ROAD, gRoadTexture,
         gColorTexcoordScaling * 0.0002, finalColor);
 
     // 강 텍스처 적용 (경계 블렌딩)
-    finalColor = ApplyFeatureTexturing(worldPos, FEATURE_RIVER, gRiverMap, gColorTexcoordScaling * 0.0002, finalColor);
+    finalColor = ApplyFeatureTexturing(worldPos, normalWorld, FEATURE_RIVER, gRiverMap, gColorTexcoordScaling * 0.0002, finalColor);
+
+    if (IsRiver(Tex3) && !IsRiverEdge(Tex3)) {
+        finalColor = ApplyFeatureTexturing(worldPos, normalWorld, FEATURE_RIVER_EDGE, gTextureHeight3, gColorTexcoordScaling * 0.0002, finalColor);
+	}
 
     // 디테일 맵 적용 (최종 색상에 곱셈)
     if (gIsDetailMap) {
@@ -301,32 +307,27 @@ float CalcFeatureBlendWeight(uint mask, int count, float fx, float fy) {
     return 0.0;
 }
 
-// 도로/강 등 feature 텍스처를 경계 블렌딩하여 적용
-vec4 ApplyFeatureTexturing(vec3 pos, uint featureBit, sampler2D featureTex, float uvScale, vec4 baseColor)
+vec4 ApplyFeatureTexturing(vec3 pos, vec3 normal, uint featureBit, 
+                           sampler2D featureTex, float uvScale, vec4 baseColor)
 {
-    // 현재 픽셀이 feature면 즉시 반환 (샘플링 최소화)
+    // 트라이플래너로 featureColor 한 번만 계산
+    vec4 featureColor = GetTriplanarTextureAdvanced(featureTex, pos, normal, uvScale);
+
+    // 현재 픽셀이 feature면 즉시 반환
     if (HasFeature(Tex3, featureBit)) {
-        vec2 uv = pos.xy * uvScale;
-        return texture(featureTex, uv);
+        return featureColor;
     }
 
-    vec2 texelSize   = 1.0 / vec2(textureSize(gFeatureMap, 0));
-    vec2 uv          = pos.xy * uvScale;
-    vec4 featureColor = texture(featureTex, uv);
-
+    vec2 texelSize    = 1.0 / vec2(textureSize(gFeatureMap, 0));
     int  count;
-    uint mask = SampleAdjacentFeature(featureBit, texelSize, count);
-
+    uint mask         = SampleAdjacentFeature(featureBit, texelSize, count);
     vec2  withinTexel = fract(Tex3 / texelSize);
-    float fx = withinTexel.x;
-    float fy = withinTexel.y;
+    float fx          = withinTexel.x;
+    float fy          = withinTexel.y;
 
-    float blendWeight;
-    if (mask == 0u) {
-        blendWeight = CalcDiagonalBlendFeature(featureBit, texelSize, fx, fy);
-    } else {
-        blendWeight = CalcFeatureBlendWeight(mask, count, fx, fy);
-    }
+    float blendWeight = (mask == 0u)
+        ? CalcDiagonalBlendFeature(featureBit, texelSize, fx, fy)
+        : CalcFeatureBlendWeight(mask, count, fx, fy);
 
     return mix(baseColor, featureColor, clamp(blendWeight, 0.0, 1.0));
 }

@@ -108,6 +108,8 @@ namespace csgl3d
         private StencilDebugVisualizer _stencilDebug;
         private bool _showStencilDebug = false;
 
+        private float _waveScale = 1.0f; // 수면 파도 스케일
+
         public FormTerrainRegion()
         {
             InitializeComponent();
@@ -232,6 +234,7 @@ namespace csgl3d
             _terrainRenderer.SetMossRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\rock.png");
             _terrainRenderer.SetRoadTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\grass_1.png");
             _terrainRenderer.SetRiverMapTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\stone.png");
+            _terrainRenderer.SetWaterNormalMapTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\water339_normal.png");
 
             LoadTerrainRegionCompleted();
 
@@ -439,9 +442,38 @@ namespace csgl3d
             }
             else
             {
+                // 디퍼드 렌더링 패스
                 _deferredRenderer.Render(w, h);
-            }
 
+                // G-Buffer 깊이 버퍼를 기본 프레임버퍼로 복사
+                Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _gbuffer.FramebufferId);
+                Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
+                Gl.BlitFramebuffer(
+                    0, 0, w, h,
+                    0, 0, w, h,
+                    ClearBufferMask.DepthBufferBit,
+                    BlitFramebufferFilter.Nearest
+                );
+                Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+
+
+                // 수면 렌더링 (G-Buffer에 기록) 부분을 아래로 교체
+                Gl.Enable(EnableCap.DepthTest);
+                Gl.DepthMask(false);                // 깊이 쓰기 금지 (지형 깊이 보존)
+                Gl.Enable(EnableCap.Blend);
+                Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+
+                _terrainRenderer.RenderWaterSurface(
+                    camera, _vp,
+                    _gbuffer.PositionTextureId,
+                    _gbuffer.AlbedoTextureId,
+                    _skyDomeTexture2DShader.FinalTexture,
+                    w, h, _waveScale);
+
+                Gl.Disable(EnableCap.Blend);
+                Gl.DepthMask(true);                 // 깊이 쓰기 복원
+
+            }
 
             // ========================================
             // 2D UI 렌더링
@@ -618,6 +650,18 @@ namespace csgl3d
             {
                 _showStencilDebug = !_showStencilDebug;
                 _culledText.Text = $"Stencil Debug {_showStencilDebug}";
+            }
+
+            else if (e.KeyCode == Keys.D6)
+            {
+                _waveScale -= 0.1f;
+                Console.WriteLine(_waveScale);
+            }
+
+            else if (e.KeyCode == Keys.D7)
+            {
+                _waveScale += 0.1f;
+                Console.WriteLine(_waveScale);
             }
             else if (e.KeyCode == Keys.D9)
             {

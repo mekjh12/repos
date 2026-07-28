@@ -68,12 +68,14 @@
     <Compile Include="Loader\AsyncHeightmapLoader.cs" />
     <Compile Include="FarTerrainLoader.cs" />
     <Compile Include="FarTerrainMesh.cs" />
+    <Compile Include="Loader\WaterMeshStreamer.cs" />
     <Compile Include="Shader\FarTerrainNormalShader.cs" />
     <Compile Include="Shader\FarTerrainShader.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Shader\TerrainDepthShader.cs" />
     <Compile Include="Shader\TerrainNormalLineShader.cs" />
     <Compile Include="Shader\TerrainTessellationShader.cs" />
+    <Compile Include="Shader\WaterSurfaceShader.cs" />
     <Compile Include="TerrainDepthRenderData.cs" />
     <Compile Include="TerrainRenderer.cs" />
     <Compile Include="Loader\TerrainStreamer.cs" />
@@ -81,10 +83,19 @@
     <Compile Include="Loader\TiledImageUpscaler.cs" />
     <Compile Include="Loader\TileFormat.cs" />
     <Compile Include="Loader\TileStreamer.cs" />
+    <Compile Include="WaterSim\DisplayShader.cs" />
+    <Compile Include="WaterSim\RiverMaskPass1ComputeShader.cs" />
+    <Compile Include="WaterSim\RiverMaskPass2ComputeShader.cs" />
+    <Compile Include="WaterSim\RiverMaskPass3ComputeShader.cs" />
+    <Compile Include="WaterSim\WaterFlowComputeShader.cs" />
+    <Compile Include="WaterSim\WaterFlowGenerator.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
     <None Include="packages.config" />
+    <None Include="Shader\water_surface.geom" />
+    <None Include="Shader\water_surface.frag" />
+    <None Include="Shader\water_surface.vert" />
     <None Include="Shader\far_terrain.frag" />
     <None Include="Shader\far_terrain.vert" />
     <None Include="Shader\far_terrain_normal.geom" />
@@ -98,6 +109,12 @@
     <None Include="Shader\terrain_normal_line.frag" />
     <None Include="Shader\terrain_normal_line.geom" />
     <None Include="Shader\terrain_normal_line.tes" />
+    <None Include="WaterSim\display.frag" />
+    <None Include="WaterSim\display.vert" />
+    <None Include="WaterSim\river_mask_pass1.comp" />
+    <None Include="WaterSim\river_mask_pass2.comp" />
+    <None Include="WaterSim\river_mask_pass3.comp" />
+    <None Include="WaterSim\water_flow.comp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Camera3d\Camera3d.csproj">
