@@ -7,7 +7,7 @@ namespace Terrain
     {
         const string VERT = @"\Terrain\Shader\water_surface.vert";
         const string FRAG = @"\Terrain\Shader\water_surface.frag";
-        const string GEOM = @"\Terrain\Shader\water_surface.geom";
+        //const string GEOM = @"\Terrain\Shader\water_surface.geom";
 
         private int loc_model;
         private int loc_waterOffset;

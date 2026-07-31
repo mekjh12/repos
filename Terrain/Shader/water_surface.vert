@@ -31,8 +31,7 @@ void main()
 
     // 강이 아닌 버텍스는 지형 높이로 클램프
     // → 공유 버텍스가 항상 같은 높이 → 틈 없음
-    if (!isRiver)
-        waterZ = terrainZ;
+    if (!isRiver) waterZ = terrainZ;
 
     vec4 worldPos = model * vec4(position.xy, waterZ, 1.0);
     fragPos       = worldPos;

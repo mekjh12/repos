@@ -251,5 +251,6 @@ void main()
     waterColor = mix(waterColor, vec3(1.0), foam);
 
     fragColor = vec4(waterColor, edgeFade);
+    //fragColor = vec4(0, 0, 1, 1);
 
 }

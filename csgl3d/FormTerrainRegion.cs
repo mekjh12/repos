@@ -379,7 +379,7 @@ namespace csgl3d
 
             // 지형 렌더링 (G-Buffer에 기록)
             Gl.Enable(EnableCap.CullFace);
-            Gl.PolygonMode(MaterialFace.Front, _glControl3.PolygonMode);
+            Gl.PolygonMode(MaterialFace.Front, PolygonMode.Fill);//  _glControl3.PolygonMode);
 
             // 지형을 렌더링
             _terrainRenderer.Render(camera, _glControl3.CameraUBO, _vp, _view);
@@ -458,6 +458,8 @@ namespace csgl3d
 
 
                 // 수면 렌더링 (G-Buffer에 기록) 부분을 아래로 교체
+                Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode);
+
                 Gl.Enable(EnableCap.DepthTest);
                 Gl.DepthMask(false);                // 깊이 쓰기 금지 (지형 깊이 보존)
                 Gl.Enable(EnableCap.Blend);

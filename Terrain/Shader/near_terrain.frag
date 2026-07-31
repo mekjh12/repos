@@ -230,17 +230,22 @@ vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld, float height,
     // 최종 합성
     vec4 finalColor = mix(heightColor, rockColor, slopeBlend);
 
-    // 도로 텍스처 적용 (경계 블렌딩)
+    // 1. 도로 텍스처 적용 (일반 지형과 블렌딩)
     finalColor = ApplyFeatureTexturing(
         worldPos, normalWorld, FEATURE_ROAD, gRoadTexture,
         gColorTexcoordScaling * 0.0002, finalColor);
 
-    // 강 텍스처 적용 (경계 블렌딩)
-    finalColor = ApplyFeatureTexturing(worldPos, normalWorld, FEATURE_RIVER, gRiverMap, gColorTexcoordScaling * 0.0002, finalColor);
+    // 2. 강 테두리(풀) 텍스처 적용 (if문 제거!)
+    // 이제 땅 픽셀뿐만 아니라 '자갈 픽셀'도 이 함수를 지나가며 주변 풀(EDGE)과 블렌딩을 계산합니다.
+    finalColor = ApplyFeatureTexturing(
+        worldPos, normalWorld, FEATURE_RIVER_EDGE, gRiverMap, 
+        gColorTexcoordScaling * 0.0002, finalColor);
 
-    if (IsRiver(Tex3) && !IsRiverEdge(Tex3)) {
-        finalColor = ApplyFeatureTexturing(worldPos, normalWorld, FEATURE_RIVER_EDGE, gTextureHeight3, gColorTexcoordScaling * 0.0002, finalColor);
-	}
+    // 3. 강 본류/자갈 적용 (FEATURE_RIVER)
+    // 강 바닥 텍스처를 마지막에 얹어줌으로써 풀(EDGE) 영역과 완벽한 상호 블렌딩을 완성합니다.
+    finalColor = ApplyFeatureTexturing(
+        worldPos, normalWorld, FEATURE_RIVER, gTextureHeight1, // ※ 사용중인 자갈 텍스처 변수명
+        gColorTexcoordScaling * 0.0002, finalColor);
 
     // 디테일 맵 적용 (최종 색상에 곱셈)
     if (gIsDetailMap) {
@@ -269,6 +274,36 @@ uint SampleAdjacentFeature(uint bit, vec2 texelSize, out int count) {
         }
     }
     return mask;
+}
+
+// 지정한 반경(radius) 내에서 가장 가까운 Feature까지의 거리(텍셀 단위)를 반환
+float GetDistanceToFeature(vec2 uv, uint bit, vec2 texelSize, int radius) 
+{
+    // 이미 해당 Feature 위에 있다면 거리는 0
+    if (HasFeature(uv, bit)) return 0.0;
+
+    float minSqDist = float(radius * radius + 1);
+    bool found = false;
+
+    // -radius ~ +radius 탐색 (5x5~11x11 반경)
+    for (int y = -radius; y <= radius; ++y) 
+    {
+        for (int x = -radius; x <= radius; ++x) 
+        {
+            if (x == 0 && y == 0) continue;
+
+            vec2 offsetUV = uv + vec2(x, y) * texelSize;
+            if (HasFeature(offsetUV, bit)) 
+            {
+                float sqDist = float(x * x + y * y);
+                minSqDist = min(minSqDist, sqDist);
+                found = true;
+            }
+        }
+    }
+
+    if (!found) return float(radius + 1);
+    return sqrt(minSqDist); // 텍셀 단위의 실제 피타고라스 거리 반환
 }
 
 // 인접 feature 없을 때: 대각선 방향 블렌드 가중치 계산
@@ -329,7 +364,10 @@ vec4 ApplyFeatureTexturing(vec3 pos, vec3 normal, uint featureBit,
         ? CalcDiagonalBlendFeature(featureBit, texelSize, fx, fy)
         : CalcFeatureBlendWeight(mask, count, fx, fy);
 
-    return mix(baseColor, featureColor, clamp(blendWeight, 0.0, 1.0));
+    // blendWeight를 smoothstep으로 다듬어 경계를 한층 더 부드럽게 교차시킵니다.
+    float smoothWeight = smoothstep(0.0, 1.0, blendWeight);
+
+    return mix(baseColor, featureColor, smoothWeight);
 }
 
 //-----------------------------------------------------------------------------

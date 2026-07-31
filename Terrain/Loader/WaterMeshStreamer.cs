@@ -9,31 +9,30 @@ namespace Terrain.Loader
     /// <summary>
     /// 타일별 수면 메시(VAO/VBO/IBO)를 스트리밍 관리합니다.
     ///
-    /// RAW 파일 포맷 (buildWaterMesh 출력):
-    ///   [0]  uint32  vertexCount  — 항상 (GRID_N+1)² = 65² = 4225
-    ///   [4]  uint32  indexCount   — 강 셀 수 × 6 (가변, 강 없으면 0)
+    /// RAW 파일 포맷 (buildWaterMesh 쿼드트리 출력):
+    ///   [0]  uint32  vertexCount  — 가변 (쿼드트리 리프 코너 중복 제거)
+    ///   [4]  uint32  indexCount   — 가변 (강 리프 셀 수 × 6, 강 없으면 0)
     ///   [8]  float32 × (vertexCount×3)  — x, y, z 순서
     ///          x, y = 0~1 정규화 좌표 (월드매트릭스로 타일 크기 스케일)
-    ///          z    = 실제 수면 높이
+    ///          z    = 실제 수면 높이(미터)
     ///   [8 + VC×12]  uint32 × indexCount
+    ///
+    /// ※ 이전 고정격자(257×257=66049)와 달리 쿼드트리 방식이므로
+    ///    vertexCount는 파일마다 다릅니다.
     ///
     /// VAO 버텍스 레이아웃:
     ///   attrib 0: vec3(x, y, z)  stride=12  offset=0
     /// </summary>
     public class WaterMeshStreamer
     {
-        // ── 상수 ─────────────────────────────────────────────
-        private const int GRID_N = 64;
-        private const int GV = GRID_N + 1;   // 65
-        private const int FIXED_VC = GV * GV;      // 4225
-
-        // ── 캐시 항목 (튜플 대신 struct) ─────────────────────
+        // ── 캐시 항목 ────────────────────────────────────────
         private struct MeshEntry
         {
             public uint Vao;
             public uint Vbo;
             public uint Ibo;
             public uint IndexCount;
+            public uint VertexCount;   // 디버그용
         }
 
         private readonly Dictionary<(int, int), MeshEntry> _cache
@@ -60,6 +59,7 @@ namespace Terrain.Loader
             _currentTileX = newTileX;
             _currentTileY = newTileY;
 
+            // 반경 내 타일 로드
             for (int dy = -_tileRadius; dy <= _tileRadius; dy++)
                 for (int dx = -_tileRadius; dx <= _tileRadius; dx++)
                 {
@@ -69,6 +69,7 @@ namespace Terrain.Loader
                         LoadTile(tx, ty);
                 }
 
+            // 반경 밖 타일 언로드
             var toRemove = new List<(int, int)>();
             foreach (var key in _cache.Keys)
             {
@@ -92,18 +93,32 @@ namespace Terrain.Loader
 
             try
             {
-                using (var br = new BinaryReader(File.OpenRead(path)))  // C# 7.3 호환
+                using (var br = new BinaryReader(File.OpenRead(path)))
                 {
                     uint vertexCount = br.ReadUInt32();
                     uint indexCount = br.ReadUInt32();
 
-                    if (indexCount == 0) return;  // 강 없는 타일
+                    // 강 없는 타일 (쿼드트리가 리프를 아무것도 못 찾은 경우)
+                    if (indexCount == 0) return;
 
-                    if (vertexCount != FIXED_VC)
+                    // 최소 유효성 검사
+                    // — vertexCount는 이제 가변이므로 고정값 비교 제거
+                    // — 단, 비정상적으로 크거나 0인 경우는 차단
+                    if (vertexCount == 0)
+                    {
+                        Console.WriteLine($"[WaterMesh] vertexCount=0: tile_{tileX}_{tileY}");
+                        return;
+                    }
+
+                    // 파일 크기로 정합성 재확인
+                    // 예상 크기 = 8 + VC*12 + IC*4
+                    long expectedBytes = 8L + vertexCount * 12L + indexCount * 4L;
+                    long actualBytes = br.BaseStream.Length;
+                    if (actualBytes != expectedBytes)
                     {
                         Console.WriteLine(
-                            $"[WaterMesh] 버텍스 수 불일치: tile_{tileX}_{tileY} " +
-                            $"expected={FIXED_VC} actual={vertexCount}");
+                            $"[WaterMesh] 파일 크기 불일치: tile_{tileX}_{tileY} " +
+                            $"expected={expectedBytes}  actual={actualBytes}");
                         return;
                     }
 
@@ -114,7 +129,7 @@ namespace Terrain.Loader
 
                     // 인덱스 읽기
                     uint[] indices = new uint[indexCount];
-                    for (int i = 0; i < indexCount; i++)
+                    for (int i = 0; i < indices.Length; i++)
                         indices[i] = br.ReadUInt32();
 
                     // ── VAO 생성 ──────────────────────────────
@@ -130,7 +145,7 @@ namespace Terrain.Loader
                         vertices,
                         BufferUsage.StaticDraw);
 
-                    // attrib 0: vec3(x,y,z)  stride=12  offset=0
+                    // attrib 0: vec3(x, y, z)  stride=12  offset=0
                     Gl.EnableVertexAttribArray(0);
                     Gl.VertexAttribPointer(0, 3, VertexAttribType.Float, false, 12, IntPtr.Zero);
 
@@ -154,6 +169,7 @@ namespace Terrain.Loader
                         Vbo = vbo,
                         Ibo = ibo,
                         IndexCount = indexCount,
+                        VertexCount = vertexCount,
                     };
 
                     Console.WriteLine(
