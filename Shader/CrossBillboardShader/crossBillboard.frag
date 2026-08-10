@@ -14,7 +14,14 @@ const float EDGE_THRESHOLD = 0.01;
 // 라이팅 UBO
 layout(std140, binding = 1) uniform LightingBlock {    vec3 ambientColor;    vec3 lightDirection;    vec3 lightColor;} lighting;
 
-layout(std140, binding = 0) uniform CameraBlock {    mat4 view;     mat4 proj;     mat4 vp;} camera;
+// 카메라 UBO
+layout(std140, binding = 0) uniform CameraBlock {
+    mat4 view;
+    mat4 proj;
+    mat4 vp;
+    mat4 invVp;
+    vec4 cameraPos;
+} camera;
 
 void main()
 {

@@ -2,7 +2,15 @@
 
 layout(points) in;
 layout(triangle_strip, max_vertices = 12) out;  // 3 quads * 4 vertices
-layout(std140, binding = 0) uniform CameraBlock {mat4 view; mat4 proj; mat4 vp;} camera;
+
+// 카메라 UBO
+layout(std140, binding = 0) uniform CameraBlock {
+    mat4 view;
+    mat4 proj;
+    mat4 vp;
+    mat4 invVp;
+    vec4 cameraPos;
+} camera;
 
 // Vertex Shader 출력
 in VS_OUT {

@@ -30,8 +30,14 @@ uniform float uTime = 1; // C#에서 전달받는 시간 값
 in vec2 TexCoord;
 out vec4 fragColor;
 
-// UBO
-layout(std140, binding = 0) uniform CameraBlock { mat4 view; mat4 proj; mat4 vp; vec4 cameraPos;} camera;
+// 카메라 UBO
+layout(std140, binding = 0) uniform CameraBlock {
+    mat4 view;
+    mat4 proj;
+    mat4 vp;
+    mat4 invVp;
+    vec4 cameraPos;
+} camera;
 
 // Light UBO
 layout(std140, binding = 1) uniform LightingBlock {

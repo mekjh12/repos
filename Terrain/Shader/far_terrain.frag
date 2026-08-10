@@ -4,8 +4,13 @@ layout(location = 1) out vec4 gPosition;
 layout(location = 2) out vec4 gNormal;
 layout(location = 3) out float gDepth;
 
+// 카메라 UBO
 layout(std140, binding = 0) uniform CameraBlock {
-    mat4 view; mat4 proj; mat4 vp; vec4 cameraPos;
+    mat4 view;
+    mat4 proj;
+    mat4 vp;
+    mat4 invVp;
+    vec4 cameraPos;
 } camera;
 
 in vec2 vUv;

@@ -11,10 +11,12 @@
 // 테셀레이션 제어 파라미터
 layout (quads, equal_spacing, ccw) in;
 
+// 카메라 UBO
 layout(std140, binding = 0) uniform CameraBlock {
-    mat4 view; 
-    mat4 proj; 
-    mat4 vp; 
+    mat4 view;
+    mat4 proj;
+    mat4 vp;
+    mat4 invVp;
     vec4 cameraPos;
 } camera;
 

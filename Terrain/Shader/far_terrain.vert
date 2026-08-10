@@ -2,9 +2,16 @@
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 texCoord;
 
+// 카메라 UBO
 layout(std140, binding = 0) uniform CameraBlock {
-    mat4 view; mat4 proj; mat4 vp; vec4 cameraPos;
+    mat4 view;
+    mat4 proj;
+    mat4 vp;
+    mat4 invVp;
+    vec4 cameraPos;
 } camera;
+
+const float EARTH_RADIUS = 6371000.0;   // 지구 반지름 (미터 단위)
 
 uniform sampler2D uHeightMap;
 uniform mat4 model;
@@ -24,6 +31,7 @@ out float viewDepth;
 out vec3 viewPosOut;
 out float vHRatio;
 
+
 void main()
 {
     vec2 mapTexCoord = vec2( texCoord.x / 9.0f + regionX * 0.1111111f, texCoord.y / 9.0f + regionY * 0.1111111f);
@@ -40,11 +48,16 @@ void main()
     float innerEdge = centerMapRadius - fadeZoneWidth;
     float blend = smoothstep(innerEdge, outerEdge, distFromCenter);
 
+    vec2 horizDiff = p.xy - cameraPivot.xy;
+    float L = length(horizDiff);
+    float curvatureDrop = (L * L) / (2.0 * EARTH_RADIUS);
+
     // 카메라로부터 프래그까지의 거리
     fragPos    = model * p;
     float distanceToCamera = length(fragPos.xyz - cameraPivot);
 
-    p.z = height - NEAR_ZONE_DEPRESSION * (1.0 - blend);
+    p.z = height - NEAR_ZONE_DEPRESSION * (1.0 - blend) - curvatureDrop;
+
 
     // T-Junction Crack 방지를 위하여 Skirting기법을 적용한다.
     if (regionX > cameraRegionX && texCoord.x < 0.005f) p.z -= 50.0f;

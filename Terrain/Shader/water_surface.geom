@@ -3,11 +3,12 @@
 layout(triangles) in;
 layout(triangle_strip, max_vertices = 3) out;
 
-// CameraBlock UBO — vert와 동일하게 선언
+// 카메라 UBO
 layout(std140, binding = 0) uniform CameraBlock {
     mat4 view;
     mat4 proj;
     mat4 vp;
+    mat4 invVp;
     vec4 cameraPos;
 } camera;
 

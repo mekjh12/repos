@@ -12,6 +12,7 @@ using Renderer;
 using Shader;
 using System;
 using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 using Terrain;
 using Ui3d;
@@ -44,6 +45,7 @@ namespace csgl3d
         private TerrainTessellationShader _terrainShader;   // 지형 테셀레이션 셰이더
         private RenderDepthBufferShader _renderDepthShader; // 렌더 깊이 셰이더
         private DeferredShadingShader _deferredShadingShader;       // 디퍼드 셰이딩 셰이더
+        private UnlitShader _unlitShader;                   // 언릿 셰이더
 
 
         // UI 2D 관련 변수들
@@ -70,6 +72,11 @@ namespace csgl3d
         // 하늘과 구름 관련 변수들
         SkyRenderer _skyRenderer;                           // 하늘 렌더러
         SkyDomeTexture2dShader _skyDomeTexture2DShader;     // 스카이돔 텍스처 2D 셰이더
+
+        // 구름 노이즈 생성기와 날씨 텍스처
+        CloudNoiseGenerator _cloudNoise;                    // 구름 노이즈 생성기
+        WeatherTexture _weatherTexture;                     // 날씨 텍스처
+        VolumetricCloudRenderer _cloudRenderer;             // 볼류메트릭 구름 렌더러
 
         // HiZ 렌더 패스 디버깅 변수들
         int _level = 0;                                     // 현재 Z 버퍼 레벨
@@ -108,7 +115,9 @@ namespace csgl3d
         private StencilDebugVisualizer _stencilDebug;
         private bool _showStencilDebug = false;
 
+        // 테스트용 임시
         private float _waveScale = 1.0f; // 수면 파도 스케일
+        private float _cloudCoverage = 0.8f;
 
         public FormTerrainRegion()
         {
@@ -150,6 +159,9 @@ namespace csgl3d
         {
             IniFile.WritePrivateProfileString("sunlight", "Azimuth", _sunLight.Azimuth);
             IniFile.WritePrivateProfileString("sunlight", "Elevation", _sunLight.Elevation);
+
+            // 리소스 해제
+            _cloudRenderer?.Dispose();
         }
 
         public void Init(int width, int height)
@@ -165,6 +177,7 @@ namespace csgl3d
             ShaderManager.Instance.AddShader(new RenderDepthBufferShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new DeferredShadingShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new StructureDebugShader(StrRes.PROJECT_PATH));
+            ShaderManager.Instance.AddShader(new UnlitShader(StrRes.PROJECT_PATH));
 
             // 셰이더 인스턴스 가져오기
             _colorShader = ShaderManager.Instance.GetShader<ColorShader>();
@@ -173,6 +186,7 @@ namespace csgl3d
             _renderDepthShader = ShaderManager.Instance.GetShader<RenderDepthBufferShader>();
             _deferredShadingShader = ShaderManager.Instance.GetShader<DeferredShadingShader>();
             _structureBufferShader = new StructureDebugShader(StrRes.PROJECT_PATH);
+            _unlitShader = ShaderManager.Instance.GetShader<UnlitShader>();
 
             // 앱 시작 시 한 번만 초기화
             Ui3d.BillboardShader.Initialize();
@@ -252,11 +266,22 @@ namespace csgl3d
             _lightingManager.Lighting.SunIntensity = 1.5f;
             _lightingManager.SetDirty();
 
+            // 구름 노이즈 생성기와 날씨 텍스처 초기화
+            // 구름 노이즈 생성기 (캐시 있으면 로드, 없으면 베이킹 후 저장)
+            string cloudCacheDir = Path.Combine(StrRes.PROJECT_PATH, @"Res\Cloud\NoiseCache\");
+            _cloudNoise = new CloudNoiseGenerator();
+            _cloudNoise.BakeAndUpload(cloudCacheDir);
+
+            _weatherTexture = new WeatherTexture();
+            _weatherTexture.BakeAndUpload();
+
+            // 볼류메트릭 구름 렌더러 초기화
+            _cloudRenderer = new VolumetricCloudRenderer(StrRes.PROJECT_PATH, _cloudNoise, _weatherTexture);
+
             // UI 3D 텍스트 네임플레이트 초기화
             CharacterTextureAtlas.Initialize();
             TextBillboardShader.Initialize();
             SimpleColorShader.Initialize();
-
         }
 
         public void Start()
@@ -323,7 +348,7 @@ namespace csgl3d
                 _culledText.Text = _terrainStreamer.CurrentTileCoords;
 
                 //_camPosText.Text = $"카메라 위치 ({camera.Position.x:F1}, {camera.Position.y:F1}, {camera.Position.z:F1})";
-                _camPosText.Text = $"카메라 위치 " +
+                _camPosText.Text = $"카메라 피봇 위치 " +
                     $"({camera.PivotPosition.x:F1}" +
                     $", {camera.PivotPosition.y:F1}, " +
                     $"{camera.PivotPosition.z:F1}), " +
@@ -375,11 +400,11 @@ namespace csgl3d
             Gl.Viewport(0, 0, _glControl3.Width, _glControl3.Height);
 
             // 하늘 렌더링
-            _skyRenderer.RenderSkyDome(camera);
+            //_skyRenderer.RenderSkyDome(camera);
 
             // 지형 렌더링 (G-Buffer에 기록)
             Gl.Enable(EnableCap.CullFace);
-            Gl.PolygonMode(MaterialFace.Front, PolygonMode.Fill);//  _glControl3.PolygonMode);
+            Gl.PolygonMode(MaterialFace.Front, _glControl3.PolygonMode);
 
             // 지형을 렌더링
             _terrainRenderer.Render(camera, _glControl3.CameraUBO, _vp, _view);
@@ -455,6 +480,14 @@ namespace csgl3d
                     BlitFramebufferFilter.Nearest
                 );
                 Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+
+                // 볼류메트릭 구름 렌더링
+                _cloudRenderer?.Render(
+                    deltaTime,
+                    camera,
+                    sceneDepthTexId: _gbuffer.DepthTextureId,   // G-Buffer 깊이 텍스처
+                    screenWidth: w,
+                    screenHeight: h, _cloudCoverage);
 
 
                 // 수면 렌더링 (G-Buffer에 기록) 부분을 아래로 교체
@@ -656,22 +689,18 @@ namespace csgl3d
 
             else if (e.KeyCode == Keys.D6)
             {
-                _waveScale -= 0.1f;
-                Console.WriteLine(_waveScale);
             }
 
             else if (e.KeyCode == Keys.D7)
             {
-                _waveScale += 0.1f;
-                Console.WriteLine(_waveScale);
             }
             else if (e.KeyCode == Keys.D9)
             {
-                _terrainStreamer.Print();
+                _cloudCoverage += -0.1f;
             }
             else if (e.KeyCode == Keys.D0)
             {
-                _isCaptureHiZBuffer = !_isCaptureHiZBuffer;
+                _cloudCoverage += 0.1f;
             }
             else if (e.KeyCode == Keys.OemMinus)
             {

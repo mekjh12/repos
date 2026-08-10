@@ -64,6 +64,9 @@ namespace Terrain
         private int _renderHighTileCount = 0;                   // 실제 개수 (0~9)
         private int[] _renderLowTileCounts = new int[5];        // 타입별 개수 (0: 외곽, 1: +X 인접, 2: +Y 인접, 3: -X 인접, 4: -Y 인접)
 
+        // 컬링 후 실제 렌더링할 타일 좌표 딕셔너리
+        private Dictionary<long, bool> _renderTileDict;         // 빠른 조회를 위해서 비트패킹을 적용함
+
         // --------------------------------------------------------
         // 지형 VAO/IBO 및 카운트 (고해상도 1개, 저해상도 5개)
         // --------------------------------------------------------
@@ -141,6 +144,7 @@ namespace Terrain
         public bool IsDebugMode { get; set; } = false;
         public bool IsChangedTile { get; set; } = false;
         public uint HeightMapTextureId => _heightMapTextureId;
+        private static long PackTileKey(int x, int y) => ((long)(uint)x << 32) | (uint)y;
 
         // --------------------------------------------------------
         // 생성자
@@ -186,6 +190,10 @@ namespace Terrain
             _renderLowCoords.Add(new TerrainTileCoord[LOW_COUNT_DIRECTIONAL]);
             _renderLowCoords.Add(new TerrainTileCoord[LOW_COUNT_DIRECTIONAL]);
             _renderLowCoords.Add(new TerrainTileCoord[LOW_COUNT_DIRECTIONAL]);
+
+            // 렌더링할 타일 좌표를 빠르게 조회하기 위한 딕셔너리 초기화
+            _renderTileDict = new Dictionary<long, bool>();
+            _renderTileDict.Clear();
 
             // 초기화
             _farTerrainMesh = new FarTerrainMesh();
@@ -447,6 +455,9 @@ namespace Terrain
         {
             Plane[] frustumPlanes = viewFrustum?.Planes;
 
+            // 렌더링할 타일 좌표 딕셔너리를 초기화
+            _renderTileDict.Clear();
+
             // 1. 고해상도: 뷰프러스텀 컬링만 적용 (항상 최대 9개)
             _renderHighTileCount = 0;
             for (int i = 0; i < _travHighTileCount; i++)
@@ -459,6 +470,9 @@ namespace Terrain
 
                 _renderHighCoords[_renderHighTileCount] = coord;
                 _renderHighTileCount++;
+
+                // 렌더링할 타일 좌표 딕셔너리에 추가
+                _renderTileDict[PackTileKey(coord.x, coord.y)] = true;
             } 
 
             // 2. 저해상도: 컬링 적용
@@ -508,6 +522,9 @@ namespace Terrain
                     // 모든 컬링을 통과한 타일을 렌더링 리스트에 추가
                     ref TerrainTileCoord r = ref _renderLowCoords[typeIdx][_renderLowTileCounts[typeIdx]++];
                     r = coord;
+
+                    // 렌더링할 타일 좌표 딕셔너리에 추가
+                    _renderTileDict[PackTileKey(coord.x, coord.y)] = true;
                 }
             }
 
@@ -701,12 +718,12 @@ namespace Terrain
             _waterShader.LoadGPosition(gPositionTexId);
             _waterShader.LoadGAlbedo(gAlbedoTexId);
             _waterShader.LoadScreenSize(screenW, screenH);
-            _waterShader.LoadSSRStrength(0.4f);
+            _waterShader.LoadSSRStrength(0.8f);
             _waterShader.LoadFoamDepth(1.0f);
             _waterShader.LoadFoamStrength(0.6f);
             _waterShader.LoadSkyTexture(skyTexId);
             _waterShader.LoadWaveScale(waveScale);
-
+            _waterShader.LoadWaterNormalMap(_waterNormalMapTexId);
 
             for (int dy = -tileRadius; dy <= tileRadius; dy++)
             {
@@ -714,6 +731,10 @@ namespace Terrain
                 {
                     int tileX = currentTileX + dx;
                     int tileY = currentTileY + dy;
+
+                    // 현재 타일이 렌더링할 타일인지 검사한다.
+                    _renderTileDict.TryGetValue(PackTileKey(tileX, tileY), out bool isRenderTile);
+                    if (!isRenderTile) continue;
 
                     // VAO + indexCount만 받음 (IBO는 VAO 안에 이미 묶여 있음)
                     if (!_streamingManager.TryGetWaterMesh(tileX, tileY, out uint vao, out uint indexCount))
@@ -742,8 +763,6 @@ namespace Terrain
                     Gl.DrawElements(PrimitiveType.Triangles,
                         (int)indexCount, DrawElementsType.UnsignedInt, IntPtr.Zero);
                     Gl.BindVertexArray(0);
-
-                    _waterShader.LoadWaterNormalMap(_waterNormalMapTexId);
                 }
             }
 
@@ -784,7 +803,7 @@ namespace Terrain
             Gl.EnableVertexAttribArray(2);
             Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _ibo);
 
-            // 고해상도 타일은 항상 최대 9개이므로 컬링 없이 모두 렌더링한다.
+            // 고해상도 타일은 최대 9개이므로 컬링된 고해상도 리스트에서 렌더링한다.
             for (int i = 0; i < _renderHighTileCount; i++)
             {
                 ref TerrainTileCoord coord = ref _renderHighCoords[i];

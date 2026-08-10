@@ -166,5 +166,11 @@ namespace ZetaExt
         {
             return start + (end - start) * value;
         }
+
+        // ZetaExt/MathF.cs 에 추가
+        public static float Floor(float value)
+        {
+            return (float)Math.Floor(value);
+        }
     }
 }

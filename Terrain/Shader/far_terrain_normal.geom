@@ -2,8 +2,13 @@
 layout(triangles) in;
 layout(line_strip, max_vertices = 2) out;
 
+// 카메라 UBO
 layout(std140, binding = 0) uniform CameraBlock {
-    mat4 view; mat4 proj; mat4 vp; vec4 cameraPos;
+    mat4 view;
+    mat4 proj;
+    mat4 vp;
+    mat4 invVp;
+    vec4 cameraPos;
 } camera;
 
 in vec4 fragPos[];   // far_terrain.vert에서 출력해야 함
