@@ -9,7 +9,11 @@ namespace Light
         public Vertex3f AmbientColor { get; set; }
         public float AmbientIntensity { get; set; }
 
+        /// <summary>
+        /// 지표로부터 태양으로 향하는 단위벡터
+        /// </summary>
         public Vertex3f SunDirection { get; set; }
+
         public Vertex3f SunColor { get; set; }
         public float SunIntensity { get; set; }
 
@@ -47,36 +51,16 @@ namespace Light
             };
         }
 
-        // 시간대별 라이팅 (선택사항)
-        public void SetTimeOfDay(float hour)
+        public void Update(float duration, Vertex3f sunDirection)
         {
-            if (hour >= 6 && hour < 18) // 낮 (6:00 ~ 18:00)
-            {
-                SunIntensity = 1.2f;
-                SunColor = new Vertex3f(1.0f, 0.95f, 0.85f);
-                SunDirection = new Vertex3f(0.3f, 0.5f, -0.8f).Normalized;
+            // 시간에 따라 라이팅을 업데이트하는 로직을 여기에 추가할 수 있습니다.
+            // 예: 낮과 밤의 전환, 날씨 변화 등
 
-                AmbientColor = new Vertex3f(0.4f, 0.4f, 0.5f);
-                AmbientIntensity = 1.0f;
-            }
-            else if (hour >= 18 && hour < 20) // 저녁 (18:00 ~ 20:00)
-            {
-                SunIntensity = 0.8f;
-                SunColor = new Vertex3f(1.0f, 0.7f, 0.5f);  // 붉은 석양
-                SunDirection = new Vertex3f(0.8f, 0.3f, -0.5f).Normalized;
+            // 태양 방향이 지표 아래로 향하지 않도록 보정
+            if (sunDirection.z < 0) sunDirection = -sunDirection;
 
-                AmbientColor = new Vertex3f(0.5f, 0.3f, 0.4f);
-                AmbientIntensity = 0.8f;
-            }
-            else // 밤 (20:00 ~ 6:00)
-            {
-                SunIntensity = 0.2f;
-                SunColor = new Vertex3f(0.7f, 0.7f, 0.9f);  // 달빛
-                SunDirection = new Vertex3f(0.0f, 0.0f, -1.0f);
-
-                AmbientColor = new Vertex3f(0.1f, 0.1f, 0.2f);
-                AmbientIntensity = 0.5f;
-            }
+            SunDirection = sunDirection.Normalized;
         }
+
     }
 }

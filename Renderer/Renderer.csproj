@@ -59,6 +59,7 @@
     <Compile Include="AABBRenderer.cs" />
     <Compile Include="Billboard\CrossBillboardRenderer.cs" />
     <Compile Include="Billboard\ImposterRenderer.cs" />
+    <Compile Include="Cloud\AtmosphericParams.cs" />
     <Compile Include="Cloud\CloudNoiseDebugger.cs" />
     <Compile Include="Cloud\CloudNoiseGenerator.cs" />
     <Compile Include="Cloud\CloudNoiseTgaIO.cs" />
@@ -71,6 +72,8 @@
     <Compile Include="Renderer3d.cs" />
     <Compile Include="SimpFrameBuffer.cs" />
     <Compile Include="SkyRenderer.cs" />
+    <Compile Include="Sky\AtmosphereRenderer.cs" />
+    <Compile Include="Sky\AtmosphereShader.cs" />
     <Compile Include="UnifiedModelRenderer.cs" />
     <Compile Include="WorldAxisRenderer.cs" />
   </ItemGroup>
@@ -78,6 +81,8 @@
     <None Include="Cloud\volumetricCloud.frag" />
     <None Include="Cloud\volumetricCloud.vert" />
     <None Include="packages.config" />
+    <None Include="Sky\atmosphere.frag" />
+    <None Include="Sky\atmosphere.vert" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Camera3d\Camera3d.csproj">

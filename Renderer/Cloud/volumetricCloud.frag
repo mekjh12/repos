@@ -13,7 +13,7 @@ layout(std140, binding = 0) uniform CameraBlock {
 layout(std140, binding = 1) uniform LightingBlock {
     vec3  ambientColor;
     float _pad1;
-    vec3  lightDirection;
+    vec3  lightDirection;   // 태양 → 지표 단위벡터
     float _pad2;
     vec3  lightColor;
     float _pad3;
@@ -22,37 +22,26 @@ layout(std140, binding = 1) uniform LightingBlock {
 in vec2 vTexCoord;
 
 uniform sampler2D uSceneDepth;
-uniform sampler3D uLowFreqNoise;
-uniform sampler3D uHighFreqNoise;
+
+// ── O'Neil 대기 산란 파라미터 ──────────────────────────────
+uniform vec3  u_InvWavelength;
+uniform float u_InnerRadius;
+uniform float u_OuterRadius;
+uniform float u_KrESun;
+uniform float u_KmESun;
+uniform float u_Kr4PI;
+uniform float u_Km4PI;
+uniform float u_Scale;
+uniform float u_ScaleDepth;
+uniform float u_ScaleOverScaleDepth;
+uniform float u_SamplesF;
+uniform float u_G;
+uniform float u_G2;
+uniform float u_Exposure;
 
 uniform vec3  uEarthCenter;
-uniform float uAtmosphereInnerRadius;
-uniform float uAtmosphereOuterRadius;
 
-uniform float uCloudScale     = 0.0003;
-uniform float uGlobalCoverage = 0.5;
-uniform float uTime           = 0.0;
-uniform float uCloudSpeed     = 100.0;
-uniform vec3  uWindDir        = vec3(1.0, 0.0, 0.0);
-uniform int   uSampleCountMin = 64;
-uniform int   uSampleCountMax = 128;
-uniform float uEccentricity   = 0.2;
-
-const float EPSILON = 1e-5;
-
-// ================================================================
-float Remap(float v, float oMin, float oMax, float nMin, float nMax)
-{
-    return nMin + clamp((v - oMin) / (oMax - oMin + EPSILON), 0.0, 1.0)
-                * (nMax - nMin);
-}
-
-float GetSceneWorldDist(vec2 uv)
-{
-    float depth = texture(uSceneDepth, uv).r;
-    if (depth >= 1.0) return 1e10;
-    return depth * 100000.0;
-}
+// ── 공통 유틸 ──────────────────────────────────────────────
 
 vec2 RaySphereIntersect(vec3 origin, vec3 dir, vec3 center, float radius)
 {
@@ -65,33 +54,6 @@ vec2 RaySphereIntersect(vec3 origin, vec3 dir, vec3 center, float radius)
     return vec2(-b - sqrtH, -b + sqrtH);
 }
 
-// ================================================================
-float SampleDensityLow(vec3 p)
-{
-    float heightFrac = clamp(
-        (length(p - uEarthCenter) - uAtmosphereInnerRadius)
-        / (uAtmosphereOuterRadius - uAtmosphereInnerRadius),
-        0.0, 1.0);
-
-    if (heightFrac <= 0.0 || heightFrac >= 1.0) return 0.0;
-
-    vec3 uvw = p * uCloudScale;
-    vec4 lf = textureLod(uLowFreqNoise, uvw, 0.0);
-
-    float lfFBM = lf.g * 0.625 + lf.b * 0.25 + lf.a * 0.125;
-    float base  = Remap(lf.r, 1.0 - lfFBM, 1.0, 0.0, 1.0);
-
-    float heightGrad = max(0.0,
-        Remap(heightFrac, 0.0, 0.1, 0.0, 1.0) *
-        Remap(heightFrac, 0.6, 0.9, 1.0, 0.0));
-    base *= heightGrad;
-
-    float finalCloud = Remap(base, 1.0 - uGlobalCoverage, 1.0, 0.0, 1.0)
-                     * uGlobalCoverage;
-    return max(0.0, finalCloud);
-}
-
-// ================================================================
 vec3 GetRayDir(vec2 uv)
 {
     vec4 clipPos  = vec4(uv * 2.0 - 1.0, 1.0, 1.0);
@@ -99,121 +61,90 @@ vec3 GetRayDir(vec2 uv)
     return normalize(worldPos.xyz / worldPos.w - camera.cameraPos.xyz);
 }
 
-vec2 GetCloudShellInterval(vec3 camPos, vec3 rayDir)
-{
-    float distFromCenter = length(camPos - uEarthCenter);
-    vec2 hitInner = RaySphereIntersect(camPos, rayDir, uEarthCenter, uAtmosphereInnerRadius);
-    vec2 hitOuter = RaySphereIntersect(camPos, rayDir, uEarthCenter, uAtmosphereOuterRadius);
+// ── O'Neil 대기 산란 ───────────────────────────────────────
 
-    if (distFromCenter > uAtmosphereOuterRadius)
+float atmo_scale(float fCos)
+{
+    float x   = 1.0 - clamp(fCos, -1.0, 1.0);
+    float val = -0.00287 + x * (0.459 + x * (3.83 + x * (-6.80 + x * 5.25)));
+    return u_ScaleDepth * exp(clamp(val, -20.0, 20.0));
+}
+
+float atmo_getRayleighPhase(float fCos2)
+{
+    return 0.75 * (1.0 + fCos2);
+}
+
+float atmo_getMiePhase(float fCos, float fCos2, float g, float g2)
+{
+    float denom = max(0.001, 1.0 + g2 - 2.0 * g * fCos);
+    return 1.5 * ((1.0 - g2) / (2.0 + g2))
+               * (1.0 + fCos2) / pow(denom, 1.5);
+}
+
+vec3 computeAtmosphere(vec3 rayDir)
+{
+    vec3  v3Start       = camera.cameraPos.xyz - uEarthCenter;
+    float fCameraHeight = length(v3Start);
+
+    vec2 outerHit = RaySphereIntersect(v3Start, rayDir, vec3(0.0), u_OuterRadius);
+    if (outerHit.y <= 0.0) return vec3(0.0);
+
+    float fFar    = outerHit.y;
+    vec2 innerHit = RaySphereIntersect(v3Start, rayDir, vec3(0.0), u_InnerRadius);
+    if (innerHit.x > 0.0) fFar = min(fFar, innerHit.x);
+    if (fFar <= 0.0) return vec3(0.0);
+
+    float fDepth       = exp((u_InnerRadius - fCameraHeight) / u_ScaleDepth);
+    float fStartAngle  = dot(rayDir, v3Start) / fCameraHeight;
+    float fStartOffset = fDepth * atmo_scale(fStartAngle);
+
+    float fSampleLength = fFar / u_SamplesF;
+    float fScaledLength = fSampleLength * u_Scale;
+    vec3  v3SampleRay   = rayDir * fSampleLength;
+    vec3  v3SamplePoint = v3Start + v3SampleRay * 0.5;
+
+    vec3 v3FrontColor = vec3(0.0);
+    int  nSamples     = int(u_SamplesF);
+
+    for (int i = 0; i < nSamples; i++)
     {
-        if (hitOuter.x > hitOuter.y) return vec2(1.0, -1.0);
-        return vec2(max(0.0, hitOuter.x), hitOuter.y);
+        float fHeight      = length(v3SamplePoint);
+        float fSampleDepth = exp(u_ScaleOverScaleDepth * (u_InnerRadius - fHeight));
+        float fLightAngle  = dot(lighting.lightDirection, v3SamplePoint) / fHeight;
+        float fCameraAngle = dot(rayDir, v3SamplePoint) / fHeight;
+        float fScatter     = fStartOffset
+                           + fSampleDepth * (atmo_scale(fLightAngle) - atmo_scale(fCameraAngle));
+        vec3 v3Attenuate   = exp(-fScatter * (u_InvWavelength * u_Kr4PI + u_Km4PI));
+        v3FrontColor      += v3Attenuate * (fSampleDepth * fScaledLength);
+        v3SamplePoint     += v3SampleRay;
     }
-    else if (distFromCenter < uAtmosphereInnerRadius)
+
+    vec3  rayleigh = v3FrontColor * (u_InvWavelength * u_KrESun);
+    vec3  mie      = v3FrontColor * u_KmESun;
+    float fCos     = dot(-lighting.lightDirection, rayDir);
+    float fCos2    = fCos * fCos;
+    vec3  color    = atmo_getRayleighPhase(fCos2) * rayleigh
+                   + atmo_getMiePhase(fCos, fCos2, u_G, u_G2) * mie;
+
+    return 1.0 - exp(-u_Exposure * color);
+}
+
+// ── 메인 ───────────────────────────────────────────────────
+
+void main()
+{
+    vec3  rayDir = GetRayDir(vTexCoord);
+    float depth  = texture(uSceneDepth, vTexCoord).r;
+
+    if (depth >= 0.999999f)
     {
-        if (hitOuter.x > hitOuter.y) return vec2(1.0, -1.0);
-        if (hitInner.x > hitInner.y) return vec2(1.0, -1.0);
-        return vec2(max(0.0, hitInner.y), hitOuter.y);
+        // 하늘 픽셀 → 대기 산란
+        vec3 skyColor = computeAtmosphere(rayDir);
+        fragColor = vec4(skyColor, 1.0); 
     }
     else
     {
-        return vec2(0.0, max(0.0, hitOuter.y));
+        discard;  // ← 지형 픽셀은 건드리지 않음
     }
-}
-
-// ================================================================
-void main()
-{
-    vec3 camPos = camera.cameraPos.xyz;
-    vec3 rayDir = GetRayDir(vTexCoord);
-
-    vec2  interval = GetCloudShellInterval(camPos, rayDir);
-    float tStart   = interval.x;
-    float tEnd     = interval.y;
-
-    float sceneDist = GetSceneWorldDist(vTexCoord);
-    tEnd = min(tEnd, sceneDist);
-
-    if (tStart >= tEnd || tEnd <= 0.0)
-    {
-        fragColor = vec4(0.0);
-        return;
-    }
-
-    float horizBlend = 1.0 - abs(rayDir.z);
-    int   sampleCnt  = int(mix(float(uSampleCountMin),
-                               float(uSampleCountMax), horizBlend));
-    float stepSize   = (tEnd - tStart) / float(sampleCnt);
-
-    vec3  sunDir         = -lighting.lightDirection;
-    float transmittance  = 1.0;
-    float totalLight     = 0.0;
-    float totalDensity   = 0.0;
-    vec3  p              = camPos + rayDir * tStart;
-
-    float cachedLight     = 1.0;
-    int   expensiveCount  = 0;   // 몇 번째 expensive 스텝인지
-
-    for (int i = 0; i < sampleCnt; i++)
-    {
-        // ── Cheap 테스트: 저주파만 ────────────────────────────
-        float cheapDensity = SampleDensityLow(p);
-
-        if (cheapDensity <= 0.0)
-        {
-            // 구름 없음 → 다음 스텝으로
-            p += rayDir * stepSize;
-            continue;
-        }
-
-        // ── Expensive: 고주파 침식 ────────────────────────────
-        float dist       = length(p - uEarthCenter);
-        float heightFrac = clamp(
-            (dist - uAtmosphereInnerRadius)
-            / (uAtmosphereOuterRadius - uAtmosphereInnerRadius),
-            0.0, 1.0);
-
-        vec3  uvwHigh    = p * uCloudScale * 6.0;
-        vec4 hf = textureLod(uHighFreqNoise, uvwHigh, 0.0);
-        float hfFBM      = hf.r * 0.625 + hf.g * 0.25 + hf.b * 0.125;
-        float hfModifier = mix(hfFBM, 1.0 - hfFBM,
-                               clamp(heightFrac * 10.0, 0.0, 1.0));
-        float sd = Remap(cheapDensity, hfModifier * 0.05, 1.0, 0.0, 1.0);
-        sd = max(0.0, sd);
-
-        if (sd > 0.0)
-        {
-            transmittance *= exp(-sd * stepSize * 0.002);
-
-            // 8번째 expensive 스텝마다만 조명 재계산
-            if (expensiveCount % 16 == 0)
-            {
-                float dLight = 0.0;
-                vec3  lp = p;
-                for (int j = 0; j < 3; j++)
-                {
-                    lp     += sunDir * 300.0;
-                    dLight += max(0.0, SampleDensityLow(lp));
-                }
-                cachedLight = exp(-dLight * 8.0);
-                cachedLight = max(cachedLight, 0.15);  // 최소 15% 밝기 보장
-            }
-            expensiveCount++;
-
-            totalLight   += cachedLight * sd;
-            totalDensity += sd;
-        }
-
-        if (transmittance < 0.03) break;
-        p += rayDir * stepSize;
-    }
-
-    float alpha    = clamp(1.0 - transmittance, 0.0, 1.0);
-    float avgLight = totalDensity > 0.0 ? totalLight / totalDensity : 0.0;
-
-    vec3 cloudColor = lighting.lightColor * avgLight
-                    + lighting.ambientColor * 0.2;
-
-    fragColor = vec4(cloudColor, alpha);
 }

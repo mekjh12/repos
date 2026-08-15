@@ -434,6 +434,8 @@ namespace Common
             }
             shaderSource.Replace("delete ", "struct ");
 
+            //return new string[] { shaderSource.ToString() };
+
             // 줄별로 분리하여 문자열 배열로 리턴한다.
             string[] shaderSources = new string[shaderSource.Length];
             for (int i = 0; i < shaderSource.Length; i++)
@@ -591,8 +593,14 @@ namespace Common
             string shortFileName = Path.GetFileName(fileName);
             if (param == Gl.FALSE)
             {
+                // ✅ 에러 로그 추가
+                StringBuilder errorLog = new StringBuilder(1024);
+                Gl.GetShaderInfoLog(shaderID, 1024, out _, errorLog);
+
                 string msg = $"--->[실패] {_name} GLSL 컴파일 실패 {type} {shaderID} {fileName}";
                 ShaderManager.AddCompileMessage(msg + $" Shader Program 에러");
+                ShaderManager.AddCompileMessage($"GLSL 에러 내용:\n{errorLog}"); // ← 추가
+                Console.WriteLine($"GLSL 에러:\n{errorLog}");                    // ← 추가
             }
             else
             {

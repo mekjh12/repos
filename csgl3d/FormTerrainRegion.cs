@@ -77,6 +77,7 @@ namespace csgl3d
         CloudNoiseGenerator _cloudNoise;                    // 구름 노이즈 생성기
         WeatherTexture _weatherTexture;                     // 날씨 텍스처
         VolumetricCloudRenderer _cloudRenderer;             // 볼류메트릭 구름 렌더러
+        //AtmosphereRenderer _atmosphereRenderer;             // 대기 산란 렌더러
 
         // HiZ 렌더 패스 디버깅 변수들
         int _level = 0;                                     // 현재 Z 버퍼 레벨
@@ -216,6 +217,9 @@ namespace csgl3d
 
         public void Init3d(int width, int height)
         {
+            // 맨 위에 추가 - OpenGL 컨텍스트가 확실히 준비된 시점에 정적 초기화 강제 실행
+            //_ = Renderer3d.Sphere; // 정적 필드 강제 초기화
+
             // 그리드셰이더 초기화
             _glControl3.InitGridShader(StrRes.PROJECT_PATH);
 
@@ -260,11 +264,11 @@ namespace csgl3d
             _skyDomeTexture2DShader.GenerateSkyTexture(_glControl3.Camera.Position, -_sunLight.Direction);
             _skyRenderer = new SkyRenderer(StrRes.PROJECT_PATH, _skyDomeTexture2DShader);
 
+            //_atmosphereRenderer = new AtmosphereRenderer(StrRes.PROJECT_PATH);
+
             // 초기 라이팅 설정 (선택사항)
             _lightingManager = new LightingManager();
-            _lightingManager.Lighting.SunDirection = _sunLight.Direction;
-            _lightingManager.Lighting.SunIntensity = 1.5f;
-            _lightingManager.SetDirty();
+            _lightingManager.SetSunDirection(-_sunLight.Direction);
 
             // 구름 노이즈 생성기와 날씨 텍스처 초기화
             // 구름 노이즈 생성기 (캐시 있으면 로드, 없으면 베이킹 후 저장)
@@ -276,7 +280,7 @@ namespace csgl3d
             _weatherTexture.BakeAndUpload();
 
             // 볼류메트릭 구름 렌더러 초기화
-            _cloudRenderer = new VolumetricCloudRenderer(StrRes.PROJECT_PATH, _cloudNoise, _weatherTexture);
+            _cloudRenderer = new VolumetricCloudRenderer(StrRes.PROJECT_PATH);
 
             // UI 3D 텍스트 네임플레이트 초기화
             CharacterTextureAtlas.Initialize();
@@ -318,7 +322,10 @@ namespace csgl3d
             float worldY = camera.PivotPosition.y;
             float worldZ = camera.PivotPosition.z;
 
-            //_updateTimer.Begin();
+
+            //_updateTimer.Begin();                
+            //UpdateAtmosphere(duration); // 대기 정보를 셰이더에 업데이트
+            //_atmosphereRenderer.LightDir = -_sunLight.Direction;
 
             // 카메라 위치가 변경되었는지 확인
             if (camera.IsCameraFrameMoved) //해결해야 할 부분 (미세한 변화보다 임계치에 대한 변화로)
@@ -341,9 +348,6 @@ namespace csgl3d
                 _hiZBuffer.UnbindFramebuffer();
                 _hiZBuffer.GenerateMipmapsUsingFragment(maxLevel: -1, isTransferToCpu: true, isBufferCaptured: _isCaptureHiZBuffer);
                 if (_isCaptureHiZBuffer) _isCaptureHiZBuffer = false;
-
-                // 대기 정보를 셰이더에 업데이트
-                UpdateAtmosphere(duration);
 
                 _culledText.Text = _terrainStreamer.CurrentTileCoords;
 
@@ -399,9 +403,6 @@ namespace csgl3d
             // 뷰포트 설정
             Gl.Viewport(0, 0, _glControl3.Width, _glControl3.Height);
 
-            // 하늘 렌더링
-            //_skyRenderer.RenderSkyDome(camera);
-
             // 지형 렌더링 (G-Buffer에 기록)
             Gl.Enable(EnableCap.CullFace);
             Gl.PolygonMode(MaterialFace.Front, _glControl3.PolygonMode);
@@ -413,25 +414,6 @@ namespace csgl3d
             if (_isVisibleWorldAxis) _worldAxisRenderer.Render(camera.VPMatrix);
 
             _gbuffer.Unbind();
-        }
-
-        private void UpdateAtmosphere(float duration)
-        {
-            _deferredShadingShader.Bind();
-
-            // 태양 정보 (SunLight 클래스 활용)
-            _deferredShadingShader.LoadAtmosphereParams(_sunLight.Direction, new Vertex3f(1.0f, 0.9f, 0.7f), 2.5f);
-
-            // 포그 정보 (원하는 느낌에 따라 조절)
-            _deferredShadingShader.LoadFogParams(
-                0.00001f, // density: 안개 농도
-                0.0002f,   // falloff: 높이에 따른 안개 소멸 속도
-                8000f,   // maxDist
-                new Vertex3f(0.7f, 0.75f, 0.82f) // 안개 색상
-            );
-
-            _deferredShadingShader.LoadTime(duration);
-            _deferredShadingShader.Unbind();
         }
 
         private void BlitToScreen(int deltaTime, Camera camera)
@@ -481,33 +463,36 @@ namespace csgl3d
                 );
                 Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
 
+
+
                 // 볼류메트릭 구름 렌더링
                 _cloudRenderer?.Render(
-                    deltaTime,
                     camera,
                     sceneDepthTexId: _gbuffer.DepthTextureId,   // G-Buffer 깊이 텍스처
                     screenWidth: w,
-                    screenHeight: h, _cloudCoverage);
-
+                    screenHeight: h);
 
                 // 수면 렌더링 (G-Buffer에 기록) 부분을 아래로 교체
                 Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode);
 
                 Gl.Enable(EnableCap.DepthTest);
                 Gl.DepthMask(false);                // 깊이 쓰기 금지 (지형 깊이 보존)
+
+                // 하늘 렌더링
+                //_atmosphereRenderer.Render(camera);
+
+
+
                 Gl.Enable(EnableCap.Blend);
                 Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
-
                 _terrainRenderer.RenderWaterSurface(
                     camera, _vp,
                     _gbuffer.PositionTextureId,
                     _gbuffer.AlbedoTextureId,
                     _skyDomeTexture2DShader.FinalTexture,
                     w, h, _waveScale);
-
                 Gl.Disable(EnableCap.Blend);
                 Gl.DepthMask(true);                 // 깊이 쓰기 복원
-
             }
 
             // ========================================
@@ -575,9 +560,9 @@ namespace csgl3d
 
             if (needUpdate)
             {
-                _lightingManager.Lighting.SunDirection = _sunLight.Direction;
-                _lightingManager.SetDirty();
-                _skyDomeTexture2DShader.GenerateSkyTexture(_glControl3.Camera.Position, -_sunLight.Direction);
+                Vertex3f sunDirection = -_sunLight.Direction;
+                _lightingManager.SetSunDirection(sunDirection);
+                _skyDomeTexture2DShader.GenerateSkyTexture(_glControl3.Camera.Position, sunDirection);
                 _culledText.Text = $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도";
             }
         }

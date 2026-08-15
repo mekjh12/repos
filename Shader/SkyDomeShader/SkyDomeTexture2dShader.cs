@@ -139,7 +139,7 @@ namespace Shader
         /// 하늘 텍스처 생성 메서드
         /// </summary>
         /// <param name="cameraPosition">태양의 위치 벡터</param>
-        /// <param name="sunDirection">태양의 방향 벡터(태양이 종점벡터)</param>
+        /// <param name="sunDirection">지표로부터 태양으로 향하는 단위벡터</param>
         /// <param name="cloudCoverage">구름의 양 (0.0 = 맑음, 1.0 = 흐림)</param>
         /// <param name="cloudBaseAltitude">구름 바닥 고도 (0.0-1.0)</param>
         /// <param name="cloudTopAltitude">구름 상단 고도 (0.0-1.0)</param>

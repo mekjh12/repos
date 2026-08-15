@@ -2,51 +2,45 @@
 using Geometry;
 using OpenGL;
 using System;
-using System.Reflection;
+using System.Xml.Linq;
 
 namespace Renderer
 {
+    /// <summary>
+    /// 대기 산란(O'Neil) 하늘 전용 셰이더.
+    /// 구름 관련 유니폼 완전 제거.
+    /// </summary>
     public class VolumetricCloudShader : ShaderProgramBase
     {
         const string VERT = @"\Renderer\Cloud\volumetricCloud.vert";
         const string FRAG = @"\Renderer\Cloud\volumetricCloud.frag";
 
         // ── 텍스처 ───────────────────────────────────────────────────
-        private int loc_lowFreqNoise;
-        private int loc_highFreqNoise;
-        private int loc_weatherTex;
         private int loc_sceneDepth;
 
-        // ── 구형 쉘 ─────────────────────────────────────────────────
+        // ── 지구 중심 ────────────────────────────────────────────────
         private int loc_earthCenter;
-        private int loc_atmosphereInnerRadius;
-        private int loc_atmosphereOuterRadius;
 
-        // ── 시간 / 바람 ──────────────────────────────────────────────
-        private int loc_time;
-        private int loc_windDir;
-        private int loc_cloudSpeed;
-        private int loc_cloudTopOffset;
-
-        // ── 레이마치 ─────────────────────────────────────────────────
-        private int loc_sampleCountMin;
-        private int loc_sampleCountMax;
-        private int loc_lightSampleCount;
-        private int loc_cloudScale;
-
-        // ── 구름 파라미터 ────────────────────────────────────────────
-        private int loc_globalCoverage;
-        private int loc_eccentricity;
-
-        // ── 화면 크기 ────────────────────────────────────────────────
-        private int loc_screenSize;
-
-
+        // ── O'Neil 대기 산란 ─────────────────────────────────────────
+        private int loc_invWavelength;
+        private int loc_innerRadius;
+        private int loc_outerRadius;
+        private int loc_krESun;
+        private int loc_kmESun;
+        private int loc_kr4PI;
+        private int loc_km4PI;
+        private int loc_scale;
+        private int loc_scaleDepth;
+        private int loc_scaleOverScaleDepth;
+        private int loc_samplesF;
+        private int loc_g;
+        private int loc_g2;
+        private int loc_exposure;
 
         // ============================================================
         public VolumetricCloudShader(string projectPath) : base()
         {
-            _name = this.GetType().Name;
+            _name = nameof(VolumetricCloudShader);
             VertFileName = projectPath + VERT;
             FragFileName = projectPath + FRAG;
             InitCompileShader();
@@ -56,101 +50,69 @@ namespace Renderer
 
         protected override void GetAllUniformLocations()
         {
-            loc_lowFreqNoise = GetUniformLocation("uLowFreqNoise");
-            loc_highFreqNoise = GetUniformLocation("uHighFreqNoise");
-            loc_weatherTex = GetUniformLocation("uWeatherTex");
             loc_sceneDepth = GetUniformLocation("uSceneDepth");
-
             loc_earthCenter = GetUniformLocation("uEarthCenter");
-            loc_atmosphereInnerRadius = GetUniformLocation("uAtmosphereInnerRadius");
-            loc_atmosphereOuterRadius = GetUniformLocation("uAtmosphereOuterRadius");
 
-            loc_time = GetUniformLocation("uTime");
-            loc_windDir = GetUniformLocation("uWindDir");
-            loc_cloudSpeed = GetUniformLocation("uCloudSpeed");
-            loc_cloudTopOffset = GetUniformLocation("uCloudTopOffset");
-
-            loc_sampleCountMin = GetUniformLocation("uSampleCountMin");
-            loc_sampleCountMax = GetUniformLocation("uSampleCountMax");
-            loc_lightSampleCount = GetUniformLocation("uLightSampleCount");
-            loc_cloudScale = GetUniformLocation("uCloudScale");
-
-            loc_globalCoverage = GetUniformLocation("uGlobalCoverage");
-            loc_eccentricity = GetUniformLocation("uEccentricity");
-
-            loc_screenSize = GetUniformLocation("uScreenSize");
+            loc_invWavelength = GetUniformLocation("u_InvWavelength");
+            loc_innerRadius = GetUniformLocation("u_InnerRadius");
+            loc_outerRadius = GetUniformLocation("u_OuterRadius");
+            loc_krESun = GetUniformLocation("u_KrESun");
+            loc_kmESun = GetUniformLocation("u_KmESun");
+            loc_kr4PI = GetUniformLocation("u_Kr4PI");
+            loc_km4PI = GetUniformLocation("u_Km4PI");
+            loc_scale = GetUniformLocation("u_Scale");
+            loc_scaleDepth = GetUniformLocation("u_ScaleDepth");
+            loc_scaleOverScaleDepth = GetUniformLocation("u_ScaleOverScaleDepth");
+            loc_samplesF = GetUniformLocation("u_SamplesF");
+            loc_g = GetUniformLocation("u_G");
+            loc_g2 = GetUniformLocation("u_G2");
+            loc_exposure = GetUniformLocation("u_Exposure");
         }
 
         // ── 텍스처 ───────────────────────────────────────────────────
-        public void LoadLowFreqNoise(uint texId)
-        {
-            Gl.Uniform1(loc_lowFreqNoise, 0);
-            Gl.ActiveTexture(TextureUnit.Texture0);
-            Gl.BindTexture(TextureTarget.Texture3d, texId);
-        }
-        public void LoadHighFreqNoise(uint texId)
-        {
-            Gl.Uniform1(loc_highFreqNoise, 1);
-            Gl.ActiveTexture(TextureUnit.Texture1);
-            Gl.BindTexture(TextureTarget.Texture3d, texId);
-        }
-        public void LoadWeatherTex(uint texId)
-        {
-            Gl.Uniform1(loc_weatherTex, 2);
-            Gl.ActiveTexture(TextureUnit.Texture2);
-            Gl.BindTexture(TextureTarget.Texture2d, texId);
-        }
         public void LoadSceneDepth(uint texId)
         {
-            Gl.Uniform1(loc_sceneDepth, 3);
-            Gl.ActiveTexture(TextureUnit.Texture3);
+            Gl.Uniform1(loc_sceneDepth, 0);
+            Gl.ActiveTexture(TextureUnit.Texture0);
             Gl.BindTexture(TextureTarget.Texture2d, texId);
         }
 
-        // ── 구형 쉘 ─────────────────────────────────────────────────
-        public void LoadAtmosphere(Vertex3f earthCenter,
-                                    float innerRadius, float outerRadius)
+        // ── 지구 중심 ────────────────────────────────────────────────
+        public void LoadEarthCenter(Vertex3f earthCenter)
+            => Gl.Uniform3(loc_earthCenter,
+                           earthCenter.x, earthCenter.y, earthCenter.z);
+
+        // ── O'Neil 대기 산란 ─────────────────────────────────────────
+        public void LoadAtmosphereParams(
+            Vertex3f invWavelength,
+            float innerRadius,
+            float outerRadius,
+            float krESun,
+            float kmESun,
+            float kr4PI,
+            float km4PI,
+            float atmoScale,
+            float scaleDepth,
+            float scaleOverScaleDepth,
+            float samplesF,
+            float g,
+            float g2,
+            float exposure)
         {
-            Gl.Uniform3(loc_earthCenter, earthCenter.x, earthCenter.y, earthCenter.z);
-            Gl.Uniform1(loc_atmosphereInnerRadius, innerRadius);
-            Gl.Uniform1(loc_atmosphereOuterRadius, outerRadius);
+            Gl.Uniform3(loc_invWavelength, invWavelength.x, invWavelength.y, invWavelength.z);
+            Gl.Uniform1(loc_innerRadius, innerRadius);
+            Gl.Uniform1(loc_outerRadius, outerRadius);
+            Gl.Uniform1(loc_krESun, krESun);
+            Gl.Uniform1(loc_kmESun, kmESun);
+            Gl.Uniform1(loc_kr4PI, kr4PI);
+            Gl.Uniform1(loc_km4PI, km4PI);
+            Gl.Uniform1(loc_scale, atmoScale);
+            Gl.Uniform1(loc_scaleDepth, scaleDepth);
+            Gl.Uniform1(loc_scaleOverScaleDepth, scaleOverScaleDepth);
+            Gl.Uniform1(loc_samplesF, samplesF);
+            Gl.Uniform1(loc_g, g);
+            Gl.Uniform1(loc_g2, g2);
+            Gl.Uniform1(loc_exposure, exposure);
         }
-
-        // ── 시간 / 바람 ──────────────────────────────────────────────
-        public void LoadTime(float time)
-            => Gl.Uniform1(loc_time, time);
-
-        public void LoadWind(Vertex3f windDir,
-                              float cloudSpeed = 100f,
-                              float cloudTopOffset = 500f)
-        {
-            Gl.Uniform3(loc_windDir, windDir.x, windDir.y, windDir.z);
-            Gl.Uniform1(loc_cloudSpeed, cloudSpeed);
-            Gl.Uniform1(loc_cloudTopOffset, cloudTopOffset);
-        }
-
-        // ── 레이마치 ─────────────────────────────────────────────────
-        public void LoadRaymarchParams(int sampleCountMin = 64,
-                                        int sampleCountMax = 128,
-                                        int lightSampleCount = 6,
-                                        float cloudScale = 0.00008f)
-        {
-            Gl.Uniform1(loc_sampleCountMin, sampleCountMin);
-            Gl.Uniform1(loc_sampleCountMax, sampleCountMax);
-            Gl.Uniform1(loc_lightSampleCount, lightSampleCount);
-            Gl.Uniform1(loc_cloudScale, cloudScale);
-        }
-
-        // ── 구름 파라미터 ────────────────────────────────────────────
-        public void LoadCloudParams(float globalCoverage = 0.5f,
-                                     float eccentricity = 0.2f)
-        {
-            Gl.Uniform1(loc_globalCoverage, globalCoverage);
-            Gl.Uniform1(loc_eccentricity, eccentricity);
-        }
-
-        // ── 화면 크기 ────────────────────────────────────────────────
-        public void LoadScreenSize(float w, float h)
-            => Gl.Uniform2(loc_screenSize, w, h);
     }
 }

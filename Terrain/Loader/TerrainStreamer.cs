@@ -18,8 +18,8 @@ namespace Terrain
         private readonly string _heightmapBasePath;
         private bool _isLoadingComplete = false;
 
-        private int _currentTileX = int.MinValue;
-        private int _currentTileY = int.MinValue;
+        private int _currentTileX = 0;// int.MinValue;
+        private int _currentTileY = 0;// int.MinValue;
 
         private readonly int _tileRadius = 3;
         private readonly string _tileFileSuffix = "";

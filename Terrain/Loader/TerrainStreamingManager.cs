@@ -29,8 +29,8 @@ namespace Terrain
 
         private Dictionary<(int, int), uint[]> _adjTilesTextures;   // 주변 인접 텍스처들
         //private Dictionary<(int, int), Vertex2f> _adjTileAABBs;   // 주변 타일들의 AABB 정보 (min, max)
-        private int _lastTileX = int.MinValue;
-        private int _lastTileY = int.MinValue;
+        private int _lastTileX = 0;// int.MinValue;
+        private int _lastTileY = 0;// int.MinValue;
 
         // --------------------------------------------------------
         // 먼 타일 로딩 안정성 체크 변수들
@@ -276,7 +276,7 @@ namespace Terrain
             }
 
             // ── 둘 다 없으면 0 반환하지 말고 명시적으로 로그 ──
-            Console.WriteLine($"[NormalMap 없음] ({tileX},{tileY}) → 법선맵 미준비");
+            //Console.WriteLine($"[NormalMap 없음] ({tileX},{tileY}) → 법선맵 미준비");
             isHighRes = false;
             return 0;
         }

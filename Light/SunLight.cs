@@ -41,7 +41,7 @@ namespace Lights
         }
 
         /// <summary>
-        /// 태양에서 지표면을 향하는 벡터
+        /// 태양에서 지표면을 향하는 단위벡터
         /// </summary>
         public Vertex3f Direction => _direction;
 

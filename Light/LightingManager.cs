@@ -13,11 +13,11 @@ namespace Light
         private const int BINDING_POINT = 1;  // 모든 셰이더가 binding = 1 사용
         private bool _isDirty = true;
 
-        public SceneLighting Lighting { get; set; }
+        public SceneLighting _lighting;
 
         public LightingManager()
         {
-            Lighting = new SceneLighting();
+            _lighting = new SceneLighting();
             CreateUBO();
         }
 
@@ -50,13 +50,24 @@ namespace Light
         }
 
         /// <summary>
+        /// 태양 방향을 설정합니다. (지표로부터 태양으로 향하는 단위벡터)
+        /// </summary>
+        /// <param name="direction"></param>
+        public void SetSunDirection(Vertex3f direction)
+        {
+            _lighting.SunDirection = direction.Normalized;
+            SetDirty();
+        }
+
+        /// <summary>
         /// 새로운 정보가 업데이트 되었을 때 UBO를 갱신합니다.
         /// </summary>
         public void Update()
         {
+            // 업데이트가 필요하지 않으면 바로 반환
             if (!_isDirty) return;
 
-            LightingUBO data = Lighting.ToUBO();
+            LightingUBO data = _lighting.ToUBO();
 
             Gl.BindBuffer(BufferTarget.UniformBuffer, _uboHandle);
 
