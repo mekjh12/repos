@@ -11,8 +11,12 @@ uniform mat4 model;
 
 const float EDGE_THRESHOLD = 0.01;
 
-// 라이팅 UBO
-layout(std140, binding = 1) uniform LightingBlock {    vec3 ambientColor;    vec3 lightDirection;    vec3 lightColor;} lighting;
+// 광원 UBO
+layout(std140, binding = 1) uniform LightingBlock {
+    vec4 ambientColor;      // rgb: ambientColor,   a: ambientIntensity
+    vec4 lightDirection;    // xyz: lightDirection, w: unused
+    vec4 lightColor;        // rgb: sunColor,       a: sunIntensity
+} lighting;
 
 // 카메라 UBO
 layout(std140, binding = 0) uniform CameraBlock {
@@ -71,7 +75,7 @@ void main()
     // return;
     
     // ✅ 라이팅 계산
-    vec3 ambient = lighting.ambientColor;
+    vec3 ambient = lighting.ambientColor.rgb;
     
     // ✅ 앞면/뒷면 구분
     vec3 litNormal = finalNormal;
@@ -80,14 +84,14 @@ void main()
     }
     
     // ✅ Diffuse 계산
-    float diff = max(dot(litNormal, -lighting.lightDirection), 0.0);
+    float diff = max(dot(litNormal, -lighting.lightDirection.xyz), 0.0);
     
     // ✅ 뒷면은 약간 어둡게
     if (!gl_FrontFacing) {
         diff *= 0.2;
     }
     
-    vec3 diffuse = diff * lighting.lightColor;
+    vec3 diffuse = diff * lighting.lightColor.rgb;
     vec3 finalLighting = ambient + diffuse;
     
     fragColor = vec4(texColor.rgb * finalLighting, texColor.a);

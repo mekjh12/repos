@@ -24,9 +24,9 @@ namespace Renderer
         private const float Kr = 0.0025f;
         private const float Km = 0.0010f;
         private const float ESun = 20.0f;
-        private const float ScaleDepth = 0.25f;
-        private const float G = -0.990f;   // Mie 위상 비대칭 계수
-        private const float Exposure = 2.0f;
+        private const float ScaleDepth = 0.10f;   // 0.25 → 0.10  ✅ 핵심
+        private const float G = -0.990f;
+        private const float Exposure = 3.0f;     // 2.0 → 3.0   ✅ 전체 밝기
         private const int Samples = 10;
 
         // 가시광선 역파장^4 (R=680nm, G=550nm, B=440nm)

@@ -9,7 +9,7 @@ namespace Lights
     public class SunLight
     {
         private SolarAngles _angles;
-        private Vertex3f _direction;    // 태양에서 지표면을 향하는 벡터
+        private Vertex3f _direction;    // 지표에서 태양을 향하는 벡터
 
         public struct SolarAngles
         {
@@ -41,7 +41,7 @@ namespace Lights
         }
 
         /// <summary>
-        /// 태양에서 지표면을 향하는 단위벡터
+        /// 지표에서 태양을 향하는 단위벡터
         /// </summary>
         public Vertex3f Direction => _direction;
 
@@ -105,7 +105,7 @@ namespace Lights
         {
             // 0-90도 범위로 제한
             _angles.elevation += deltaElevation;
-            _angles.elevation = _angles.elevation.Clamp(0f, 90f);
+            _angles.elevation = _angles.elevation.Clamp(-29f, 90f);
             UpdateDirection();
         }
 
@@ -125,8 +125,8 @@ namespace Lights
                 MathF.Sin(rad_elevation)
             ).Normalized;
 
-            // 태양에서 지표면을 향하는 벡터는 이의 반대 방향
-            _direction = -sunDirection;
+            // 지표에서 태양을 향하는 벡터는 이의 반대 방향
+            _direction = sunDirection;
         }
     }
 }

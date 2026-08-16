@@ -2,21 +2,17 @@
 
 layout(location = 0) out vec4 fragColor;
 
+// 카메라 UBO
 layout(std140, binding = 0) uniform CameraBlock {
-    mat4 view;
-    mat4 proj;
-    mat4 vp;
-    mat4 invVp;
-    vec4 cameraPos;
+    mat4 view;    mat4 proj;    mat4 vp;
+    mat4 invVp;   vec4 cameraPos;
 } camera;
 
+// 광원 UBO
 layout(std140, binding = 1) uniform LightingBlock {
-    vec3  ambientColor;
-    float _pad1;
-    vec3  lightDirection;   // 태양 → 지표 단위벡터
-    float _pad2;
-    vec3  lightColor;
-    float _pad3;
+    vec4 ambientColor;      // rgb: ambientColor,   a: ambientIntensity
+    vec4 lightDirection;    // xyz: lightDirection, w: unused
+    vec4 lightColor;        // rgb: sunColor,       a: sunIntensity
 } lighting;
 
 in vec2 vTexCoord;
@@ -82,50 +78,93 @@ float atmo_getMiePhase(float fCos, float fCos2, float g, float g2)
                * (1.0 + fCos2) / pow(denom, 1.5);
 }
 
+// 기존 atmo_scale은 그대로 두고 정규화 버전 추가
+float atmo_scale_n(float fCos, float scaleDepth)
+{
+    float x   = 1.0 - clamp(fCos, -1.0, 1.0);
+    float val = -0.00287 + x*(0.459 + x*(3.83 + x*(-6.80 + x*5.25)));
+    return scaleDepth * exp(clamp(val, -20.0, 20.0));
+}
+
 vec3 computeAtmosphere(vec3 rayDir)
 {
-    vec3  v3Start       = camera.cameraPos.xyz - uEarthCenter;
-    float fCameraHeight = length(v3Start);
+    // ── 1. 정규화: 모든 거리를 InnerRadius 기준 비율로 변환 ──
+    // O'Neil 원본은 지구반지름=1.0 단위계 기준임
+    // 미터 단위 그대로 쓰면 exp() 인자가 수백만이 되어 산란이 0이 됨
+    vec3  camPosM       = camera.cameraPos.xyz - uEarthCenter; // 미터 단위 카메라 벡터
+    float fCameraHeightM = length(camPosM);
 
-    vec2 outerHit = RaySphereIntersect(v3Start, rayDir, vec3(0.0), u_OuterRadius);
+    // 지표 아래 방어 (최소 1m 위)
+    if (fCameraHeightM < u_InnerRadius + 1.0)
+        fCameraHeightM = u_InnerRadius + 1.0;
+
+    // ✅ 정규화 (이후 모든 계산은 이 단위계로)
+    float invInner  = 1.0 / u_InnerRadius;
+    vec3  v3Start   = normalize(camPosM) * (fCameraHeightM * invInner);
+    float fCameraHeight = fCameraHeightM * invInner;            // ≈ 1.000xxx
+
+    float nOuterRadius = u_OuterRadius * invInner;              // ≈ 1.01572
+    float nInnerRadius = 1.0;
+    float nScale       = 1.0 / (nOuterRadius - nInnerRadius);  // ≈ 63.56
+    float nScaleOverSD = nScale / u_ScaleDepth;                 // ≈ 254.24
+
+    // ── 2. Ray-Sphere Intersection (정규화 단위) ──────────────
+    vec2 outerHit = RaySphereIntersect(v3Start, rayDir, vec3(0.0), nOuterRadius);
     if (outerHit.y <= 0.0) return vec3(0.0);
 
-    float fFar    = outerHit.y;
-    vec2 innerHit = RaySphereIntersect(v3Start, rayDir, vec3(0.0), u_InnerRadius);
+    float fFar = outerHit.y;
+
+    vec2 innerHit = RaySphereIntersect(v3Start, rayDir, vec3(0.0), nInnerRadius);
     if (innerHit.x > 0.0) fFar = min(fFar, innerHit.x);
     if (fFar <= 0.0) return vec3(0.0);
 
-    float fDepth       = exp((u_InnerRadius - fCameraHeight) / u_ScaleDepth);
+    // ── 3. 시작점 광학적 깊이 ────────────────────────────────
+    float fDepthArg    = nScaleOverSD * (nInnerRadius - fCameraHeight);
+    float fDepth       = exp(clamp(fDepthArg, -20.0, 20.0));  // ✅ 양방향 clamp
+    fDepth             = clamp(fDepth, 0.0, 1.0);
     float fStartAngle  = dot(rayDir, v3Start) / fCameraHeight;
-    float fStartOffset = fDepth * atmo_scale(fStartAngle);
+    float fStartOffset = fDepth * atmo_scale_n(fStartAngle, u_ScaleDepth);
 
+    // ── 4. 레이마칭 ──────────────────────────────────────────
     float fSampleLength = fFar / u_SamplesF;
-    float fScaledLength = fSampleLength * u_Scale;
+    float fScaledLength = fSampleLength * nScale;
     vec3  v3SampleRay   = rayDir * fSampleLength;
     vec3  v3SamplePoint = v3Start + v3SampleRay * 0.5;
 
-    vec3 v3FrontColor = vec3(0.0);
-    int  nSamples     = int(u_SamplesF);
+    vec3 v3FrontColor   = vec3(0.0);
+    int  nSamples       = int(u_SamplesF);
+
+    vec3 lightDir = normalize(lighting.lightDirection.xyz);
 
     for (int i = 0; i < nSamples; i++)
     {
         float fHeight      = length(v3SamplePoint);
-        float fSampleDepth = exp(u_ScaleOverScaleDepth * (u_InnerRadius - fHeight));
-        float fLightAngle  = dot(lighting.lightDirection, v3SamplePoint) / fHeight;
-        float fCameraAngle = dot(rayDir, v3SamplePoint) / fHeight;
-        float fScatter     = fStartOffset
-                           + fSampleDepth * (atmo_scale(fLightAngle) - atmo_scale(fCameraAngle));
-        vec3 v3Attenuate   = exp(-fScatter * (u_InvWavelength * u_Kr4PI + u_Km4PI));
-        v3FrontColor      += v3Attenuate * (fSampleDepth * fScaledLength);
-        v3SamplePoint     += v3SampleRay;
+        float fSampleDepth = exp(clamp(nScaleOverSD * (nInnerRadius - fHeight), 
+                                       -20.0, 20.0));           // ✅ clamp 추가
+        fSampleDepth = clamp(fSampleDepth, 0.0, 1.0);
+
+        float fLightAngle  = dot(lightDir, v3SamplePoint) / fHeight;
+        float fCameraAngle = dot(rayDir,   v3SamplePoint) / fHeight;
+
+        float fScatter = fStartOffset
+                       + fSampleDepth * (atmo_scale_n(fLightAngle,  u_ScaleDepth)
+                                       - atmo_scale_n(fCameraAngle, u_ScaleDepth));
+
+        vec3 v3Attenuate = exp(clamp(-fScatter * (u_InvWavelength * u_Kr4PI + u_Km4PI),
+                                     -20.0, 0.0));              // ✅ Attenuate clamp
+        v3FrontColor    += v3Attenuate * (fSampleDepth * fScaledLength);
+        v3SamplePoint   += v3SampleRay;
     }
 
+    // ── 5. 위상 함수 적용 ────────────────────────────────────
     vec3  rayleigh = v3FrontColor * (u_InvWavelength * u_KrESun);
     vec3  mie      = v3FrontColor * u_KmESun;
-    float fCos     = dot(-lighting.lightDirection, rayDir);
-    float fCos2    = fCos * fCos;
-    vec3  color    = atmo_getRayleighPhase(fCos2) * rayleigh
-                   + atmo_getMiePhase(fCos, fCos2, u_G, u_G2) * mie;
+
+    float fCos  = dot(-lightDir, rayDir);
+    float fCos2 = fCos * fCos;
+
+    vec3 color = atmo_getRayleighPhase(fCos2) * rayleigh
+               + atmo_getMiePhase(fCos, fCos2, u_G, u_G2) * mie;
 
     return 1.0 - exp(-u_Exposure * color);
 }

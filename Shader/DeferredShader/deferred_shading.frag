@@ -12,15 +12,6 @@ uniform sampler2DShadow gInstancesShadowMap;
 
 uniform mat4 lightView;
 uniform mat4 lightProj;
-uniform mat4 lightView2;
-uniform mat4 lightProj2;
-
-// 대기 효과 유니폼
-uniform vec3  uSunDirection;   
-uniform vec3  uSunColor;       
-uniform float uSunIntensity;   
-//uniform vec3  uFogParams;      // x: density, y: falloff, z: maxDist
-//uniform vec3  uFogColor;
 
 uniform float uTime = 1; // C#에서 전달받는 시간 값
 
@@ -36,17 +27,58 @@ layout(std140, binding = 0) uniform CameraBlock {
     vec4 cameraPos;
 } camera;
 
-// Light UBO
+// 광원 UBO
 layout(std140, binding = 1) uniform LightingBlock {
-    vec3  ambientColor;    // offset  0  (ambientColor × ambientIntensity)
-    float _pad1;           // offset 12
-    vec3  lightDirection;  // offset 16  (태양→지표 방향)
-    float _pad2;           // offset 28
-    vec3  lightColor;      // offset 32  (sunColor × sunIntensity)
-    float _pad3;           // offset 44
+    vec4 ambientColor;      // rgb: ambientColor,   a: ambientIntensity
+    vec4 lightDirection;    // xyz: lightDirection, w: unused
+    vec4 lightColor;        // rgb: sunColor,       a: sunIntensity
 } lighting;
 
-//layout(std140, binding = 1) uniform LightingBlock { vec3 ambientColor; vec3 lightDirection; vec3 lightColor;} lighting;
+void main()
+{
+    // G-Buffer 샘플링
+    vec4 albedo = texture(gAlbedo, TexCoord);
+    vec4 worldPos = texture(gPosition, TexCoord);
+    vec4 normalData = texture(gNormal, TexCoord);
+    float depth = texture(gDepth, TexCoord).r;    
+    vec3 normal = normalize(normalData.xyz);
+    
+    // 먼 곳은 처리 제외
+    if (depth > 0.9999f) {
+        fragColor = albedo;
+        return;
+    }
+
+    // 섀도우 맵 구현 시 이 함수를 통해 0(그림자) ~ 1(빛) 값을 가져오게 됩니다.
+    // 지형과 물체 모두 동일한 섀도우 맵을 참조하도록 설계될 예정입니다.
+    float shadowTerrain = 1.0; 
+    float shadowObjects = 1.0; 
+    float combinedShadow = shadowTerrain * shadowObjects;
+
+    // 기존: float diff = max(dot(normal, lightDir), 0.0);
+    // 수정: 하프-람베르트 적용 (그늘진 부분도 부드럽게 묘사됨)
+    // Diffuse
+    vec3 lightDir = normalize(lighting.lightDirection.xyz);
+    float nDotL = dot(normal, lightDir);
+    float halfLambert = nDotL * 0.5 + 0.5;
+    halfLambert = pow(halfLambert, 2.0); // 감쇠 곡선 조정
+
+    // Ambient
+    float sunIntensity = lighting.lightColor.a;
+    float ambientIntensity = lighting.ambientColor.a;
+    vec3 sunColor = lighting.lightColor.rgb;
+    vec3 ambient = lighting.ambientColor.rgb;
+
+    vec3 result = ( ambient * ambientIntensity + combinedShadow * halfLambert * sunColor * sunIntensity) * albedo.rgb;
+
+    fragColor = vec4(result, albedo.a);
+}
+
+/*
+
+uniform mat4 lightView2;
+uniform mat4 lightProj2;
+
 
 // ── 고성능 3D 노이즈 함수 (Pseudo-random) ──
 float hash(float n) { return fract(sin(n) * 43758.5453123); }
@@ -86,39 +118,4 @@ vec3 ApplyAerialPerspective(vec3 baseColor, float dist, vec3 sunDir)
     
     return mix(baseColor, horizonColor, falloff);
 }
-
-void main()
-{
-    // 1. G-Buffer 샘플링
-    vec4 albedo = texture(gAlbedo, TexCoord);
-    vec4 worldPos = texture(gPosition, TexCoord);
-    vec4 normalData = texture(gNormal, TexCoord);
-    float depth = texture(gDepth, TexCoord).r;    
-    vec3 normal = normalize(normalData.xyz);
-    
-    // 먼 곳은 처리 제외
-    if (depth > 0.9999f) {
-        fragColor = albedo;
-        return;
-    }
-
-    // 2. 기본 라이팅 계산 (Ambient + Diffuse)
-    vec3 lightDir = normalize(lighting.lightDirection);
-
-    // 섀도우 맵 구현 시 이 함수를 통해 0(그림자) ~ 1(빛) 값을 가져오게 됩니다.
-    // 지형과 물체 모두 동일한 섀도우 맵을 참조하도록 설계될 예정입니다.
-    float shadowTerrain = 1.0; 
-    float shadowObjects = 1.0; 
-    float combinedShadow = shadowTerrain * shadowObjects;
-
-    // 기존: float diff = max(dot(normal, lightDir), 0.0);
-    // 수정: 하프-람베르트 적용 (그늘진 부분도 부드럽게 묘사됨)
-    float nDotL = dot(normal, lightDir);
-    float halfLambert = nDotL * 0.5 + 0.5;
-    halfLambert = pow(halfLambert, 2.0); // 감쇠 곡선 조정
-
-    // 그림자 값을 Diffuse에 곱해줌
-    vec3 result = (lighting.ambientColor + combinedShadow * halfLambert * lighting.lightColor) * albedo.rgb;
-
-    fragColor = vec4(result, albedo.a);
-}
+*/

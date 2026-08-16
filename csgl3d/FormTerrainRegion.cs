@@ -71,7 +71,7 @@ namespace csgl3d
 
         // 하늘과 구름 관련 변수들
         SkyRenderer _skyRenderer;                           // 하늘 렌더러
-        SkyDomeTexture2dShader _skyDomeTexture2DShader;     // 스카이돔 텍스처 2D 셰이더
+        //SkyDomeTexture2dShader _skyDomeTexture2DShader;     // 스카이돔 텍스처 2D 셰이더
 
         // 구름 노이즈 생성기와 날씨 텍스처
         CloudNoiseGenerator _cloudNoise;                    // 구름 노이즈 생성기
@@ -260,15 +260,15 @@ namespace csgl3d
             float azimuth = float.Parse(IniFile.GetPrivateProfileString("sunlight", "Azimuth", "0"));
             float elevation = float.Parse(IniFile.GetPrivateProfileString("sunlight", "elevation", "30"));
             _sunLight = new SunLight(azimuth, elevation);
-            _skyDomeTexture2DShader = new SkyDomeTexture2dShader(StrRes.PROJECT_PATH);
-            _skyDomeTexture2DShader.GenerateSkyTexture(_glControl3.Camera.Position, -_sunLight.Direction);
-            _skyRenderer = new SkyRenderer(StrRes.PROJECT_PATH, _skyDomeTexture2DShader);
+            //_skyDomeTexture2DShader = new SkyDomeTexture2dShader(StrRes.PROJECT_PATH);
+            //_skyDomeTexture2DShader.GenerateSkyTexture(_glControl3.Camera.Position, _sunLight.Direction);
+            _skyRenderer = new SkyRenderer(StrRes.PROJECT_PATH);
 
             //_atmosphereRenderer = new AtmosphereRenderer(StrRes.PROJECT_PATH);
 
             // 초기 라이팅 설정 (선택사항)
             _lightingManager = new LightingManager();
-            _lightingManager.SetSunDirection(-_sunLight.Direction);
+            _lightingManager.SetSunDirection(_sunLight.Direction);
 
             // 구름 노이즈 생성기와 날씨 텍스처 초기화
             // 구름 노이즈 생성기 (캐시 있으면 로드, 없으면 베이킹 후 저장)
@@ -325,7 +325,6 @@ namespace csgl3d
 
             //_updateTimer.Begin();                
             //UpdateAtmosphere(duration); // 대기 정보를 셰이더에 업데이트
-            //_atmosphereRenderer.LightDir = -_sunLight.Direction;
 
             // 카메라 위치가 변경되었는지 확인
             if (camera.IsCameraFrameMoved) //해결해야 할 부분 (미세한 변화보다 임계치에 대한 변화로)
@@ -463,8 +462,6 @@ namespace csgl3d
                 );
                 Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
 
-
-
                 // 볼류메트릭 구름 렌더링
                 _cloudRenderer?.Render(
                     camera,
@@ -481,15 +478,13 @@ namespace csgl3d
                 // 하늘 렌더링
                 //_atmosphereRenderer.Render(camera);
 
-
-
                 Gl.Enable(EnableCap.Blend);
                 Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
                 _terrainRenderer.RenderWaterSurface(
                     camera, _vp,
                     _gbuffer.PositionTextureId,
                     _gbuffer.AlbedoTextureId,
-                    _skyDomeTexture2DShader.FinalTexture,
+                    0,//_skyDomeTexture2DShader.FinalTexture,
                     w, h, _waveScale);
                 Gl.Disable(EnableCap.Blend);
                 Gl.DepthMask(true);                 // 깊이 쓰기 복원
@@ -513,7 +508,7 @@ namespace csgl3d
 
             Gl.Disable(EnableCap.Blend);
             Gl.Disable(EnableCap.DepthTest);
-            Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
+            //Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
             Gl.Enable(EnableCap.Blend);
         }
 
@@ -548,21 +543,21 @@ namespace csgl3d
                     break;
 
                 case Keys.Up:
-                    _sunLight.SetDeltaElevation(deltaTheta);
+                    _sunLight.SetDeltaElevation(deltaTheta * 0.2f);
                     needUpdate = true;
                     break;
 
                 case Keys.Down:
-                    _sunLight.SetDeltaElevation(-deltaTheta);
+                    _sunLight.SetDeltaElevation(-deltaTheta * 0.2f);
                     needUpdate = true;
                     break;
             }
 
             if (needUpdate)
             {
-                Vertex3f sunDirection = -_sunLight.Direction;
+                Vertex3f sunDirection = _sunLight.Direction;
                 _lightingManager.SetSunDirection(sunDirection);
-                _skyDomeTexture2DShader.GenerateSkyTexture(_glControl3.Camera.Position, sunDirection);
+                //_skyDomeTexture2DShader.GenerateSkyTexture(_glControl3.Camera.Position, sunDirection);
                 _culledText.Text = $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도";
             }
         }
@@ -681,11 +676,11 @@ namespace csgl3d
             }
             else if (e.KeyCode == Keys.D9)
             {
-                _cloudCoverage += -0.1f;
+                _cloudCoverage += -1.0f;
             }
             else if (e.KeyCode == Keys.D0)
             {
-                _cloudCoverage += 0.1f;
+                _cloudCoverage += 1.0f;
             }
             else if (e.KeyCode == Keys.OemMinus)
             {
@@ -706,6 +701,14 @@ namespace csgl3d
             else if (e.KeyCode == Keys.Space)
             {
                 Constants.CAMERA_MOVE_DELTA = Constants.CAMERA_MOVE_DELTA == 2.0f ? 0.1f : 2.0f;
+            }
+            else if (e.KeyCode == Keys.PageDown)
+            {
+                
+            }
+            else if (e.KeyCode == Keys.PageUp)
+            {
+               
             }
         }
 

@@ -40,11 +40,11 @@ uniform sampler2D textures[32];  // 텍스처 배열 (최대 32개 머티리얼 
 uniform int textureCount;        // 실제 바인딩된 텍스처 개수
 uniform int enableLighting;      // 라이팅 활성화 플래그 (0=끔, 1=켬)
 
-// UBO (Uniform Buffer Object) - 라이팅 정보
+// 광원 UBO
 layout(std140, binding = 1) uniform LightingBlock {
-    vec3 ambientColor;      // 앰비언트 라이트 색상
-    vec3 lightDirection;    // 디렉셔널 라이트 방향 (뷰 공간)
-    vec3 lightColor;        // 디렉셔널 라이트 색상
+    vec4 ambientColor;      // rgb: ambientColor,   a: ambientIntensity
+    vec4 lightDirection;    // xyz: lightDirection, w: unused
+    vec4 lightColor;        // rgb: sunColor,       a: sunIntensity
 } lighting;
 
 void main()
@@ -89,21 +89,21 @@ void main()
         // ─────────────────────────────────────────────────────────
         // 3-2. Ambient Light (주변광)
         // ─────────────────────────────────────────────────────────
-        vec3 ambient = lighting.ambientColor;
+        vec3 ambient = lighting.ambientColor.rgb;
     
         // ─────────────────────────────────────────────────────────
         // 3-3. Directional Light (방향광)
         // ─────────────────────────────────────────────────────────
         // Lambert 코사인 법칙: 빛과 법선의 내적으로 밝기 계산
         // -lighting.lightDirection: 빛이 향하는 방향의 반대 (빛의 소스 방향)
-        float diff = max(dot(normal, -lighting.lightDirection), 0.0);
+        float diff = max(dot(normal, -lighting.lightDirection.xyz), 0.0);
     
         // 뒷면은 약간 어둡게 (0.7배)
         if (!gl_FrontFacing) {
             diff *= 0.7;
         }
     
-        vec3 diffuse = diff * lighting.lightColor;
+        vec3 diffuse = diff * lighting.lightColor.rgb;
     
         // ─────────────────────────────────────────────────────────
         // 3-4. 최종 라이팅 합성

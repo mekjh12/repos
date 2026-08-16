@@ -87,13 +87,11 @@ layout(std140, binding = 0) uniform CameraBlock {
     vec4 cameraPos;
 } camera;
 
+// 광원 UBO
 layout(std140, binding = 1) uniform LightingBlock {
-    vec3  ambientColor;
-    float _pad1;
-    vec3  lightDirection;
-    float _pad2;
-    vec3  lightColor;
-    float _pad3;
+    vec4 ambientColor;      // rgb: ambientColor,   a: ambientIntensity
+    vec4 lightDirection;    // xyz: lightDirection, w: unused
+    vec4 lightColor;        // rgb: sunColor,       a: sunIntensity
 } lighting;
 
 in vec2  vUv;
@@ -298,7 +296,7 @@ void main()
     // 원거리 스페큘러 감쇠 (노멀이 동일해도 스페큘러 팝핑 방지)
     float specStrength = 1.0 - smoothstep(40.0, 150.0, dist);
 
-    vec3 lightDir = normalize(-lighting.lightDirection);
+    vec3 lightDir = normalize(-lighting.lightDirection.xyz);
 
     // ── 수심 계산 ─────────────────────────────────────────
     float terrainZ   = texture(heightTextureMap, vUv).r;
@@ -358,7 +356,7 @@ void main()
         fresnelBlend
     );
 
-    waterColor = waterColor * (lighting.ambientColor + lighting.lightColor * diff)
+    waterColor = waterColor * (lighting.ambientColor.rgb + lighting.lightColor.rgb * diff)
                + vec3(1.0) * spec * 0.5 * specStrength;
 
     // ── 강가 거품 (근거리만) ──────────────────────────────

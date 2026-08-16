@@ -12,8 +12,9 @@ namespace Light
         private uint _uboHandle;
         private const int BINDING_POINT = 1;  // 모든 셰이더가 binding = 1 사용
         private bool _isDirty = true;
+        private SceneLighting _lighting;
 
-        public SceneLighting _lighting;
+        public SceneLighting Lighting => _lighting;
 
         public LightingManager()
         {
@@ -73,7 +74,7 @@ namespace Light
 
             unsafe
             {
-                // ✅ 스택에 할당
+                // 스택에 할당
                 LightingUBO* ptr = stackalloc LightingUBO[1];
                 ptr[0] = data;
 

@@ -15,7 +15,7 @@ namespace Renderer
         private int _skyDomeVertexCount;
         Matrix4x4f _skyDomeModelMatrix;
 
-        private SkyDomeTexture2dShader _skyDomeTexture2DShader;
+        //private SkyDomeTexture2dShader _skyDomeTexture2DShader;
         private SkyDomeRenderShader _skyDomeRenderShader;
 
         // 랜덤 생성기
@@ -28,12 +28,10 @@ namespace Renderer
         /// 하늘 텍스처 생성기 초기화
         /// </summary>
         /// <param name="projectPath">프로젝트 경로</param>
-        /// <param name="width">텍스처 너비(픽셀)</param>
-        /// <param name="height">텍스처 높이(픽셀)</param>
-        public SkyRenderer(string projectPath, SkyDomeTexture2dShader skyDomeTexture2DShader)
+        public SkyRenderer(string projectPath)
         {
             // 셰이더 초기화
-            _skyDomeTexture2DShader = skyDomeTexture2DShader;
+            //_skyDomeTexture2DShader = skyDomeTexture2DShader;
 
             // 스카이돔 메시 생성
             CreateSkyDomeMesh();
@@ -89,8 +87,8 @@ namespace Renderer
 
             // 텍스처 바인딩
             Gl.ActiveTexture(TextureUnit.Texture0);
-            Gl.BindTexture(TextureTarget.Texture2d, _skyDomeTexture2DShader.FinalTexture);
-            _skyDomeRenderShader.LoadSkyTexture(_skyDomeTexture2DShader.SkyTextureId);
+            //Gl.BindTexture(TextureTarget.Texture2d, _skyDomeTexture2DShader.FinalTexture);
+            //_skyDomeRenderShader.LoadSkyTexture(_skyDomeTexture2DShader.SkyTextureId);
 
             // 스카이돔 메시 렌더링
             Gl.BindVertexArray(_skyDomeVAO);
