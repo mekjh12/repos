@@ -59,30 +59,37 @@
     <Compile Include="AABBRenderer.cs" />
     <Compile Include="Billboard\CrossBillboardRenderer.cs" />
     <Compile Include="Billboard\ImposterRenderer.cs" />
-    <Compile Include="Cloud\AtmosphericParams.cs" />
-    <Compile Include="Cloud\CloudNoiseDebugger.cs" />
-    <Compile Include="Cloud\CloudNoiseGenerator.cs" />
-    <Compile Include="Cloud\CloudNoiseTgaIO.cs" />
-    <Compile Include="Cloud\PerlinWorleyNoise.cs" />
-    <Compile Include="Cloud\VolumetricCloudRenderer.cs" />
-    <Compile Include="Cloud\VolumetricCloudShader.cs" />
-    <Compile Include="Cloud\WeatherTexture.cs" />
+    <Compile Include="Atmosphere\AtmosphericParams.cs" />
+    <Compile Include="Atmosphere\CloudNoiseDebugger.cs" />
+    <Compile Include="Atmosphere\CloudNoiseGenerator.cs" />
+    <Compile Include="Atmosphere\CloudNoiseTgaIO.cs" />
+    <Compile Include="Atmosphere\PerlinWorleyNoise.cs" />
+    <Compile Include="Atmosphere\VolumetricCloudRenderer.cs" />
+    <Compile Include="Atmosphere\VolumetricCloudShader.cs" />
+    <Compile Include="Atmosphere\WeatherTexture.cs" />
     <Compile Include="DeferredRenderer.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Renderer3d.cs" />
     <Compile Include="SimpFrameBuffer.cs" />
     <Compile Include="SkyRenderer.cs" />
-    <Compile Include="Sky\AtmosphereRenderer.cs" />
-    <Compile Include="Sky\AtmosphereShader.cs" />
     <Compile Include="UnifiedModelRenderer.cs" />
+    <Compile Include="Water\DebugTextureShader.cs" />
+    <Compile Include="Water\WaterRenderer.cs" />
+    <Compile Include="Water\WaterShader.cs" />
+    <Compile Include="Water\WaterTerrainShader.cs" />
     <Compile Include="WorldAxisRenderer.cs" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="Cloud\volumetricCloud.frag" />
-    <None Include="Cloud\volumetricCloud.vert" />
+    <Compile Include="Atmosphere\CloudCompositeShader.cs" />
+    <None Include="Atmosphere\cloudComposite.frag" />
+    <None Include="Atmosphere\cloudComposite.vert" />
+    <None Include="Atmosphere\volumetricCloud.frag" />
+    <None Include="Atmosphere\volumetricCloud.vert" />
     <None Include="packages.config" />
-    <None Include="Sky\atmosphere.frag" />
-    <None Include="Sky\atmosphere.vert" />
+    <None Include="Water\debug_texture.frag" />
+    <None Include="Water\debug_texture.vert" />
+    <None Include="Water\water.frag" />
+    <None Include="Water\water.vert" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Camera3d\Camera3d.csproj">
@@ -108,6 +115,10 @@
     <ProjectReference Include="..\Shader\Shader.csproj">
       <Project>{9d6c6623-1355-4293-8f30-0f45490cbe5b}</Project>
       <Name>Shader</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Terrain\Terrain.csproj">
+      <Project>{7b835010-9096-4dd3-bcc9-45eb1b5d45d8}</Project>
+      <Name>Terrain</Name>
     </ProjectReference>
     <ProjectReference Include="..\ZetaExt\ZetaExt.csproj">
       <Project>{21d594fb-f58e-49d5-803a-3e18f7fe3d3b}</Project>

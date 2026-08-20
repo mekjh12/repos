@@ -47,6 +47,8 @@ uniform sampler2D adjacentHeightMap7; // 주변 높이맵
 
 uniform mat4 model;             // 모델 행렬
 
+uniform vec4 uClipPlane = vec4(0.0, 0.0, 1.0, 1e10); // 기본값: 클리핑 없음
+
 void main()
 {   
     // 테셀레이터에서 생성된 보간 좌표
@@ -92,6 +94,10 @@ void main()
     
     // 최종 위치 계산 (월드 -> 뷰 -> 클립 공간 변환)
     fragPos = model * p;                    // 월드 공간 위치
+
+    // 클리핑 플레인 적용
+    gl_ClipDistance[0] = dot(fragPos, uClipPlane);
+
     vec4 viewPos = camera.view * fragPos;   // 뷰 공간 위치
     viewDepth = viewPos.z;                  // 카메라 공간 깊이 
     viewPosOut = viewPos.xyz;

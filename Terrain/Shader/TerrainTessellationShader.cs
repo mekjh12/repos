@@ -104,6 +104,10 @@ namespace Terrain
         private int _locSlopeBlendEdge0;
         private int _locSlopeBlendEdge1;
 
+        // --- 클리핑 평면 유니폼 로케이션 ---
+        private int loc_clipPlane;
+
+
         public TerrainTessellationShader(string projectPath) : base()
         {
             _name = this.GetType().Name;
@@ -175,9 +179,16 @@ namespace Terrain
 
             _locSlopeBlendEdge0 = GetUniformLocation("gSlopeBlendEdge0");
             _locSlopeBlendEdge1 = GetUniformLocation("gSlopeBlendEdge1");
+
+            loc_clipPlane = GetUniformLocation("uClipPlane");
+
         }
 
         // ─── Load 메서드 ─────────────────────────────────────────────────────
+        public void LoadClipPlane(Vertex4f plane)
+        {
+            Gl.Uniform4(loc_clipPlane, plane.x, plane.y, plane.z, plane.w);
+        }
 
         public void LoadSlopeBlend(float edge0, float edge1)
         {

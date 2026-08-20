@@ -63,7 +63,7 @@ namespace csgl3d
 
         // 지형 관련 변수들
         TerrainStreamingManager _terrainStreamer;           // 지형 스트러머
-        Terrain.TerrainRenderer _terrainRenderer;           // 지형 렌더러
+        TerrainRenderer _terrainRenderer;           // 지형 렌더러
 
         // 라이팅 관련 변수들
         LightingManager _lightingManager;                   // 라이팅 매니저
@@ -78,6 +78,9 @@ namespace csgl3d
         WeatherTexture _weatherTexture;                     // 날씨 텍스처
         VolumetricCloudRenderer _cloudRenderer;             // 볼류메트릭 구름 렌더러
         //AtmosphereRenderer _atmosphereRenderer;             // 대기 산란 렌더러
+
+        // 수면 렌더러
+        private WaterRenderer _waterRenderer;
 
         // HiZ 렌더 패스 디버깅 변수들
         int _level = 0;                                     // 현재 Z 버퍼 레벨
@@ -119,6 +122,7 @@ namespace csgl3d
         // 테스트용 임시
         private float _waveScale = 1.0f; // 수면 파도 스케일
         private float _cloudCoverage = 0.8f;
+        private DebugTextureShader _debugTextureShader;
 
         public FormTerrainRegion()
         {
@@ -163,6 +167,7 @@ namespace csgl3d
 
             // 리소스 해제
             _cloudRenderer?.Dispose();
+            _waterRenderer?.Dispose();
         }
 
         public void Init(int width, int height)
@@ -188,6 +193,9 @@ namespace csgl3d
             _deferredShadingShader = ShaderManager.Instance.GetShader<DeferredShadingShader>();
             _structureBufferShader = new StructureDebugShader(StrRes.PROJECT_PATH);
             _unlitShader = ShaderManager.Instance.GetShader<UnlitShader>();
+
+            ShaderManager.Instance.AddShader(new DebugTextureShader(StrRes.PROJECT_PATH));
+            _debugTextureShader = ShaderManager.Instance.GetShader<DebugTextureShader>();
 
             // 앱 시작 시 한 번만 초기화
             Ui3d.BillboardShader.Initialize();
@@ -280,7 +288,10 @@ namespace csgl3d
             _weatherTexture.BakeAndUpload();
 
             // 볼류메트릭 구름 렌더러 초기화
-            _cloudRenderer = new VolumetricCloudRenderer(StrRes.PROJECT_PATH);
+            _cloudRenderer = new VolumetricCloudRenderer(StrRes.PROJECT_PATH, _cloudNoise, _weatherTexture);
+
+            // 수면 렌더러 초기화
+            _waterRenderer = new WaterRenderer(StrRes.PROJECT_PATH, _terrainRenderer, width, height);
 
             // UI 3D 텍스트 네임플레이트 초기화
             CharacterTextureAtlas.Initialize();
@@ -448,6 +459,10 @@ namespace csgl3d
             }
             else
             {
+                // ── 반사/굴절 패스 (디퍼드 렌더링 전에) ──
+                _waterRenderer?.RenderRefraction(camera, _glControl3.CameraUBO, w, h);
+                _waterRenderer?.RenderReflection(camera, _glControl3.CameraUBO, _vp, _view);
+
                 // 디퍼드 렌더링 패스
                 _deferredRenderer.Render(w, h);
 
@@ -464,14 +479,20 @@ namespace csgl3d
 
                 // 볼류메트릭 구름 렌더링
                 _cloudRenderer?.Render(
+                    deltaTime,
                     camera,
-                    sceneDepthTexId: _gbuffer.DepthTextureId,   // G-Buffer 깊이 텍스처
+                    sceneDepthTexId: _gbuffer.DepthTextureId,
                     screenWidth: w,
-                    screenHeight: h);
+                    screenHeight: h,
+                    cloudCoverage: _cloudCoverage);
 
                 // 수면 렌더링 (G-Buffer에 기록) 부분을 아래로 교체
                 Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode);
+                _waterRenderer?.Render(camera, _vp, w, h);
 
+                RenderDebugTexture(_waterRenderer.ReflectionColorTex, w, h);
+
+                /*
                 Gl.Enable(EnableCap.DepthTest);
                 Gl.DepthMask(false);                // 깊이 쓰기 금지 (지형 깊이 보존)
 
@@ -488,6 +509,7 @@ namespace csgl3d
                     w, h, _waveScale);
                 Gl.Disable(EnableCap.Blend);
                 Gl.DepthMask(true);                 // 깊이 쓰기 복원
+                */
             }
 
             // ========================================
@@ -508,8 +530,32 @@ namespace csgl3d
 
             Gl.Disable(EnableCap.Blend);
             Gl.Disable(EnableCap.DepthTest);
-            //Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
+            Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
             Gl.Enable(EnableCap.Blend);
+        }
+
+        private void RenderDebugTexture(uint texId, int screenW, int screenH)
+        {
+            const int PREVIEW_W = 320;
+            const int PREVIEW_H = 180;
+            const int MARGIN = 10;
+
+            int x = screenW - PREVIEW_W - MARGIN;
+            int y = screenH - PREVIEW_H - MARGIN;
+
+            Gl.Viewport(x, y, PREVIEW_W, PREVIEW_H);
+            Gl.Disable(EnableCap.DepthTest);
+            Gl.Disable(EnableCap.CullFace);
+            Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
+
+            _debugTextureShader.Bind();
+            _debugTextureShader.LoadTexture(texId);
+            _debugTextureShader.LoadAlpha(1.0f);
+            Gl.DrawArrays(PrimitiveType.Triangles, 0, 6);   // VAO 없이 호출
+            _debugTextureShader.Unbind();
+
+            // 뷰포트 복원
+            Gl.Viewport(0, 0, screenW, screenH);
         }
 
         public void PreviewKeyDownEvent(object sender, PreviewKeyDownEventArgs e)
@@ -587,6 +633,8 @@ namespace csgl3d
             if (width <= 0 || height <= 0) return;
             // ← 추가: 초기화 전이면 무시
             if (_hiZBuffer == null) return;
+
+            _waterRenderer?.Resize(width, height);
 
             _hiZBuffer = new HierarchyZBuffer(width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);
             _stencilDebug.Initialize(width, height);

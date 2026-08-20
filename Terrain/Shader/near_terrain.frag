@@ -93,6 +93,9 @@ uniform float gColorTexcoordScaling = 800.0f;
 uniform mat3  normalMatrix;
 uniform float gTime;
 
+// ── 클리핑 평면 (월드 좌표) ─────────────────────────────
+uniform vec4 uClipPlane = vec4(0.0, 0.0, 1.0, 1e10);
+
 // ── featureMap 비트 상수 ──────────────────────────────────
 const uint ROAD_BIT        = 0x01u;  // bit0: 도로 여부
 const uint ROAD_TYPE_MASK  = 0x06u;  // bit1~2: 도로 종류

@@ -126,6 +126,16 @@ namespace Terrain
         uint _featureMapTextureId = 0;      // 현재 타일의 피처맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
         uint _waterNormalMapTexId = 0;      // 수면 노멀맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
 
+        /// <summary>
+        /// 물 렌더링시 사용되는 클리핑 평면을 설정합니다. (기본값: 클리핑 없음)
+        /// </summary>
+        private Vertex4f _clipPlane = new Vertex4f(0, 0, 1, 1e10f); // 기본값: 클리핑 없음
+
+        public void SetClipPlane(Vertex4f plane)
+        {
+            _clipPlane = plane;
+        }
+
         // --------------------------------------------------
         // 미정리 변수
         // --------------------------------------------------
@@ -776,6 +786,7 @@ namespace Terrain
             // ── 셰이더 바인드 & 공통 유니폼 (1회) ──
             _shader.Bind();
             _shader.LoadTime(_time);
+            _shader.LoadClipPlane(_clipPlane);
             _shader.LoadDetailMap(_detailTexture == null ? 0 : _detailTexture.TextureID);
             _shader.LoadTerrainTextures(
                 _groundTextures[0].TextureID, _groundTextures[1].TextureID,
@@ -844,8 +855,55 @@ namespace Terrain
             Gl.BindVertexArray(0);
             _shader.Unbind();
 
+            // 다음 프레임을 위한 세이더 복원
+            _clipPlane = new Vertex4f(0, 0, 1, 1e10f);
+
             // 디버깅을 위한 저해상도 리전 AABB 렌더링
             if (IsDebugMode) RenderLowRegionAABB(camera);
+        }
+
+        public void RenderWaterMeshOnly(Common.IWaterTileShader waterShader)
+        {
+            int currentTileX = _streamingManager.CurrentTileX;
+            int currentTileY = _streamingManager.CurrentTileY;
+            int tileRadius = _streamingManager.LowTileRadius;
+            const int TILE_SIZE = Constants.TERRAIN_TILE_SIZE;
+
+            Gl.Disable(EnableCap.CullFace);
+
+            for (int dy = -tileRadius; dy <= tileRadius; dy++)
+                for (int dx = -tileRadius; dx <= tileRadius; dx++)
+                {
+                    int tileX = currentTileX + dx;
+                    int tileY = currentTileY + dy;
+
+                    _renderTileDict.TryGetValue(PackTileKey(tileX, tileY), out bool isRender);
+                    if (!isRender) continue;
+
+                    if (!_streamingManager.TryGetWaterMesh(tileX, tileY,
+                            out uint vao, out uint indexCount)) continue;
+
+                    // 월드 매트릭스
+                    _worldMatrix = Matrix4x4f.Identity;
+                    _worldMatrix[0, 0] = TILE_SIZE;
+                    _worldMatrix[1, 1] = TILE_SIZE;
+                    _worldMatrix[3, 0] = tileX * TILE_SIZE;
+                    _worldMatrix[3, 1] = tileY * TILE_SIZE;
+
+                    // waterShader.LoadFeatureMap() 호출 제거 — 지형 셰이더가 이미 Unit 2에 바인딩
+                    waterShader.LoadModelMatrix(_worldMatrix);
+                    waterShader.LoadHeightMap(_streamingManager.GetTileTexture(tileX, tileY));
+                    waterShader.LoadNormalMap(_waterNormalMapTexId);
+                    waterShader.LoadTime(_time);
+
+                    Gl.BindVertexArray(vao);
+                    Gl.DrawElements(PrimitiveType.Triangles,
+                        (int)indexCount, DrawElementsType.UnsignedInt, IntPtr.Zero);
+                    Gl.BindVertexArray(0);
+                }
+
+            _worldMatrix = Matrix4x4f.Identity;
+            Gl.Enable(EnableCap.CullFace);
         }
 
         private void DrawTerrainTile(bool isHighRes, int cx, int cy, int count)
