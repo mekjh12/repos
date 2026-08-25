@@ -130,6 +130,8 @@ namespace Terrain
         /// 물 렌더링시 사용되는 클리핑 평면을 설정합니다. (기본값: 클리핑 없음)
         /// </summary>
         private Vertex4f _clipPlane = new Vertex4f(0, 0, 1, 1e10f); // 기본값: 클리핑 없음
+        
+        public uint WaterNormalMapTexId => _waterNormalMapTexId;
 
         public void SetClipPlane(Vertex4f plane)
         {
@@ -619,7 +621,7 @@ namespace Terrain
         }
 
         #region 렌더링 영역
-        public void Render(Camera camera, CameraUBO cameraUBO,  Matrix4x4f vp, Matrix4x4f view)
+        public void Render(Camera camera, CameraUBO cameraUBO,  Matrix4x4f vp, Matrix4x4f view, bool isRenderFarTerrain = true)
         {
             // 카메라 원래값 저장
             float prevNearDistance = camera.NEAR;
@@ -638,6 +640,8 @@ namespace Terrain
             RenderTerrain(camera, vp, view);
 
             // ── 패스 2: 원거리 메시 렌더링 + 스텐실 읽기 ──
+            if (!isRenderFarTerrain) return;
+
             Gl.StencilFunc(StencilFunction.Equal, 0, 0xFF);  // 스텐실 0인 곳만
             Gl.StencilMask(0x00);           // 쓰기 금지
             Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Keep);
@@ -781,12 +785,13 @@ namespace Terrain
             _waterShader.Unbind();
         }
 
-        public void RenderTerrain(Camera camera, Matrix4x4f vp, Matrix4x4f view)
+        public void RenderTerrain(Camera camera, Matrix4x4f vp, Matrix4x4f view, bool isClipPlane = false)
         {
             // ── 셰이더 바인드 & 공통 유니폼 (1회) ──
             _shader.Bind();
             _shader.LoadTime(_time);
-            _shader.LoadClipPlane(_clipPlane);
+            _shader.LoadClipPlane(isClipPlane ? _clipPlane : new Vertex4f(0, 0, 1, 1e10f));
+
             _shader.LoadDetailMap(_detailTexture == null ? 0 : _detailTexture.TextureID);
             _shader.LoadTerrainTextures(
                 _groundTextures[0].TextureID, _groundTextures[1].TextureID,

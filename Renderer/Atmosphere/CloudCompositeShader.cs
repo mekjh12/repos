@@ -9,6 +9,7 @@ namespace Renderer
         const string FRAG = @"\Renderer\Atmosphere\cloudComposite.frag";
 
         private int loc_cloudTex;
+        private int loc_cloudDepthTex;  // ★ 추가
         private int loc_sceneDepth;
 
         public CloudCompositeShader(string projectPath) : base()
@@ -24,6 +25,7 @@ namespace Renderer
         protected override void GetAllUniformLocations()
         {
             loc_cloudTex = GetUniformLocation("uCloudTex");
+            loc_cloudDepthTex = GetUniformLocation("uCloudDepthTex");  // ★
             loc_sceneDepth = GetUniformLocation("uSceneDepth");
         }
 
@@ -34,10 +36,17 @@ namespace Renderer
             Gl.BindTexture(TextureTarget.Texture2d, texId);
         }
 
+        public void LoadCloudDepthTex(uint texId)  // ★ 추가
+        {
+            Gl.Uniform1(loc_cloudDepthTex, 1);
+            Gl.ActiveTexture(TextureUnit.Texture1);
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+        }
+
         public void LoadSceneDepth(uint texId)
         {
-            Gl.Uniform1(loc_sceneDepth, 1);
-            Gl.ActiveTexture(TextureUnit.Texture1);
+            Gl.Uniform1(loc_sceneDepth, 2);
+            Gl.ActiveTexture(TextureUnit.Texture2);
             Gl.BindTexture(TextureTarget.Texture2d, texId);
         }
     }

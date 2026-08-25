@@ -16,6 +16,8 @@ namespace Renderer
         private readonly WeatherTexture _weatherTex;
         private float _elapsedTime = 0f;
 
+        private bool _isGaussianBlurEnabled = true;  // ★ 블러 활성화 여부
+
         // 1/4 FBO
         const int DIVIDE_FACTOR = 4;   // 1/4 해상도
         private uint _cloudFbo;
@@ -29,6 +31,8 @@ namespace Renderer
         private bool _pingPong;
         private Matrix4x4f _prevVP;
         private bool _isPrevVPValid = false;
+
+        private uint _cloudDepthTex;  // ★ 추가
 
         // 체커보드 프레임 카운터
         private int _frameIndex;       // 0,1,2,3 순환
@@ -49,10 +53,25 @@ namespace Renderer
         private const float CLOUD_BOTTOM = 1_500f;
         private const float CLOUD_TOP = 4_500f;
 
+        // 블러
+        private GaussianBlurShader _blurShader;
+        private uint _blurFboH, _blurTexH;   // 가로 블러
+        private uint _blurFboV, _blurTexV;   // 세로 블러 (최종)
+
         private static readonly Vertex3f InvWavelength = new Vertex3f(
             (float)Math.Pow(1.0f / 0.680f, 4f),
             (float)Math.Pow(1.0f / 0.550f, 4f),
             (float)Math.Pow(1.0f / 0.440f, 4f));
+
+        // 속성 
+        public uint ReadTex => _pingPong ? _historyTex0 : _historyTex1;
+        public uint WriteTex => _pingPong ? _historyTex1 : _historyTex0;
+
+        public bool IsGaussianBlurEnabled 
+        { 
+            get => _isGaussianBlurEnabled;
+            set => _isGaussianBlurEnabled = value;
+        }
 
         // ── 생성자 ───────────────────────────────────────────
         public VolumetricCloudRenderer(string projectPath,
@@ -64,6 +83,9 @@ namespace Renderer
             _noiseGen = noiseGen;
             _weatherTex = weatherTex;
             _dummyVao = Gl.GenVertexArray();
+
+            _blurShader = new GaussianBlurShader(projectPath);  // ★ 추가
+
 
             Console.WriteLine("[VolumetricCloudRenderer] 초기화 완료");
         }
@@ -80,14 +102,49 @@ namespace Renderer
             _cloudW = w;
             _cloudH = h;
 
-            // 히스토리 텍스처 A, B 생성
             _historyTex0 = CreateRgba16fTexture(w, h);
             _historyTex1 = CreateRgba16fTexture(w, h);
+            _cloudDepthTex = CreateR16fTexture(w, h);
 
-            // FBO (매 프레임 writeTex 교체해서 연결)
             _cloudFbo = Gl.GenFramebuffer();
 
+            // ★ 블러 버퍼 생성
+            _blurTexH = CreateRgba16fTexture(w, h);
+            _blurFboH = Gl.GenFramebuffer();
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _blurFboH);
+            Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
+                FramebufferAttachment.ColorAttachment0,
+                TextureTarget.Texture2d, _blurTexH, 0);
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+
+            _blurTexV = CreateRgba16fTexture(w, h);
+            _blurFboV = Gl.GenFramebuffer();
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _blurFboV);
+            Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
+                FramebufferAttachment.ColorAttachment0,
+                TextureTarget.Texture2d, _blurTexV, 0);
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+
             Console.WriteLine($"[CloudFBO] 생성 {w}×{h}");
+        }
+
+        private uint CreateR16fTexture(int w, int h)
+        {
+            uint tex = Gl.GenTexture();
+            Gl.BindTexture(TextureTarget.Texture2d, tex);
+            Gl.TexImage2D(TextureTarget.Texture2d, 0,
+                InternalFormat.R16f, w, h, 0,
+                PixelFormat.Red, PixelType.Float, IntPtr.Zero);
+            Gl.TexParameter(TextureTarget.Texture2d,
+                TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+            Gl.TexParameter(TextureTarget.Texture2d,
+                TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+            Gl.TexParameter(TextureTarget.Texture2d,
+                TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
+            Gl.TexParameter(TextureTarget.Texture2d,
+                TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+            return tex;
         }
 
         private uint CreateRgba16fTexture(int w, int h)
@@ -114,16 +171,24 @@ namespace Renderer
             if (_cloudFbo != 0) { Gl.DeleteFramebuffers(_cloudFbo); _cloudFbo = 0; }
             if (_historyTex0 != 0) { Gl.DeleteTextures(_historyTex0); _historyTex0 = 0; }
             if (_historyTex1 != 0) { Gl.DeleteTextures(_historyTex1); _historyTex1 = 0; }
+            if (_cloudDepthTex != 0) { Gl.DeleteTextures(_cloudDepthTex); _cloudDepthTex = 0; }
+
+            // ★ 블러 버퍼 해제
+            if (_blurFboH != 0) { Gl.DeleteFramebuffers(_blurFboH); _blurFboH = 0; }
+            if (_blurTexH != 0) { Gl.DeleteTextures(_blurTexH); _blurTexH = 0; }
+            if (_blurFboV != 0) { Gl.DeleteFramebuffers(_blurFboV); _blurFboV = 0; }
+            if (_blurTexV != 0) { Gl.DeleteTextures(_blurTexV); _blurTexV = 0; }
+
             _cloudW = _cloudH = 0;
-            _isFirstFrame = true;   // 리사이즈 시 첫 프레임 초기화
+            _isFirstFrame = true;
         }
 
         // ── 메인 렌더 (호출부 시그니처 동일) ────────────────
-        public void Render(int deltaTimeMs, Camera camera, uint sceneDepthTexId,
+        public void Render(int deltaTime, Camera camera, uint sceneDepthTexId,
                        int screenWidth, int screenHeight,
                        float cloudCoverage = 0.5f)
         {
-            _elapsedTime += deltaTimeMs * 0.001f;
+            _elapsedTime += deltaTime * 0.001f;
 
             EnsureCloudFbo(screenWidth, screenHeight);
 
@@ -139,6 +204,14 @@ namespace Renderer
             Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
                 FramebufferAttachment.ColorAttachment0,
                 TextureTarget.Texture2d, writeTex, 0);
+
+            // ★ MRT: 구름 깊이를 ColorAttachment1에 연결
+            Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
+                FramebufferAttachment.ColorAttachment1,
+                TextureTarget.Texture2d, _cloudDepthTex, 0);
+
+            int[] drawBuffers = { Gl.COLOR_ATTACHMENT0, Gl.COLOR_ATTACHMENT1 };
+            Gl.DrawBuffers(drawBuffers);
 
             Gl.Viewport(0, 0, _cloudW, _cloudH);
             if (_isFirstFrame) Gl.Clear(ClearBufferMask.ColorBufferBit);
@@ -193,7 +266,38 @@ namespace Renderer
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
 
             // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-            // Pass 2: 풀해상도 업샘플 합성 (기존 동일)
+            // Pass 1.5: 가우시안 블러 (격자 제거)
+            // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+            
+            if (_isGaussianBlurEnabled)
+            {
+                Gl.Disable(EnableCap.Blend);
+                Gl.Disable(EnableCap.DepthTest);
+                Gl.DepthMask(false);
+                Gl.Disable(EnableCap.CullFace);
+
+                _blurShader.Bind();
+                _blurShader.LoadTexelSize(_cloudW, _cloudH);
+
+                // 가로 패스: writeTex → _blurTexH
+                Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _blurFboH);
+                Gl.Viewport(0, 0, _cloudW, _cloudH);
+                _blurShader.LoadCloudTex(writeTex);
+                _blurShader.LoadHorizontal(true);
+                Gl.DrawArrays(PrimitiveType.Triangles, 0, 6);
+
+                // 세로 패스: _blurTexH → _blurTexV
+                Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _blurFboV);
+                _blurShader.LoadCloudTex(_blurTexH);
+                _blurShader.LoadHorizontal(false);
+                Gl.DrawArrays(PrimitiveType.Triangles, 0, 6);
+
+                _blurShader.Unbind();
+                Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+            }
+
+            // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+            // Pass 2: 풀해상도 합성 — writeTex → _blurTexV 로 변경
             // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
             Gl.Viewport(0, 0, screenWidth, screenHeight);
             Gl.Disable(EnableCap.DepthTest);
@@ -203,16 +307,11 @@ namespace Renderer
             Gl.Disable(EnableCap.CullFace);
 
             _compositeShader.Bind();
-            _compositeShader.LoadCloudTex(writeTex);
+            _compositeShader.LoadCloudTex(_isGaussianBlurEnabled ? _blurTexV : writeTex);
+            _compositeShader.LoadCloudDepthTex(_cloudDepthTex);
             _compositeShader.LoadSceneDepth(sceneDepthTexId);
             Gl.DrawArrays(PrimitiveType.Triangles, 0, 6);
             _compositeShader.Unbind();
-
-            Gl.Disable(EnableCap.Blend);
-            Gl.Enable(EnableCap.DepthTest);
-            Gl.DepthMask(true);
-            Gl.Enable(EnableCap.CullFace);
-            Gl.BindVertexArray(0);
 
             // 다음 프레임 준비
             _prevVP = camera.VPMatrix;

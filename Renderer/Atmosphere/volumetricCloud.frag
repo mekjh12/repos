@@ -1,6 +1,7 @@
 ﻿#version 450 core
 
 layout(location = 0) out vec4 fragColor;
+layout(location = 1) out float cloudDepth;  // ★ 구름 시작 깊이 추가
 
 layout(std140, binding = 0) uniform CameraBlock {
     mat4 view;    mat4 proj;    mat4 vp;
@@ -55,27 +56,16 @@ const float EPSILON = 1e-5;
 
 // ── 기존 함수들 완전 동일 ────────────────────────────────
 
+// 카메라로부터 ray를 쏴서 구면과의 교차점을 계산 (vec2.x는 near, vec2.y는 far)는 dir벡터크기의 거리
 vec2 RaySphereIntersect(vec3 origin, vec3 dir, vec3 center, float radius)
 {
-    vec3  oc = origin - center;
-    float b  = dot(dir, oc);
-    float c  = dot(oc, oc) - radius * radius;
-    float h  = b * b - c;
-    if (h < 0.0) return vec2(1e10, -1e10);
+    vec3  oc = origin - center;                 // p=c+td
+    float b  = dot(dir, oc);                    // b = d·oc
+    float c  = dot(oc, oc) - radius * radius;   // c = oc·oc - r^2
+    float h  = b * b - c;                       // h = b^2 - c
+    if (h < 0.0) return vec2(1e10, -1e10);      // 허근인 경우 실패 코드로 리턴
     float sqrtH = sqrt(h);
-    return vec2(-b - sqrtH, -b + sqrtH);
-}
-
-vec2 GetPrevUV(vec2 uv)
-{
-    // 구름은 항상 far plane → z = 0.9999 고정
-    vec4 ndcPos   = vec4(uv * 2.0 - 1.0, 0.9999, 1.0);
-    vec4 worldPos = uInvVP * ndcPos;
-         worldPos /= worldPos.w;
-
-    vec4 prevClip = uPrevVP * worldPos;
-    vec2 prevUV   = prevClip.xy / prevClip.w * 0.5 + 0.5;
-    return prevUV;
+    return vec2(-b - sqrtH, -b + sqrtH);        // 서로 다른 두 실근을 리턴
 }
 
 vec3 GetRayDir(vec2 uv)
@@ -190,28 +180,55 @@ float Remap(float v, float oMin, float oMax, float nMin, float nMax)
                 * (nMax - nMin);
 }
 
+// 카메라로부터 ray를 쏴서 구름 쉘과의 교차점을 계산 (vec2.x는 near, vec2.y는 far)는 dir벡터크기의 거리
 vec2 GetCloudShellInterval(vec3 camPos, vec3 rayDir)
 {
     float distFromCenter = length(camPos - uEarthCenter);
-    vec2 hitInner = RaySphereIntersect(camPos, rayDir,
-                        uEarthCenter, uAtmosphereInnerRadius);
-    vec2 hitOuter = RaySphereIntersect(camPos, rayDir,
-                        uEarthCenter, uAtmosphereOuterRadius);
+    vec2 hitInner = RaySphereIntersect(camPos, rayDir, uEarthCenter, uAtmosphereInnerRadius);
+    vec2 hitOuter = RaySphereIntersect(camPos, rayDir, uEarthCenter, uAtmosphereOuterRadius);
 
+    // ① 대기권 밖
     if (distFromCenter > uAtmosphereOuterRadius)
     {
-        if (hitOuter.x > hitOuter.y) return vec2(1.0, -1.0);
-        return vec2(max(0.0, hitOuter.x), hitOuter.y);
+        if (hitOuter.x > hitOuter.y) return vec2(1.0, -1.0);   // A: 빗나감
+
+        float near = max(0.0, hitOuter.x);
+        float far  = hitOuter.y;
+
+        // B: 지구 관통 → 내부 구 진입점에서 클리핑
+        if (hitInner.x <= hitInner.y && hitInner.x > near)
+            far = min(far, hitInner.x);
+
+        return vec2(near, far);                                  // B or C
     }
+
+    // ② 지표 근처 (내부 구 안)
     else if (distFromCenter < uAtmosphereInnerRadius)
     {
-        if (hitOuter.x > hitOuter.y) return vec2(1.0, -1.0);
-        if (hitInner.x > hitInner.y) return vec2(1.0, -1.0);
-        return vec2(max(0.0, hitInner.y), hitOuter.y);
+        if (hitOuter.x > hitOuter.y) return vec2(1.0, -1.0);   // 외부 구 교차 없음
+        if (hitInner.x > hitInner.y) return vec2(1.0, -1.0);   // 내부 구 교차 없음
+
+        float near = max(0.0, hitInner.y);  // 내부 구 탈출점
+
+        // E: 아래 향함 → near가 far보다 크거나 near 자체가 없음
+        if (near >= hitOuter.y) return vec2(1.0, -1.0);
+
+        return vec2(near, hitOuter.y);                           // D: 정상
     }
+
+    // ③ 구름 속 (쉘 사이)
     else
     {
-        return vec2(0.0, max(0.0, hitOuter.y));
+        float far = max(0.0, hitOuter.y);
+
+        // G: 아래 향함 → 내부 구 진입점이 앞에 있으면 클리핑
+        if (hitInner.x <= hitInner.y && hitInner.x > 0.0)
+            far = min(far, hitInner.x);
+
+        // far가 0 이하면 ray가 완전히 지구 방향
+        if (far <= 0.0) return vec2(1.0, -1.0);
+
+        return vec2(0.0, far);                                   // F or G
     }
 }
 
@@ -363,86 +380,123 @@ vec4 RaymarchCloud(vec3 camPos, vec3 rayDir, float sceneDist)
     return vec4(color, alpha);
 }
 
+vec2 GetPrevUV(vec2 uv)
+{
+    vec3 rayDir = GetRayDir(uv);
+    vec3 camPos = camera.cameraPos.xyz;
+
+    // ★ 구름 패스는 항상 구름 쉘 중간 거리로 리프로젝션
+    vec2 interval  = GetCloudShellInterval(camPos, rayDir);
+    float cloudMid = (interval.x + interval.y) * 0.5;
+
+    // 구름 구간이 없으면 매우 먼 거리 (대기)
+    bool hasInterval = (interval.x < interval.y && interval.y > 0.0);
+    float dist = hasInterval ? cloudMid : 99999.0;
+
+    vec3 worldPos = camPos + rayDir * dist;
+    vec4 prevClip = uPrevVP * vec4(worldPos, 1.0);
+    vec2 prevUV   = prevClip.xy / prevClip.w * 0.5 + 0.5;
+    return prevUV;
+}
+
+
 void main()
 {
-    float depth = texture(uSceneDepth, vTexCoord).r;
+    vec3 rayDir = GetRayDir(vTexCoord);
+    vec3 camPos = camera.cameraPos.xyz;
 
-    // ★ depth = 0 은 G-Buffer 미기록 픽셀 → 하늘로 처리
-    bool isSky = (depth >= 0.999999 || depth <= 0.000001);
+    // ★ isSky: 지구 내부 구와 교차 여부로만 판단 (depth 무관)
+    vec2 earthHit = RaySphereIntersect(camPos, rayDir, uEarthCenter, uAtmosphereInnerRadius);
+    bool isSky    = !(earthHit.x < earthHit.y && earthHit.x > 0.0);
 
-    // 체커보드
-    ivec2 coord    = ivec2(gl_FragCoord.xy);
-    int   pixelIdx = (coord.x % 2) + (coord.y % 2) * 2;
+    // ★ prevUV: 항상 구름 쉘 기준으로 리프로젝션
+    vec2 interval     = GetCloudShellInterval(camPos, rayDir);
+    bool hasCloudInterval = (interval.x < interval.y && interval.y > 0.0);
+    float cloudMid    = hasCloudInterval ? (interval.x + interval.y) * 0.5 : 99999.0;
 
-    // Reprojection UV
-    vec2 prevUV      = GetPrevUV(vTexCoord);
-    bool isValidPrev = !uIsFirstFrame &&
-                       all(greaterThanEqual(prevUV, vec2(0.0))) &&
-                       all(lessThanEqual   (prevUV, vec2(1.0)));
-
-    // 담당 아닌 픽셀
-    if (pixelIdx != uFrameIndex)
     {
-        if (!isValidPrev)
+        vec3 cloudWorldPos = camPos + rayDir * cloudMid;
+        vec4 prevClip      = uPrevVP * vec4(cloudWorldPos, 1.0);
+        vec2 prevUV2d      = prevClip.xy / prevClip.w * 0.5 + 0.5;
+
+        float velocity = length(vTexCoord - prevUV2d);
+        bool isValidPrev = !uIsFirstFrame &&
+                           all(greaterThanEqual(prevUV2d, vec2(0.0))) &&
+                           all(lessThanEqual   (prevUV2d, vec2(1.0)));
+
+        ivec2 coord    = ivec2(gl_FragCoord.xy);
+        int   pixelIdx = (coord.x % 2) + (coord.y % 2) * 2;
+
+        // 담당 아닌 픽셀
+        if (pixelIdx != uFrameIndex)
         {
-            vec3 rayDir  = GetRayDir(vTexCoord);
-            fragColor = vec4(computeAtmosphere(rayDir), 1.0);
+            if (!isValidPrev)
+            {
+                fragColor  = isSky ? vec4(computeAtmosphere(rayDir), 1.0)
+                                   : vec4(0.0);
+                cloudDepth = hasCloudInterval ? interval.x / 100000.0 : 1.0;
+                return;
+            }
+            fragColor  = texture(uHistoryTex, prevUV2d);
+            cloudDepth = hasCloudInterval ? interval.x / 100000.0 : 1.0;
             return;
         }
-        fragColor = texture(uHistoryTex, prevUV);
-        return;
+
+        // ── 담당 픽셀 ─────────────────────────────────────────
+
+        // ★ 구름 패스: 지형 depth 완전 무시, sceneDist = 무한대
+        float sceneDist = 1e10;
+
+        vec3 skyColor = computeAtmosphere(rayDir);
+        vec4 cloud    = hasCloudInterval
+                      ? RaymarchCloud(camPos, rayDir, sceneDist)
+                      : vec4(0.0);
+
+        vec3  finalColor;
+        float finalAlpha;
+
+        if (isSky)
+        {
+            finalColor = mix(skyColor, cloud.rgb, cloud.a);
+            finalAlpha = 1.0;
+        }
+        else
+        {
+            finalColor = cloud.rgb;
+            finalAlpha = cloud.a;
+        }
+
+        vec4 current = vec4(finalColor, finalAlpha);
+
+        // 구름 시작 깊이 저장
+        cloudDepth = hasCloudInterval ? interval.x / 100000.0 : 1.0;
+
+        if (!isValidPrev)
+        {
+            fragColor = current;
+            return;
+        }
+
+        // TAA 블렌딩
+        vec4 history = texture(uHistoryTex, prevUV2d);
+        vec2 texel   = 2.0 / vec2(textureSize(uHistoryTex, 0));
+        
+        
+        // ✅ 변경: 8방향 샘플
+        vec4 s0 = texture(uHistoryTex, prevUV2d + vec2(-texel.x,       0));
+        vec4 s1 = texture(uHistoryTex, prevUV2d + vec2( texel.x,       0));
+        vec4 s2 = texture(uHistoryTex, prevUV2d + vec2(      0, -texel.y));
+        vec4 s3 = texture(uHistoryTex, prevUV2d + vec2(      0,  texel.y));
+        vec4 s4 = texture(uHistoryTex, prevUV2d + vec2(-texel.x, -texel.y));
+        vec4 s5 = texture(uHistoryTex, prevUV2d + vec2( texel.x, -texel.y));
+        vec4 s6 = texture(uHistoryTex, prevUV2d + vec2(-texel.x,  texel.y));
+        vec4 s7 = texture(uHistoryTex, prevUV2d + vec2( texel.x,  texel.y));
+        vec4 minN = min(min(min(s0,s1),min(s2,s3)),min(min(s4,s5),min(s6,s7)));
+        vec4 maxN = max(max(max(s0,s1),max(s2,s3)),max(max(s4,s5),max(s6,s7)));
+
+        history   = clamp(history, minN, maxN);
+
+        float blendAlpha = mix(0.05, 1.0, clamp(velocity * 25.0, 0.0, 1.0));
+        fragColor = mix(history, current, blendAlpha);
     }
-
-    // 담당 픽셀
-    vec3 rayDir  = GetRayDir(vTexCoord);
-    vec3 camPos  = camera.cameraPos.xyz;
-    vec2 interval = GetCloudShellInterval(camPos, rayDir);
-    bool hasCloudInterval = (interval.x < interval.y && interval.y > 0.0);
-
-    // ★ 지형 픽셀이고 구름 구간도 없으면 discard
-    if (!isSky && !hasCloudInterval)
-    {
-        discard;
-        return;
-    }
-
-    vec3 skyColor = isSky ? computeAtmosphere(rayDir) : vec3(0.0);
-
-    float sceneDist = isSky ? 1e10 : depth * 100000.0;
-    vec4  cloud     = hasCloudInterval
-                    ? RaymarchCloud(camPos, rayDir, sceneDist)
-                    : vec4(0.0);
-
-    vec3  finalColor;
-    float finalAlpha;
-
-    if (isSky)
-    {
-        finalColor = mix(skyColor, cloud.rgb, cloud.a);
-        finalAlpha = 1.0;
-    }
-    else
-    {
-        finalColor = cloud.rgb;
-        finalAlpha = cloud.a;
-    }
-
-    vec4 current = vec4(finalColor, finalAlpha);
-
-    if (!isValidPrev) { fragColor = current; return; }
-
-    vec4 history = texture(uHistoryTex, prevUV);
-    vec2 texel   = 2.0 / vec2(textureSize(uHistoryTex, 0));
-    vec4 s0 = texture(uHistoryTex, prevUV + vec2(-texel.x,       0));
-    vec4 s1 = texture(uHistoryTex, prevUV + vec2( texel.x,       0));
-    vec4 s2 = texture(uHistoryTex, prevUV + vec2(      0, -texel.y));
-    vec4 s3 = texture(uHistoryTex, prevUV + vec2(      0,  texel.y));
-    vec4 minN = min(min(s0, s1), min(s2, s3));
-    vec4 maxN = max(max(s0, s1), max(s2, s3));
-    history   = clamp(history, minN, maxN);
-
-    float velocity = length(vTexCoord - prevUV);
-    float alpha    = mix(0.15, 0.9, clamp(velocity * 40.0, 0.0, 1.0));
-
-    fragColor = mix(history, current, alpha);
 }

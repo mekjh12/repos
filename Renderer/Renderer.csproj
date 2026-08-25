@@ -57,6 +57,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="AABBRenderer.cs" />
+    <Compile Include="Atmosphere\GaussianBlurShader.cs" />
     <Compile Include="Billboard\CrossBillboardRenderer.cs" />
     <Compile Include="Billboard\ImposterRenderer.cs" />
     <Compile Include="Atmosphere\AtmosphericParams.cs" />
@@ -83,6 +84,7 @@
     <Compile Include="Atmosphere\CloudCompositeShader.cs" />
     <None Include="Atmosphere\cloudComposite.frag" />
     <None Include="Atmosphere\cloudComposite.vert" />
+    <None Include="Atmosphere\gaussianBlur.frag" />
     <None Include="Atmosphere\volumetricCloud.frag" />
     <None Include="Atmosphere\volumetricCloud.vert" />
     <None Include="packages.config" />

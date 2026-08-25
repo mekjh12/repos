@@ -460,8 +460,8 @@ namespace csgl3d
             else
             {
                 // ── 반사/굴절 패스 (디퍼드 렌더링 전에) ──
-                _waterRenderer?.RenderRefraction(camera, _glControl3.CameraUBO, w, h);
                 _waterRenderer?.RenderReflection(camera, _glControl3.CameraUBO, _vp, _view);
+                _waterRenderer?.RenderRefraction(camera, _glControl3.CameraUBO, w, h);
 
                 // 디퍼드 렌더링 패스
                 _deferredRenderer.Render(w, h);
@@ -486,11 +486,14 @@ namespace csgl3d
                     screenHeight: h,
                     cloudCoverage: _cloudCoverage);
 
-                // 수면 렌더링 (G-Buffer에 기록) 부분을 아래로 교체
-                Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode);
-                _waterRenderer?.Render(camera, _vp, w, h);
+                //RenderDebugTexture(_cloudRenderer.ReadTex, _cloudRenderer.WriteTex, w, h);
 
-                RenderDebugTexture(_waterRenderer.ReflectionColorTex, w, h);
+                // 수면 렌더링 (G-Buffer에 기록) 부분을 아래로 교체
+                //Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill); // 수면은 항상 Fill
+                //_waterRenderer?.Render(deltaTime, camera, _vp, w, h);
+                //Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode); // 원복
+
+                //RenderDebugTexture(_waterRenderer.RefractionColorTex, _waterRenderer.ReflectionColorTex, w, h);
 
                 /*
                 Gl.Enable(EnableCap.DepthTest);
@@ -534,7 +537,7 @@ namespace csgl3d
             Gl.Enable(EnableCap.Blend);
         }
 
-        private void RenderDebugTexture(uint texId, int screenW, int screenH)
+        private void RenderDebugTexture(uint texId1, uint texId2, int screenW, int screenH)
         {
             const int PREVIEW_W = 320;
             const int PREVIEW_H = 180;
@@ -549,7 +552,15 @@ namespace csgl3d
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
 
             _debugTextureShader.Bind();
-            _debugTextureShader.LoadTexture(texId);
+            _debugTextureShader.LoadTexture(texId1);
+            _debugTextureShader.LoadAlpha(1.0f);
+            Gl.DrawArrays(PrimitiveType.Triangles, 0, 6);   // VAO 없이 호출
+            _debugTextureShader.Unbind();
+
+            x = x - PREVIEW_W - MARGIN;
+            Gl.Viewport(x, y, PREVIEW_W, PREVIEW_H);
+            _debugTextureShader.Bind();
+            _debugTextureShader.LoadTexture(texId2);
             _debugTextureShader.LoadAlpha(1.0f);
             Gl.DrawArrays(PrimitiveType.Triangles, 0, 6);   // VAO 없이 호출
             _debugTextureShader.Unbind();
@@ -715,8 +726,10 @@ namespace csgl3d
                 _culledText.Text = $"Stencil Debug {_showStencilDebug}";
             }
 
-            else if (e.KeyCode == Keys.D6)
+            else if (e.KeyCode == Keys.N)
             {
+                _cloudRenderer.IsGaussianBlurEnabled = !_cloudRenderer.IsGaussianBlurEnabled;
+                Console.WriteLine("구름 가우시안 블러처리=" + _cloudRenderer.IsGaussianBlurEnabled);
             }
 
             else if (e.KeyCode == Keys.D7)

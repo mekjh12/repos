@@ -4,6 +4,7 @@ using Common.Abstractions;
 using Geometry;
 using OpenGL;
 using System;
+using System.Diagnostics;
 using Terrain;
 using ZetaExt;
 
@@ -40,9 +41,11 @@ namespace Renderer
         private readonly WaterShader _waterShader;
 
         private bool _disposed;
+        private float _waterTime = 0f;
 
         // 임시
         public uint ReflectionColorTex => _reflectionColorTex;
+        public uint RefractionColorTex => _refractionColorTex;
 
         // ============================================================
         //  생성자
@@ -62,8 +65,8 @@ namespace Renderer
         // ============================================================
         private void AllocateFbos(int screenW, int screenH)
         {
-            _reflW = Math.Max(1, screenW / 1);
-            _reflH = Math.Max(1, screenH / 1);
+            _reflW = Math.Max(1, screenW / 4);
+            _reflH = Math.Max(1, screenH / 4);
             _refrW = Math.Max(1, screenW / 2);
             _refrH = Math.Max(1, screenH / 2);
 
@@ -169,22 +172,25 @@ namespace Renderer
             Gl.Viewport(0, 0, _refrW, _refrH);
             Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
+            Gl.Enable(EnableCap.DepthTest);
             Gl.Enable(EnableCap.ClipDistance0);
-            _terrainRenderer.SetClipPlane(new Vertex4f(0f, 0f, -1f, WATER_HEIGHT));
-            _terrainRenderer.Render(camera, cameraUBO, camera.VPMatrix, camera.ViewMatrix);
+            _terrainRenderer.SetClipPlane(new Vertex4f(0f, 0f, -1f, -WATER_HEIGHT));
+            _terrainRenderer.Render(camera, cameraUBO, camera.VPMatrix, camera.ViewMatrix, isRenderFarTerrain: false);
             Gl.Disable(EnableCap.ClipDistance0);
 
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
 
-            // ★ 풀해상도 복원
+            // 풀해상도 복원
             Gl.Viewport(0, 0, screenW, screenH);
         }
 
         // ============================================================
         //  Pass 3 — 수면 합성
         // ============================================================
-        public void Render(Camera camera, Matrix4x4f vp, int screenW, int screenH)
+        public void Render(int deltaTime, Camera camera, Matrix4x4f vp, int screenW, int screenH)
         {
+            _waterTime += (float)deltaTime * 0.001f;
+
             Gl.Viewport(0, 0, screenW, screenH);
             Gl.Enable(EnableCap.Blend);
             Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
@@ -193,13 +199,15 @@ namespace Renderer
             Gl.DepthMask(false);
 
             _waterShader.Bind();
+            _waterShader.LoadTime(_waterTime);
+            _waterShader.LoadNormalMap(_terrainRenderer.WaterNormalMapTexId);
             _waterShader.LoadReflectionTex(_reflectionColorTex);
             _waterShader.LoadRefractionTex(_refractionColorTex);
             _waterShader.LoadRefractionDepthTex(_refractionDepthTex);
             _waterShader.LoadCameraPos(camera.Position);
             _waterShader.LoadWaterColor(0.1f, 0.4f, 0.8f, 0.6f);
             _waterShader.LoadWaveStrength(0.02f);
-            _waterShader.LoadWaveSpeed(0.03f);
+            _waterShader.LoadWaveSpeed(0.005f);   // 0.03 → 0.005 (6배 느리게)
             _waterShader.LoadFresnelPower(3.0f);
             _waterShader.LoadDepthRange(camera.NEAR, camera.FAR);
 
