@@ -155,6 +155,9 @@ namespace GlWindow
         {
             if (!_isRunning) return;
 
+            // 전 프레임 GPU 샘플 수집 (비동기, 블로킹 없음)
+            GpuTimerManager.Collect();
+
             if (!_isInitiazed)
             {
                 // GPU 정보 표기
@@ -164,23 +167,19 @@ namespace GlWindow
                 Console.WriteLine($"*** GPU 제조사: {vendor}");
                 Console.WriteLine($"\t- 렌더러: {renderer}");
                 Console.WriteLine($"\t- OpenGL 버전: {version}");
-
                 // 버전 파싱 (예: "4.5.0" -> 메이저 버전 4, 마이너 버전 5)
                 string[] parts = version.Split('.');
                 if (parts.Length >= 2)
                 {
                     int major = int.Parse(parts[0]);
                     int minor = int.Parse(parts[1]);
-
                     if (major < 4 || (major == 4 && minor < 3))
                     {
                         Console.WriteLine("경고: 컴퓨트 셰이더는 OpenGL 4.3 이상이 필요합니다!");
                     }
                 }
-
                 string shaderPath = SHADER_UI2D_PATH;
                 InitGlControl(shaderPath);
-
                 // 렌더 타겟 초기화
                 if (_useGBuffer)
                 {
@@ -188,13 +187,10 @@ namespace GlWindow
                     _gbuffer.Initialize(Width, Height);
                     Console.WriteLine($"\t- [성공] GlControl3 렌더 타겟 활성화: {Width}x{Height}");
                 }
-
                 if (_init2d != null) _init2d(Width, Height);
-
                 // 카메라 UBO 생성하기
                 _cameraUBO = new CameraUBO();
                 _cameraUBO.UpdateViewProjMatrices(_camera.ViewMatrix, _camera.ProjectiveMatrix, _camera.Position);
-
                 _isInitiazed = true;
             }
 
@@ -202,7 +198,10 @@ namespace GlWindow
             _tick++;
             if (_tick >= uint.MaxValue) _tick = 0;
 
-            GetMouseInputFromWinAPI(Parent.Left, Parent.Top, Width, Height);
+            using (PerfTimer.Measure("GetMouseInputFromWinAPI"))
+            {
+                GetMouseInputFromWinAPI(Parent.Left, Parent.Top, Width, Height);
+            }
 
             // 엔진 루프, 처음 로딩시 deltaTime이 커지는 것을 방지
             if (FramePerSecond.DeltaTime < 1000)
@@ -211,29 +210,53 @@ namespace GlWindow
 
                 if (_update != null)
                 {
-                    Update(deltaTime);
+                    using (PerfTimer.Measure("Update"))
+                    {
+                        Update(deltaTime);
+                    }
                 }
 
                 // UI2D 업데이트
-                Update2d(deltaTime, _mouseWheelValue);
-                _mouseWheelValue = 0;
+                using (PerfTimer.Measure("Update2d"))
+                {
+                    Update2d(deltaTime, _mouseWheelValue);
+                    _mouseWheelValue = 0;
+                }
 
                 if (_render != null)
                 {
-                    Render3d(deltaTime);
+                    GpuTimerManager.Begin("Render3d");
+                    using (PerfTimer.Measure("Render3d"))
+                    {
+                        Render3d(deltaTime);
+                    }
+                    GpuTimerManager.End("Render3d");
                 }
 
-                // 포스트 프로세싱 호출
                 if (_blitScreen != null)
                 {
-                    _blitScreen(deltaTime, _camera);
+                    GpuTimerManager.Begin("BlitScreen");
+                    using (PerfTimer.Measure("BlitScreen"))
+                    {
+                        _blitScreen(deltaTime, _camera);
+                    }
+                    GpuTimerManager.End("BlitScreen");
                 }
             }
 
             // FPS 업데이트
             FramePerSecond.Update();
-
             MemoryProfiler.CheckFrameGC();
+
+            // 300프레임마다 CPU/GPU 비교 출력
+            if (_tick % 300 == 0)
+            {
+                PerfTimer.PrintAll();
+                GpuTimerManager.PrintAll();
+                GpuTimerManager.PrintCompare("Render3d");
+                GpuTimerManager.PrintCompare("BlitScreen");
+                PerfTimer.Reset();  // 300프레임 구간 평균으로 리셋
+            }
         }
 
         // ==================================================================================

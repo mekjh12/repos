@@ -2,127 +2,167 @@
 using Geometry;
 using OpenGL;
 using System;
-using System.Xml.Linq;
+using System.Runtime.InteropServices;
 
 namespace Renderer
 {
-    /// <summary>
-    /// 대기 산란(O'Neil) 하늘 전용 셰이더.
-    /// 구름 관련 유니폼 완전 제거.
-    /// </summary>
     public class VolumetricCloudShader : ShaderProgramBase
     {
         const string VERT = @"\Renderer\Atmosphere\volumetricCloud.vert";
         const string FRAG = @"\Renderer\Atmosphere\volumetricCloud.frag";
 
-        // ── 텍스처 ───────────────────────────────────────────────────
+        // ── UBO 바인딩 포인트 ────────────────────────────────────
+        public const int BINDING_ATMOSPHERE = 2;
+        public const int BINDING_CLOUD = 3;
+
+        // ── Sampler / 행렬 uniform 위치 ──────────────────────────
         private int loc_sceneDepth;
         private int loc_historyTex;
+        private int loc_lowFreqNoise;
+        private int loc_highFreqNoise;
+        private int loc_prevVP;
+
+        // ── 프레임 종속 개별 uniform 위치 ────────────────────────
+        private int loc_time;
         private int loc_frameIndex;
         private int loc_isFirstFrame;
 
-        // ── O'Neil 대기 산란 ─────────────────────────────────────────
-        private int loc_invWavelength;
-        private int loc_innerRadius;
-        private int loc_outerRadius;
-        private int loc_krESun;
-        private int loc_kmESun;
-        private int loc_kr4PI;
-        private int loc_km4PI;
-        private int loc_scale;
-        private int loc_scaleDepth;
-        private int loc_scaleOverScaleDepth;
-        private int loc_samplesF;
-        private int loc_g;
-        private int loc_g2;
-        private int loc_exposure;
+        // ── UBO 핸들 ─────────────────────────────────────────────
+        private uint _uboAtmosphere;
+        private uint _uboCloud;
 
-        // ── 구름 관련 ──────────────────────────────────────────────
-        private int loc_lowFreqNoise;
-        private int loc_highFreqNoise;
-        private int loc_earthCenter;
-        private int loc_atmosphereInnerRadius;
-        private int loc_atmosphereOuterRadius;
-        private int loc_time;
-        private int loc_windDir;
-        private int loc_cloudSpeed;
-        private int loc_cloudScale;
-        private int loc_globalCoverage;
-        private int loc_eccentricity;
-        private int loc_sampleCountMin;
-        private int loc_sampleCountMax;
+        // ── std140 레이아웃 구조체 ───────────────────────────────
 
-        // Reprojection 관련 
-        private int loc_prevVP;
-        private int loc_invVP;
+        [StructLayout(LayoutKind.Sequential)]
+        public struct AtmosphereData
+        {
+            public Vertex4f InvWavelength;         // xyz 사용, w 패딩
+            public float InnerRadius;
+            public float OuterRadius;
+            public float KrESun;
+            public float KmESun;
+            public float Kr4PI;
+            public float Km4PI;
+            public float Scale;
+            public float ScaleDepth;
+            public float ScaleOverScaleDepth;
+            public float SamplesF;
+            public float G;
+            public float G2;
+            public float Exposure;
+            public float _pad;
+        }
 
-        // ============================================================
+        /// <summary>
+        /// 외부 파라미터만 포함. Time / FrameIndex / IsFirstFrame 은
+        /// 개별 uniform으로 분리되어 이 구조체에 없다.
+        /// </summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct CloudParamData
+        {
+            public Vertex4f EarthCenter;           // xyz 사용, w 패딩
+            public Vertex4f WindDir;               // xyz 사용, w 패딩
+            public float AtmosphereInnerRadius;
+            public float AtmosphereOuterRadius;
+            public float CloudScale;
+            public float GlobalCoverage;
+            public float CloudSpeed;
+            public float Eccentricity;
+            public float OversampleFactor;
+            public float _pad;                     // std140: float3개+int2개 → 끝 맞춤
+            public int SampleCountMin;
+            public int SampleCountMax;
+        }
+
+        // ── 생성자 ───────────────────────────────────────────────
         public VolumetricCloudShader(string projectPath) : base()
         {
             _name = nameof(VolumetricCloudShader);
             VertFileName = projectPath + VERT;
             FragFileName = projectPath + FRAG;
             InitCompileShader();
+            CreateUBOs();
+        }
+
+        private void CreateUBOs()
+        {
+            _uboAtmosphere = Gl.GenBuffer();
+            Gl.BindBuffer(BufferTarget.UniformBuffer, _uboAtmosphere);
+            Gl.BufferData(BufferTarget.UniformBuffer,
+                (uint)Marshal.SizeOf<AtmosphereData>(),
+                IntPtr.Zero, BufferUsage.StaticDraw);   // 1회 업로드 → StaticDraw
+
+            _uboCloud = Gl.GenBuffer();
+            Gl.BindBuffer(BufferTarget.UniformBuffer, _uboCloud);
+            Gl.BufferData(BufferTarget.UniformBuffer,
+                (uint)Marshal.SizeOf<CloudParamData>(),
+                IntPtr.Zero, BufferUsage.DynamicDraw);
+
+            Gl.BindBuffer(BufferTarget.UniformBuffer, 0);
         }
 
         protected override void BindAttributes() { }
 
         protected override void GetAllUniformLocations()
         {
+            // Sampler
             loc_sceneDepth = GetUniformLocation("uSceneDepth");
-            loc_earthCenter = GetUniformLocation("uEarthCenter");
-
-            loc_invWavelength = GetUniformLocation("u_InvWavelength");
-            loc_innerRadius = GetUniformLocation("u_InnerRadius");
-            loc_outerRadius = GetUniformLocation("u_OuterRadius");
-            loc_krESun = GetUniformLocation("u_KrESun");
-            loc_kmESun = GetUniformLocation("u_KmESun");
-            loc_kr4PI = GetUniformLocation("u_Kr4PI");
-            loc_km4PI = GetUniformLocation("u_Km4PI");
-            loc_scale = GetUniformLocation("u_Scale");
-            loc_scaleDepth = GetUniformLocation("u_ScaleDepth");
-            loc_scaleOverScaleDepth = GetUniformLocation("u_ScaleOverScaleDepth");
-            loc_samplesF = GetUniformLocation("u_SamplesF");
-            loc_g = GetUniformLocation("u_G");
-            loc_g2 = GetUniformLocation("u_G2");
-            loc_exposure = GetUniformLocation("u_Exposure");
-
-            // 체커보드 관련
             loc_historyTex = GetUniformLocation("uHistoryTex");
-            loc_frameIndex = GetUniformLocation("uFrameIndex");
-            loc_isFirstFrame = GetUniformLocation("uIsFirstFrame");
-
-            // 구름 관련
             loc_lowFreqNoise = GetUniformLocation("uLowFreqNoise");
             loc_highFreqNoise = GetUniformLocation("uHighFreqNoise");
-            loc_earthCenter = GetUniformLocation("uEarthCenter");
-            loc_atmosphereInnerRadius = GetUniformLocation("uAtmosphereInnerRadius");
-            loc_atmosphereOuterRadius = GetUniformLocation("uAtmosphereOuterRadius");
-            loc_time = GetUniformLocation("uTime");
-            loc_windDir = GetUniformLocation("uWindDir");
-            loc_cloudSpeed = GetUniformLocation("uCloudSpeed");
-            loc_cloudScale = GetUniformLocation("uCloudScale");
-            loc_globalCoverage = GetUniformLocation("uGlobalCoverage");
-            loc_eccentricity = GetUniformLocation("uEccentricity");
-            loc_sampleCountMin = GetUniformLocation("uSampleCountMin");
-            loc_sampleCountMax = GetUniformLocation("uSampleCountMax");
 
-            // Reprojection 관련
+            // 행렬
             loc_prevVP = GetUniformLocation("uPrevVP");
-            loc_invVP = GetUniformLocation("uInvVP");
+
+            // 프레임 종속 개별 uniform
+            loc_time = GetUniformLocation("uTime");
+            loc_frameIndex = GetUniformLocation("uFrameIndex");
+            loc_isFirstFrame = GetUniformLocation("uIsFirstFrame");
         }
 
-        public void LoadPrevVP(Matrix4x4f prevVP)
+        // ── UBO 업로드 ───────────────────────────────────────────
+
+        /// <summary>물리 상수. 생성자에서 1회만 호출한다.</summary>
+        public void UploadAtmosphere(AtmosphereData data)
         {
-            LoadUniformMatrix4(loc_prevVP, prevVP);
+            Gl.BindBufferBase(BufferTarget.UniformBuffer, BINDING_ATMOSPHERE, _uboAtmosphere);
+            Gl.BindBuffer(BufferTarget.UniformBuffer, _uboAtmosphere);
+            Gl.BufferSubData(BufferTarget.UniformBuffer, IntPtr.Zero,
+                (uint)Marshal.SizeOf<AtmosphereData>(), data);
+            Gl.BindBuffer(BufferTarget.UniformBuffer, 0);
         }
 
-        public void LoadInvVP(Matrix4x4f invVP)
+        /// <summary>외부 파라미터. dirty 시에만 호출한다.</summary>
+        public void UploadCloudParam(CloudParamData data)
         {
-            LoadUniformMatrix4(loc_invVP, invVP);
+            Gl.BindBufferBase(BufferTarget.UniformBuffer, BINDING_CLOUD, _uboCloud);
+            Gl.BindBuffer(BufferTarget.UniformBuffer, _uboCloud);
+            Gl.BufferSubData(BufferTarget.UniformBuffer, IntPtr.Zero,
+                (uint)Marshal.SizeOf<CloudParamData>(), data);
+            Gl.BindBuffer(BufferTarget.UniformBuffer, 0);
         }
 
-        // ── 구름 관련 ──────────────────────────────────────────────
+        // ── 프레임 종속 개별 uniform ─────────────────────────────
+
+        /// <summary>매 프레임 호출.</summary>
+        public void SetTime(float v) => Gl.Uniform1(loc_time, v);
+        public void SetFrameIndex(int v) => Gl.Uniform1(loc_frameIndex, v);
+        public void SetIsFirstFrame(int v) => Gl.Uniform1(loc_isFirstFrame, v);
+
+        // ── Sampler 바인딩 ───────────────────────────────────────
+        public void LoadSceneDepth(uint texId)
+        {
+            Gl.Uniform1(loc_sceneDepth, 0);
+            Gl.ActiveTexture(TextureUnit.Texture0);
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+        }
+
+        public void LoadHistoryTex(uint texId)
+        {
+            Gl.Uniform1(loc_historyTex, 1);
+            Gl.ActiveTexture(TextureUnit.Texture1);
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+        }
 
         public void LoadLowFreqNoise(uint texId)
         {
@@ -138,56 +178,12 @@ namespace Renderer
             Gl.BindTexture(TextureTarget.Texture3d, texId);
         }
 
-        public void LoadAtmosphere(Vertex3f earthCenter, float innerRadius, float outerRadius)
-        {
-            Gl.Uniform3(loc_earthCenter, earthCenter.x, earthCenter.y, earthCenter.z);
-            Gl.Uniform1(loc_atmosphereInnerRadius, innerRadius);
-            Gl.Uniform1(loc_atmosphereOuterRadius, outerRadius);
-        }
+        public void LoadPrevVP(Matrix4x4f prevVP) => LoadUniformMatrix4(loc_prevVP, prevVP);
 
-        public void LoadTime(float time)
-            => Gl.Uniform1(loc_time, time);
-
-        public void LoadWind(Vertex3f windDir, float cloudSpeed)
-        {
-            Gl.Uniform3(loc_windDir, windDir.x, windDir.y, windDir.z);
-            Gl.Uniform1(loc_cloudSpeed, cloudSpeed);
-        }
-
-        public void LoadRaymarchParams(int sampleCountMin, int sampleCountMax, float cloudScale)
-        {
-            Gl.Uniform1(loc_sampleCountMin, sampleCountMin);
-            Gl.Uniform1(loc_sampleCountMax, sampleCountMax);
-            Gl.Uniform1(loc_cloudScale, cloudScale);
-        }
-
-        public void LoadCloudParams(float globalCoverage, float eccentricity)
-        {
-            Gl.Uniform1(loc_globalCoverage, globalCoverage);
-            Gl.Uniform1(loc_eccentricity, eccentricity);
-        }
-
-        // ── 텍스처 ───────────────────────────────────────────────────
-        public void LoadSceneDepth(uint texId)
-        {
-            Gl.Uniform1(loc_sceneDepth, 0);
-            Gl.ActiveTexture(TextureUnit.Texture0);
-            Gl.BindTexture(TextureTarget.Texture2d, texId);
-        }
-
-        public void LoadHistoryTex(uint texId)
-        {
-            Gl.Uniform1(loc_historyTex, 1);   // texture unit 1
-            Gl.ActiveTexture(TextureUnit.Texture1);
-            Gl.BindTexture(TextureTarget.Texture2d, texId);
-        }
-
-        /// <summary>
-        /// 사용한 텍스처를 모두 언바인드합니다. 다음 프레임에서 다른 텍스처를 바인드딩 얽히는 문제를 방지하기 위함입니다.
-        /// </summary>
+        // ── 텍스처 언바인드 ──────────────────────────────────────
+        /// <summary>다음 프레임 텍스처 바인딩 충돌 방지용 언바인드</summary>
         public void UnbindTextures()
         {
-            // 사용한 유닛 0~3 전부 클리어
             for (int unit = 0; unit < 4; unit++)
             {
                 Gl.ActiveTexture(TextureUnit.Texture0 + unit);
@@ -197,50 +193,12 @@ namespace Renderer
             Gl.ActiveTexture(TextureUnit.Texture0);
         }
 
-
-        public void LoadFrameIndex(int index)
-            => Gl.Uniform1(loc_frameIndex, index);
-
-        public void LoadIsFirstFrame(bool isFirst)
-            => Gl.Uniform1(loc_isFirstFrame, isFirst ? 1 : 0);
-
-
-        // ── 지구 중심 ────────────────────────────────────────────────
-        public void LoadEarthCenter(Vertex3f earthCenter)
-            => Gl.Uniform3(loc_earthCenter,
-                           earthCenter.x, earthCenter.y, earthCenter.z);
-
-        // ── O'Neil 대기 산란 ─────────────────────────────────────────
-        public void LoadAtmosphereParams(
-            Vertex3f invWavelength,
-            float innerRadius,
-            float outerRadius,
-            float krESun,
-            float kmESun,
-            float kr4PI,
-            float km4PI,
-            float atmoScale,
-            float scaleDepth,
-            float scaleOverScaleDepth,
-            float samplesF,
-            float g,
-            float g2,
-            float exposure)
+        // ── Dispose ──────────────────────────────────────────────
+        public override void Dispose()
         {
-            Gl.Uniform3(loc_invWavelength, invWavelength.x, invWavelength.y, invWavelength.z);
-            Gl.Uniform1(loc_innerRadius, innerRadius);
-            Gl.Uniform1(loc_outerRadius, outerRadius);
-            Gl.Uniform1(loc_krESun, krESun);
-            Gl.Uniform1(loc_kmESun, kmESun);
-            Gl.Uniform1(loc_kr4PI, kr4PI);
-            Gl.Uniform1(loc_km4PI, km4PI);
-            Gl.Uniform1(loc_scale, atmoScale);
-            Gl.Uniform1(loc_scaleDepth, scaleDepth);
-            Gl.Uniform1(loc_scaleOverScaleDepth, scaleOverScaleDepth);
-            Gl.Uniform1(loc_samplesF, samplesF);
-            Gl.Uniform1(loc_g, g);
-            Gl.Uniform1(loc_g2, g2);
-            Gl.Uniform1(loc_exposure, exposure);
+            if (_uboAtmosphere != 0) { Gl.DeleteBuffers(_uboAtmosphere); _uboAtmosphere = 0; }
+            if (_uboCloud != 0) { Gl.DeleteBuffers(_uboCloud); _uboCloud = 0; }
+            base.Dispose();
         }
     }
 }

@@ -255,7 +255,6 @@ namespace GlWindow
 
         public void Unbind()
         {
-            Gl.Finish();  // Intel iGPU: MRT 쓰기 완료 보장
             Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
             Gl.DrawBuffer(DrawBufferMode.Back);
         }
@@ -270,9 +269,6 @@ namespace GlWindow
         /// <param name="blitFramebufferFilter">크기가 다를 때 사용할 필터링 방식. <c>Nearest</c>는 빠르지만 계단 현상이 생길 수 있고, <c>Linear</c>는 부드럽게 보간합니다. (기본값: Nearest)</param>
         public void BlitToScreen(int screenWidth, int screenHeight, uint targetFramebufferId = 0, int attachmentIndex = 0, BlitFramebufferFilter blitFramebufferFilter = BlitFramebufferFilter.Nearest)
         {
-            // ✅ Blit 전에 동기화
-            Gl.Finish();
-
             Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, FramebufferId);
             Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, targetFramebufferId);
 

@@ -220,7 +220,7 @@ namespace GlWindow
             ColorBits = 24;
             DepthBits = 24;
             StencilBits = 8;
-            SwapInterval = 10;
+            SwapInterval = 0;
             DoubleBuffer = true;
             Render += GlControl3_Render;
             MouseWheel += (o, e) => { _mouseWheelValue = e.Delta; };

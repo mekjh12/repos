@@ -55,6 +55,7 @@
   <ItemGroup>
     <Compile Include="Assert.cs" />
     <Compile Include="BoolF.cs" />
+    <Compile Include="PerfTimer.cs" />
     <Compile Include="Color4f.cs" />
     <Compile Include="Debug.cs" />
     <Compile Include="EulerAngle.cs" />

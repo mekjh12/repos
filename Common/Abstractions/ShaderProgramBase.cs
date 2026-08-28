@@ -12,11 +12,13 @@ namespace Common
     /// Zero-allocation 셰이더 프로그램 베이스 클래스
     /// Enum 제네릭 제약을 제거하여 GC 압력을 없앰
     /// </summary>
-    public abstract class ShaderProgramBase : IShaderProgram
+    public abstract class ShaderProgramBase : IShaderProgram, IDisposable
     {
         const string ERROR_COMPILE_PATH = "쉐이더를 사용하기 위해서는 실행 위치의 \\Shader\\{PATH}\\에 소스 코드를 넣어주세요.";
         private const string SHADER_BINARY_FOLDER = "ShaderBinaries";
 
+        private bool _disposed = false;
+        
         protected string _name;
         protected uint _programID;
         private uint _vertexShaderID;
@@ -739,6 +741,14 @@ namespace Common
                 Console.WriteLine($"! 셰이더 바이너리 로드 오류: {ex.Message}");
                 return false;
             }
+        }
+
+        public virtual void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            CleanUp();
+            GC.SuppressFinalize(this);
         }
     }
 }

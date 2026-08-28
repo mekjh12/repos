@@ -3,209 +3,145 @@ using Geometry;
 using OpenGL;
 using System;
 using ZetaExt;
+using static Renderer.VolumetricCloudShader;
 
 namespace Renderer
 {
     public class VolumetricCloudRenderer : IDisposable
     {
+        // ── 셰이더 ───────────────────────────────────────────────
         private readonly VolumetricCloudShader _cloudShader;
         private readonly CloudCompositeShader _compositeShader;
+        private readonly GaussianBlurShader _blurShader;
 
-        // 노이즈 참조
+        // ── 노이즈 참조 ──────────────────────────────────────────
         private readonly CloudNoiseGenerator _noiseGen;
         private readonly WeatherTexture _weatherTex;
+
+        // ── 상태 ─────────────────────────────────────────────────
         private float _elapsedTime = 0f;
-
-        private bool _isGaussianBlurEnabled = true;  // ★ 블러 활성화 여부
-
-        // 1/4 FBO
-        const int DIVIDE_FACTOR = 4;   // 1/4 해상도
-        private uint _cloudFbo;
-        private uint _dummyVao;
-        private int _cloudW, _cloudH;
+        private int _frameIndex = 0;
+        private bool _pingPong = false;
+        private bool _isFirstFrame = true;
+        private bool _isPrevVPValid = false;
+        private Matrix4x4f _prevVP;
         private bool _disposed;
 
-        // 핑퐁 히스토리 버퍼
-        private uint _historyTex0;
-        private uint _historyTex1;
-        private bool _pingPong;
-        private Matrix4x4f _prevVP;
-        private bool _isPrevVPValid = false;
+        public bool IsGaussianBlurEnabled { get; set; } = true;
+        public bool IsEnabled { get; set; } = true;
 
-        private uint _cloudDepthTex;  // ★ 추가
+        // ── FBO / 텍스처 ─────────────────────────────────────────
+        private uint _cloudFbo;
+        private uint _dummyVao;
+        private uint _historyTex0, _historyTex1;
+        private uint _cloudDepthTex;
+        private uint _blurTexH, _blurFboH;
+        private uint _blurTexV, _blurFboV;
+        private int _cloudW, _cloudH;
 
-        // 체커보드 프레임 카운터
-        private int _frameIndex;       // 0,1,2,3 순환
-        private bool _isFirstFrame = true;
+        // ── 해상도 상수 ──────────────────────────────────────────
+        private const int DIVIDE_FACTOR = 4;           // 렌더 타겟 해상도 분할 비율 (1/4 해상도로 대기 계산)
+        private const float OVERSAMPLE_FACTOR = 1.3f;  // 언더샘플링 보정용 오버샘플 배율
 
-        // 기존 상수 그대로 유지
-        private const float EARTH_RADIUS = 6_356_000f;
-        private const float ATMO_TOP = 100_000f;
-        private const float Kr = 0.0025f;
-        private const float Km = 0.0010f;
-        private const float ESun = 20.0f;
-        private const float ScaleDepth = 0.10f;
-        private const float G = -0.990f;
-        private const float Exposure = 3.0f;
-        private const int Samples = 10;
+        // ── 대기 산란 상수 (O'Neil) ──────────────────────────────
+        private const float EARTH_RADIUS = 6_356_000f;  // 지구 극반경 [m] (타원체 단축)
+        private const float ATMO_TOP = 100_000f;        // 대기권 상단 고도 [m] (카르만 선 기준)
+        private const float Kr = 0.0025f;               // 레일리 산란 계수 (파장 의존, 하늘색 원인)
+        private const float Km = 0.0010f;               // 미 산란 계수 (에어로졸·먼지, 태양 주변 글로우)
+        private const float ESun = 20.0f;               // 태양 광도 스케일 (장면 밝기 기준값)
+        private const float ScaleDepth = 0.10f;         // 레일리 밀도가 최대의 1/e 되는 고도 비율
+        private const float G = -0.990f;                // 미 산란 비대칭 인자 (음수 = 전방 산란 강조)
+        private const float Exposure = 3.0f;            // HDR 톤매핑 노출값 (최종 색상 밝기 클램프)
+        private const int Samples = 10;                 // 시선 방향 1차 적분 샘플 수 (많을수록 고품질)
 
-        // 구름 셸 파라미터
-        private const float CLOUD_BOTTOM = 1_500f;
-        private const float CLOUD_TOP = 4_500f;
+        // ── 구름 셸 파라미터 ─────────────────────────────────────
+        private const float CLOUD_BOTTOM = 1_500f;      // 구름 레이어 하단 고도 [m] (적운 하부 기준)
+        private const float CLOUD_TOP = 4_500f;         // 구름 레이어 상단 고도 [m] (적운 상부 기준)
 
-        // 블러
-        private GaussianBlurShader _blurShader;
-        private uint _blurFboH, _blurTexH;   // 가로 블러
-        private uint _blurFboV, _blurTexV;   // 세로 블러 (최종)
-
+        // 역파장^4 (레일리 산란 강도: RGB 각 채널별 파장의 4제곱 역수)
         private static readonly Vertex3f InvWavelength = new Vertex3f(
-            (float)Math.Pow(1.0f / 0.680f, 4f),
-            (float)Math.Pow(1.0f / 0.550f, 4f),
-            (float)Math.Pow(1.0f / 0.440f, 4f));
+            (float)Math.Pow(1.0 / 0.680, 4),            // R: 680nm (적색)
+            (float)Math.Pow(1.0 / 0.550, 4),            // G: 550nm (녹색)
+            (float)Math.Pow(1.0 / 0.440, 4));           // B: 440nm (청색, 값이 가장 커서 하늘이 파랗게 보임)
 
-        // 속성 
+        // ── CloudParam: dirty 관리 프로퍼티 ──────────────────────
+        private float _cloudCoverage = 0.8f;            // 구름 피복률 [0~1] (0 = 맑음, 1 = 완전 흐림)
+        private float _cloudSpeed = 10f;                // 구름 이동 속도 [m/s] (노이즈 UV 오프셋 증분)
+        private float _cloudScale = 0.0001f;            // 구름 노이즈 공간 주파수 (작을수록 큰 구름 덩어리)
+        private float _eccentricity = 0.6f;             // 미 산란 위상 편심률 (구름 내 빛 투과 방향성)
+        private int _sampleCountMin = 32;               // 레이마치 최소 샘플 수 (원거리·저밀도 구간)
+        private int _sampleCountMax = 128;              // 레이마치 최대 샘플 수 (근거리·고밀도 구간)
+        private bool _cloudParamDirty = true;           // 구름 파라미터 변경 여부 플래그 (true = GPU 업로드 필요)
+
+        public float CloudCoverage
+        {
+            get => _cloudCoverage;
+            set { if (_cloudCoverage != value) { _cloudCoverage = value; _cloudParamDirty = true; } }
+        }
+        public float CloudSpeed
+        {
+            get => _cloudSpeed;
+            set { if (_cloudSpeed != value) { _cloudSpeed = value; _cloudParamDirty = true; } }
+        }
+        public float CloudScale
+        {
+            get => _cloudScale;
+            set { if (_cloudScale != value) { _cloudScale = value; _cloudParamDirty = true; } }
+        }
+        public float Eccentricity
+        {
+            get => _eccentricity;
+            set { if (_eccentricity != value) { _eccentricity = value; _cloudParamDirty = true; } }
+        }
+        public int SampleCountMin
+        {
+            get => _sampleCountMin;
+            set { if (_sampleCountMin != value) { _sampleCountMin = value; _cloudParamDirty = true; } }
+        }
+        public int SampleCountMax
+        {
+            get => _sampleCountMax;
+            set { if (_sampleCountMax != value) { _sampleCountMax = value; _cloudParamDirty = true; } }
+        }
+
+        // ── 속성 ─────────────────────────────────────────────────
         public uint ReadTex => _pingPong ? _historyTex0 : _historyTex1;
         public uint WriteTex => _pingPong ? _historyTex1 : _historyTex0;
 
-        public bool IsGaussianBlurEnabled 
-        { 
-            get => _isGaussianBlurEnabled;
-            set => _isGaussianBlurEnabled = value;
-        }
-
-        // ── 생성자 ───────────────────────────────────────────
+        // ── 생성자 ───────────────────────────────────────────────
         public VolumetricCloudRenderer(string projectPath,
-                                   CloudNoiseGenerator noiseGen,
-                                   WeatherTexture weatherTex)
+                                       CloudNoiseGenerator noiseGen,
+                                       WeatherTexture weatherTex)
         {
             _cloudShader = new VolumetricCloudShader(projectPath);
             _compositeShader = new CloudCompositeShader(projectPath);
+            _blurShader = new GaussianBlurShader(projectPath);
             _noiseGen = noiseGen;
             _weatherTex = weatherTex;
             _dummyVao = Gl.GenVertexArray();
 
-            _blurShader = new GaussianBlurShader(projectPath);  // ★ 추가
-
-
-            Console.WriteLine("[VolumetricCloudRenderer] 초기화 완료");
+            // AtmosphereData: 물리 상수 → 생성자에서 1회만 업로드
+            _cloudShader.Bind();
+            _cloudShader.UploadAtmosphere(BuildAtmosphereData());
+            _cloudShader.Unbind();
         }
 
-
-        // ── FBO 생성 / 크기 변경 시 재생성 ──────────────────
-        private void EnsureCloudFbo(int screenW, int screenH)
+        // ── 메인 렌더 ────────────────────────────────────────────
+        public void Render(int deltaTime, Camera camera, uint sceneDepthTexId, int w, int h)
         {
-            int w = Math.Max(1, screenW / DIVIDE_FACTOR);
-            int h = Math.Max(1, screenH / DIVIDE_FACTOR);
-            if (w == _cloudW && h == _cloudH) return;
+            if (!IsEnabled) return;
 
-            ReleaseCloudFbo();
-            _cloudW = w;
-            _cloudH = h;
-
-            _historyTex0 = CreateRgba16fTexture(w, h);
-            _historyTex1 = CreateRgba16fTexture(w, h);
-            _cloudDepthTex = CreateR16fTexture(w, h);
-
-            _cloudFbo = Gl.GenFramebuffer();
-
-            // ★ 블러 버퍼 생성
-            _blurTexH = CreateRgba16fTexture(w, h);
-            _blurFboH = Gl.GenFramebuffer();
-            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _blurFboH);
-            Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
-                FramebufferAttachment.ColorAttachment0,
-                TextureTarget.Texture2d, _blurTexH, 0);
-            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
-
-            _blurTexV = CreateRgba16fTexture(w, h);
-            _blurFboV = Gl.GenFramebuffer();
-            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _blurFboV);
-            Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
-                FramebufferAttachment.ColorAttachment0,
-                TextureTarget.Texture2d, _blurTexV, 0);
-            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
-
-            Console.WriteLine($"[CloudFBO] 생성 {w}×{h}");
-        }
-
-        private uint CreateR16fTexture(int w, int h)
-        {
-            uint tex = Gl.GenTexture();
-            Gl.BindTexture(TextureTarget.Texture2d, tex);
-            Gl.TexImage2D(TextureTarget.Texture2d, 0,
-                InternalFormat.R16f, w, h, 0,
-                PixelFormat.Red, PixelType.Float, IntPtr.Zero);
-            Gl.TexParameter(TextureTarget.Texture2d,
-                TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
-            Gl.TexParameter(TextureTarget.Texture2d,
-                TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
-            Gl.TexParameter(TextureTarget.Texture2d,
-                TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
-            Gl.TexParameter(TextureTarget.Texture2d,
-                TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
-            Gl.BindTexture(TextureTarget.Texture2d, 0);
-            return tex;
-        }
-
-        private uint CreateRgba16fTexture(int w, int h)
-        {
-            uint tex = Gl.GenTexture();
-            Gl.BindTexture(TextureTarget.Texture2d, tex);
-            Gl.TexImage2D(TextureTarget.Texture2d, 0,
-                InternalFormat.Rgba16f, w, h, 0,
-                PixelFormat.Rgba, PixelType.Float, IntPtr.Zero);
-            Gl.TexParameter(TextureTarget.Texture2d,
-                TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
-            Gl.TexParameter(TextureTarget.Texture2d,
-                TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
-            Gl.TexParameter(TextureTarget.Texture2d,
-                TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
-            Gl.TexParameter(TextureTarget.Texture2d,
-                TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
-            Gl.BindTexture(TextureTarget.Texture2d, 0);
-            return tex;
-        }
-
-        private void ReleaseCloudFbo()
-        {
-            if (_cloudFbo != 0) { Gl.DeleteFramebuffers(_cloudFbo); _cloudFbo = 0; }
-            if (_historyTex0 != 0) { Gl.DeleteTextures(_historyTex0); _historyTex0 = 0; }
-            if (_historyTex1 != 0) { Gl.DeleteTextures(_historyTex1); _historyTex1 = 0; }
-            if (_cloudDepthTex != 0) { Gl.DeleteTextures(_cloudDepthTex); _cloudDepthTex = 0; }
-
-            // ★ 블러 버퍼 해제
-            if (_blurFboH != 0) { Gl.DeleteFramebuffers(_blurFboH); _blurFboH = 0; }
-            if (_blurTexH != 0) { Gl.DeleteTextures(_blurTexH); _blurTexH = 0; }
-            if (_blurFboV != 0) { Gl.DeleteFramebuffers(_blurFboV); _blurFboV = 0; }
-            if (_blurTexV != 0) { Gl.DeleteTextures(_blurTexV); _blurTexV = 0; }
-
-            _cloudW = _cloudH = 0;
-            _isFirstFrame = true;
-        }
-
-        // ── 메인 렌더 (호출부 시그니처 동일) ────────────────
-        public void Render(int deltaTime, Camera camera, uint sceneDepthTexId,
-                       int screenWidth, int screenHeight,
-                       float cloudCoverage = 0.5f)
-        {
             _elapsedTime += deltaTime * 0.001f;
 
-            EnsureCloudFbo(screenWidth, screenHeight);
-
-            uint readTex = _pingPong ? _historyTex0 : _historyTex1;
-            uint writeTex = _pingPong ? _historyTex1 : _historyTex0;
+            EnsureCloudFbo(w, h);
 
             Gl.BindVertexArray(_dummyVao);
 
-            // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-            // Pass 1: 1/4 해상도 구름 + 대기 렌더링
-            // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+            // ── Pass 1: 1/4 해상도 구름 + 대기 렌더링 ────────────
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _cloudFbo);
             Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
                 FramebufferAttachment.ColorAttachment0,
-                TextureTarget.Texture2d, writeTex, 0);
-
-            // ★ MRT: 구름 깊이를 ColorAttachment1에 연결
+                TextureTarget.Texture2d, WriteTex, 0);
             Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
                 FramebufferAttachment.ColorAttachment1,
                 TextureTarget.Texture2d, _cloudDepthTex, 0);
@@ -223,53 +159,40 @@ namespace Renderer
 
             _cloudShader.Bind();
 
-            // 체커보드
-            _cloudShader.LoadHistoryTex(readTex);
-            _cloudShader.LoadFrameIndex(_frameIndex);
-            _cloudShader.LoadIsFirstFrame(_isFirstFrame || !_isPrevVPValid);
-            _cloudShader.LoadPrevVP(_prevVP);
-            _cloudShader.LoadInvVP(camera.VPMatrix.Inversed());
+            // ── UBO / Uniform 업로드 전략 ─────────────────────────
+            // [1] FrameData  : 매 프레임 개별 uniform으로 업로드
+            // [2] CloudParam : dirty 시에만 UBO 업로드
+            // [3] Atmosphere : 생성자 1회 업로드 후 Skip
 
-            // 깊이
+            // [1] 개별 uniform (매 프레임)
+            _cloudShader.SetTime(_elapsedTime);
+            _cloudShader.SetFrameIndex(_frameIndex);
+            _cloudShader.SetIsFirstFrame((_isFirstFrame || !_isPrevVPValid) ? 1 : 0);
+
+            // [2] CloudParam UBO (dirty 시에만)
+            if (_cloudParamDirty)
+            {
+                Vertex3f camPos = camera.Position;
+                Vertex3f earthCenter = new Vertex3f(camPos.x, camPos.y, -EARTH_RADIUS);
+                _cloudShader.UploadCloudParam(BuildCloudParamData(earthCenter));
+                _cloudParamDirty = false;
+            }
+
+            // Sampler 바인딩
             _cloudShader.LoadSceneDepth(sceneDepthTexId);
-
-            // ★ 노이즈 텍스처
+            _cloudShader.LoadHistoryTex(ReadTex);
             _cloudShader.LoadLowFreqNoise(_noiseGen.LowFreqTextureId);
             _cloudShader.LoadHighFreqNoise(_noiseGen.HighFreqTextureId);
-
-            // ★ 구름 셸
-            Vertex3f camPos = camera.Position;
-            var earthCenter = new Vertex3f(camPos.x, camPos.y, -EARTH_RADIUS);
-            _cloudShader.LoadAtmosphere(earthCenter,
-                innerRadius: EARTH_RADIUS + CLOUD_BOTTOM,
-                outerRadius: EARTH_RADIUS + CLOUD_TOP);
-
-            // ★ 구름 파라미터
-            _cloudShader.LoadTime(_elapsedTime);
-            _cloudShader.LoadWind(new Vertex3f(1f, 0f, 0f),
-                cloudSpeed: 10f);
-            _cloudShader.LoadRaymarchParams(
-                sampleCountMin: 32, sampleCountMax: 128,
-                cloudScale: 0.0001f);
-            _cloudShader.LoadCloudParams(
-                globalCoverage: cloudCoverage * 1.1f,  // 전체적으로 낮춤
-                eccentricity: 0.6f);                   // 산란 강화 → 태양빛 강조
-
-            // 대기 산란
-            BindAtmosphereUniforms(camera);
+            _cloudShader.LoadPrevVP(_prevVP);
 
             Gl.DrawArrays(PrimitiveType.Triangles, 0, 6);
 
             _cloudShader.UnbindTextures();
             _cloudShader.Unbind();
-
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
 
-            // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-            // Pass 1.5: 가우시안 블러 (격자 제거)
-            // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-            
-            if (_isGaussianBlurEnabled)
+            // ── Pass 1.5: 가우시안 블러 (선택적) ─────────────────
+            if (IsGaussianBlurEnabled)
             {
                 Gl.Disable(EnableCap.Blend);
                 Gl.Disable(EnableCap.DepthTest);
@@ -279,14 +202,12 @@ namespace Renderer
                 _blurShader.Bind();
                 _blurShader.LoadTexelSize(_cloudW, _cloudH);
 
-                // 가로 패스: writeTex → _blurTexH
                 Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _blurFboH);
                 Gl.Viewport(0, 0, _cloudW, _cloudH);
-                _blurShader.LoadCloudTex(writeTex);
+                _blurShader.LoadCloudTex(WriteTex);
                 _blurShader.LoadHorizontal(true);
                 Gl.DrawArrays(PrimitiveType.Triangles, 0, 6);
 
-                // 세로 패스: _blurTexH → _blurTexV
                 Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _blurFboV);
                 _blurShader.LoadCloudTex(_blurTexH);
                 _blurShader.LoadHorizontal(false);
@@ -296,10 +217,8 @@ namespace Renderer
                 Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
             }
 
-            // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-            // Pass 2: 풀해상도 합성 — writeTex → _blurTexV 로 변경
-            // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-            Gl.Viewport(0, 0, screenWidth, screenHeight);
+            // ── Pass 2: 풀 해상도 합성 ───────────────────────────
+            Gl.Viewport(0, 0, w, h);
             Gl.Disable(EnableCap.DepthTest);
             Gl.DepthMask(false);
             Gl.Enable(EnableCap.Blend);
@@ -307,13 +226,14 @@ namespace Renderer
             Gl.Disable(EnableCap.CullFace);
 
             _compositeShader.Bind();
-            _compositeShader.LoadCloudTex(_isGaussianBlurEnabled ? _blurTexV : writeTex);
+            _compositeShader.LoadOversampleFactor(OVERSAMPLE_FACTOR);
+            _compositeShader.LoadCloudTex(IsGaussianBlurEnabled ? _blurTexV : WriteTex);
             _compositeShader.LoadCloudDepthTex(_cloudDepthTex);
             _compositeShader.LoadSceneDepth(sceneDepthTexId);
             Gl.DrawArrays(PrimitiveType.Triangles, 0, 6);
             _compositeShader.Unbind();
 
-            // 다음 프레임 준비
+            // ── 다음 프레임 준비 ──────────────────────────────────
             _prevVP = camera.VPMatrix;
             _isPrevVPValid = true;
             _frameIndex = (_frameIndex + 1) % 4;
@@ -321,41 +241,135 @@ namespace Renderer
             _isFirstFrame = false;
         }
 
+        // ── UBO 데이터 빌더 ──────────────────────────────────────
 
-        // ── O'Neil 파라미터 (기존 로직 그대로) ─────────────
-        private void BindAtmosphereUniforms(Camera camera)
+        /// <summary>
+        /// [isDirty] 외부 조정 파라미터. 바뀔 때만 업로드된다.
+        /// </summary>
+        private CloudParamData BuildCloudParamData(Vertex3f earthCenter) => new CloudParamData
         {
-            Vertex3f camPos = camera.Position;
-            var earthCenter = new Vertex3f(camPos.x, camPos.y, -EARTH_RADIUS);
+            EarthCenter = new Vertex4f(earthCenter.x, earthCenter.y, earthCenter.z, 0f),
+            WindDir = new Vertex4f(1f, 0f, 0f, 0f),
+            AtmosphereInnerRadius = EARTH_RADIUS + CLOUD_BOTTOM,
+            AtmosphereOuterRadius = EARTH_RADIUS + CLOUD_TOP,
+            CloudScale = _cloudScale,
+            GlobalCoverage = _cloudCoverage * 1.1f,
+            CloudSpeed = _cloudSpeed,
+            Eccentricity = _eccentricity,
+            OversampleFactor = OVERSAMPLE_FACTOR,
+            SampleCountMin = _sampleCountMin,
+            SampleCountMax = _sampleCountMax,
+        };
+
+        /// <summary>
+        /// [1회] 물리 상수 기반 대기 산란 데이터. 생성자에서만 호출된다.
+        /// </summary>
+        private AtmosphereData BuildAtmosphereData()
+        {
             float innerR = EARTH_RADIUS;
             float outerR = EARTH_RADIUS + ATMO_TOP;
             float scale = 1.0f / (outerR - innerR);
 
-            _cloudShader.LoadEarthCenter(earthCenter);
-            _cloudShader.LoadAtmosphereParams(
-                invWavelength: InvWavelength,
-                innerRadius: innerR,
-                outerRadius: outerR,
-                krESun: Kr * ESun,
-                kmESun: Km * ESun,
-                kr4PI: Kr * 4f * MathF.Pi,
-                km4PI: Km * 4f * MathF.Pi,
-                atmoScale: scale,
-                scaleDepth: ScaleDepth,
-                scaleOverScaleDepth: scale / ScaleDepth,
-                samplesF: Samples,
-                g: G,
-                g2: G * G,
-                exposure: Exposure);
+            return new AtmosphereData
+            {
+                InvWavelength = new Vertex4f(InvWavelength.x, InvWavelength.y, InvWavelength.z, 0f),
+                InnerRadius = innerR,
+                OuterRadius = outerR,
+                KrESun = Kr * ESun,
+                KmESun = Km * ESun,
+                Kr4PI = Kr * 4f * MathF.Pi,
+                Km4PI = Km * 4f * MathF.Pi,
+                Scale = scale,
+                ScaleDepth = ScaleDepth,
+                ScaleOverScaleDepth = scale / ScaleDepth,
+                SamplesF = Samples,
+                G = G,
+                G2 = G * G,
+                Exposure = Exposure,
+                _pad = 0f,
+            };
         }
 
-        // ── Dispose ──────────────────────────────────────────
+        // ── FBO 관리 ─────────────────────────────────────────────
+        private void EnsureCloudFbo(int screenW, int screenH)
+        {
+            int w = Math.Max(1, (int)(screenW / DIVIDE_FACTOR * OVERSAMPLE_FACTOR));
+            int h = Math.Max(1, (int)(screenH / DIVIDE_FACTOR * OVERSAMPLE_FACTOR));
+            if (w == _cloudW && h == _cloudH) return;
+
+            ReleaseCloudFbo();
+            _cloudW = w;
+            _cloudH = h;
+
+            _historyTex0 = CreateRgba16fTexture(w, h);
+            _historyTex1 = CreateRgba16fTexture(w, h);
+            _cloudDepthTex = CreateR16fTexture(w, h);
+
+            _cloudFbo = Gl.GenFramebuffer();
+
+            _blurTexH = CreateRgba16fTexture(w, h);
+            _blurFboH = CreateFboWithColorAttachment(_blurTexH);
+
+            _blurTexV = CreateRgba16fTexture(w, h);
+            _blurFboV = CreateFboWithColorAttachment(_blurTexV);
+
+            // 해상도 변경 시 OversampleFactor 포함 재업로드 필요
+            _cloudParamDirty = true;
+
+            Console.WriteLine($"구름 렌더링 버퍼 해상도 변경 {w}x{h}");
+        }
+
+        private uint CreateFboWithColorAttachment(uint texId)
+        {
+            uint fbo = Gl.GenFramebuffer();
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, fbo);
+            Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
+                FramebufferAttachment.ColorAttachment0,
+                TextureTarget.Texture2d, texId, 0);
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+            return fbo;
+        }
+
+        private void ReleaseCloudFbo()
+        {
+            void DelFbo(ref uint h) { if (h != 0) { Gl.DeleteFramebuffers(h); h = 0; } }
+            void DelTex(ref uint h) { if (h != 0) { Gl.DeleteTextures(h); h = 0; } }
+
+            DelFbo(ref _cloudFbo);
+            DelTex(ref _historyTex0);
+            DelTex(ref _historyTex1);
+            DelTex(ref _cloudDepthTex);
+            DelFbo(ref _blurFboH); DelTex(ref _blurTexH);
+            DelFbo(ref _blurFboV); DelTex(ref _blurTexV);
+
+            _cloudW = _cloudH = 0;
+            _isFirstFrame = true;
+        }
+
+        private uint CreateR16fTexture(int w, int h) => CreateTexture(w, h, InternalFormat.R16f, PixelFormat.Red);
+        private uint CreateRgba16fTexture(int w, int h) => CreateTexture(w, h, InternalFormat.Rgba16f, PixelFormat.Rgba);
+
+        private static uint CreateTexture(int w, int h, InternalFormat internalFmt, PixelFormat fmt)
+        {
+            uint tex = Gl.GenTexture();
+            Gl.BindTexture(TextureTarget.Texture2d, tex);
+            Gl.TexImage2D(TextureTarget.Texture2d, 0, internalFmt, w, h, 0, fmt, PixelType.Float, IntPtr.Zero);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+            return tex;
+        }
+
+        // ── Dispose ──────────────────────────────────────────────
         public void Dispose()
         {
             if (_disposed) return;
             _disposed = true;
             ReleaseCloudFbo();
-            if (_dummyVao != 0) Gl.DeleteVertexArrays(_dummyVao);
+            _cloudShader.Dispose();
+            if (_dummyVao != 0) { Gl.DeleteVertexArrays(_dummyVao); _dummyVao = 0; }
         }
     }
 }

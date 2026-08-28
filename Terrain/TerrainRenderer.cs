@@ -637,7 +637,10 @@ namespace Terrain
                 StencilOp.Replace   // 둘 다 통과 시 1로 교체
             );
 
-            RenderTerrain(camera, vp, view);
+            using (PerfTimer.Measure("RenderTerrain"))
+            {
+                RenderTerrain(camera, vp, view);
+            }
 
             // ── 패스 2: 원거리 메시 렌더링 + 스텐실 읽기 ──
             if (!isRenderFarTerrain) return;
@@ -649,53 +652,56 @@ namespace Terrain
             // 2. 원거리 메시 렌더링
 
             // HiZ 빌드
-            float result = GpuTimerManager.GetMilliseconds("FarTerrainShader");
-            if (result >= 0)
+            using (PerfTimer.Measure("FarTerrain Render"))
             {
-                _lastHizTime = result;
-                //Console.WriteLine($"FarTerrainShader Render {_lastHizTime:F3}ms");
-            }
-            GpuTimerManager.Begin("FarTerrainShader");
-
-            // 원거리 메시 렌더링을 위해 카메라의 원근 범위를 확장한다.
-            camera.NEAR = 50;    // 5km 이상도 렌더링 (실제 지형은 10km 정도지만 여유 있게 설정)
-            camera.FAR = 100_000;   // 50km 이상도 렌더링 (실제 지형은 10km 정도지만 여유 있게 설정)
-
-            // Update() 대신 행렬만 직접 계산(왜냐하면 카메라의 원근 범위만 일시적으로 변경하면 되기 때문)
-            Matrix4x4f farProj = Matrix4x4F.CreateProjectionMatrix(
-                camera.FOV, camera.AspectRatio, camera.NEAR, camera.FAR);
-            Matrix4x4f farView = camera.ViewMatrix;  // View는 그대로
-            cameraUBO.UpdateViewProjMatrices(farView, farProj, camera.Position);
-            _farTerrainShader.Bind();
-            {
-                _farTerrainShader.LoadDetailMap(_detailTexture == null ? 0 : _detailTexture.TextureID);
-                _farTerrainShader.LoadHeightMap(_farTerrainTexId);
-                _farTerrainShader.LoadRockTexture(_rockTexture.TextureID);
-                _farTerrainShader.LoadNormalMap(_farTerrainNormalTexId);
-                _farTerrainShader.LoadTerrainHeights(0, 1700);
-                _farTerrainShader.LoadModel(Matrix4x4f.Identity);
-                _farTerrainShader.LoadCameraPivot(camera.PivotPosition);
-                _farTerrainShader.LoadTerrainTextures(
-                    _groundTextures[0].TextureID,
-                    _groundTextures[1].TextureID,
-                    _groundTextures[2].TextureID,
-                    _groundTextures[3].TextureID,
-                    _groundTextures[4].TextureID);
-                _farTerrainShader.LoadHeightThresholds(100, 300, 500, 800, 1200);
-                _farTerrainShader.LoadColorTexCoordScaling(800.0f);
-
-                _farTerrainShader.LoadCameraRegionOffset(_currentRegionX, _currentRegionY);
-                foreach (var region in _farTerrainMesh.VisibleRegions)
+                float result = GpuTimerManager.GetMilliseconds("FarTerrainShader");
+                if (result >= 0)
                 {
-                    int rx = region.X;
-                    int ry = region.Y;
-                    _farTerrainShader.LoadRegionOffset(rx, ry);
-                    int lod = Math.Max(Math.Abs(_currentRegionX - rx), Math.Abs(_currentRegionY - ry)) - 1;
-                    lod = lod.Clamp(0, 2);
-                    _farTerrainMesh.Render(lod);
+                    _lastHizTime = result;
+                    //Console.WriteLine($"FarTerrainShader Render {_lastHizTime:F3}ms");
                 }
+                GpuTimerManager.Begin("FarTerrainShader");
+
+                // 원거리 메시 렌더링을 위해 카메라의 원근 범위를 확장한다.
+                camera.NEAR = 50;    // 5km 이상도 렌더링 (실제 지형은 10km 정도지만 여유 있게 설정)
+                camera.FAR = 100_000;   // 50km 이상도 렌더링 (실제 지형은 10km 정도지만 여유 있게 설정)
+
+                // Update() 대신 행렬만 직접 계산(왜냐하면 카메라의 원근 범위만 일시적으로 변경하면 되기 때문)
+                Matrix4x4f farProj = Matrix4x4F.CreateProjectionMatrix(
+                    camera.FOV, camera.AspectRatio, camera.NEAR, camera.FAR);
+                Matrix4x4f farView = camera.ViewMatrix;  // View는 그대로
+                cameraUBO.UpdateViewProjMatrices(farView, farProj, camera.Position);
+                _farTerrainShader.Bind();
+                {
+                    _farTerrainShader.LoadDetailMap(_detailTexture == null ? 0 : _detailTexture.TextureID);
+                    _farTerrainShader.LoadHeightMap(_farTerrainTexId);
+                    _farTerrainShader.LoadRockTexture(_rockTexture.TextureID);
+                    _farTerrainShader.LoadNormalMap(_farTerrainNormalTexId);
+                    _farTerrainShader.LoadTerrainHeights(0, 1700);
+                    _farTerrainShader.LoadModel(Matrix4x4f.Identity);
+                    _farTerrainShader.LoadCameraPivot(camera.PivotPosition);
+                    _farTerrainShader.LoadTerrainTextures(
+                        _groundTextures[0].TextureID,
+                        _groundTextures[1].TextureID,
+                        _groundTextures[2].TextureID,
+                        _groundTextures[3].TextureID,
+                        _groundTextures[4].TextureID);
+                    _farTerrainShader.LoadHeightThresholds(100, 300, 500, 800, 1200);
+                    _farTerrainShader.LoadColorTexCoordScaling(800.0f);
+
+                    _farTerrainShader.LoadCameraRegionOffset(_currentRegionX, _currentRegionY);
+                    foreach (var region in _farTerrainMesh.VisibleRegions)
+                    {
+                        int rx = region.X;
+                        int ry = region.Y;
+                        _farTerrainShader.LoadRegionOffset(rx, ry);
+                        int lod = Math.Max(Math.Abs(_currentRegionX - rx), Math.Abs(_currentRegionY - ry)) - 1;
+                        lod = lod.Clamp(0, 2);
+                        _farTerrainMesh.Render(lod);
+                    }
+                }
+                _farTerrainShader.Unbind();
             }
-            _farTerrainShader.Unbind();
 
             // ── 정리 ──
             Gl.StencilMask(0xFF);

@@ -11,6 +11,7 @@ namespace Renderer
         private int loc_cloudTex;
         private int loc_cloudDepthTex;  // ★ 추가
         private int loc_sceneDepth;
+        private int loc_oversampleFactor;
 
         public CloudCompositeShader(string projectPath) : base()
         {
@@ -27,6 +28,12 @@ namespace Renderer
             loc_cloudTex = GetUniformLocation("uCloudTex");
             loc_cloudDepthTex = GetUniformLocation("uCloudDepthTex");  // ★
             loc_sceneDepth = GetUniformLocation("uSceneDepth");
+            loc_oversampleFactor = GetUniformLocation("uOversampleFactor");
+        }
+
+        public void LoadOversampleFactor(float factor)
+        {
+            Gl.Uniform1(loc_oversampleFactor, factor);
         }
 
         public void LoadCloudTex(uint texId)

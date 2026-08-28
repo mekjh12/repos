@@ -23,8 +23,9 @@ namespace csgl3d
     public partial class FormTerrainRegion : Form, GlControlerable
     {
         // 성능 측정용 타이머 변수들
-        private FrameTimer _updateTimer = new FrameTimer("cpu");     // Update용
-        private FrameTimer _renderTimer = new FrameTimer("gpu");     // Render용
+        private FrameTimer _updateTimer = new FrameTimer("cpu");    // Update용
+        private FrameTimer _renderTimer = new FrameTimer("gpu");    // Render용
+        private float _lastFps = 0.0f;                              // 이전 FPS 값
 
         readonly string EXE_PATH = Application.StartupPath;
         readonly string TITLE = "Terrain Render";
@@ -333,53 +334,64 @@ namespace csgl3d
             float worldY = camera.PivotPosition.y;
             float worldZ = camera.PivotPosition.z;
 
-
             //_updateTimer.Begin();                
             //UpdateAtmosphere(duration); // 대기 정보를 셰이더에 업데이트
 
             // 카메라 위치가 변경되었는지 확인
-            if (camera.IsCameraFrameMoved) //해결해야 할 부분 (미세한 변화보다 임계치에 대한 변화로)
+            using (PerfTimer.Measure("camera.IsCameraFrameMoved"))
             {
-                // 뷰 프러스텀 업데이트
-                _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera);
+                if (camera.IsCameraFrameMoved)
+                {
+                    _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera);
 
-                // 카메라 피벗 위치에 대한 지형 높이로 보정하기
-                _cameraPivotPosition = camera.PivotPosition;
-                float? terrainHeight = _terrainStreamer.SampleHeightWorld(worldX, worldY, 
-                    verticalScale: Constants.TERRAIN_VERTICAL_SCALE, baseHeight: 0.0f);
+                    _cameraPivotPosition = camera.PivotPosition;
+                    float? terrainHeight = _terrainStreamer.SampleHeightWorld(worldX, worldY,
+                        verticalScale: Constants.TERRAIN_VERTICAL_SCALE, baseHeight: 0.0f);
 
-                _cameraPivotPosition.z = terrainHeight != null ? (float)(terrainHeight + 2.0f) : 0.0f;
-                camera.PivotPosition = _cameraPivotPosition;
+                    _cameraPivotPosition.z = terrainHeight != null ? (float)(terrainHeight + 2.0f) : 0.0f;
+                    camera.PivotPosition = _cameraPivotPosition;
 
-                // HiZ 버퍼 렌더링
-                _hiZBuffer.BindFramebuffer();
-                _hiZBuffer.PrepareRenderSurface();
-                _hiZBufferRenderer.RenderTerrainDepth(_terrainRenderer.TerrainDepthRenderData);         
-                _hiZBuffer.UnbindFramebuffer();
-                _hiZBuffer.GenerateMipmapsUsingFragment(maxLevel: -1, isTransferToCpu: true, isBufferCaptured: _isCaptureHiZBuffer);
-                if (_isCaptureHiZBuffer) _isCaptureHiZBuffer = false;
+                    // ↓ HiZ만 따로 측정
+                    using (PerfTimer.Measure("HiZ Update"))
+                    {
+                        _hiZBuffer.BindFramebuffer();
+                        _hiZBuffer.PrepareRenderSurface();
+                        _hiZBufferRenderer.RenderTerrainDepth(_terrainRenderer.TerrainDepthRenderData);
+                        _hiZBuffer.UnbindFramebuffer();
+                        _hiZBuffer.GenerateMipmapsUsingFragment(maxLevel: -1,
+                            isTransferToCpu: false, isBufferCaptured: _isCaptureHiZBuffer);
+                        if (_isCaptureHiZBuffer) _isCaptureHiZBuffer = false;
+                    }
 
-                _culledText.Text = _terrainStreamer.CurrentTileCoords;
-
-                //_camPosText.Text = $"카메라 위치 ({camera.Position.x:F1}, {camera.Position.y:F1}, {camera.Position.z:F1})";
-                _camPosText.Text = $"카메라 피봇 위치 " +
-                    $"({camera.PivotPosition.x:F1}" +
-                    $", {camera.PivotPosition.y:F1}, " +
-                    $"{camera.PivotPosition.z:F1}), " +
-                    $"Dist={camera.Distance}m";
-
-                // 디버그 텍스트 갱신
-                //_culledText.Text = $"풀타일수 {_grassSystem.PoolCount} 활성 타일\n" + _grassSystem.ActiveTileNames;
+                    _culledText.Text = _terrainStreamer.CurrentTileCoords;
+                    _camPosText.Text = $"카메라 피봇 위치 " +
+                        $"({camera.PivotPosition.x:F1}" +
+                        $", {camera.PivotPosition.y:F1}, " +
+                        $"{camera.PivotPosition.z:F1}), " +
+                        $"Dist={camera.Distance}m";
+                }
             }
-
             _view = camera.ViewMatrix;
             _vp = camera.VPMatrix;
 
-            _terrainRenderer.Update(duration, camera, _vp, _view, _viewFrustum, _hiZBuffer, _isFridged);
-            _terrainStreamer.Update(duration, worldX, worldY);
+            using (PerfTimer.Measure("_terrainRenderer.Update"))
+            {
+                _terrainRenderer.Update(duration, camera, _vp, _view, _viewFrustum, _hiZBuffer, _isFridged);
+            }
+
+            using (PerfTimer.Measure("_terrainStreamer.Update"))
+            {
+                _terrainStreamer.Update(duration, worldX, worldY);
+            }
 
             // 렌더링 루프에서
-            _fpsText.Text = $"FPS: {FramePerSecond.FPS:F1}";
+            // 개선 — FPS 변화가 있을 때만
+            float fps = FramePerSecond.FPS;
+            if (Math.Abs(fps - _lastFps) > 0.5f)
+            {
+                _fpsText.Text = $"FPS: {fps:F1}";
+                _lastFps = fps;
+            }
 
             // 최적화가 안되고 있음(TODO)
             if (_visibleCount != _lastVisibleCount || _frustumPassCount != _lastFrustumPassCount)
@@ -397,33 +409,43 @@ namespace csgl3d
             if (!_isLoaded) return;
             if (!_isStarted) return;
 
-            // ========================================
-            // 1단계: Shadow Map 패스 (별도 FBO)
-            // ========================================
+            // G-Buffer 바인딩 + 클리어
+            GpuTimerManager.Begin("GBuffer_Clear");
+            using (PerfTimer.Measure("GBuffer_Bind"))
+            {
+                _gbuffer.Bind();
+                Gl.ClearColor(1.0f, 0.0f, 0.0f, 0.0f);
+                Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit | ClearBufferMask.StencilBufferBit);
+                Gl.Viewport(0, 0, _glControl3.Width, _glControl3.Height);
+                Gl.Enable(EnableCap.CullFace);
+                Gl.PolygonMode(MaterialFace.Front, _glControl3.PolygonMode);
+            }
+            GpuTimerManager.End("GBuffer_Clear");
 
-            // ========================================
-            // 2단계: G-Buffer 패스 (메인 지오메트리)
-            // ========================================
-            _gbuffer.Bind();  // ⭐ G-Buffer 바인딩
+            // 지형 렌더링
+            GpuTimerManager.Begin("GBuffer_Terrain");
+            using (PerfTimer.Measure("_terrainRenderer.Render"))
+            {
+                _terrainRenderer.Render(camera, _glControl3.CameraUBO, _vp, _view);
+            }
+            GpuTimerManager.End("GBuffer_Terrain");
 
-            // G-Buffer 클리어 (빨간색)
-            Gl.ClearColor(1.0f, 0.0f, 0.0f, 0.0f);
-            Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit | ClearBufferMask.StencilBufferBit);
+            // 월드 축
+            if (_isVisibleWorldAxis)
+            {
+                using (PerfTimer.Measure("WorldAxis"))
+                {
+                    _worldAxisRenderer.Render(camera.VPMatrix);
+                }
+            }
 
-            // 뷰포트 설정
-            Gl.Viewport(0, 0, _glControl3.Width, _glControl3.Height);
-
-            // 지형 렌더링 (G-Buffer에 기록)
-            Gl.Enable(EnableCap.CullFace);
-            Gl.PolygonMode(MaterialFace.Front, _glControl3.PolygonMode);
-
-            // 지형을 렌더링
-            _terrainRenderer.Render(camera, _glControl3.CameraUBO, _vp, _view);
-
-            // 월드 축 렌더링
-            if (_isVisibleWorldAxis) _worldAxisRenderer.Render(camera.VPMatrix);
-
-            _gbuffer.Unbind();
+            // G-Buffer 언바인딩
+            GpuTimerManager.Begin("GBuffer_Unbind");
+            using (PerfTimer.Measure("GBuffer_Unbind"))
+            {
+                _gbuffer.Unbind();
+            }
+            GpuTimerManager.End("GBuffer_Unbind");
         }
 
         private void BlitToScreen(int deltaTime, Camera camera)
@@ -434,107 +456,78 @@ namespace csgl3d
             int w = _glControl3.Width;
             int h = _glControl3.Height;
 
-            // 최종 화면 출력
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
             Gl.Viewport(0, 0, w, h);
             Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
+            // ── 디버그 뷰 분기 ──────────────────────────────────────────
             if (_isVisibleHiZDepthBuffer)
             {
                 Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
                 _hiZBuffer.RenderDepthBuffer(_hzmDepthShader, camera, level: _level);
                 Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode);
             }
-            else if (_showStructureDebug)
-            {
-                RenderStructureDebugQuad();
-            }
-            else if (_showStencilDebug)
-            {
-                _stencilDebug.Visualize(_gbuffer.FramebufferId);
-            }
-            else if (_isVisibleGbuffer)
-            {
-                _glControl3.BlitDebugView(_renderDepthShader);
-            }
+            else if (_showStructureDebug) { RenderStructureDebugQuad(); }
+            else if (_showStencilDebug) { _stencilDebug.Visualize(_gbuffer.FramebufferId); }
+            else if (_isVisibleGbuffer) { _glControl3.BlitDebugView(_renderDepthShader); }
             else
             {
-                // ── 반사/굴절 패스 (디퍼드 렌더링 전에) ──
-                _waterRenderer?.RenderReflection(camera, _glControl3.CameraUBO, _vp, _view);
-                _waterRenderer?.RenderRefraction(camera, _glControl3.CameraUBO, w, h);
+                // ── 메인 렌더링 패스 ────────────────────────────────────
 
-                // 디퍼드 렌더링 패스
-                _deferredRenderer.Render(w, h);
+                GpuTimerManager.Begin("Blit_Reflection");
+                using (PerfTimer.Measure("Reflection+Refraction"))
+                {
+                    _waterRenderer?.RenderReflection(camera, _glControl3.CameraUBO, _vp, _view);
+                    _waterRenderer?.RenderRefraction(camera, _glControl3.CameraUBO, w, h);
+                }
+                GpuTimerManager.End("Blit_Reflection");
 
-                // G-Buffer 깊이 버퍼를 기본 프레임버퍼로 복사
+                GpuTimerManager.Begin("Blit_Deferred");
+                using (PerfTimer.Measure("_deferredRenderer.Render"))
+                {
+                    _deferredRenderer.Render(w, h);
+                }
+                GpuTimerManager.End("Blit_Deferred");
+
+                // G-Buffer 깊이 복사
+                GpuTimerManager.Begin("Blit_DepthCopy");
                 Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _gbuffer.FramebufferId);
                 Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
-                Gl.BlitFramebuffer(
-                    0, 0, w, h,
-                    0, 0, w, h,
-                    ClearBufferMask.DepthBufferBit,
-                    BlitFramebufferFilter.Nearest
-                );
+                Gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, ClearBufferMask.DepthBufferBit, BlitFramebufferFilter.Nearest);
                 Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+                GpuTimerManager.End("Blit_DepthCopy");
 
-                // 볼류메트릭 구름 렌더링
-                _cloudRenderer?.Render(
-                    deltaTime,
-                    camera,
-                    sceneDepthTexId: _gbuffer.DepthTextureId,
-                    screenWidth: w,
-                    screenHeight: h,
-                    cloudCoverage: _cloudCoverage);
-
-                //RenderDebugTexture(_cloudRenderer.ReadTex, _cloudRenderer.WriteTex, w, h);
-
-                // 수면 렌더링 (G-Buffer에 기록) 부분을 아래로 교체
-                //Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill); // 수면은 항상 Fill
-                //_waterRenderer?.Render(deltaTime, camera, _vp, w, h);
-                //Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode); // 원복
-
-                //RenderDebugTexture(_waterRenderer.RefractionColorTex, _waterRenderer.ReflectionColorTex, w, h);
-
-                /*
-                Gl.Enable(EnableCap.DepthTest);
-                Gl.DepthMask(false);                // 깊이 쓰기 금지 (지형 깊이 보존)
-
-                // 하늘 렌더링
-                //_atmosphereRenderer.Render(camera);
-
-                Gl.Enable(EnableCap.Blend);
-                Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
-                _terrainRenderer.RenderWaterSurface(
-                    camera, _vp,
-                    _gbuffer.PositionTextureId,
-                    _gbuffer.AlbedoTextureId,
-                    0,//_skyDomeTexture2DShader.FinalTexture,
-                    w, h, _waveScale);
-                Gl.Disable(EnableCap.Blend);
-                Gl.DepthMask(true);                 // 깊이 쓰기 복원
-                */
+                GpuTimerManager.Begin("Blit_Cloud");
+                using (PerfTimer.Measure("_cloudRenderer.Render"))
+                {
+                    _cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
+                }
+                GpuTimerManager.End("Blit_Cloud");
             }
 
-            // ========================================
-            // 2D UI 렌더링
-            // ========================================
-            Gl.Disable(EnableCap.DepthTest);
-            Gl.Enable(EnableCap.Blend);
-            Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
-            Gl.Disable(EnableCap.CullFace);
-            Gl.Viewport(0, 0, w, h);
+            // ── 2D UI (항상 렌더링) ─────────────────────────────────────
+            GpuTimerManager.Begin("Blit_UI2D");
+            using (PerfTimer.Measure("2D UI 렌더링"))
+            {
+                Gl.Disable(EnableCap.DepthTest);
+                Gl.Enable(EnableCap.Blend);
+                Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+                Gl.Disable(EnableCap.CullFace);
+                Gl.Viewport(0, 0, w, h);
+                Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
 
-            Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
-            _fpsText.Render();
-            _titleText.Render();
-            _descText.Render();
-            _camPosText.Render();
-            _culledText.Render();
+                _fpsText.Render();
+                _titleText.Render();
+                _descText.Render();
+                _camPosText.Render();
+                _culledText.Render();
 
-            Gl.Disable(EnableCap.Blend);
-            Gl.Disable(EnableCap.DepthTest);
-            Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
-            Gl.Enable(EnableCap.Blend);
+                Gl.Disable(EnableCap.Blend);
+                Gl.Disable(EnableCap.DepthTest);
+                Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
+                Gl.Enable(EnableCap.Blend);
+            }
+            GpuTimerManager.End("Blit_UI2D");
         }
 
         private void RenderDebugTexture(uint texId1, uint texId2, int screenW, int screenH)
@@ -557,6 +550,7 @@ namespace csgl3d
             Gl.DrawArrays(PrimitiveType.Triangles, 0, 6);   // VAO 없이 호출
             _debugTextureShader.Unbind();
 
+            if (texId2 == 0) return;
             x = x - PREVIEW_W - MARGIN;
             Gl.Viewport(x, y, PREVIEW_W, PREVIEW_H);
             _debugTextureShader.Bind();
