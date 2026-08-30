@@ -90,14 +90,15 @@ void main()
     vec3 rayDir = GetRayDir(screenUV);
     vec3 camPos = camera.cameraPos.xyz;
 
-    vec2 earthHit = RaySphereIntersect(camPos, rayDir, cloud.earthCenter.xyz, cloud.atmosphereInnerRadius);
+    vec2 earthHit = RaySphereIntersect(camPos, rayDir, cloud.earthCenter.xyz, 6356000);
     bool isSky    = !(earthHit.x < earthHit.y && earthHit.x > 0.0);
 
     vec2  interval         = GetCloudShellInterval(camPos, rayDir);
     bool  hasCloudInterval = (interval.x < interval.y && interval.y > 0.0);
     float cloudMid         = hasCloudInterval ? (interval.x + interval.y) * 0.5 : 99999.0;
 
-    cloudDepth = hasCloudInterval ? interval.x / 100000.0 : 1.0;
+    // 구름 깊이: [0,1] 범위로 정규화 (시작점부터 구름 쉘 하단까지, 지평선으로 갈수록 1.0)
+    cloudDepth = hasCloudInterval ? interval.x / 6356000.0 : 1.0;
 
     vec3  cloudWorldPos = camPos + rayDir * cloudMid;
     vec4  prevClip      = uPrevVP * vec4(cloudWorldPos, 1.0);

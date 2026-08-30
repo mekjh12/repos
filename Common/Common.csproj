@@ -65,6 +65,7 @@
     <Compile Include="Abstractions\ICameraMovement.cs" />
     <Compile Include="Abstractions\ICameraProperties.cs" />
     <Compile Include="Abstractions\ICameraTransformation.cs" />
+    <Compile Include="Abstractions\IGpuCullable.cs" />
     <Compile Include="Abstractions\IPhysicsComponent.cs" />
     <Compile Include="Abstractions\IShaderProgram.cs" />
     <Compile Include="Abstractions\Light.cs" />
@@ -82,6 +83,7 @@
     <Compile Include="Constants.cs" />
     <Compile Include="Core\GUID.cs" />
     <Compile Include="Enum\StructureBufferEnum.cs" />
+    <Compile Include="GpuIndirectDrawBase.cs" />
     <Compile Include="HeightmapTextureLoader.cs" />
     <Compile Include="IWaterTileShader.cs" />
     <Compile Include="Mathematics\Pose.cs" />
@@ -93,6 +95,7 @@
     <Compile Include="ShareBuffer.cs" />
     <Compile Include="StringResources.cs" />
     <Compile Include="Struct\AABB3f.cs" />
+    <Compile Include="Struct\DrawCommand.cs" />
     <Compile Include="Struct\Plane.cs" />
   </ItemGroup>
   <ItemGroup>

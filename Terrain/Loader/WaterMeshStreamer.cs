@@ -225,8 +225,9 @@ namespace Terrain.Loader
         private void GetTileCoord(float worldX, float worldY, out int tileX, out int tileY)
         {
             int size = Constants.TERRAIN_TILE_SIZE;
-            tileX = (int)Math.Floor(worldX / size);
-            tileY = (int)Math.Floor(worldY / size);
+            const float WORLD_POSITION_OFFSET = 0.0f; // ← TerrainStreamer와 동일하게 맞춤
+            tileX = (int)Math.Floor((worldX + WORLD_POSITION_OFFSET) / size);
+            tileY = (int)Math.Floor((worldY + WORLD_POSITION_OFFSET) / size);
         }
 
         private string GetTilePath(int tileX, int tileY)

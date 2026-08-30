@@ -96,6 +96,12 @@ namespace Terrain
         FarTerrainMesh _farTerrainMesh;
         FarTerrainShader _farTerrainShader;
 
+        // --------------------------------------------------------
+        // GPU 컬링
+        // --------------------------------------------------------
+        public bool UseGpuCulling { get; set; } = false;
+        private TerrainGpuCuller _gpuCuller;
+
         // --------------------------------------------------
         // 셰이더
         // --------------------------------------------------
@@ -215,6 +221,20 @@ namespace Terrain
             // 지형 단층맵 만들기
             _faultTexture = FaultTextureMapGenerator.Generate(512, 512, 45);
 
+        }
+
+        /// <summary>
+        /// GPU HiZ 컬러 초기화
+        /// Init3d() 에서 HierarchyZBuffer 초기화 이후 호출
+        /// </summary>
+        public void InitGpuCuller(HierarchyZBuffer hiZBuffer)
+        {
+            _gpuCuller = new TerrainGpuCuller(
+                _streamingManager,
+                hiZBuffer,
+                _vao, _vao1,
+                _ibo, _ibo1,
+                _count, _count1);
         }
 
         #region HiZ 버퍼 렌더링에 필요한 타일 데이터 구조체
@@ -429,19 +449,72 @@ namespace Terrain
                 IsChangedTile = false;
             }
 
+            // GPU컬링이고 타일이 변경되면 GPU컬링 업데이트
+            if (IsChangedTile && _gpuCuller != null)
+                _gpuCuller.UpdateAABBs();
+
             // 얼음 모드가 아닌 경우에만
             if (!isFridged)
             {
-                // 타일 후보 리스트를 갱신한다. (컬링 없음)
                 UpdateTileTravCoords();
 
-                // 카메라가 이동하여 프레임이 변경된 경우에만 컬링을 적용하여 렌더링 리스트를 갱신한다.
-                if (camera.IsCameraFrameMoved)
+                if (UseGpuCulling && _gpuCuller != null)
+                {
+                    _gpuCuller.Cull(vp, view);       // Compute + MemoryBarrier
+                    _gpuCuller.ReadVisibilityResult(); // 49비트 읽기
+                    ApplyCullingGpu(vp, view);         // 비트마스크로 렌더 리스트 구성
+                }
+                else
+                {
                     ApplyCulling(vp, view, viewFrustum, hiZBuffer);
+                }
             }
 
             // 원거리 단일 메시 지형 업데이트
             _farTerrainMesh.Update(camera, viewFrustum);
+        }
+
+        private void ApplyCullingGpu(Matrix4x4f vp, Matrix4x4f view)
+        {
+            _renderTileDict.Clear();
+            _renderHighTileCount = 0;
+            for (int i = 0; i < 5; i++) _renderLowTileCounts[i] = 0;
+
+            int tileIdx = 0;
+            int tileRadius = _streamingManager.LowTileRadius;
+            int originX = _streamingManager.CurrentTileX;
+            int originY = _streamingManager.CurrentTileY;
+
+            for (int dx = -tileRadius; dx <= tileRadius; dx++)
+            {
+                for (int dy = -tileRadius; dy <= tileRadius; dy++)
+                {
+                    bool visible = _gpuCuller.IsTileVisible(tileIdx++);
+                    if (!visible) continue;
+
+                    int cx = originX + dx;
+                    int cy = originY + dy;
+                    int absX = Math.Abs(dx);
+                    int absY = Math.Abs(dy);
+
+                    if (absX <= 1 && absY <= 1)
+                    {
+                        // 고해상도
+                        _renderHighCoords[_renderHighTileCount++] =
+                            new TerrainTileCoord { x = cx, y = cy, dx = dx, dy = dy };
+                    }
+                    else
+                    {
+                        // 저해상도 타입별
+                        int typeIdx = GetLowTileType(dx, dy, absX, absY);
+                        ref TerrainTileCoord r =
+                            ref _renderLowCoords[typeIdx][_renderLowTileCounts[typeIdx]++];
+                        r.x = cx; r.y = cy; r.dx = dx; r.dy = dy;
+                    }
+
+                    _renderTileDict[PackTileKey(cx, cy)] = true;
+                }
+            }
         }
 
         /// <summary>
@@ -522,11 +595,11 @@ namespace Terrain
                     // HiZ 컬링
                     if (hiZBuffer != null)
                     {
-                        hizCulled++;
                         if (aabb != null && !hiZBuffer.TestVisibility(vp, view, (AABB3f)aabb))
                         {
                             // HiZ컬링은 빨강색
                             _streamingManager.SetTileAABBColor(coord.x, coord.y, new Vertex4f(1, 0, 0, 1));
+                            hizCulled++;
                             continue;
                         }
                     }
@@ -549,11 +622,10 @@ namespace Terrain
             if (totalRendered != _lastRenderedTileCount)
             {
                 _lastRenderedTileCount = totalRendered;
-                Console.WriteLine($"[Terrain] 렌더링: {totalRendered}/49  " +
-                                  $"(고해상도: {_renderHighTileCount}/9  " +
-                                  $"저해상도: {totalLowRendered}/{totalLow}  " +
-                                  $"프러스텀컬링: {frustumCulled}  " +
-                                  $"HiZ컬링: {hizCulled})");
+                Console.WriteLine(
+                    $"[Terrain] (대상)--(프러스텀컬링후)--(HiZ컬링후) (9,40)>" +
+                    $"({_renderHighTileCount},{(totalLow - frustumCulled)})>" +
+                    $"({_renderHighTileCount},{totalLow - frustumCulled - hizCulled})");
             }
         }
 
@@ -639,7 +711,7 @@ namespace Terrain
 
             using (PerfTimer.Measure("RenderTerrain"))
             {
-                RenderTerrain(camera, vp, view);
+                RenderTerrain(camera, vp, view);  // GPU/CPU 컬링 모두 동일하게 호출
             }
 
             // ── 패스 2: 원거리 메시 렌더링 + 스텐실 읽기 ──
@@ -837,10 +909,12 @@ namespace Terrain
             // ──────────────────────────────────────────────
             // ── 패스 2: 저해상도 타일 (타입별로 최대 개수) ──
             // ──────────────────────────────────────────────
+            int lowTileCount = 0;
             for (int typeIdx = 0; typeIdx < 5; typeIdx++)
             {
                 // 저해상도 타일은 타입별로 컬링된 리스트에서 렌더링한다.
                 int tileCount = _renderLowTileCounts[typeIdx];
+                lowTileCount += tileCount;
                 if (tileCount == 0) continue;
 
                 Gl.BindVertexArray(_vao1[typeIdx]);

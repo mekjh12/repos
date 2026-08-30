@@ -59,6 +59,7 @@
     <Compile Include="BoundingVolume.cs" />
     <Compile Include="BoxOccluder.cs" />
     <Compile Include="FogOcclusion.cs" />
+    <Compile Include="GpuCull\GpuHiZCullerBase.cs" />
     <Compile Include="HiZBuffer\DebugZBufferVisualizer.cs" />
     <Compile Include="HiZBuffer\HierarchicalZBuffer.cs" />
     <Compile Include="HiZBuffer\HierarchiyCompZBuffer.cs" />

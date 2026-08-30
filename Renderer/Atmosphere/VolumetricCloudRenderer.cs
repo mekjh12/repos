@@ -55,7 +55,7 @@ namespace Renderer
         private const int Samples = 10;                 // 시선 방향 1차 적분 샘플 수 (많을수록 고품질)
 
         // ── 구름 셸 파라미터 ─────────────────────────────────────
-        private const float CLOUD_BOTTOM = 1_500f;      // 구름 레이어 하단 고도 [m] (적운 하부 기준)
+        private const float CLOUD_BOTTOM = 1_000f;      // 구름 레이어 하단 고도 [m] (적운 하부 기준)
         private const float CLOUD_TOP = 4_500f;         // 구름 레이어 상단 고도 [m] (적운 상부 기준)
 
         // 역파장^4 (레일리 산란 강도: RGB 각 채널별 파장의 4제곱 역수)
@@ -69,8 +69,8 @@ namespace Renderer
         private float _cloudSpeed = 10f;                // 구름 이동 속도 [m/s] (노이즈 UV 오프셋 증분)
         private float _cloudScale = 0.0001f;            // 구름 노이즈 공간 주파수 (작을수록 큰 구름 덩어리)
         private float _eccentricity = 0.6f;             // 미 산란 위상 편심률 (구름 내 빛 투과 방향성)
-        private int _sampleCountMin = 32;               // 레이마치 최소 샘플 수 (원거리·저밀도 구간)
-        private int _sampleCountMax = 128;              // 레이마치 최대 샘플 수 (근거리·고밀도 구간)
+        private int _sampleCountMin = 16;               // 레이마치 최소 샘플 수 (원거리·저밀도 구간)
+        private int _sampleCountMax = 64;              // 레이마치 최대 샘플 수 (근거리·고밀도 구간)
         private bool _cloudParamDirty = true;           // 구름 파라미터 변경 여부 플래그 (true = GPU 업로드 필요)
 
         public float CloudCoverage

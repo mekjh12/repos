@@ -63,11 +63,15 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="AabbData.cs" />
+    <Compile Include="DrawCommand.cs" />
     <Compile Include="HiZBufferRenderer.cs" />
+    <Compile Include="HiZCullComputeShader.cs" />
     <Compile Include="Loader\AdjacentHeightMapArray.cs" />
     <Compile Include="Loader\AsyncHeightmapLoader.cs" />
     <Compile Include="FarTerrainLoader.cs" />
     <Compile Include="FarTerrainMesh.cs" />
+    <Compile Include="TerrainGpuCuller.cs" />
     <Compile Include="Loader\WaterMeshStreamer.cs" />
     <Compile Include="Shader\FarTerrainNormalShader.cs" />
     <Compile Include="Shader\FarTerrainShader.cs" />
@@ -92,6 +96,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
+    <None Include="hiz_cull.comp" />
     <None Include="packages.config" />
     <None Include="Shader\water_surface.geom" />
     <None Include="Shader\water_surface.frag" />

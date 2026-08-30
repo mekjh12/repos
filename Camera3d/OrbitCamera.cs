@@ -7,9 +7,36 @@ namespace Camera3d
 {
     public class OrbitCamera : Camera
     {
+        // ═══════════════════════════════════════════════════════════════════
+        // 고도 참고값 (지구 반경 기준 오프셋, 단위: m)
+        // ═══════════════════════════════════════════════════════════════════
+        // 지구 반경                 :   6,356,000 m
+        //
+        // ── 구름 고도 ──────────────────────────────────────────────────────
+        // 하층운 (층운, 층적운)     :       0 ~  2,000 m   ← atmosphereInnerRadius
+        // 중층운 (고층운, 고적운)   :   2,000 ~  6,000 m
+        // 상층운 (권운, 권적운)     :   6,000 ~ 12,000 m
+        // 적란운 (뇌우)             :   0     ~ 18,000 m   ← atmosphereOuterRadius
+        //
+        // ── 비행기 순항 고도 ───────────────────────────────────────────────
+        // 일반 여객기               :   9,000 ~ 12,000 m   ← 상층운과 겹침
+        // 저가항공 / 단거리         :   7,000 ~  9,000 m
+        // 전투기                    :  15,000 ~ 20,000 m
+        // 콩코드 (초음속)           :  18,000 m
+        //
+        // ── 셰이더 권장 설정값 ─────────────────────────────────────────────
+        // atmosphereInnerRadius = 6,356,000 + 1,500   = 6,357,500 m  (구름 하단)
+        // atmosphereOuterRadius = 6,356,000 + 12,000  = 6,368,000 m  (구름 상단)
+        //
+        // ── 고도별 분기 기준 ───────────────────────────────────────────────
+        // camHeight < atmosphereInnerRadius  → 지표 시점 (구름이 위에 있음)
+        // camHeight < atmosphereOuterRadius  → 구름 속 비행 (비행기 순항 구간 포함)
+        // camHeight > atmosphereOuterRadius  → 우주 시점 (구름을 아래로 내려다봄)
+        // ═══════════════════════════════════════════════════════════════════
+
         public static float Epsilon = 0.5f;
         private const float MIN_FARAWAY_DISTANCE = 0.1f;
-        private const float MAX_FARAWAY_DISTANCE = 10_000.0f;
+        private const float MAX_FARAWAY_DISTANCE = 20_000.0f;
         private Vertex3f _orbitPosition;
         private float _prevCameraDistance;                   // 이전 카메라 피봇 거리
 

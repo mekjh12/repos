@@ -294,6 +294,10 @@ namespace csgl3d
             // 수면 렌더러 초기화
             _waterRenderer = new WaterRenderer(StrRes.PROJECT_PATH, _terrainRenderer, width, height);
 
+            
+            _terrainRenderer.InitGpuCuller(_hiZBuffer);
+            _terrainRenderer.UseGpuCulling = true;  // ← 전환
+
             // UI 3D 텍스트 네임플레이트 초기화
             CharacterTextureAtlas.Initialize();
             TextBillboardShader.Initialize();
@@ -358,8 +362,13 @@ namespace csgl3d
                         _hiZBuffer.PrepareRenderSurface();
                         _hiZBufferRenderer.RenderTerrainDepth(_terrainRenderer.TerrainDepthRenderData);
                         _hiZBuffer.UnbindFramebuffer();
-                        _hiZBuffer.GenerateMipmapsUsingFragment(maxLevel: -1,
-                            isTransferToCpu: false, isBufferCaptured: _isCaptureHiZBuffer);
+                        
+                        // HiZ Update 안에서
+                        _hiZBuffer.GenerateMipmapsUsingFragment(
+                            maxLevel: -1,
+                            isTransferToCpu: !_terrainRenderer.UseGpuCulling,  // GPU 컬링이면 false
+                            isBufferCaptured: _isCaptureHiZBuffer);
+
                         if (_isCaptureHiZBuffer) _isCaptureHiZBuffer = false;
                     }
 
@@ -524,7 +533,7 @@ namespace csgl3d
 
                 Gl.Disable(EnableCap.Blend);
                 Gl.Disable(EnableCap.DepthTest);
-                Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
+                //Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
                 Gl.Enable(EnableCap.Blend);
             }
             GpuTimerManager.End("Blit_UI2D");
