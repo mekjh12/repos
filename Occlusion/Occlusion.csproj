@@ -59,7 +59,6 @@
     <Compile Include="BoundingVolume.cs" />
     <Compile Include="BoxOccluder.cs" />
     <Compile Include="FogOcclusion.cs" />
-    <Compile Include="GpuCull\GpuHiZCullerBase.cs" />
     <Compile Include="HiZBuffer\DebugZBufferVisualizer.cs" />
     <Compile Include="HiZBuffer\HierarchicalZBuffer.cs" />
     <Compile Include="HiZBuffer\HierarchiyCompZBuffer.cs" />
@@ -107,6 +106,9 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
+  </ItemGroup>
+  <ItemGroup>
+    <Folder Include="GpuCull\" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

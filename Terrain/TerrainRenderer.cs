@@ -9,11 +9,12 @@ using OpenGL;
 using Shader;
 using System;
 using System.Collections.Generic;
+using Terrain.Terrain;
 using ZetaExt;
 
 namespace Terrain
 {
-    public class TerrainRenderer
+    public partial class TerrainRenderer
     {
         // --------------------------------------------------------
         // 내부 사용 상수 
@@ -100,7 +101,9 @@ namespace Terrain
         // GPU 컬링
         // --------------------------------------------------------
         public bool UseGpuCulling { get; set; } = false;
-        private TerrainGpuCuller _gpuCuller;
+        private TerrainGPUCuller _gpuCuller;
+        private Dictionary<int, TerrainTileCoord> _gpuUploadedTiles;
+        private readonly TerrainGPUCuller.AABB[] _gpuAabbScratch;// 최대 49개 (고해상도 9 + 저해상도 최대 40)
 
         // --------------------------------------------------
         // 셰이더
@@ -110,6 +113,7 @@ namespace Terrain
         TerrainShadowMapShader _shadowShader;
         AABBBoxShader _boxShader;
         WaterSurfaceShader _waterShader;
+        TerrainGpuDrivenShader _gpuDrivenShader;
 
         // --------------------------------------------------
         // 텍스처
@@ -131,6 +135,12 @@ namespace Terrain
         uint _normalMapTextureId = 0;       // 현재 타일의 노멀맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
         uint _featureMapTextureId = 0;      // 현재 타일의 피처맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
         uint _waterNormalMapTexId = 0;      // 수면 노멀맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
+        private ulong[] _gpuHeightMapHandles = new ulong[49];
+        // 핸들 캐시 (텍스처 ID → Bindless 핸들)
+        private Dictionary<uint, ulong> _bindlessHandleCache = new Dictionary<uint, ulong>();
+
+        int _aabbUpdateFrame = 0;               // AABB 업데이트를 위한 프레임 카운터
+        const int AABB_UPDATE_INTERVAL = 10;    // AABB 업데이트 간격 (프레임 단위)
 
         /// <summary>
         /// 물 렌더링시 사용되는 클리핑 평면을 설정합니다. (기본값: 클리핑 없음)
@@ -157,8 +167,6 @@ namespace Terrain
         // --------------------------------------------------------
         // 속성
         // --------------------------------------------------------
-        public bool ShowNormals { get; set; } = false;
-        public float NormalLength { get; set; } = 0.3f;
         public bool IsDebugMode { get; set; } = false;
         public bool IsChangedTile { get; set; } = false;
         public uint HeightMapTextureId => _heightMapTextureId;
@@ -178,6 +186,10 @@ namespace Terrain
             _shadowShader = new TerrainShadowMapShader(StrRes.PROJECT_PATH);
             _nshader = new TerrainNormalLineShader(StrRes.PROJECT_PATH);
             _waterShader = new WaterSurfaceShader(StrRes.PROJECT_PATH);
+            _tileGridDebugShader = new TileGridDebugShader(StrRes.PROJECT_PATH);
+            _gpuDrivenShader = new TerrainGpuDrivenShader(StrRes.PROJECT_PATH);
+
+            _debugQuadVao = CreateFullscreenQuadVao();
 
             _streamingManager = streamingManager;
 
@@ -221,20 +233,82 @@ namespace Terrain
             // 지형 단층맵 만들기
             _faultTexture = FaultTextureMapGenerator.Generate(512, 512, 45);
 
+            _gpuAabbScratch = new TerrainGPUCuller.AABB[49]; // 최대 49개 (고해상도 9 + 저해상도 최대 40)
         }
 
-        /// <summary>
-        /// GPU HiZ 컬러 초기화
-        /// Init3d() 에서 HierarchyZBuffer 초기화 이후 호출
+        private ulong MakeResident(uint texId)
+        {
+            if (texId == 0) return 0;
+            if (_bindlessHandleCache.TryGetValue(texId, out ulong handle)) return handle;
+
+            handle = Gl.GetTextureHandleARB(texId);
+            Gl.MakeTextureHandleResidentARB(handle);
+            _bindlessHandleCache[texId] = handle;
+            return handle;
+        }
+
+        private uint CreateFullscreenQuadVao()
+        {
+            // NDC 좌표 (-1~1) 풀스크린 쿼드
+            // position(xy) + texCoord(uv)
+            float[] vertices = {
+                // position      // texCoord
+                -1f, -1f,        0f, 0f,   // 좌하단
+                 1f, -1f,        1f, 0f,   // 우하단
+                 1f,  1f,        1f, 1f,   // 우상단
+                -1f,  1f,        0f, 1f,   // 좌상단
+            };
+
+            uint[] indices = { 0, 1, 2, 2, 3, 0 };
+
+            uint vao, vbo, ibo;
+            vao = Gl.GenVertexArray();
+            vbo = Gl.GenBuffer();
+            ibo = Gl.GenBuffer();
+
+            Gl.BindVertexArray(vao);
+
+            // VBO
+            Gl.BindBuffer(BufferTarget.ArrayBuffer, vbo);
+            Gl.BufferData(BufferTarget.ArrayBuffer,
+                (uint)(vertices.Length * sizeof(float)),
+                vertices, BufferUsage.StaticDraw);
+
+            // IBO
+            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, ibo);
+            Gl.BufferData(BufferTarget.ElementArrayBuffer,
+                (uint)(indices.Length * sizeof(uint)),
+                indices, BufferUsage.StaticDraw);
+
+            // layout(location = 0) position : vec2
+            Gl.EnableVertexAttribArray(0);
+            Gl.VertexAttribPointer(0, 2, VertexAttribType.Float, false,
+                4 * sizeof(float), IntPtr.Zero);
+
+            // layout(location = 1) texCoord : vec2
+            Gl.EnableVertexAttribArray(1);
+            Gl.VertexAttribPointer(1, 2, VertexAttribType.Float, false,
+                4 * sizeof(float), (IntPtr)(2 * sizeof(float)));
+
+            Gl.BindVertexArray(0);
+            return vao;
+        }
+
+        // <summary>
+        /// GPU HiZ 컬러 초기화.
+        /// Init3d()에서 HierarchyZBuffer 초기화 이후 호출합니다.
+        /// <para>
+        /// VAO 배열만 전달합니다. IBO는 VAO 생성 시 이미 묶여 있으므로
+        /// <see cref="SingleRenderPass"/>가 별도로 필요로 하지 않습니다.
+        /// </para>
         /// </summary>
         public void InitGpuCuller(HierarchyZBuffer hiZBuffer)
         {
-            _gpuCuller = new TerrainGpuCuller(
-                _streamingManager,
-                hiZBuffer,
-                _vao, _vao1,
-                _ibo, _ibo1,
-                _count, _count1);
+            var computeShader = new TerrainCullComputeShader(StrRes.PROJECT_PATH);
+            var renderShader = new TerrainRenderShader(StrRes.PROJECT_PATH);
+
+
+            _gpuCuller = new TerrainGPUCuller(computeShader, _shader);
         }
 
         #region HiZ 버퍼 렌더링에 필요한 타일 데이터 구조체
@@ -424,7 +498,7 @@ namespace Terrain
 
         #region 업데이트 영역
         public void Update(float duration, Camera camera, Matrix4x4f vp, Matrix4x4f view,
-                   Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer, bool isFridged = false)
+           Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer)
         {
             // 시간 누적
             _time += duration;
@@ -436,7 +510,7 @@ namespace Terrain
             // 현재 타일 좌표
             int currentTileX = _streamingManager.CurrentTileX;
             int currentTileY = _streamingManager.CurrentTileY;
-            
+
             // 타일이 바뀐 경우에 IsChangedTile 플래그를 설정
             if (currentTileX != _lastTileX || currentTileY != _lastTileY)
             {
@@ -449,72 +523,93 @@ namespace Terrain
                 IsChangedTile = false;
             }
 
-            // GPU컬링이고 타일이 변경되면 GPU컬링 업데이트
-            if (IsChangedTile && _gpuCuller != null)
-                _gpuCuller.UpdateAABBs();
+            // 타일 좌표를 순회하여 후보 리스트를 갱신 (고해상도, 저해상도 모두 수집)
+            UpdateTileTravCoords();
 
-            // 얼음 모드가 아닌 경우에만
-            if (!isFridged)
+            if (UseGpuCulling && _gpuCuller != null)
             {
-                UpdateTileTravCoords();
+                // GPU 컬링 사용 
+                if (IsChangedTile)
+                {
+                    // 타일 변경 시 즉시 업데이트 + 카운터 리셋
+                    UploadGpuCullerAABBs();
+                    _aabbUpdateFrame = 0;
+                }
+                else if (!_streamingManager.IsAllTilesReady)
+                {
+                    // 로딩 미완료 시 N프레임마다 업데이트
+                    _aabbUpdateFrame++;
+                    if (_aabbUpdateFrame >= AABB_UPDATE_INTERVAL)
+                    {
+                        _aabbUpdateFrame = 0;
+                        UploadGpuCullerAABBs();
+                    }
+                }
 
-                if (UseGpuCulling && _gpuCuller != null)
-                {
-                    _gpuCuller.Cull(vp, view);       // Compute + MemoryBarrier
-                    _gpuCuller.ReadVisibilityResult(); // 49비트 읽기
-                    ApplyCullingGpu(vp, view);         // 비트마스크로 렌더 리스트 구성
-                }
-                else
-                {
-                    ApplyCulling(vp, view, viewFrustum, hiZBuffer);
-                }
+                // 로딩 완료 후에는 IsChangedTile 시에만 업데이트 (위에서 처리됨)
+                _gpuCuller.SetDispatchPlanes(viewFrustum.Planes);
+                _gpuCuller.SetViewProjMatrix(vp);
+                _gpuCuller.Dispatch();
+            }
+            else
+            {
+                // CPU 컬링 적용
+                ApplyCulling(vp, view, viewFrustum, hiZBuffer);
             }
 
             // 원거리 단일 메시 지형 업데이트
             _farTerrainMesh.Update(camera, viewFrustum);
         }
 
-        private void ApplyCullingGpu(Matrix4x4f vp, Matrix4x4f view)
+        private void UploadGpuCullerAABBs()
         {
-            _renderTileDict.Clear();
-            _renderHighTileCount = 0;
-            for (int i = 0; i < 5; i++) _renderLowTileCounts[i] = 0;
-
-            int tileIdx = 0;
-            int tileRadius = _streamingManager.LowTileRadius;
-            int originX = _streamingManager.CurrentTileX;
-            int originY = _streamingManager.CurrentTileY;
-
-            for (int dx = -tileRadius; dx <= tileRadius; dx++)
+            // GPU에 업로드할 타일 좌표 딕셔너리 초기화
+            if (_gpuUploadedTiles == null)
             {
-                for (int dy = -tileRadius; dy <= tileRadius; dy++)
+                _gpuUploadedTiles = new Dictionary<int, TerrainTileCoord>();
+            }
+            else
+            {
+                _gpuUploadedTiles.Clear();
+            }
+
+            int idx = 0;
+
+            // 고해상도 9개
+            for (int i = 0; i < _travHighTileCount; i++)
+            {
+                ref TerrainTileCoord coord = ref _travHighTileCoords[i];
+                AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
+                uint texId = _streamingManager.GetTileTexture(coord.x, coord.y);
+
+                _gpuUploadedTiles[idx] = coord;
+                _gpuAabbScratch[idx] = new TerrainGPUCuller.AABB(aabb.Min, aabb.Max,
+                    heightMapIndex: idx, tileX: coord.x, tileY: coord.y);
+                _gpuHeightMapHandles[idx] = MakeResident(texId);
+                idx++;
+            }
+
+            // 저해상도 최대 40개
+            for (int typeIdx = 0; typeIdx < 5; typeIdx++)
+            {
+                int count = _travLowTileCounts[typeIdx];
+                for (int i = 0; i < count; i++)
                 {
-                    bool visible = _gpuCuller.IsTileVisible(tileIdx++);
-                    if (!visible) continue;
+                    ref TerrainTileCoord coord = ref _travLowTileCoords[typeIdx][i];
+                    AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
+                    uint texId = _streamingManager.GetTileTexture(coord.x, coord.y);
 
-                    int cx = originX + dx;
-                    int cy = originY + dy;
-                    int absX = Math.Abs(dx);
-                    int absY = Math.Abs(dy);
-
-                    if (absX <= 1 && absY <= 1)
-                    {
-                        // 고해상도
-                        _renderHighCoords[_renderHighTileCount++] =
-                            new TerrainTileCoord { x = cx, y = cy, dx = dx, dy = dy };
-                    }
-                    else
-                    {
-                        // 저해상도 타입별
-                        int typeIdx = GetLowTileType(dx, dy, absX, absY);
-                        ref TerrainTileCoord r =
-                            ref _renderLowCoords[typeIdx][_renderLowTileCounts[typeIdx]++];
-                        r.x = cx; r.y = cy; r.dx = dx; r.dy = dy;
-                    }
-
-                    _renderTileDict[PackTileKey(cx, cy)] = true;
+                    _gpuUploadedTiles[idx] = coord;
+                    _gpuAabbScratch[idx] = new TerrainGPUCuller.AABB(aabb.Min, aabb.Max,
+                        heightMapIndex: idx, tileX: coord.x, tileY: coord.y);
+                    _gpuHeightMapHandles[idx] = MakeResident(texId);
+                    idx++;
                 }
             }
+
+            _gpuCuller.SetData(_gpuAabbScratch, idx);
+            _gpuCuller.Upload();
+            _gpuCuller.UploadHeightMapHandles(_gpuHeightMapHandles, idx);
         }
 
         /// <summary>
@@ -535,8 +630,7 @@ namespace Terrain
         /// <summary>
         /// 후보 리스트에서 프러스텀/HiZ 컬링을 적용하여 렌더링 리스트를 갱신한다.
         /// </summary>
-        private void ApplyCulling(Matrix4x4f vp, Matrix4x4f view, Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer,
-            bool isFridged = false)
+        private void ApplyCulling(Matrix4x4f vp, Matrix4x4f view, Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer)
         {
             Plane[] frustumPlanes = viewFrustum?.Planes;
 
@@ -865,11 +959,95 @@ namespace Terrain
 
         public void RenderTerrain(Camera camera, Matrix4x4f vp, Matrix4x4f view, bool isClipPlane = false)
         {
-            // ── 셰이더 바인드 & 공통 유니폼 (1회) ──
+            // GPU 컬링 모드: DrawAll()이 VAO 바인딩과 Indirect Draw를 일괄 처리
+            if (UseGpuCulling && _gpuCuller != null)
+            {
+                _gpuDrivenShader.Bind();
+                _gpuDrivenShader.LoadTileSize(Constants.TERRAIN_TILE_SIZE);
+                _gpuDrivenShader.LoadHeightScale(Constants.TERRAIN_VERTICAL_SCALE);
+
+                Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _gpuCuller.AabbSsbo);
+                Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _gpuCuller.VisibleIndexSsbo);
+                Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, _gpuCuller.HeightMapHandleSsbo);
+
+                Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
+                Gl.BindVertexArray(_vao1[0]);
+                Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _gpuCuller.DrawCmdBuffer);
+                Gl.DrawElementsIndirect(PrimitiveType.Patches, DrawElementsType.UnsignedInt, IntPtr.Zero);
+                Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
+                Gl.BindVertexArray(0);
+
+                Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, 0);
+                Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, 0);
+                Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, 0);
+
+                _gpuDrivenShader.Unbind();
+
+                if (IsDebugMode) RenderGpuCulledTileGrid(camera.Width, camera.Height);
+                return;
+            }
+
+            // CPU 컬링 모드: 기존 로직 유지
             _shader.Bind();
+            LoadTerrainCommonUniforms(isClipPlane);
+            Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
+
+            // ── 고해상도 타일 ──
+            Gl.BindVertexArray(_vao);
+            Gl.EnableVertexAttribArray(0);
+            Gl.EnableVertexAttribArray(1);
+            Gl.EnableVertexAttribArray(2);
+            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _ibo);
+
+            for (int i = 0; i < _renderHighTileCount; i++)
+            {
+                ref TerrainTileCoord coord = ref _renderHighCoords[i];
+                AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
+                _shader.LoadTileAABBInfo(aabb.Min.z, aabb.Max.z);
+                DrawTerrainTile(isHighRes: true, coord.x, coord.y, _count);
+            }
+
+            // ── 저해상도 타일 ──
+            for (int typeIdx = 0; typeIdx < 5; typeIdx++)
+            {
+                int tileCount = _renderLowTileCounts[typeIdx];
+                if (tileCount == 0) continue;
+
+                Gl.BindVertexArray(_vao1[typeIdx]);
+                Gl.EnableVertexAttribArray(0);
+                Gl.EnableVertexAttribArray(1);
+                Gl.EnableVertexAttribArray(2);
+                Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _ibo1[typeIdx]);
+
+                for (int i = 0; i < tileCount; i++)
+                {
+                    ref TerrainTileCoord coord = ref _renderLowCoords[typeIdx][i];
+                    AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
+                    _shader.LoadTileAABBInfo(aabb.Min.z, aabb.Max.z);
+                    DrawTerrainTile(isHighRes: false, coord.x, coord.y, _count1[typeIdx]);
+                }
+            }
+
+            // ── 정리 ──
+            Gl.DisableVertexAttribArray(2);
+            Gl.DisableVertexAttribArray(1);
+            Gl.DisableVertexAttribArray(0);
+            Gl.BindVertexArray(0);
+            _shader.Unbind();
+
+            _clipPlane = new Vertex4f(0, 0, 1, 1e10f);
+            //if (IsDebugMode) RenderLowRegionAABB(camera);
+            if (IsDebugMode) RenderTileGrid(camera.Width, camera.Height);
+        }
+
+        /// <summary>
+        /// GPU/CPU 컬링 공통 셰이더 유니폼을 설정합니다.
+        /// <see cref="RenderTerrain"/> 양쪽 분기에서 중복 코드를 제거하기 위해 추출했습니다.
+        /// </summary>
+        private void LoadTerrainCommonUniforms(bool isClipPlane)
+        {
             _shader.LoadTime(_time);
             _shader.LoadClipPlane(isClipPlane ? _clipPlane : new Vertex4f(0, 0, 1, 1e10f));
-
             _shader.LoadDetailMap(_detailTexture == null ? 0 : _detailTexture.TextureID);
             _shader.LoadTerrainTextures(
                 _groundTextures[0].TextureID, _groundTextures[1].TextureID,
@@ -885,66 +1063,6 @@ namespace Terrain
             _shader.LoadBlendFactor(0.0f);
             _shader.LoadNormalMatrix(Matrix3x3f.Identity);
             _shader.LoadHeightThresholds(100, 300, 500, 800, 1200);
-
-            Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
-
-            // ───────────────────────────────────────────
-            // ── 패스 1: 고해상도 타일 (3×3 = 9개 고정) ──
-            // ───────────────────────────────────────────
-            Gl.BindVertexArray(_vao);
-            Gl.EnableVertexAttribArray(0);
-            Gl.EnableVertexAttribArray(1);
-            Gl.EnableVertexAttribArray(2);
-            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _ibo);
-
-            // 고해상도 타일은 최대 9개이므로 컬링된 고해상도 리스트에서 렌더링한다.
-            for (int i = 0; i < _renderHighTileCount; i++)
-            {
-                ref TerrainTileCoord coord = ref _renderHighCoords[i];
-                AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
-                _shader.LoadTileAABBInfo(aabb.Min.z, aabb.Max.z);
-                DrawTerrainTile(isHighRes: true, coord.x, coord.y, _count);
-            }
-
-            // ──────────────────────────────────────────────
-            // ── 패스 2: 저해상도 타일 (타입별로 최대 개수) ──
-            // ──────────────────────────────────────────────
-            int lowTileCount = 0;
-            for (int typeIdx = 0; typeIdx < 5; typeIdx++)
-            {
-                // 저해상도 타일은 타입별로 컬링된 리스트에서 렌더링한다.
-                int tileCount = _renderLowTileCounts[typeIdx];
-                lowTileCount += tileCount;
-                if (tileCount == 0) continue;
-
-                Gl.BindVertexArray(_vao1[typeIdx]);
-                Gl.EnableVertexAttribArray(0);
-                Gl.EnableVertexAttribArray(1);
-                Gl.EnableVertexAttribArray(2);
-                Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _ibo1[typeIdx]);
-
-                int count = _count1[typeIdx];
-                for (int i = 0; i < tileCount; i++)
-                {
-                    ref TerrainTileCoord coord = ref _renderLowCoords[typeIdx][i];
-                    AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
-                    _shader.LoadTileAABBInfo(aabb.Min.z, aabb.Max.z);
-                    DrawTerrainTile(isHighRes: false, coord.x, coord.y, _count);
-                }
-            }
-
-            // ── 정리 ──
-            Gl.DisableVertexAttribArray(2);
-            Gl.DisableVertexAttribArray(1);
-            Gl.DisableVertexAttribArray(0);
-            Gl.BindVertexArray(0);
-            _shader.Unbind();
-
-            // 다음 프레임을 위한 세이더 복원
-            _clipPlane = new Vertex4f(0, 0, 1, 1e10f);
-
-            // 디버깅을 위한 저해상도 리전 AABB 렌더링
-            if (IsDebugMode) RenderLowRegionAABB(camera);
         }
 
         public void RenderWaterMeshOnly(Common.IWaterTileShader waterShader)
@@ -1013,183 +1131,6 @@ namespace Terrain
 
             // 타일 렌더링
             Gl.DrawElements(PrimitiveType.Patches, count, DrawElementsType.UnsignedInt, IntPtr.Zero);
-        }
-
-        #endregion
-
-        #region 디버그용 렌더링
-
-        private void RenderLowRegionAABB(Camera camera)
-        {
-            // [디버그] 렌더링된 타일의 AABB를 그린다. (컬링 결과 검증용)
-            int[] prevPolygonMode = new int[2];
-            Gl.GetInteger(GetPName.PolygonMode, 0, out prevPolygonMode[0]);
-            Gl.GetInteger(GetPName.PolygonMode, 1, out prevPolygonMode[1]);
-
-            //Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
-            _boxShader.Bind();
-            for (int i = 0; i < _travLowTileCoords.Count; i++)
-            {
-                TerrainTileCoord[] coords = _travLowTileCoords[i];
-                foreach (TerrainTileCoord coord in coords)
-                {
-                    AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
-                    _boxShader.RenderAABB((AABB3f)aabb, camera, aabb.Color);
-                }
-            }
-            _boxShader.Unbind();
-
-            // 이전 폴리곤 모드 복원
-            Gl.PolygonMode(MaterialFace.FrontAndBack, (PolygonMode)prevPolygonMode[1]);
-        }
-
-
-        private void RenderTerrainNormals()
-        {
-            Gl.DepthMask(false);
-            Gl.Disable(EnableCap.CullFace);
-
-            _nshader.Bind();
-            _nshader.LoadHeightScale(Constants.TERRAIN_VERTICAL_SCALE);
-            _nshader.LoadNormalLength(NormalLength);
-
-            Gl.BindVertexArray(_vao);
-            Gl.EnableVertexAttribArray(0);
-            Gl.EnableVertexAttribArray(1);
-            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _ibo);
-            Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
-
-            // 중앙 타일만
-            int cx = _streamingManager.CurrentTileX;
-            int cy = _streamingManager.CurrentTileY;
-            DrawNormalTile(cx, cy);
-
-            Gl.DisableVertexAttribArray(1);
-            Gl.DisableVertexAttribArray(0);
-            Gl.BindVertexArray(0);
-
-            _nshader.Unbind();
-            Gl.Enable(EnableCap.CullFace);
-            Gl.DepthMask(true);
-        }
-
-
-        /// <summary>
-        /// 태양 관점에서 Shadow Map을 렌더링합니다.
-        /// </summary>
-        /// <param name="sunDirection">태양에서 지표로 향하는 벡터</param>
-        /// <param name="heightScale"></param>
-        public void RenderShadowMap(Vertex3f sunDirection, float heightScale = 200.0f, bool isClearBuffer = false)
-        {
-            // 그림자맵을 렌더링한다.
-            Vertex3f terrainCenter = new Vertex3f(0, 0, 0);
-            float terrainSize = 1024.0f;
-            _shadowmap.Update(sunDirection, terrainCenter, terrainSize);
-
-            // Shadow Map FBO 바인딩
-            _shadowmap.Bind();
-
-            // 지우기 옵션
-            if (isClearBuffer) _shadowmap.Clear();
-
-            // 앞면만 렌더링 (뒷면 컬링)
-            Gl.Enable(EnableCap.CullFace);
-            Gl.CullFace(CullFaceMode.Back);
-
-            _shadowShader.Bind();
-            _shadowShader.LoadLightProjMatrix(_shadowmap.LightProjMatrix);
-            _shadowShader.LoadLightViewMatrix(_shadowmap.LightViewMatrix);
-            _shadowShader.LoadModelMatrix(_worldMatrix);
-            _shadowShader.LoadHeightScale(heightScale);
-
-            Gl.BindVertexArray(_vao);
-            Gl.EnableVertexAttribArray(0);
-            Gl.EnableVertexAttribArray(1);
-
-            _shadowShader.LoadHeightMap(_heightMapTextureId);
-
-            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _ibo);
-            Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
-            Gl.DrawElements(PrimitiveType.Patches, _count, DrawElementsType.UnsignedInt, IntPtr.Zero);
-
-            Gl.DisableVertexAttribArray(1);
-            Gl.DisableVertexAttribArray(0);
-            Gl.BindVertexArray(0);
-
-            _shadowShader.Unbind();
-
-            // 앞면만 렌더링으로 복원 (뒷면 컬링)
-            Gl.CullFace(CullFaceMode.Back);
-
-            _shadowmap.Unbind();
-        }
-
-        private void DrawNormalTile(int cx, int cy)
-        {
-            BuildTileWorldMatrix(cx, cy);
-            _heightMapTextureId = _streamingManager.GetTileTexture(cx, cy);
-
-            _nshader.LoadHeightMap(_heightMapTextureId);
-            _nshader.LoadAdjacentHeightMaps(_streamingManager.GetAdjTileTextures(cx, cy));
-            _nshader.LoadModelMatrix(_worldMatrix);
-
-            Gl.DrawElements(PrimitiveType.Patches, _count, DrawElementsType.UnsignedInt, IntPtr.Zero);
-        }
-
-
-        /// <summary>
-        /// 지형의 법선 벡터를 RGB 라인으로 시각화하여 렌더링합니다.
-        /// Vertex 0: 빨강, Vertex 1: 녹색, Vertex 2: 파랑
-        /// </summary>
-        public void RenderTerrainNormals(
-            Entity terrainEntity,
-            TerrainNormalLineShader normalShader,
-            float normalLength = 5.0f,
-            float heightScale = 200.0f)  // ⭐ 기본값 수정
-        {
-            if (terrainEntity is null) return;
-            if (terrainEntity.Model == null) return;
-
-            // 라인이 지형 위에 보이도록
-            Gl.Disable(EnableCap.CullFace);
-
-            normalShader.Bind();  // ⭐ Bind → Start
-
-            // 전역 유니폼 설정 (한 번만)
-            normalShader.LoadHeightScale(heightScale);
-            normalShader.LoadNormalLength(normalLength);
-            //normalShader.LoadModelMatrix(terrainEntity.ModelMatrix);  // ⭐ terrainEntity 사용
-
-            foreach (RawModel3d rawModel in terrainEntity.Model)
-            {
-                Gl.BindVertexArray(rawModel.VAO);
-                Gl.EnableVertexAttribArray(0); // position
-                Gl.EnableVertexAttribArray(1); // texCoord
-
-                TexturedModel modelTextured = rawModel as TexturedModel;
-
-                // 높이맵만 바인딩
-                normalShader.SetInt("gHeightMap", 0);
-                Gl.ActiveTexture(TextureUnit.Texture0);
-                Gl.BindTexture(TextureTarget.Texture2d, modelTextured.Texture.TextureID);
-                Gl.TexParameteri(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, Gl.LINEAR);
-                Gl.TexParameteri(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, Gl.LINEAR);
-                Gl.TexParameteri(TextureTarget.Texture2d, TextureParameterName.TextureWrapS, Gl.CLAMP_TO_EDGE);
-                Gl.TexParameteri(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, Gl.CLAMP_TO_EDGE);
-
-                // 지형 렌더링 (Patches)
-                Gl.BindBuffer(BufferTarget.ElementArrayBuffer, rawModel.IBO);
-                Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
-                Gl.DrawElements(PrimitiveType.Patches, rawModel.VertexCount, DrawElementsType.UnsignedInt, IntPtr.Zero);
-
-                Gl.DisableVertexAttribArray(1);
-                Gl.DisableVertexAttribArray(0);
-                Gl.BindVertexArray(0);
-            }
-
-            normalShader.Unbind();
-
-            Gl.Enable(EnableCap.CullFace);
         }
 
         #endregion

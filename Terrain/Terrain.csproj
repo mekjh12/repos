@@ -63,23 +63,23 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="AabbData.cs" />
-    <Compile Include="DrawCommand.cs" />
+    <Compile Include="Debug\TileGridDebugShader.cs" />
     <Compile Include="HiZBufferRenderer.cs" />
     <Compile Include="HiZCullComputeShader.cs" />
     <Compile Include="Loader\AdjacentHeightMapArray.cs" />
     <Compile Include="Loader\AsyncHeightmapLoader.cs" />
     <Compile Include="FarTerrainLoader.cs" />
     <Compile Include="FarTerrainMesh.cs" />
-    <Compile Include="TerrainGpuCuller.cs" />
     <Compile Include="Loader\WaterMeshStreamer.cs" />
     <Compile Include="Shader\FarTerrainNormalShader.cs" />
     <Compile Include="Shader\FarTerrainShader.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Shader\TerrainDepthShader.cs" />
+    <Compile Include="Shader\TerrainGpuDrivenShader.cs" />
     <Compile Include="Shader\TerrainNormalLineShader.cs" />
     <Compile Include="Shader\TerrainTessellationShader.cs" />
     <Compile Include="Shader\WaterSurfaceShader.cs" />
+    <Compile Include="TerrainCullComputeShader.cs" />
     <Compile Include="TerrainDepthRenderData.cs" />
     <Compile Include="TerrainRenderer.cs" />
     <Compile Include="Loader\TerrainStreamer.cs" />
@@ -87,6 +87,10 @@
     <Compile Include="Loader\TiledImageUpscaler.cs" />
     <Compile Include="Loader\TileFormat.cs" />
     <Compile Include="Loader\TileStreamer.cs" />
+    <Compile Include="TerrainRenderer.Debug.cs" />
+    <Compile Include="TerrainGPUCuller.cs" />
+    <Compile Include="TerrainRenderShader.cs" />
+    <Compile Include="TestGpuDriven.cs" />
     <Compile Include="WaterSim\DisplayShader.cs" />
     <Compile Include="WaterSim\RiverMaskPass1ComputeShader.cs" />
     <Compile Include="WaterSim\RiverMaskPass2ComputeShader.cs" />
@@ -96,8 +100,14 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
+    <None Include="Debug\tile_grid.frag" />
+    <None Include="Debug\tile_grid.vert" />
     <None Include="hiz_cull.comp" />
     <None Include="packages.config" />
+    <None Include="Shader\gpu_terrain.frag" />
+    <None Include="Shader\gpu_terrain.tcs" />
+    <None Include="Shader\gpu_terrain.tes" />
+    <None Include="Shader\gpu_terrain.vert" />
     <None Include="Shader\water_surface.geom" />
     <None Include="Shader\water_surface.frag" />
     <None Include="Shader\water_surface.vert" />
@@ -114,6 +124,10 @@
     <None Include="Shader\terrain_normal_line.frag" />
     <None Include="Shader\terrain_normal_line.geom" />
     <None Include="Shader\terrain_normal_line.tes" />
+    <None Include="terrain.frag" />
+    <None Include="terrain.vert" />
+    <Compile Include="TerrainGPUCuller.Debug.cs" />
+    <None Include="terrain_cull.comp" />
     <None Include="WaterSim\display.frag" />
     <None Include="WaterSim\display.vert" />
     <None Include="WaterSim\river_mask_pass1.comp" />

@@ -1,0 +1,57 @@
+﻿#version 460 core
+#extension GL_ARB_bindless_texture : require
+
+layout(quads, fractional_even_spacing, ccw) in;
+
+in TCS_OUT {
+    vec2  texCoord;
+    float height;
+    int   tileIdx;
+} tes_in[];
+
+out TES_OUT {
+    vec2  texCoord;
+    vec3  worldPos;
+    float height;
+} tes_out;
+
+layout(std140, binding=0) uniform CameraUBO {
+    mat4 uView;
+    mat4 uProj;
+    mat4 uViewProj;
+    vec3 uCamPos;
+};
+
+layout(std430, binding=4) readonly buffer HeightHandles { uvec2 handles[]; };
+
+uniform float uTileSize;
+uniform float uHeightScale;
+
+void main()
+{
+    float u = gl_TessCoord.x;
+    float v = gl_TessCoord.y;
+
+    // 위치 보간
+    vec4 p0 = mix(gl_in[0].gl_Position, gl_in[1].gl_Position, u);
+    vec4 p1 = mix(gl_in[3].gl_Position, gl_in[2].gl_Position, u);
+    vec4 pos = mix(p0, p1, v);
+
+    // texCoord 보간
+    vec2 tc0 = mix(tes_in[0].texCoord, tes_in[1].texCoord, u);
+    vec2 tc1 = mix(tes_in[3].texCoord, tes_in[2].texCoord, u);
+    vec2 tc  = mix(tc0, tc1, v);
+
+    // Bindless 높이맵으로 높이 샘플링
+    int tileIdx = tes_in[0].tileIdx;
+    sampler2D heightMap = sampler2D(handles[tileIdx]);
+    float h = texture(heightMap, tc).r * uHeightScale;
+
+    pos.z = h;
+
+    tes_out.texCoord = tc;
+    tes_out.worldPos = pos.xyz;
+    tes_out.height   = h;
+
+    gl_Position = uViewProj * pos;
+}

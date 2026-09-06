@@ -1,0 +1,49 @@
+﻿#version 460 core
+
+layout(vertices = 4) out;
+
+in VS_OUT {
+    vec2  texCoord;
+    float height;
+    int   tileIdx;
+} tcs_in[];
+
+out TCS_OUT {
+    vec2  texCoord;
+    float height;
+    int   tileIdx;
+} tcs_out[];
+
+layout(std140, binding=0) uniform CameraUBO {
+    mat4 uView;
+    mat4 uProj;
+    mat4 uViewProj;
+    vec3 uCamPos;
+};
+
+void main()
+{
+    if (gl_InvocationID == 0)
+    {
+        // 거리 기반 간단 LOD
+        vec3 center = vec3(
+            (gl_in[0].gl_Position.xy + gl_in[2].gl_Position.xy) * 0.5,
+            (tcs_in[0].height + tcs_in[2].height) * 0.5
+        );
+        float dist = length(uCamPos - center);
+        float lvl  = clamp(64.0 - dist * 0.002, 2.0, 64.0);
+
+        gl_TessLevelOuter[0] = lvl;
+        gl_TessLevelOuter[1] = lvl;
+        gl_TessLevelOuter[2] = lvl;
+        gl_TessLevelOuter[3] = lvl;
+        gl_TessLevelInner[0] = lvl;
+        gl_TessLevelInner[1] = lvl;
+    }
+
+    tcs_out[gl_InvocationID].texCoord = tcs_in[gl_InvocationID].texCoord;
+    tcs_out[gl_InvocationID].height   = tcs_in[gl_InvocationID].height;
+    tcs_out[gl_InvocationID].tileIdx  = tcs_in[gl_InvocationID].tileIdx;
+
+    gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
+}

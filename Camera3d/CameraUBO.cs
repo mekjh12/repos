@@ -25,6 +25,8 @@ namespace Camera3d
         private const int OFFSET_INV_VP = 192;
         private const int OFFSET_CAMERA_POS = 256;
 
+        public uint UboHandle => _uboHandle;
+
         public CameraUBO()
         {
             _uboHandle = Gl.GenBuffer();

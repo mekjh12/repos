@@ -1,0 +1,65 @@
+﻿#version 430 core
+layout(local_size_x = 64) in;
+
+struct AABB {
+    vec4 Min;
+    vec4 Max;
+    int heightMapIndex;
+    int tileX;
+    int tileY;
+    int padding;
+};
+layout(std430, binding=0) buffer AABBBuffer { AABB aabbs[]; };
+layout(std430, binding=1) buffer VisibleBuffer { uint visibleIndices[]; };
+
+// DrawArraysIndirect 커맨드 구조체
+struct DrawCmd {
+    uint count;                 // 버텍스 수 (고정)
+    uint instanceCount;         // Compute가 채움
+    uint first;                 // 시작 버텍스 (0)
+    uint baseInstance;          // 베이스 인스턴스 (0)
+};
+layout(std430, binding = 2) buffer DrawCmdBuffer {
+    DrawCmd cmd;
+};
+layout(std430, binding = 3) buffer CounterBuffer {
+    uint visibleCount;          // 가시 인스턴스 카운터 (atomic)
+};
+
+uniform int uActiveCount;       // 실제 활성 AABB 개수
+uniform vec4 uFrustumPlanes[6]; // 프러스텀 6평면 (CPU에서 추출해서 전달)
+
+// AABB와 단일 평면의 충돌 테스트
+// center/extent 기반 Conservative Test: dist+radius >= 0 이면 평면 앞쪽
+bool testPlane(AABB box, vec4 plane)
+{
+    vec3 center = (box.Min.xyz + box.Max.xyz) * 0.5;   // AABB 중심
+    vec3 extent = (box.Max.xyz - box.Min.xyz) * 0.5;   // 반지름 벡터
+    float dist   = dot(plane.xyz, center) + plane.w;        // 중심까지 부호 거리
+    float radius = dot(extent, abs(plane.xyz));              // 투영 반지름
+    return (dist + radius) >= 0.0;                          // 완전히 바깥이면 false
+}
+
+// 6개 평면 모두 통과해야 가시 판정
+bool isVisible(AABB box)
+{
+    for (int i = 0; i < 6; i++)
+        if (!testPlane(box, uFrustumPlanes[i])) return false;
+    return true;
+}
+
+void main()
+{
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= uint(uActiveCount)) return;   // 범위 초과 스레드 조기 종료
+
+    if (isVisible(aabbs[id]))
+    {
+        uint slot = atomicAdd(visibleCount, 1u);        // 슬롯 원자적 확보
+        if (slot < uint(uActiveCount))                  // 버퍼 범위 초과 방지
+        {
+            visibleIndices[slot] = id;                  // 가시 인덱스 기록
+            atomicAdd(cmd.instanceCount, 1u);           // DrawCmd 카운터 증가
+        }
+    }
+}

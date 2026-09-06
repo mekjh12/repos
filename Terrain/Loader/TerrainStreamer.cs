@@ -16,7 +16,7 @@ namespace Terrain
 
         private readonly AsyncHeightmapLoader _loader;
         private readonly string _heightmapBasePath;
-        private bool _isLoadingComplete = false;
+        private bool _isAllTilesReady = false;
 
         private int _currentTileX = 0;// int.MinValue;
         private int _currentTileY = 0;// int.MinValue;
@@ -39,10 +39,10 @@ namespace Terrain
         public int CurrentTileY => _currentTileY;
         public uint CurrentMapTextureId => GetCurrentTexture();
         public int TileRadius => _tileRadius;
-        public bool IsLoadingComplete
+        public bool IsAllTilesReady
         {
-            get => _isLoadingComplete;
-            set => _isLoadingComplete = value;
+            get => _isAllTilesReady;
+            set => _isAllTilesReady = value;
         }
 
         // ────────────────────────────────────────────────
@@ -104,7 +104,7 @@ namespace Terrain
             {
                 _currentTileX = newTileX;
                 _currentTileY = newTileY;
-                _isLoadingComplete = false;  // 이동하면 리셋
+                _isAllTilesReady = false;  // 이동하면 리셋
                 UpdateVisibleTiles();
             }
 
@@ -112,7 +112,7 @@ namespace Terrain
 
             // 큐가 비어야 완료
             if (_loader.CheckUploadCompleted())
-                _isLoadingComplete = true;
+                _isAllTilesReady = true;
         }
 
         // ────────────────────────────────────────────────

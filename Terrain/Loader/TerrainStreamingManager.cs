@@ -51,6 +51,11 @@ namespace Terrain
         public uint FarTerrainTextureId => _farTerrainTexId;
         public uint FarTerrainNormalTextureId => _farTerrainNormalTexId;
 
+        // 모든 타일이 로드 완료됐는지 여부
+        public bool IsAllTilesReady =>
+            _terrainLowStreamer.IsAllTilesReady &&
+            _terrainNormalMapStreamer.IsAllTilesReady &&
+            _terrainFeatureStreamer.IsAllTilesReady;
 
         // --------------------------------------------------------
         // 생성자
@@ -129,18 +134,18 @@ namespace Terrain
             _waterMeshStreamer.UpdateStreaming(x, y);
 
             // 각 스트리머는 내부적으로 로딩이 완료되었는지 체크한다.
-            if (_terrainHighStreamer.IsLoadingComplete && 
-                _terrainLowStreamer.IsLoadingComplete && 
-                _terrainNormalMapStreamer.IsLoadingComplete && 
-                _terrainFeatureStreamer.IsLoadingComplete &&
-                _terrainNormalLowMapStreamer.IsLoadingComplete)
+            if (_terrainHighStreamer.IsAllTilesReady && 
+                _terrainLowStreamer.IsAllTilesReady && 
+                _terrainNormalMapStreamer.IsAllTilesReady && 
+                _terrainFeatureStreamer.IsAllTilesReady &&
+                _terrainNormalLowMapStreamer.IsAllTilesReady)
             {
                 Console.WriteLine("*** 로딩완료 " + _terrainLowStreamer.CurrentTileX + "," + _terrainLowStreamer.CurrentTileY);
-                _terrainHighStreamer.IsLoadingComplete = false;
-                _terrainLowStreamer.IsLoadingComplete = false;
-                _terrainNormalMapStreamer.IsLoadingComplete = false;
-                _terrainNormalLowMapStreamer.IsLoadingComplete = false;
-                _terrainFeatureStreamer.IsLoadingComplete = false;
+                _terrainHighStreamer.IsAllTilesReady = false;
+                _terrainLowStreamer.IsAllTilesReady = false;
+                _terrainNormalMapStreamer.IsAllTilesReady = false;
+                _terrainNormalLowMapStreamer.IsAllTilesReady = false;
+                _terrainFeatureStreamer.IsAllTilesReady = false;
 
                 // 주변 타일들의 텍스처 아이디를 업데이트한다.
                 UpdateAdjTilesTextureIds();

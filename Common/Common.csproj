@@ -83,7 +83,12 @@
     <Compile Include="Constants.cs" />
     <Compile Include="Core\GUID.cs" />
     <Compile Include="Enum\StructureBufferEnum.cs" />
-    <Compile Include="GpuIndirectDrawBase.cs" />
+    <Compile Include="GpuDrivenRenderer\GPUDrivenRendererBase.cs" />
+    <Compile Include="GpuDrivenRenderer\IComputeShader.cs" />
+    <Compile Include="GpuDrivenRenderer\IGPUDrivenRenderer.cs" />
+    <Compile Include="GpuDrivenRenderer\IGpuRenderPass.cs" />
+    <Compile Include="GpuDrivenRenderer\IRenderShader.cs" />
+    <Compile Include="GpuDrivenRenderer\SingleRenderPass.cs" />
     <Compile Include="HeightmapTextureLoader.cs" />
     <Compile Include="IWaterTileShader.cs" />
     <Compile Include="Mathematics\Pose.cs" />

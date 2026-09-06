@@ -1,305 +1,227 @@
 ﻿using Common;
-using Occlusion;
 using OpenGL;
 using System;
 using System.Runtime.InteropServices;
 
 namespace Terrain
 {
-    public class TerrainGpuCuller : GpuHiZCullerBase
+    public partial class TerrainGPUCuller : 
+        GPUDrivenRendererBase<TerrainGPUCuller.AABB, TerrainCullComputeShader, TerrainTessellationShader>
     {
-        // ================================================================
-        // 구조체 정의
-        // ================================================================
+        private const int MaxAABBCount = 49;
 
-        /// <summary>
-        /// Compute Shader 입력용 AABB 데이터 (std430 레이아웃)
-        /// vec4 x 2 = 32bytes
-        /// </summary>
+        /// <summary>AABB 구조체 — GLSL std430 레이아웃과 일치 (48 bytes)</summary>
         [StructLayout(LayoutKind.Sequential)]
-        private struct AabbData
+        public struct AABB
         {
-            public float MinX, MinY, MinZ;
-            public float TileX;     // 패딩 겸 타일X 좌표
-            public float MaxX, MaxY, MaxZ;
-            public float TileY;     // 패딩 겸 타일Y 좌표
-        }
+            public Vertex4f Min;       // xyz = 최솟값, w = padding
+            public Vertex4f Max;       // xyz = 최댓값, w = padding
+            public int HeightMapIndex; // 하이트맵 텍스처 ID
+            public int TileX;          // 타일 좌표 X
+            public int TileY;          // 타일 좌표 Y
+            public int Padding;        // std430 16byte 정렬 맞춤
 
-        /// <summary>
-        /// Indirect Draw 커맨드 구조체
-        /// glMultiDrawElementsIndirect 표준 레이아웃 = 20bytes
-        /// </summary>
-        [StructLayout(LayoutKind.Sequential)]
-        private struct DrawCommand
-        {
-            public uint Count;          // 인덱스 수
-            public uint InstanceCount;  // 0=컬링, 1=렌더링
-            public uint FirstIndex;     // 0 고정
-            public int BaseVertex;     // 0 고정
-            public uint BaseInstance;   // 타일 인덱스
-        }
-
-        // 타일별 유니폼 데이터 SSBO (월드 행렬, 텍스처 ID 등)
-        // Vertex Shader에서 gl_BaseInstance로 인덱싱
-        [StructLayout(LayoutKind.Sequential)]
-        private struct TileUniformData
-        {
-            public float WorldMatrixRow0X, WorldMatrixRow0Y, WorldMatrixRow0Z, WorldMatrixRow0W;
-            public float WorldMatrixRow1X, WorldMatrixRow1Y, WorldMatrixRow1Z, WorldMatrixRow1W;
-            public float WorldMatrixRow2X, WorldMatrixRow2Y, WorldMatrixRow2Z, WorldMatrixRow2W;
-            public float WorldMatrixRow3X, WorldMatrixRow3Y, WorldMatrixRow3Z, WorldMatrixRow3W;
-            public float AabbMinZ;
-            public float AabbMaxZ;
-            public uint HeightMapTexId;
-            public uint NormalMapTexId;
-            public uint FeatureMapTexId;
-            public uint Padding0;
-            public uint Padding1;
-            public uint Padding2;
-        }
-
-        // ================================================================
-        // 상수
-        // ================================================================
-
-        private const int TILE_COUNT = 49;
-
-        // VAO 타입별 커맨드 수
-        // [0]=고해상도 9개
-        // [1]=저해상도 외곽 28개
-        // [2~5]=저해상도 인접 각 3개
-        private static readonly int[] COMMAND_COUNTS = { 9, 28, 3, 3, 3, 3 };
-
-        // ================================================================
-        // 멤버 변수
-        // ================================================================
-
-        private TerrainStreamingManager _streamingManager;
-
-        private uint _vaoHigh;
-        private uint[] _vaoLow = new uint[5];
-        private uint _iboHigh;
-        private uint[] _iboLow = new uint[5];
-        private int _countHigh;
-        private int[] _countLow = new int[5];
-
-        private HiZCullComputeShader _computeShader;
-
-        private uint _visibilityBuffer;     // GPU→CPU 결과 버퍼 (49비트)
-        private uint[] _visibilityResult = new uint[2];  // 64비트면 충분 (49개)
-
-        // ================================================================
-        // 생성자
-        // ================================================================
-
-        public TerrainGpuCuller(
-            TerrainStreamingManager streamingManager,
-            HierarchyZBuffer hiZBuffer,
-            uint vaoHigh, uint[] vaoLow,
-            uint iboHigh, uint[] iboLow,
-            int countHigh, int[] countLow)
-            : base(hiZBuffer)
-        {
-            _streamingManager = streamingManager;
-            _vaoHigh = vaoHigh;
-            _vaoLow = vaoLow;
-            _iboHigh = iboHigh;
-            _iboLow = iboLow;
-            _countHigh = countHigh;
-            _countLow = countLow;
-
-            InitAABBSsbo();
-            InitCommandSsbos();
-            InitComputeShader();
-
-            Console.WriteLine("[TerrainGpuCuller] 초기화 완료");
-        }
-
-        // ================================================================
-        // 초기화
-        // ================================================================
-
-        protected override void InitAABBSsbo()
-        {
-            _aabbSsbo = Gl.GenBuffer();
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _aabbSsbo);
-            Gl.BufferData(
-                BufferTarget.ShaderStorageBuffer,
-                (uint)(TILE_COUNT * Marshal.SizeOf<AabbData>()),
-                IntPtr.Zero,
-                BufferUsage.DynamicDraw);
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
-
-            InitVisibilityBuffer();
-
-            Console.WriteLine($"[TerrainGpuCuller] AABB SSBO 생성: " +
-                              $"{TILE_COUNT}개 " +
-                              $"({TILE_COUNT * Marshal.SizeOf<AabbData>()}bytes)");
-        }
-
-        private void InitVisibilityBuffer()
-        {
-            _visibilityBuffer = Gl.GenBuffer();
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _visibilityBuffer);
-            Gl.BufferData(
-                BufferTarget.ShaderStorageBuffer,
-                (uint)(2 * sizeof(uint)),   // uint 2개 = 64비트
-                IntPtr.Zero,
-                BufferUsage.DynamicRead);   // CPU가 읽으므로 DynamicRead
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
-        }
-
-        protected override void InitCommandSsbos()
-        {
-            _commandSsbos = new uint[COMMAND_COUNTS.Length];
-            Gl.GenBuffers(_commandSsbos);
-
-            for (int i = 0; i < COMMAND_COUNTS.Length; i++)
+            public AABB(Vertex3f min, Vertex3f max, int heightMapIndex = 0, int tileX = 0, int tileY = 0)
             {
-                Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _commandSsbos[i]);
-                Gl.BufferData(
-                    BufferTarget.DrawIndirectBuffer,
-                    (uint)(COMMAND_COUNTS[i] * Marshal.SizeOf<DrawCommand>()),
-                    IntPtr.Zero,
-                    BufferUsage.DynamicDraw);
-
-                Console.WriteLine($"[TerrainGpuCuller] CommandSsbo[{i}] 생성: " +
-                                  $"{COMMAND_COUNTS[i]}개 커맨드");
+                Min = new Vertex4f(min.x, min.y, min.z, 0f);
+                Max = new Vertex4f(max.x, max.y, max.z, 0f);
+                HeightMapIndex = heightMapIndex;
+                TileX = tileX;
+                TileY = tileY;
+                Padding = 0;
             }
-
-            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
         }
 
-        protected override void InitComputeShader()
+        /// <summary>
+        /// <c>glDrawArraysIndirect</c>에 전달되는 간접 드로우 커맨드 구조체.
+        /// GPU 버퍼(SSBO)에 배열로 저장되며, Compute Shader가 컬링 결과에 따라
+        /// <see cref="InstanceCount"/>를 직접 기록함으로써 CPU 개입 없이 드로우 콜을 제어한다.
+        /// </summary>
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DrawArraysIndirectCommand
         {
-            _computeShader = new HiZCullComputeShader(StrRes.PROJECT_PATH);
-            Console.WriteLine("[TerrainGpuCuller] Compute Shader 초기화 완료");
-        }
-        protected override void BindComputeShader(Matrix4x4f vp, Matrix4x4f view)
-        {
-            _computeShader.Bind();
+            /// <summary>
+            /// 드로우 콜에서 렌더링할 버텍스의 총 수.
+            /// <c>glDrawArraysIndirect</c>의 <c>count</c> 파라미터에 해당한다.
+            /// </summary>
+            public uint Count;
 
-            // 유니폼 설정
-            _computeShader.LoadVP(vp);
-            _computeShader.LoadTileCount(TILE_COUNT);
-            _computeShader.LoadHighCount(9);
-            _computeShader.LoadOriginTile(
-                _streamingManager.CurrentTileX,
-                _streamingManager.CurrentTileY);
+            /// <summary>
+            /// 렌더링할 인스턴스 수.
+            /// Compute Shader가 컬링 결과에 따라 직접 채워 넣으며,
+            /// 0이면 해당 드로우 콜은 GPU에서 자동으로 스킵된다.
+            /// </summary>
+            public uint InstanceCount;
 
-            // HZB 텍스처 바인딩
-            _computeShader.LoadHZBTextures(
-                _hiZBuffer.HiZTexture,
-                _hiZBuffer.Levels,
-                _hiZBuffer.Width,
-                _hiZBuffer.Height);
+            /// <summary>
+            /// 버텍스 버퍼에서 읽기 시작할 첫 번째 버텍스의 인덱스(오프셋).
+            /// 일반적으로 0이지만, 하나의 VBO에 여러 메시를 패킹할 때 사용한다.
+            /// </summary>
+            public uint First;
 
-            // AABB SSBO → binding 0
-            Gl.BindBufferBase( BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
-
-            // DrawCommand SSBO → binding 1~6
-            for (int i = 0; i < _commandSsbos.Length; i++)
-                Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, (uint)(i + 1), _commandSsbos[i]);
-
-            // binding 7에 추가
-            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, _visibilityBuffer);
-
-            // 매 프레임 초기화 (이전 결과 클리어)
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _visibilityBuffer);
-            uint[] zeros = { 0u, 0u };
-            Gl.BufferSubData(BufferTarget.ShaderStorageBuffer,
-                IntPtr.Zero, (uint)(2 * sizeof(uint)), zeros);
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+            /// <summary>
+            /// 인스턴스 데이터 버퍼에서 읽기 시작할 첫 번째 인스턴스의 인덱스.
+            /// <c>gl_InstanceID</c>에 더해져 셰이더 내 인스턴스 식별에 사용된다.
+            /// </summary>
+            public uint BaseInstance;
         }
 
-        public bool IsTileVisible(int tileIdx)
+        // SSBO 핸들
+        private uint _aabbSsbo;             // binding=0 : AABB 입력
+        private uint _visibleIndexSsbo;     // binding=1 : 컬링 통과 인덱스
+        private uint _drawCmdBuffer;        // binding=2 : DrawArraysIndirectCommand (Dispatch에서 ShaderStorage, Draw에서 DrawIndirect로 사용)
+        private uint _counterSsbo;          // binding=3 : 가시 카운터
+        private uint _heightMapHandleSsbo;  // binding=4 : 
+
+        // Dispatch/Draw 파라미터 그룹
+        private Plane[] _frustumPlanes;
+        private Matrix4x4f _viewProj;
+
+        public uint AabbSsbo => _aabbSsbo;
+        public uint VisibleIndexSsbo => _visibleIndexSsbo;
+        public uint HeightMapHandleSsbo => _heightMapHandleSsbo;
+        public uint DrawCmdBuffer => _drawCmdBuffer;
+
+        public TerrainGPUCuller (TerrainCullComputeShader computeShader, TerrainTessellationShader renderShader)
+            : base(computeShader, renderShader)
         {
-            uint wordIdx = (uint)tileIdx / 32u;
-            uint bitIdx = (uint)tileIdx % 32u;
-            return (_visibilityResult[wordIdx] & (1u << (int)bitIdx)) != 0;
+            InitBuffers();
         }
 
-        public void ReadVisibilityResult()
+        public void SetDispatchPlanes(Plane[] frustumPlanes) => _frustumPlanes = frustumPlanes;
+        public void SetViewProjMatrix(Matrix4x4f viewProj) => _viewProj = viewProj;
+
+        public override void Upload()
         {
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _visibilityBuffer);
-            Gl.GetBufferSubData(
-                BufferTarget.ShaderStorageBuffer,
-                IntPtr.Zero,
-                (uint)(2 * sizeof(uint)),
-                _visibilityResult);
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+            if (_data == null || _activeCount == 0) return;
+
+            ResetPerFrameBuffers();
+            UploadToSSBO(_aabbSsbo, _data, _activeCount);
         }
 
-        protected override void DispatchCompute()
+        /// <summary>
+        /// 핸들 업로드 메서드 추가
+        /// </summary>
+        /// <param name="handles"></param>
+        /// <param name="count"></param>
+        public void UploadHeightMapHandles(ulong[] handles, int count)
         {
-            uint groups = (uint)((TILE_COUNT + 63) / 64);  // = 1 (49개는 64개 미만)
-            Gl.DispatchCompute(groups, 1, 1);
-
-            _computeShader.Unbind();
-        }
-
-        // ================================================================
-        // 외부 인터페이스
-        // ================================================================
-
-        public override void UpdateAABBs()
-        {
-            int tileRadius = _streamingManager.LowTileRadius;  // 3
-            int originX = _streamingManager.CurrentTileX;
-            int originY = _streamingManager.CurrentTileY;
-
-            AabbData[] aabbs = new AabbData[TILE_COUNT];
-            int idx = 0;
-
-            for (int dx = -tileRadius; dx <= tileRadius; dx++)
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _heightMapHandleSsbo);
+            unsafe
             {
-                for (int dy = -tileRadius; dy <= tileRadius; dy++)
+                fixed (ulong* ptr = handles)
                 {
-                    int tx = originX + dx;
-                    int ty = originY + dy;
-                    AABB3f aabb = _streamingManager.GetTileAABB(tx, ty);
-
-                    aabbs[idx++] = new AabbData
-                    {
-                        MinX = aabb.Min.x,
-                        MinY = aabb.Min.y,
-                        MinZ = aabb.Min.z,
-                        TileX = tx,
-                        MaxX = aabb.Max.x,
-                        MaxY = aabb.Max.y,
-                        MaxZ = aabb.Max.z,
-                        TileY = ty,
-                    };
+                    Gl.BufferSubData(BufferTarget.ShaderStorageBuffer,
+                        IntPtr.Zero,
+                        (uint)(count * sizeof(ulong)),
+                        new IntPtr(ptr));
                 }
             }
-
-            // SSBO 업로드
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _aabbSsbo);
-            Gl.BufferSubData(
-                BufferTarget.ShaderStorageBuffer,
-                IntPtr.Zero,
-                (uint)(TILE_COUNT * Marshal.SizeOf<AabbData>()),
-                aabbs);
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
-
-            Console.WriteLine($"[TerrainGpuCuller] AABB 업로드: 중심({originX},{originY})");
         }
 
-        public override void DrawAll()
+        public override void Dispatch()
         {
-            DrawHigh();
-            for (int i = 0; i < 5; i++)
-                DrawLow(i);
+            if (_activeCount == 0) return;
+
+            while (Gl.GetError() != ErrorCode.NoError) { }
+
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 2, _drawCmdBuffer);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 3, _counterSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, _heightMapHandleSsbo);
+
+            ComputeShader.Bind();
+            ComputeShader.LoadActiveCount(_activeCount);
+            ComputeShader.LoadFrustumPlanes(_frustumPlanes);
+            Gl.DispatchCompute((uint)((_activeCount + 63) / 64), 1u, 1u);
+            ComputeShader.Unbind();
+
+            Gl.MemoryBarrier(MemoryBarrierMask.CommandBarrierBit | MemoryBarrierMask.ShaderStorageBarrierBit);
+
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 2, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 3, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, 0);
         }
 
-        private void DrawHigh() { /* 6단계 */ }
+        public override void Draw()
+        {
+            if (_activeCount == 0) return;
 
-        private void DrawLow(int typeIdx) { /* 6단계 */ }
+            if (_quadVao == 0) DEBUG_CreateQuadVAO();
+
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, _heightMapHandleSsbo);
+
+            RenderShader.Bind();
+
+
+            RenderShader.Unbind();
+
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, 0);
+        }
+
+        public override void ResetPerFrameBuffers()
+        {
+            unsafe
+            {
+                uint zero = 0u;
+
+                Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _counterSsbo);
+                Gl.BufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, sizeof(uint), new IntPtr(&zero));
+                Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+
+                // DrawIndirectBuffer 타깃으로만 접근 — offset=4(InstanceCount)만 초기화
+                Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _drawCmdBuffer);
+                Gl.BufferSubData(BufferTarget.DrawIndirectBuffer, new IntPtr(sizeof(uint)), sizeof(uint), new IntPtr(&zero));
+                Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
+            }
+        }
+
+        protected sealed override void InitBuffers()
+        {
+            CreateSSBOBuffer(ref _aabbSsbo, 0, (uint)(MaxAABBCount * Marshal.SizeOf<AABB>()), BufferUsage.DynamicDraw);
+            CreateSSBOBuffer(ref _visibleIndexSsbo, 1, (uint)(MaxAABBCount * sizeof(uint)), BufferUsage.DynamicCopy);
+            CreateSSBOBuffer(ref _counterSsbo, 3, sizeof(uint), BufferUsage.DynamicDraw);
+            CreateSSBOBuffer(ref _heightMapHandleSsbo, 4, (uint)(MaxAABBCount * sizeof(ulong)), BufferUsage.DynamicDraw);
+            CreateDrawCmdBuffer(ref _drawCmdBuffer);    // binding=2, DrawIndirectBuffer, DrawArraysIndirectCommand
+        }
+
+        protected sealed override void CreateDrawCmdBuffer(ref uint bufferId)
+        {
+            bufferId = Gl.GenBuffer();
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, bufferId);
+
+            var cmd = new DrawArraysIndirectCommand { Count = 6 };
+            int size = Marshal.SizeOf<DrawArraysIndirectCommand>();
+            IntPtr ptr = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(cmd, ptr, false);
+                Gl.BufferData(BufferTarget.DrawIndirectBuffer, (uint)size, ptr, BufferUsage.DynamicDraw);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(ptr);
+                Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
+            }
+        }
 
         public override void Dispose()
         {
-            base.Dispose();
-            if (_visibilityBuffer != 0) Gl.DeleteBuffers(_visibilityBuffer);
+            if (_disposed) return;
+            _disposed = true;
+
+            if (_quadVao != 0) Gl.DeleteVertexArrays(_quadVao);
+            if (_quadVbo != 0) Gl.DeleteBuffers(_quadVbo);
+
+            Gl.DeleteBuffers(_aabbSsbo, _visibleIndexSsbo, _drawCmdBuffer, _counterSsbo, _heightMapHandleSsbo);
         }
     }
 }

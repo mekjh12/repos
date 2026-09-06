@@ -35,10 +35,5 @@ namespace Occlusion
             }
         }
 
-        public override void Dispose()
-        {
-            base.Dispose();
-            // HiZ 전용 추가 해제가 필요하면 여기에
-        }
     }
 }

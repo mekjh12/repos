@@ -24,7 +24,7 @@ namespace Terrain
     /// - Unit 20: 이끼 암석 텍스처 (mossRockTexture)
     /// - Unit 21: 도로 텍스처 (roadTexture)
     /// </summary>
-    public class TerrainTessellationShader : ShaderProgramBase
+    public class TerrainTessellationShader : ShaderProgramBase, IRenderShader
     {
         const string VERTEX_FILE = @"\Terrain\Shader\terrain.vert";
         const string TCS_FILE = @"\Terrain\Shader\terrain.tcs";

@@ -72,13 +72,11 @@ namespace csgl3d
 
         // 하늘과 구름 관련 변수들
         SkyRenderer _skyRenderer;                           // 하늘 렌더러
-        //SkyDomeTexture2dShader _skyDomeTexture2DShader;     // 스카이돔 텍스처 2D 셰이더
 
         // 구름 노이즈 생성기와 날씨 텍스처
         CloudNoiseGenerator _cloudNoise;                    // 구름 노이즈 생성기
         WeatherTexture _weatherTexture;                     // 날씨 텍스처
         VolumetricCloudRenderer _cloudRenderer;             // 볼류메트릭 구름 렌더러
-        //AtmosphereRenderer _atmosphereRenderer;             // 대기 산란 렌더러
 
         // 수면 렌더러
         private WaterRenderer _waterRenderer;
@@ -113,8 +111,6 @@ namespace csgl3d
         // 뷰와 뷰프로젝션 행렬
         Matrix4x4f _view = Matrix4x4f.Identity;
         Matrix4x4f _vp = Matrix4x4f.Identity;
-
-        bool _isFridged = false;
 
         // 변수 선언 (FormTerrainRegion 멤버)
         private StencilDebugVisualizer _stencilDebug;
@@ -185,6 +181,7 @@ namespace csgl3d
             ShaderManager.Instance.AddShader(new DeferredShadingShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new StructureDebugShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new UnlitShader(StrRes.PROJECT_PATH));
+            ShaderManager.Instance.AddShader(new DebugTextureShader(StrRes.PROJECT_PATH));
 
             // 셰이더 인스턴스 가져오기
             _colorShader = ShaderManager.Instance.GetShader<ColorShader>();
@@ -194,8 +191,6 @@ namespace csgl3d
             _deferredShadingShader = ShaderManager.Instance.GetShader<DeferredShadingShader>();
             _structureBufferShader = new StructureDebugShader(StrRes.PROJECT_PATH);
             _unlitShader = ShaderManager.Instance.GetShader<UnlitShader>();
-
-            ShaderManager.Instance.AddShader(new DebugTextureShader(StrRes.PROJECT_PATH));
             _debugTextureShader = ShaderManager.Instance.GetShader<DebugTextureShader>();
 
             // 앱 시작 시 한 번만 초기화
@@ -240,9 +235,8 @@ namespace csgl3d
             _hiZBufferRenderer = new HiZBufferRenderer(StrRes.PROJECT_PATH);
 
             // 지형 스트리밍 매니저 초기화
-            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "zhangjiajie");
             _terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "yangshuo");
-
+            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "zhangjiajie");
             //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "moraine");
             //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "soca\\Tiles");
             //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "bacson\\Tiles");
@@ -269,22 +263,18 @@ namespace csgl3d
             float azimuth = float.Parse(IniFile.GetPrivateProfileString("sunlight", "Azimuth", "0"));
             float elevation = float.Parse(IniFile.GetPrivateProfileString("sunlight", "elevation", "30"));
             _sunLight = new SunLight(azimuth, elevation);
-            //_skyDomeTexture2DShader = new SkyDomeTexture2dShader(StrRes.PROJECT_PATH);
-            //_skyDomeTexture2DShader.GenerateSkyTexture(_glControl3.Camera.Position, _sunLight.Direction);
             _skyRenderer = new SkyRenderer(StrRes.PROJECT_PATH);
-
-            //_atmosphereRenderer = new AtmosphereRenderer(StrRes.PROJECT_PATH);
 
             // 초기 라이팅 설정 (선택사항)
             _lightingManager = new LightingManager();
             _lightingManager.SetSunDirection(_sunLight.Direction);
 
-            // 구름 노이즈 생성기와 날씨 텍스처 초기화
-            // 구름 노이즈 생성기 (캐시 있으면 로드, 없으면 베이킹 후 저장)
+            // 구름 노이즈 생성기와 날씨 텍스처 초기화 (캐시 있으면 로드, 없으면 베이킹 후 저장)
             string cloudCacheDir = Path.Combine(StrRes.PROJECT_PATH, @"Res\Cloud\NoiseCache\");
             _cloudNoise = new CloudNoiseGenerator();
             _cloudNoise.BakeAndUpload(cloudCacheDir);
 
+            // 날씨텍스처(아직 미구현)
             _weatherTexture = new WeatherTexture();
             _weatherTexture.BakeAndUpload();
 
@@ -293,15 +283,19 @@ namespace csgl3d
 
             // 수면 렌더러 초기화
             _waterRenderer = new WaterRenderer(StrRes.PROJECT_PATH, _terrainRenderer, width, height);
-
-            
+                        
+            // 지형렌더러 초기화
             _terrainRenderer.InitGpuCuller(_hiZBuffer);
-            _terrainRenderer.UseGpuCulling = true;  // ← 전환
+            _terrainRenderer.UseGpuCulling = true;
+            _terrainRenderer.IsDebugMode = true;
 
             // UI 3D 텍스트 네임플레이트 초기화
             CharacterTextureAtlas.Initialize();
             TextBillboardShader.Initialize();
             SimpleColorShader.Initialize();
+
+            bool supported = Gl.CurrentExtensions.BindlessTexture_ARB;
+            Console.WriteLine($"Bindless Texture 지원: {supported}");
         }
 
         public void Start()
@@ -385,7 +379,7 @@ namespace csgl3d
 
             using (PerfTimer.Measure("_terrainRenderer.Update"))
             {
-                _terrainRenderer.Update(duration, camera, _vp, _view, _viewFrustum, _hiZBuffer, _isFridged);
+                _terrainRenderer.Update(duration, camera, _vp, _view, _viewFrustum, _hiZBuffer);
             }
 
             using (PerfTimer.Measure("_terrainStreamer.Update"))
@@ -435,7 +429,7 @@ namespace csgl3d
             GpuTimerManager.Begin("GBuffer_Terrain");
             using (PerfTimer.Measure("_terrainRenderer.Render"))
             {
-                _terrainRenderer.Render(camera, _glControl3.CameraUBO, _vp, _view);
+                _terrainRenderer.Render(camera, _glControl3.CameraUBO, _vp, _view, isRenderFarTerrain: true);
             }
             GpuTimerManager.End("GBuffer_Terrain");
 
@@ -699,8 +693,6 @@ namespace csgl3d
         {
             if (e.KeyCode == Keys.B)
             {
-                _isFridged = !_isFridged;
-                Console.WriteLine($"IsFridged={_isFridged}");
             }
             else if (e.KeyCode == Keys.D1)
             {
