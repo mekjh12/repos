@@ -151,7 +151,7 @@ namespace Terrain
         {
             if (_activeCount == 0) return;
 
-            if (_quadVao == 0) DEBUG_CreateQuadVAO();
+            if (_quadVao == 0) _zDEBUG_CreateQuadVAO();
 
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);

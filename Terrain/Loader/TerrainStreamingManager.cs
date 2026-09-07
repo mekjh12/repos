@@ -196,6 +196,13 @@ namespace Terrain
             }
         }
 
+        public bool IsTileReady(int tileX, int tileY)
+        {
+            bool isHigh = Math.Abs(tileX - CurrentTileX) <= HighTileRadius && Math.Abs(tileY - CurrentTileY) <= HighTileRadius;
+            return isHigh ? _terrainHighStreamer.IsTileReady(tileX, tileY) :
+                _terrainLowStreamer.IsTileReady(tileX, tileY);
+        }
+
         public AABB3f GetTileAABB(int tileX, int tileY)
         {
             return _terrainLowStreamer.GetTileAABB(tileX, tileY);

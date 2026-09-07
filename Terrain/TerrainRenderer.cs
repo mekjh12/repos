@@ -983,7 +983,7 @@ namespace Terrain
 
                 _gpuDrivenShader.Unbind();
 
-                if (IsDebugMode) RenderGpuCulledTileGrid(camera.Width, camera.Height);
+                if (IsDebugMode) DEBUG_RenderGpuCulledTileGrid(camera.Width, camera.Height);
                 return;
             }
 

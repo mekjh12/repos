@@ -12,7 +12,7 @@ namespace Terrain
         private uint _quadVao;
         private uint _quadVbo;
 
-        private void DEBUG_CreateQuadVAO()
+        private void _zDEBUG_CreateQuadVAO()
         {
             // 0~1 범위 XY 플랫 쿼드 (삼각형 2개, 6버텍스)
             float[] verts = {
@@ -44,7 +44,7 @@ namespace Terrain
         /// DispatchComputeShader() 이후, Render() 이전에 호출하세요.
         /// ⚠️ GPU→CPU 동기 읽기가 발생하므로 디버그 전용으로만 사용하세요.
         /// </summary>
-        public unsafe void DEBUG_PrintVisibleIndices()
+        public unsafe void _zDEBUG_PrintVisibleIndices()
 		{
 			// 잔여 GL 에러 전부 소비
 			while (Gl.GetError() != ErrorCode.NoError) { }
@@ -143,7 +143,7 @@ namespace Terrain
 		/// </summary>
 		/// <param name="visibleIndices">가시 인덱스 배열 (출력)</param>
 		/// <returns>가시 타일 수 (0이면 readback 실패)</returns>
-		public unsafe int DEBUG_ReadBackVisibleIndices(out uint[] visibleIndices)
+		public unsafe int _zDEBUG_ReadBackVisibleIndices(out uint[] visibleIndices)
 		{
 			visibleIndices = Array.Empty<uint>();
 

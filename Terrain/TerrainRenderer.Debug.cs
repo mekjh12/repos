@@ -3,7 +3,6 @@ using Common.Abstractions;
 using Model3d;
 using OpenGL;
 using System;
-using System.Collections.Generic;
 
 namespace Terrain
 {
@@ -204,7 +203,7 @@ namespace Terrain
         ///   하늘(1)   : GPU 컬링 통과 고해상도
         ///   초록(2)   : GPU 컬링 통과 저해상도
         /// </summary>
-        private void RenderGpuCulledTileGrid(int w, int h)
+        private void DEBUG_RenderGpuCulledTileGrid(int w, int h)
         {
             if (_gpuCuller == null) return;
 
@@ -235,7 +234,16 @@ namespace Terrain
                 ref TerrainTileCoord c = ref _travHighTileCoords[i];
                 int flat = ToFlat(c.x, c.y, originX, originY, n);
                 if (flat >= 0 && flat < totalCells)
-                    _cellColorScratch[flat] = 13;
+                {
+                    if (!_streamingManager.IsTileReady(c.x, c.y))
+                    {
+                        _cellColorScratch[flat] = 15;
+                    }
+                    else
+                    {
+                        _cellColorScratch[flat] = 13;
+                    }
+                }
             }
 
             // 저해상도 후보 (색 2 = 주황)
@@ -247,7 +255,16 @@ namespace Terrain
                     ref TerrainTileCoord c = ref _travLowTileCoords[typeIdx][i];
                     int flat = ToFlat(c.x, c.y, originX, originY, n);
                     if (flat >= 0 && flat < totalCells)
-                        _cellColorScratch[flat] = 13;
+                    {
+                        if (!_streamingManager.IsTileReady(c.x, c.y))
+                        {
+                            _cellColorScratch[flat] = 15;
+                        }
+                        else
+                        {
+                            _cellColorScratch[flat] = 13;
+                        }
+                    }
                 }
             }
 
@@ -255,7 +272,7 @@ namespace Terrain
             // GPU 인덱스 배열 레이아웃:
             //   [0  ~ highCount-1] : 고해상도 타일 (_travHighTileCoords 순서)
             //   [highCount ~ ...]  : 저해상도 타일 (_travLowTileCoords 타입0~4 순서)
-            int visibleCount = _gpuCuller.DEBUG_ReadBackVisibleIndices(out uint[] visibleIndices);
+            int visibleCount = _gpuCuller._zDEBUG_ReadBackVisibleIndices(out uint[] visibleIndices);
 
             for (int vi = 0; vi < visibleCount; vi++)
             {

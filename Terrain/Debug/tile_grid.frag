@@ -33,8 +33,9 @@ vec4 indexToColor(int idx)
     if (idx == 11) return vec4(0.45, 0.40, 0.12, 0.15); // low type3 컬링 제거
     if (idx == 12) return vec4(0.45, 0.15, 0.15, 0.15); // low type4 컬링 제거
 
-    if (idx == 13) return vec4(0.95, 0.95, 0.05, 1); // low type4 컬링 제거
-    if (idx == 14) return vec4(0.95, 0.05, 0.05, 1); // low type4 컬링 제거
+    if (idx == 13) return vec4(0.95, 0.95, 0.05, 1);
+    if (idx == 14) return vec4(0.95, 0.05, 0.05, 1);
+    if (idx == 15) return vec4(0.05, 0.05, 0.05, 1);
 
     return vec4(0.0);
 }
