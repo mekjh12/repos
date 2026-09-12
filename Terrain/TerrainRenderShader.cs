@@ -13,36 +13,43 @@ namespace Terrain
     /// </summary>
     public class TerrainRenderShader : ShaderProgramBase, IRenderShader
     {
-        private const string VERT = @"\Terrain\terrain.vert";
-        private const string FRAG = @"\Terrain\terrain.frag";
+        private const string VERT = @"\Terrain\terrain_gpu.vert";
+        private const string TCS = @"\Terrain\terrain_gpu.tcs";
+        private const string TES = @"\Terrain\terrain_gpu.tes";
+        private const string FRAG = @"\Terrain\terrain_gpu.frag";
 
-        private int _locVp;
-        private int _locOrigin;
-        private int _locTileRadius;
-        private int _locTileSize;
+        private int _locTessMin;
+        private int _locTessMax;
+        private int _locDistMin;
+        private int _locDistMax;
 
         public TerrainRenderShader(string projectPath) : base()
         {
             _name = GetType().Name;
             VertFileName = projectPath + VERT;
+            TcsFileName = projectPath + TCS;
+            TesFileName = projectPath + TES;
             FragFileName = projectPath + FRAG;
             InitCompileShader();
         }
 
         protected override void BindAttributes()
-        {
-            BindAttribute(0, "aPos");
-        }
+            => BindAttribute(0, "aPos");
 
         protected override void GetAllUniformLocations()
         {
-            _locVp  = GetUniformLocation("vp");
-            _locOrigin = GetUniformLocation("uOrigin");
-            _locTileRadius = GetUniformLocation("uTileRadius");
-            _locTileSize = GetUniformLocation("uTileSize");
+            _locTessMin = GetUniformLocation("uTessMin");
+            _locTessMax = GetUniformLocation("uTessMax");
+            _locDistMin = GetUniformLocation("uDistMin");
+            _locDistMax = GetUniformLocation("uDistMax");
         }
 
-        public void LoadViewProj(Matrix4x4f vp)
-            => LoadUniformMatrix4(_locVp, vp);
+        public void LoadTessParams(float tessMin, float tessMax, float distMin, float distMax)
+        {
+            LoadUniform1f(_locTessMin, tessMin);
+            LoadUniform1f(_locTessMax, tessMax);
+            LoadUniform1f(_locDistMin, distMin);
+            LoadUniform1f(_locDistMax, distMax);
+        }
     }
 }

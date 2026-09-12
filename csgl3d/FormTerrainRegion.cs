@@ -503,7 +503,7 @@ namespace csgl3d
                 GpuTimerManager.Begin("Blit_Cloud");
                 using (PerfTimer.Measure("_cloudRenderer.Render"))
                 {
-                    _cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
+                    //_cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
                 }
                 GpuTimerManager.End("Blit_Cloud");
             }

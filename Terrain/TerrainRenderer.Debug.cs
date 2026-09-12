@@ -19,7 +19,7 @@ namespace Terrain
         public float NormalLength { get; set; } = 0.3f;
 
 
-        private void _RenderLowRegionAABB(Camera camera)
+        private void zDEBUG_RenderLowRegionAABB(Camera camera)
         {
             // [디버그] 렌더링된 타일의 AABB를 그린다. (컬링 결과 검증용)
             int[] prevPolygonMode = new int[2];
@@ -44,7 +44,7 @@ namespace Terrain
         }
 
 
-        private void _RenderTerrainNormals()
+        private void zDEBUG_RenderTerrainNormals()
         {
             Gl.DepthMask(false);
             Gl.Disable(EnableCap.CullFace);
@@ -62,7 +62,7 @@ namespace Terrain
             // 중앙 타일만
             int cx = _streamingManager.CurrentTileX;
             int cy = _streamingManager.CurrentTileY;
-            _DrawNormalTile(cx, cy);
+            zDEBUG_DrawNormalTile(cx, cy);
 
             Gl.DisableVertexAttribArray(1);
             Gl.DisableVertexAttribArray(0);
@@ -79,7 +79,7 @@ namespace Terrain
         /// </summary>
         /// <param name="sunDirection">태양에서 지표로 향하는 벡터</param>
         /// <param name="heightScale"></param>
-        public void _RenderShadowMap(Vertex3f sunDirection, float heightScale = 200.0f, bool isClearBuffer = false)
+        public void zDEBUG_RenderShadowMap(Vertex3f sunDirection, float heightScale = 200.0f, bool isClearBuffer = false)
         {
             // 그림자맵을 렌더링한다.
             Vertex3f terrainCenter = new Vertex3f(0, 0, 0);
@@ -124,7 +124,7 @@ namespace Terrain
             _shadowmap.Unbind();
         }
 
-        private void _DrawNormalTile(int cx, int cy)
+        private void zDEBUG_DrawNormalTile(int cx, int cy)
         {
             BuildTileWorldMatrix(cx, cy);
             _heightMapTextureId = _streamingManager.GetTileTexture(cx, cy);
@@ -141,7 +141,7 @@ namespace Terrain
         /// 지형의 법선 벡터를 RGB 라인으로 시각화하여 렌더링합니다.
         /// Vertex 0: 빨강, Vertex 1: 녹색, Vertex 2: 파랑
         /// </summary>
-        public void _RenderTerrainNormals(
+        public void zDEBUG_RenderTerrainNormals(
             Entity terrainEntity,
             TerrainNormalLineShader normalShader,
             float normalLength = 5.0f,
@@ -203,7 +203,7 @@ namespace Terrain
         ///   하늘(1)   : GPU 컬링 통과 고해상도
         ///   초록(2)   : GPU 컬링 통과 저해상도
         /// </summary>
-        private void DEBUG_RenderGpuCulledTileGrid(int w, int h)
+        private void zDEBUG_RenderGpuCulledTileGrid(int w, int h)
         {
             if (_gpuCuller == null) return;
 

@@ -149,6 +149,8 @@ namespace Terrain
         
         public uint WaterNormalMapTexId => _waterNormalMapTexId;
 
+        private uint _cameraUbo;
+
         public void SetClipPlane(Vertex4f plane)
         {
             _clipPlane = plane;
@@ -307,8 +309,8 @@ namespace Terrain
             var computeShader = new TerrainCullComputeShader(StrRes.PROJECT_PATH);
             var renderShader = new TerrainRenderShader(StrRes.PROJECT_PATH);
 
+            _gpuCuller = new TerrainGPUCuller(computeShader, renderShader);
 
-            _gpuCuller = new TerrainGPUCuller(computeShader, _shader);
         }
 
         #region HiZ 버퍼 렌더링에 필요한 타일 데이터 구조체
@@ -549,6 +551,7 @@ namespace Terrain
                 // 로딩 완료 후에는 IsChangedTile 시에만 업데이트 (위에서 처리됨)
                 _gpuCuller.SetDispatchPlanes(viewFrustum.Planes);
                 _gpuCuller.SetViewProjMatrix(vp);
+                _gpuCuller.SetViewMatrix(view);
                 _gpuCuller.Dispatch();
             }
             else
@@ -563,6 +566,9 @@ namespace Terrain
 
         private void UploadGpuCullerAABBs()
         {
+            // 타일 이동 시 texId 재사용 대비
+            _bindlessHandleCache.Clear();
+
             // GPU에 업로드할 타일 좌표 딕셔너리 초기화
             if (_gpuUploadedTiles == null)
             {
@@ -581,7 +587,6 @@ namespace Terrain
                 ref TerrainTileCoord coord = ref _travHighTileCoords[i];
                 AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
                 uint texId = _streamingManager.GetTileTexture(coord.x, coord.y);
-
                 _gpuUploadedTiles[idx] = coord;
                 _gpuAabbScratch[idx] = new TerrainGPUCuller.AABB(aabb.Min, aabb.Max,
                     heightMapIndex: idx, tileX: coord.x, tileY: coord.y);
@@ -598,7 +603,6 @@ namespace Terrain
                     ref TerrainTileCoord coord = ref _travLowTileCoords[typeIdx][i];
                     AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
                     uint texId = _streamingManager.GetTileTexture(coord.x, coord.y);
-
                     _gpuUploadedTiles[idx] = coord;
                     _gpuAabbScratch[idx] = new TerrainGPUCuller.AABB(aabb.Min, aabb.Max,
                         heightMapIndex: idx, tileX: coord.x, tileY: coord.y);
@@ -792,6 +796,7 @@ namespace Terrain
             // 카메라 원래값 저장
             float prevNearDistance = camera.NEAR;
             float prevFarDistance = camera.FAR;
+            _cameraUbo = cameraUBO.UboHandle;
 
             // ── 패스 1: 실제 타일 렌더링 + 스텐실 쓰기 ──
             Gl.Enable(EnableCap.StencilTest);
@@ -962,28 +967,9 @@ namespace Terrain
             // GPU 컬링 모드: DrawAll()이 VAO 바인딩과 Indirect Draw를 일괄 처리
             if (UseGpuCulling && _gpuCuller != null)
             {
-                _gpuDrivenShader.Bind();
-                _gpuDrivenShader.LoadTileSize(Constants.TERRAIN_TILE_SIZE);
-                _gpuDrivenShader.LoadHeightScale(Constants.TERRAIN_VERTICAL_SCALE);
+                _gpuCuller.Draw(_cameraUbo);
 
-                Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _gpuCuller.AabbSsbo);
-                Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _gpuCuller.VisibleIndexSsbo);
-                Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, _gpuCuller.HeightMapHandleSsbo);
-
-                Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
-                Gl.BindVertexArray(_vao1[0]);
-                Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _gpuCuller.DrawCmdBuffer);
-                Gl.DrawElementsIndirect(PrimitiveType.Patches, DrawElementsType.UnsignedInt, IntPtr.Zero);
-                Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
-                Gl.BindVertexArray(0);
-
-                Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, 0);
-                Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, 0);
-                Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, 0);
-
-                _gpuDrivenShader.Unbind();
-
-                if (IsDebugMode) DEBUG_RenderGpuCulledTileGrid(camera.Width, camera.Height);
+                if (IsDebugMode) zDEBUG_RenderGpuCulledTileGrid(camera.Width, camera.Height);
                 return;
             }
 

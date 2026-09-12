@@ -47,6 +47,12 @@ namespace Model3d
             set => _ibo = value;
         }
 
+        public uint VBO 
+        {             
+            get => _vbo;
+            set => _vbo = value;
+        }
+
         public Vertex3f[] Vertices => _vertices;
 
         public Vertex2f[] TexCoords => _texCoords;

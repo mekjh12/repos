@@ -61,7 +61,7 @@ namespace Common
         public abstract void Dispatch();
 
         /// <summary>Indirect Draw를 실행합니다.</summary>
-        public abstract void Draw();
+        public abstract void Draw(uint cameraUbo);
 
         /// <summary>GPU 리소스를 해제합니다. 셰이더는 외부 소유이므로 해제하지 않습니다.</summary>
         public abstract void Dispose();

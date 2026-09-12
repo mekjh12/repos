@@ -47,7 +47,7 @@ void main()
     sampler2D heightMap = sampler2D(handles[tileIdx]);
     float h = texture(heightMap, tc).r * uHeightScale;
 
-    pos.z = h;
+    pos.z = 200.0f;//h;
 
     tes_out.texCoord = tc;
     tes_out.worldPos = pos.xyz;

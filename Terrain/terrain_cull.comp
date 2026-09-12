@@ -9,30 +9,27 @@ struct AABB {
     int tileY;
     int padding;
 };
-layout(std430, binding=0) buffer AABBBuffer { AABB aabbs[]; };
-layout(std430, binding=1) buffer VisibleBuffer { uint visibleIndices[]; };
 
-// DrawArraysIndirect 커맨드 구조체
 struct DrawCmd {
-    uint count;                 // 버텍스 수 (고정)
-    uint instanceCount;         // Compute가 채움
-    uint first;                 // 시작 버텍스 (0)
-    uint baseInstance;          // 베이스 인스턴스 (0)
+    uint count;          // 인덱스 수 (IBO)
+    uint instanceCount;  // Compute가 채움
+    uint firstIndex;     // IBO 오프셋 (0)
+    int  baseVertex;     // VBO 오프셋 (0)
+    uint baseInstance;   // 0
 };
-layout(std430, binding = 2) buffer DrawCmdBuffer {
-    DrawCmd cmd;
-};
-layout(std430, binding = 3) buffer CounterBuffer {
-    uint visibleCount;          // 가시 인스턴스 카운터 (atomic)
-};
+
+layout(std430, binding = 0) buffer AABBBuffer { AABB aabbs[]; };
+layout(std430, binding = 1) buffer VisibleBuffer { uint visibleIndices[]; };
+layout(std430, binding = 2) buffer DrawCmdBuffer { DrawCmd cmd;};
+layout(std430, binding = 3) buffer CounterBuffer { uint visibleCount;}; // 가시 인스턴스 카운터 (atomic)
 
 uniform int uActiveCount;       // 실제 활성 AABB 개수
 uniform vec4 uFrustumPlanes[6]; // 프러스텀 6평면 (CPU에서 추출해서 전달)
 
 // AABB와 단일 평면의 충돌 테스트
-// center/extent 기반 Conservative Test: dist+radius >= 0 이면 평면 앞쪽
 bool testPlane(AABB box, vec4 plane)
 {
+    // center/extent 기반 Conservative Test: dist+radius >= 0 이면 평면 앞쪽
     vec3 center = (box.Min.xyz + box.Max.xyz) * 0.5;   // AABB 중심
     vec3 extent = (box.Max.xyz - box.Min.xyz) * 0.5;   // 반지름 벡터
     float dist   = dot(plane.xyz, center) + plane.w;        // 중심까지 부호 거리

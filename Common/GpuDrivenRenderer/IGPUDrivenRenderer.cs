@@ -1,4 +1,5 @@
-﻿using System;
+﻿using OpenGL;
+using System;
 
 namespace Common
 {
@@ -6,7 +7,7 @@ namespace Common
     {
         void Upload();
         void Dispatch();
-        void Draw();
+        void Draw(uint cameraUbo);
         void ResetPerFrameBuffers();
     }
 }

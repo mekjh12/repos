@@ -9,34 +9,17 @@ namespace Terrain
 {
     public partial class TerrainGPUCuller
     {
-        private uint _quadVao;
-        private uint _quadVbo;
 
-        private void _zDEBUG_CreateQuadVAO()
+        public void ReadDrawCommand()
         {
-            // 0~1 범위 XY 플랫 쿼드 (삼각형 2개, 6버텍스)
-            float[] verts = {
-                0f, 0f, 0f,
-                0.98f, 0f, 0f,
-                0.98f, 0.98f, 0f,
-                0f, 0f, 0f,
-                0.98f, 0.98f, 0f,
-                0f, 0.98f, 0f,
-            };
+            uint[] cmd = new uint[5];
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _drawCmdBuffer);
+            Gl.GetBufferSubData(BufferTarget.DrawIndirectBuffer,
+                IntPtr.Zero, (uint)(5 * sizeof(uint)), cmd);
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
 
-            _quadVao = Gl.GenVertexArray();
-            _quadVbo = Gl.GenBuffer();
-
-            Gl.BindVertexArray(_quadVao);
-            Gl.BindBuffer(BufferTarget.ArrayBuffer, _quadVbo);
-            Gl.BufferData(BufferTarget.ArrayBuffer,
-                (uint)(verts.Length * sizeof(float)),
-                verts, BufferUsage.StaticDraw);
-
-            Gl.EnableVertexAttribArray(0);
-            Gl.VertexAttribPointer(0, 3, VertexAttribType.Float, false, 3 * sizeof(float), IntPtr.Zero);
-
-            Gl.BindVertexArray(0);
+            Console.WriteLine($"[DrawCmd] Count={cmd[0]} InstanceCount={cmd[1]} " +
+                              $"FirstIndex={cmd[2]} BaseVertex={cmd[3]} BaseInstance={cmd[4]}");
         }
 
         /// <summary>
