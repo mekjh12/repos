@@ -65,6 +65,7 @@
     <Compile Include="Abstractions\ICameraMovement.cs" />
     <Compile Include="Abstractions\ICameraProperties.cs" />
     <Compile Include="Abstractions\ICameraTransformation.cs" />
+    <Compile Include="Abstractions\IDebugable.cs" />
     <Compile Include="Abstractions\IGpuCullable.cs" />
     <Compile Include="Abstractions\IPhysicsComponent.cs" />
     <Compile Include="Abstractions\IShaderProgram.cs" />

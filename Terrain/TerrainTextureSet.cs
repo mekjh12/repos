@@ -2,73 +2,69 @@
 using OpenGL;
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace Terrain
 {
     /// <summary>
     /// 지형 렌더링에 사용되는 텍스처들을 한 곳에서 관리한다.
-    /// 셰이더 유니폼 바인딩과 생명주기(Dispose)를 함께 책임진다.
+    /// 바인드리스 핸들을 UBO로 묶어 셰이더에 전달한다.
     /// </summary>
     public class TerrainTextureSet : IDisposable
     {
-        // ── 텍스처 유닛 슬롯 번호 ────────────────────────────────
-        // 셰이더의 sampler2D 유니폼과 1:1로 대응한다.
-        public static class Slot
-        {
-            public const int Ground0 = 0;   // 높이 블렌딩 0
-            public const int Ground1 = 1;
-            public const int Ground2 = 2;
-            public const int Ground3 = 3;
-            public const int Ground4 = 4;
-            public const int Detail = 4;
-            public const int Normal = 5;
-            public const int Rock = 6;
-            public const int Fault = 7;
-            public const int River = 8;
-            public const int MossRock = 9;
-            public const int Road = 10;
-            public const int WaterNormal = 11;
-        }
-
-        private const int GroundTextureCount = 5;
+        // ── 바인드리스 UBO 바인딩 포인트 ────────────────────────
+        public const int UBO_BINDING = 7;
 
         // ── 텍스처 ───────────────────────────────────────────────
+        private const int GroundTextureCount = 5;
         private readonly Texture[] _groundTextures = new Texture[GroundTextureCount];
 
-        public Texture Detail { get; set; }   // 세부 디테일
-        public Texture Rock { get; set; }   // 바위
-        public Texture Fault { get; set; }   // 단층
-        public Texture River { get; set; }   // 강
-        public Texture MossRock { get; set; }   // 이끼 낀 바위
-        public Texture Road { get; set; }   // 도로
-        public Texture WaterNormal { get; set; }   // 수면 노멀맵
+        public Texture Detail { get; set; }
+        public Texture Rock { get; set; }
+        public Texture Fault { get; set; }
+        public Texture River { get; set; }
+        public Texture MossRock { get; set; }
+        public Texture Road { get; set; }
+        public Texture WaterNormal { get; set; }
 
         /// <summary>노멀맵 — GPU에 직접 로드되어 ID만 보관</summary>
         public uint NormalTextureId { get; set; }
 
+        // ── 바인드리스 UBO ───────────────────────────────────────
+        private uint _uboHandle = 0;
+
+        // uvec2 핸들 10개 = 80 bytes
+        // std140: uvec2는 8바이트 정렬, 배열 원소는 16바이트 정렬
+        // → 각 uvec2를 vec4(16 bytes) 슬롯에 배치
+        private const int HANDLE_COUNT = 10;
+        private const int UBO_SIZE = HANDLE_COUNT * 16; // 각 핸들 16바이트(std140)
+
+        // 핸들 인덱스 상수
+        private const int IDX_GROUND0 = 0;
+        private const int IDX_GROUND1 = 1;
+        private const int IDX_GROUND2 = 2;
+        private const int IDX_GROUND3 = 3;
+        private const int IDX_GROUND4 = 4;
+        private const int IDX_ROCK = 5;
+        private const int IDX_ROAD = 6;
+        private const int IDX_RIVER = 7;
+        private const int IDX_FAULT = 8;
+        private const int IDX_DETAIL = 9;
+
         // ── 속성 ─────────────────────────────────────────────────
-
-        /// <summary>높이에 따른 블렌딩 텍스처 (읽기 전용 뷰)</summary>
         public IReadOnlyList<Texture> GroundTextures => _groundTextures;
-
         public int GroundCount => GroundTextureCount;
 
         // ── 생성 / 설정 ──────────────────────────────────────────
 
-        /// <summary>
-        /// 높이 블렌딩 텍스처를 슬롯 단위로 설정한다.
-        /// index: 0=최저고도 … 3=최고고도
-        /// </summary>
         public void SetGroundTexture(int index, Texture texture)
         {
             if (index < 0 || index >= GroundTextureCount)
                 throw new ArgumentOutOfRangeException(nameof(index),
                     $"블렌딩 텍스처 인덱스는 0~{GroundTextureCount - 1} 범위여야 합니다.");
-
             _groundTextures[index] = texture;
         }
 
-        /// <summary>높이 블렌딩 텍스처를 한 번에 설정한다.</summary>
         public void SetGroundTextures(params Texture[] textures)
         {
             int count = Math.Min(textures.Length, GroundTextureCount);
@@ -82,45 +78,92 @@ namespace Terrain
             return _groundTextures[index];
         }
 
-        // ── 바인딩 ───────────────────────────────────────────────
+        // ── UBO ──────────────────────────────────────────────────
 
         /// <summary>
-        /// 모든 텍스처를 정해진 유닛에 바인딩한다.
-        /// 셰이더 Bind() 이후, DrawCall 직전에 호출한다.
+        /// UBO 버퍼를 생성한다. 텍스처 로드 완료 후 1회 호출.
         /// </summary>
-        public void BindAll()
+        public void CreateUBO()
         {
-            for (int i = 0; i < GroundTextureCount; i++)
-                BindTexture(Slot.Ground0 + i, _groundTextures[i]?.TextureID ?? 0);
+            if (_uboHandle != 0) return;
 
-            BindTexture(Slot.Detail, Detail?.TextureID ?? 0);
-            BindTexture(Slot.Normal, NormalTextureId);
-            BindTexture(Slot.Rock, Rock?.TextureID ?? 0);
-            BindTexture(Slot.Fault, Fault?.TextureID ?? 0);
-            BindTexture(Slot.River, River?.TextureID ?? 0);
-            BindTexture(Slot.MossRock, MossRock?.TextureID ?? 0);
-            BindTexture(Slot.Road, Road?.TextureID ?? 0);
-            BindTexture(Slot.WaterNormal, WaterNormal?.TextureID ?? 0);
+            _uboHandle = Gl.GenBuffer();
+            Gl.BindBuffer(BufferTarget.UniformBuffer, _uboHandle);
+            Gl.BufferData(BufferTarget.UniformBuffer, UBO_SIZE, IntPtr.Zero, BufferUsage.StaticDraw);
+            Gl.BindBuffer(BufferTarget.UniformBuffer, 0);
         }
 
-        /// <summary>바인딩 해제 — 상태 누수를 막기 위해 Draw 이후 호출한다.</summary>
-        public void UnbindAll()
+        /// <summary>
+        /// 바인드리스 핸들 10개를 UBO에 업로드한다.
+        /// 텍스처가 교체될 때마다 호출.
+        /// </summary>
+        /// <param name="handleCache">TerrainRenderer의 MakeResident 캐시</param>
+        public void UploadHandles(Dictionary<uint, ulong> handleCache)
         {
-            for (int unit = Slot.Ground0; unit <= Slot.WaterNormal; unit++)
-                BindTexture(unit, 0);
+            if (_uboHandle == 0) CreateUBO();
 
-            Gl.ActiveTexture(TextureUnit.Texture0);
+            ulong[] handles = new ulong[HANDLE_COUNT];
+            handles[IDX_GROUND0] = GetHandle(_groundTextures[0], handleCache);
+            handles[IDX_GROUND1] = GetHandle(_groundTextures[1], handleCache);
+            handles[IDX_GROUND2] = GetHandle(_groundTextures[2], handleCache);
+            handles[IDX_GROUND3] = GetHandle(_groundTextures[3], handleCache);
+            handles[IDX_GROUND4] = GetHandle(_groundTextures[4], handleCache);
+            handles[IDX_ROCK] = GetHandle(Rock, handleCache);
+            handles[IDX_ROAD] = GetHandle(Road, handleCache);
+            handles[IDX_RIVER] = GetHandle(River, handleCache);
+            handles[IDX_FAULT] = GetHandle(Fault, handleCache);
+            handles[IDX_DETAIL] = GetHandle(Detail, handleCache);
+
+            // std140: uvec2 → 16바이트 슬롯에 배치
+            byte[] uboData = new byte[UBO_SIZE];
+            for (int i = 0; i < HANDLE_COUNT; i++)
+            {
+                ulong h = handles[i];
+                byte[] bytes = BitConverter.GetBytes(h);
+                System.Buffer.BlockCopy(bytes, 0, uboData, i * 16, 8);
+                // 나머지 8바이트는 패딩(0)
+            }
+
+            Gl.BindBuffer(BufferTarget.UniformBuffer, _uboHandle);
+            GCHandle pin = GCHandle.Alloc(uboData, GCHandleType.Pinned);
+            try
+            {
+                Gl.BufferSubData(BufferTarget.UniformBuffer, IntPtr.Zero, UBO_SIZE, pin.AddrOfPinnedObject());
+            }
+            finally
+            {
+                pin.Free();
+            }
+            Gl.BindBuffer(BufferTarget.UniformBuffer, 0);
         }
 
-        private static void BindTexture(int unit, uint texId)
+        /// <summary>
+        /// UBO를 셰이더 바인딩 포인트에 연결한다. DrawCall 직전 호출.
+        /// </summary>
+        public void BindUBO()
         {
-            Gl.ActiveTexture(TextureUnit.Texture0 + unit);
-            Gl.BindTexture(TextureTarget.Texture2d, texId);
+            if (_uboHandle == 0) return;
+            Gl.BindBufferBase(BufferTarget.UniformBuffer, UBO_BINDING, _uboHandle);
+        }
+
+        /// <summary>
+        /// UBO 바인딩을 해제한다.
+        /// </summary>
+        public void UnbindUBO()
+        {
+            Gl.BindBufferBase(BufferTarget.UniformBuffer, UBO_BINDING, 0);
+        }
+
+        // ── 헬퍼 ─────────────────────────────────────────────────
+
+        private static ulong GetHandle(Texture tex, Dictionary<uint, ulong> cache)
+        {
+            if (tex == null || tex.TextureID == 0) return 0;
+            return cache.TryGetValue(tex.TextureID, out ulong h) ? h : 0;
         }
 
         // ── 진단 ─────────────────────────────────────────────────
 
-        /// <summary>비어 있는 슬롯이 있는지 확인한다. 초기화 검증용.</summary>
         public bool Validate(out string missing)
         {
             var notSet = new List<string>();
@@ -150,6 +193,12 @@ namespace Terrain
             if (_disposed) return;
             _disposed = true;
 
+            if (_uboHandle != 0)
+            {
+                Gl.DeleteBuffers(_uboHandle);
+                _uboHandle = 0;
+            }
+
             for (int i = 0; i < GroundTextureCount; i++)
             {
                 _groundTextures[i]?.Dispose();
@@ -166,7 +215,6 @@ namespace Terrain
 
             Detail = Rock = Fault = River = MossRock = Road = WaterNormal = null;
 
-            // GPU에 직접 로드된 노멀맵은 직접 삭제
             if (NormalTextureId != 0)
             {
                 Gl.DeleteTextures(NormalTextureId);

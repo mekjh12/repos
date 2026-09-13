@@ -9,7 +9,6 @@ namespace Terrain
 {
     public partial class TerrainGPUCuller
     {
-
         public void ReadDrawCommand()
         {
             uint[] cmd = new uint[5];

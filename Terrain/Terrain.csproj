@@ -82,6 +82,8 @@
     <Compile Include="Shader\WaterSurfaceShader.cs" />
     <Compile Include="TerrainCullComputeShader.cs" />
     <Compile Include="TerrainDepthRenderData.cs" />
+    <Compile Include="TerrainRenderer.Code.cs" />
+    <Compile Include="TerrainRenderer.Cpu.cs" />
     <Compile Include="TerrainRenderer.cs" />
     <Compile Include="Loader\TerrainStreamer.cs" />
     <Compile Include="Loader\TerrainStreamingManager.cs" />
@@ -125,12 +127,12 @@
     <None Include="Shader\terrain_normal_line.frag" />
     <None Include="Shader\terrain_normal_line.geom" />
     <None Include="Shader\terrain_normal_line.tes" />
-    <None Include="terrain_gpu.tes" />
-    <None Include="terrain_gpu.tcs" />
-    <None Include="terrain_gpu.frag" />
-    <None Include="terrain_gpu.vert" />
+    <None Include="GpuShader\terrain_gpu.tes" />
+    <None Include="GpuShader\terrain_gpu.tcs" />
+    <None Include="GpuShader\terrain_gpu.frag" />
+    <None Include="GpuShader\terrain_gpu.vert" />
     <Compile Include="TerrainGPUCuller.Debug.cs" />
-    <None Include="terrain_cull.comp" />
+    <None Include="GpuShader\terrain_cull.comp" />
     <None Include="WaterSim\display.frag" />
     <None Include="WaterSim\display.vert" />
     <None Include="WaterSim\river_mask_pass1.comp" />

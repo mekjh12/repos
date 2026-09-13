@@ -13,22 +13,39 @@ namespace Terrain
     /// </summary>
     public class TerrainRenderShader : ShaderProgramBase, IRenderShader
     {
-        private const string VERT = @"\Terrain\terrain_gpu.vert";
-        private const string TCS = @"\Terrain\terrain_gpu.tcs";
-        private const string TES = @"\Terrain\terrain_gpu.tes";
-        private const string FRAG = @"\Terrain\terrain_gpu.frag";
+        private const string VERT = @"\Terrain\GpuShader\terrain_gpu.vert";
+        private const string TCS  = @"\Terrain\GpuShader\terrain_gpu.tcs";
+        private const string TES  = @"\Terrain\GpuShader\terrain_gpu.tes";
+        private const string FRAG = @"\Terrain\GpuShader\terrain_gpu.frag";
+
+        /// <summary>프래그먼트 셰이더 렌더링 / 디버그 출력 모드</summary>
+        public enum DebugMode
+        {
+            Checker      = 0,   // 체커보드 — 테셀레이션 UV 확인
+            PatchRough   = 1,   // 패치 거칠기 (subPatchCurvature)
+            NormalRaw    = 2,   // 법선맵 원본 RGB — 마젠타면 핸들 미장착
+            NormalWorld  = 3,   // 디코딩된 월드 법선 — 평지가 푸르면 정상
+            FeatureMap   = 4,   // 피처맵 디코딩 — 강=파랑, 도로=종류별 색
+            TileIndex    = 5,   // 타일 인덱스 해시 색 — 타일 경계 확인
+            Lit          = 6,   // 실제 법선 + 무채색 알베도 — 디퍼드 라이팅 검증
+            Normal       = 7,   // 실제 지형 렌더링 (기본값)
+        }
+
+        /// <summary>모드 개수 — NextDebugMode 순환에 사용</summary>
+        public const int DEBUG_MODE_COUNT = 8;
 
         private int _locTessMin;
         private int _locTessMax;
         private int _locDistMin;
         private int _locDistMax;
+        private int _locDebugMode;
 
         public TerrainRenderShader(string projectPath) : base()
         {
             _name = GetType().Name;
             VertFileName = projectPath + VERT;
-            TcsFileName = projectPath + TCS;
-            TesFileName = projectPath + TES;
+            TcsFileName  = projectPath + TCS;
+            TesFileName  = projectPath + TES;
             FragFileName = projectPath + FRAG;
             InitCompileShader();
         }
@@ -38,10 +55,11 @@ namespace Terrain
 
         protected override void GetAllUniformLocations()
         {
-            _locTessMin = GetUniformLocation("uTessMin");
-            _locTessMax = GetUniformLocation("uTessMax");
-            _locDistMin = GetUniformLocation("uDistMin");
-            _locDistMax = GetUniformLocation("uDistMax");
+            _locTessMin   = GetUniformLocation("uTessMin");
+            _locTessMax   = GetUniformLocation("uTessMax");
+            _locDistMin   = GetUniformLocation("uDistMin");
+            _locDistMax   = GetUniformLocation("uDistMax");
+            _locDebugMode = GetUniformLocation("uDebugMode");
         }
 
         public void LoadTessParams(float tessMin, float tessMax, float distMin, float distMax)
@@ -50,6 +68,46 @@ namespace Terrain
             LoadUniform1f(_locTessMax, tessMax);
             LoadUniform1f(_locDistMin, distMin);
             LoadUniform1f(_locDistMax, distMax);
+        }
+
+        /// <summary>
+        /// 렌더링 / 디버그 출력 모드를 설정한다.
+        /// <see cref="DebugMode.Normal"/> 이 실제 렌더링 경로이고,
+        /// 나머지는 진단용이다.
+        /// </summary>
+        public void LoadDebugMode(DebugMode mode)
+            => LoadUniform1i(_locDebugMode, (int)mode);
+
+        public void LoadColorTexcoordScaling(float value)
+            => Gl.Uniform1(GetUniformLocation("gColorTexcoordScaling"), value);
+
+        public void LoadSlopeBlendEdges(float edge0, float edge1)
+        {
+            Gl.Uniform1(GetUniformLocation("gSlopeBlendEdge0"), edge0);
+            Gl.Uniform1(GetUniformLocation("gSlopeBlendEdge1"), edge1);
+        }
+
+        public void LoadFaultParams(float mapScale, float displacement, float zoneWidth, float intensity)
+        {
+            Gl.Uniform1(GetUniformLocation("gFaultMapScale"), mapScale);
+            Gl.Uniform1(GetUniformLocation("gFaultDisplacementScale"), displacement);
+            Gl.Uniform1(GetUniformLocation("gFaultZoneWidth"), zoneWidth);
+            Gl.Uniform1(GetUniformLocation("gFaultZoneIntensity"), intensity);
+        }
+
+        public void LoadRiverEdgeDist(int dist)
+            => Gl.Uniform1(GetUniformLocation("gRiverEdgeDist"), dist);
+
+        public void LoadIsDetailMap(bool value)
+            => Gl.Uniform1(GetUniformLocation("gIsDetailMap"), value ? 1 : 0);
+
+        public void LoadHeightThresholds(float h0, float h1, float h2, float h3, float h4)
+        {
+            Gl.Uniform1(GetUniformLocation("gHeight0"), h0);
+            Gl.Uniform1(GetUniformLocation("gHeight1"), h1);
+            Gl.Uniform1(GetUniformLocation("gHeight2"), h2);
+            Gl.Uniform1(GetUniformLocation("gHeight3"), h3);
+            Gl.Uniform1(GetUniformLocation("gHeight4"), h4);
         }
     }
 }

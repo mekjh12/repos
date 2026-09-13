@@ -1,0 +1,216 @@
+﻿#version 430 core
+#extension GL_ARB_bindless_texture : require
+
+layout(vertices = 4) out;
+
+layout(std140, binding = 0) uniform CameraBlock {
+    mat4 view;
+    mat4 proj;
+    mat4 vp;
+    mat4 invVp;
+    vec4 cameraPos;
+} camera;
+
+in VS_OUT {
+    vec3  wMin;
+    vec3  wMax;
+    vec2  uv;
+    uvec2 handle;
+    uint  tileIdx;
+} tcs_in[];
+
+// ── per-vertex 출력: 정점마다 값이 다른 것만 ──────────────────────────────
+out TCS_OUT {
+    vec2 uv;
+} tcs_out[];
+
+// ── per-patch 출력: 패치 전체가 동일한 값, invocation 0만 기록 ────────────
+patch out vec3  pWMin;
+patch out vec3  pWMax;
+patch out uvec2 pHandle;
+patch out float pDebugRough;   // subPatchCurvature 결과 (시각화용)
+patch out uint  pTileIdx;      // 타일 인덱스 — FS가 법선/피처 핸들 조회에 사용
+
+uniform float uTessMin;
+uniform float uTessMax;
+uniform float uDistMin;
+uniform float uDistMax;
+
+const float uFlatThreshold  = 0.3;
+const float uRoughThreshold = 5.0;
+const float uInnerMinScale  = 0.125;
+
+// ----------------------------------------------------------------------------
+bool IsPatchVisible(vec3 wMin, vec3 wMax, vec4 p0, vec4 p1, vec4 p2, vec4 p3)
+{
+    vec4 pts[4] = vec4[](p0, p1, p2, p3);
+    vec4 upVec  = vec4(0.0, 0.0, wMax.z - wMin.z, 0.0);
+    int outCode[6] = int[](0, 0, 0, 0, 0, 0);
+
+    for (int i = 0; i < 4; ++i)
+    {
+        vec4 base = vec4(
+            wMin.x + pts[i].x * (wMax.x - wMin.x),
+            wMin.y + pts[i].y * (wMax.y - wMin.y),
+            wMin.z, 1.0
+        );
+        vec4 points[2] = vec4[](camera.vp * base, camera.vp * (base + upVec));
+        for (int k = 0; k < 2; ++k)
+        {
+            vec4 p = points[k];
+            if (p.x < -p.w) outCode[0]++;
+            if (p.x >  p.w) outCode[1]++;
+            if (p.y < -p.w) outCode[2]++;
+            if (p.y >  p.w) outCode[3]++;
+            if (p.z < -p.w) outCode[4]++;
+            if (p.z >  p.w) outCode[5]++;
+        }
+    }
+    for (int i = 0; i < 6; ++i)
+        if (outCode[i] == 8) return false;
+    return true;
+}
+
+// ----------------------------------------------------------------------------
+float snapToPow2(float t)
+{
+    if (t <=   1.0) return   1.0;
+    if (t <=   2.0) return   2.0;
+    if (t <=   4.0) return   4.0;
+    if (t <=   8.0) return   8.0;
+    if (t <=  16.0) return  16.0;
+    if (t <=  32.0) return  32.0;
+    if (t <=  64.0) return  64.0;
+    if (t <= 128.0) return 128.0;
+    return 256.0;
+}
+
+// ----------------------------------------------------------------------------
+float tessLevel(float dA, float dB)
+{
+    float d = (dA + dB) * 0.5;
+    return snapToPow2(mix(uTessMax, uTessMin, d));
+}
+
+// ----------------------------------------------------------------------------
+float vertexViewDist(vec3 wMin, vec3 wMax, vec4 localPos)
+{
+    vec4 worldPos = vec4(
+        wMin.x + localPos.x * (wMax.x - wMin.x),
+        wMin.y + localPos.y * (wMax.y - wMin.y),
+        0.0, 1.0
+    );
+    return length((camera.view * worldPos).xyz);
+}
+
+// ----------------------------------------------------------------------------
+// 3×3 샘플 고저차 — Inner 테셀레이션 레벨 감축용
+// ----------------------------------------------------------------------------
+float subPatchRoughness(uvec2 handle, vec2 uvMin, vec2 uvMax)
+{
+    if (handle.x == 0u && handle.y == 0u) return 0.0;
+    sampler2D hm = sampler2D(handle);
+    float hMin =  1e10, hMax = -1e10;
+    for (int y = 0; y <= 2; ++y)
+        for (int x = 0; x <= 2; ++x)
+        {
+            float h = textureLod(hm, mix(uvMin, uvMax, vec2(x, y) * 0.5), 0.0).r;
+            hMin = min(hMin, h);
+            hMax = max(hMax, h);
+        }
+    return hMax - hMin;
+}
+
+// ----------------------------------------------------------------------------
+// 이중선형 평면 근사 오차 — 디버그 시각화 / debugRough 용
+// ★ 텍스처 페치 8회: 반드시 invocation 0 에서만 호출해야 함
+// ----------------------------------------------------------------------------
+float subPatchCurvature(uvec2 handle, vec2 uvMin, vec2 uvMax)
+{
+    if (handle.x == 0u && handle.y == 0u) return 0.0;
+    sampler2D hm = sampler2D(handle);
+
+    float h00 = textureLod(hm, vec2(uvMin.x, uvMin.y), 0.0).r;
+    float h10 = textureLod(hm, vec2(uvMax.x, uvMin.y), 0.0).r;
+    float h01 = textureLod(hm, vec2(uvMin.x, uvMax.y), 0.0).r;
+    float h11 = textureLod(hm, vec2(uvMax.x, uvMax.y), 0.0).r;
+
+    float maxErr = 0.0;
+    for (int y = 1; y <= 2; ++y)
+        for (int x = 1; x <= 2; ++x)
+        {
+            vec2  t     = vec2(x, y) / 3.0;
+            vec2  uv    = mix(uvMin, uvMax, t);
+            float hPred = mix(mix(h00, h10, t.x), mix(h01, h11, t.x), t.y);
+            float hReal = textureLod(hm, uv, 0.0).r;
+            maxErr = max(maxErr, abs(hReal - hPred));
+        }
+    return maxErr;
+}
+
+// ============================================================================
+void main()
+{
+    // ── per-vertex: gl_Position 패스스루 + uv ────────────────────────────────
+    gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
+    tcs_out[gl_InvocationID].uv         = tcs_in[gl_InvocationID].uv;
+
+    // ── 이후는 패치 단위 작업: invocation 0 만 실행 ──────────────────────────
+    if (gl_InvocationID != 0) return;
+
+    vec3  wMin   = tcs_in[0].wMin;
+    vec3  wMax   = tcs_in[0].wMax;
+    uvec2 handle = tcs_in[0].handle;
+
+    // per-patch 공통 데이터 기록 (1회)
+    pWMin    = wMin;
+    pWMax    = wMax;
+    pHandle  = handle;
+    pTileIdx = tcs_in[0].tileIdx;
+
+    // ── UV 범위: 두 함수가 공유하므로 한 번만 계산 ───────────────────────────
+    vec2 uvMin = min(gl_in[0].gl_Position.xy, gl_in[2].gl_Position.xy);
+    vec2 uvMax = max(gl_in[0].gl_Position.xy, gl_in[2].gl_Position.xy);
+
+    // ── 디버그용 곡률 (이전엔 4 invocation 모두 실행 → 이제 1회) ────────────
+    float curvature = subPatchCurvature(handle, uvMin, uvMax);  // 페치 8회 × 1
+    pDebugRough     = smoothstep(uFlatThreshold, uRoughThreshold, curvature);
+
+    // --- Frustum Culling (필요 시 주석 해제) ---
+    if (!IsPatchVisible(wMin, wMax,
+                        gl_in[0].gl_Position, gl_in[1].gl_Position,
+                        gl_in[2].gl_Position, gl_in[3].gl_Position))
+    {
+        gl_TessLevelOuter[0] = gl_TessLevelOuter[1] =
+        gl_TessLevelOuter[2] = gl_TessLevelOuter[3] = -1.0;
+        gl_TessLevelInner[0] = gl_TessLevelInner[1] = -1.0;
+        return;
+    }
+
+    // ── 거리 계산 → Outer 테셀레이션 레벨 ───────────────────────────────────
+    float d0 = vertexViewDist(wMin, wMax, gl_in[0].gl_Position); // LB
+    float d1 = vertexViewDist(wMin, wMax, gl_in[1].gl_Position); // RB
+    float d2 = vertexViewDist(wMin, wMax, gl_in[2].gl_Position); // RT
+    float d3 = vertexViewDist(wMin, wMax, gl_in[3].gl_Position); // LT
+
+    float invRange = 1.0 / (uDistMax - uDistMin);
+    d0 = clamp((d0 - uDistMin) * invRange, 0.0, 1.0);
+    d1 = clamp((d1 - uDistMin) * invRange, 0.0, 1.0);
+    d2 = clamp((d2 - uDistMin) * invRange, 0.0, 1.0);
+    d3 = clamp((d3 - uDistMin) * invRange, 0.0, 1.0);
+
+    gl_TessLevelOuter[0] = tessLevel(d0, d3); // Left:   LB ↔ LT
+    gl_TessLevelOuter[1] = tessLevel(d0, d1); // Bottom: LB ↔ RB
+    gl_TessLevelOuter[2] = tessLevel(d1, d2); // Right:  RB ↔ RT
+    gl_TessLevelOuter[3] = tessLevel(d3, d2); // Top:    LT ↔ RT
+
+    // ── 거칠기 → Inner 테셀레이션 레벨 감축 ─────────────────────────────────
+    float heightRange = subPatchRoughness(handle, uvMin, uvMax);  // uvMin/uvMax 재사용
+    float rough       = smoothstep(uFlatThreshold, uRoughThreshold, heightRange);
+    float innerScale  = mix(uInnerMinScale, 1.0, rough);
+
+    gl_TessLevelInner[0] = max(2.0, snapToPow2(
+        max(gl_TessLevelOuter[1], gl_TessLevelOuter[3]) * innerScale));
+    gl_TessLevelInner[1] = max(2.0, snapToPow2(
+        max(gl_TessLevelOuter[0], gl_TessLevelOuter[2]) * innerScale));
+}

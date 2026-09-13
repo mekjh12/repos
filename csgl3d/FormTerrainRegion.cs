@@ -17,6 +17,7 @@ using System.Windows.Forms;
 using Terrain;
 using Ui3d;
 using ZetaExt;
+using static Terrain.TerrainRenderShader;
 
 namespace csgl3d
 {
@@ -257,6 +258,7 @@ namespace csgl3d
             _terrainRenderer.SetRoadTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\grass_1.png");
             _terrainRenderer.SetRiverMapTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\stone.png");
             _terrainRenderer.SetWaterNormalMapTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\water339_normal.png");
+            _terrainRenderer.InitializeBindlessTextures(); // 모든 로드 완료 후 1회
 
             LoadTerrainRegionCompleted();
 
@@ -504,10 +506,13 @@ namespace csgl3d
                 GpuTimerManager.Begin("Blit_Cloud");
                 using (PerfTimer.Measure("_cloudRenderer.Render"))
                 {
-                    //_cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
+                    _cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
                 }
                 GpuTimerManager.End("Blit_Cloud");
             }
+
+            // 지형 GPU 컬링 디버그 그리드 렌더링
+            _terrainRenderer.zDEBUG_RenderGpuCulledTileGrid(camera.Width, camera.Height);
 
             // ── 2D UI (항상 렌더링) ─────────────────────────────────────
             GpuTimerManager.Begin("Blit_UI2D");
@@ -692,8 +697,10 @@ namespace csgl3d
 
         public void KeyUpEvent(object sender, KeyEventArgs e)
         {
-            if (e.KeyCode == Keys.B)
+            if (e.KeyCode == Keys.R)
             {
+                _terrainRenderer.NextDebugMode();
+
             }
             else if (e.KeyCode == Keys.D1)
             {
@@ -733,11 +740,9 @@ namespace csgl3d
             }
             else if (e.KeyCode == Keys.D9)
             {
-                _cloudCoverage += -1.0f;
             }
             else if (e.KeyCode == Keys.D0)
             {
-                _cloudCoverage += 1.0f;
             }
             else if (e.KeyCode == Keys.OemMinus)
             {

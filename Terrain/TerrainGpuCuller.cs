@@ -1,14 +1,11 @@
-﻿using Camera3d;
-using Common;
-using Model3d;
+﻿using Common;
 using OpenGL;
 using System;
-using System.Drawing.Printing;
 using System.Runtime.InteropServices;
 
 namespace Terrain
 {
-    public partial class TerrainGPUCuller : 
+    public partial class TerrainGPUCuller :
         GPUDrivenRendererBase<TerrainGPUCuller.AABB, TerrainCullComputeShader, TerrainRenderShader>
     {
         private const int MaxAABBCount = 49;
@@ -46,19 +43,24 @@ namespace Terrain
             public uint Count;          // IBO 인덱스 수
             public uint InstanceCount;  // Compute Shader가 채움 (0으로 초기화)
             public uint FirstIndex;     // 0
-            public int BaseVertex;     // 0
+            public int BaseVertex;      // 0
             public uint BaseInstance;   // 0
         }
 
         // Quad Patch VAO/VBO/EBO
         private uint _quadVao, _quadVbo, _quadEbo;
 
+        // ──────────────────────────────────────────────────────────────
         // SSBO 핸들
+        // ──────────────────────────────────────────────────────────────
         private uint _aabbSsbo;             // binding=0 : AABB 입력
         private uint _visibleIndexSsbo;     // binding=1 : 컬링 통과 인덱스
-        private uint _drawCmdBuffer;        // binding=2 : DrawArraysIndirectCommand (Dispatch에서 ShaderStorage, Draw에서 DrawIndirect로 사용)
+        private uint _drawCmdBuffer;        // binding=2 : DrawElementsIndirectCommand
+                                            //             (Dispatch에서 ShaderStorage, Draw에서 DrawIndirect로 사용)
         private uint _counterSsbo;          // binding=3 : 가시 카운터
-        private uint _heightMapHandleSsbo;  // binding=4 : 
+        private uint _heightMapHandleSsbo;  // binding=4 : 타일 높이맵 핸들  (TES 사용)
+        private uint _normalMapHandleSsbo;  // binding=5 : 타일 법선맵 핸들  (FS 사용)
+        private uint _featureMapHandleSsbo; // binding=6 : 타일 피처맵 핸들  (FS 사용)
 
         // Dispatch/Draw 파라미터 그룹
         private Plane[] _frustumPlanes;
@@ -71,26 +73,24 @@ namespace Terrain
         public uint AabbSsbo => _aabbSsbo;
         public uint VisibleIndexSsbo => _visibleIndexSsbo;
         public uint HeightMapHandleSsbo => _heightMapHandleSsbo;
+        public uint NormalMapHandleSsbo => _normalMapHandleSsbo;
+        public uint FeatureMapHandleSsbo => _featureMapHandleSsbo;
         public uint DrawCmdBuffer => _drawCmdBuffer;
 
-        public TerrainGPUCuller(TerrainCullComputeShader cs, TerrainRenderShader rs): base(cs, rs)
+        /// <summary>프래그먼트 디버그 출력 모드 (배선 검증용, G-Buffer 이식 후 제거 예정)</summary>
+        public TerrainRenderShader.DebugMode DebugMode { get; set; }
+            = TerrainRenderShader.DebugMode.Normal;
+
+        public TerrainGPUCuller(TerrainCullComputeShader cs, TerrainRenderShader rs) : base(cs, rs)
         {
             CreateQuadPatchVAO();
             InitBuffers();
         }
 
-        private void CreateQuadPatch()
-        {
-            RawModel3d rawModel = Loader3d.LoadPlaneNxN(8, 1.0f / 8.0f);
-            _quadVao = rawModel.VAO;
-            _quadEbo = rawModel.IBO;
-            _indexCount = rawModel.IndexCount;
-        }
-
         private void CreateQuadPatchVAO()
         {
             const int divisions = 16;
-            const int vertCount = divisions + 1; // 2
+            const int vertCount = divisions + 1;
 
             float[] verts = new float[vertCount * vertCount * 3];
             int vi = 0;
@@ -146,30 +146,35 @@ namespace Terrain
 
             Gl.BindVertexArray(0);
 
-            _indexCount = indices.Length; // divisions² × 4
+            _indexCount = indices.Length; // divisions² × 4 = 1024
         }
 
         public void SetDispatchPlanes(Plane[] frustumPlanes) => _frustumPlanes = frustumPlanes;
         public void SetViewProjMatrix(Matrix4x4f viewProj) => _viewProj = viewProj;
         public void SetViewMatrix(Matrix4x4f view) => _view = view;
 
-
         public override void Upload()
         {
             if (_data == null || _activeCount == 0) return;
 
-            //ResetPerFrameBuffers();
             UploadToSSBO(_aabbSsbo, _data, _activeCount);
         }
 
-        /// <summary>
-        /// 핸들 업로드 메서드 추가
-        /// </summary>
-        /// <param name="handles"></param>
-        /// <param name="count"></param>
-        public void UploadHeightMapHandles(ulong[] handles, int count)
+        // ──────────────────────────────────────────────────────────────
+        // 바인드리스 핸들 업로드
+        //
+        // ★ 높이맵 / 법선맵 / 피처맵 세 배열은 AABB 배열과 반드시
+        //   동일한 인덱스 순서를 공유해야 한다. Vertex Shader가
+        //   visibleIndices[gl_InstanceID] 로 얻은 realIdx 하나로
+        //   네 배열을 모두 조회하기 때문이다.
+        // ──────────────────────────────────────────────────────────────
+
+        /// <summary>ulong[] 핸들 배열을 지정 SSBO에 업로드한다.</summary>
+        private static void UploadHandleBuffer(uint ssbo, ulong[] handles, int count)
         {
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _heightMapHandleSsbo);
+            if (ssbo == 0 || handles == null || count <= 0) return;
+
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, ssbo);
             unsafe
             {
                 fixed (ulong* ptr = handles)
@@ -183,11 +188,23 @@ namespace Terrain
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
         }
 
+        /// <summary>타일 높이맵 핸들 업로드 (binding=4, TES에서 사용)</summary>
+        public void UploadHeightMapHandles(ulong[] handles, int count)
+            => UploadHandleBuffer(_heightMapHandleSsbo, handles, count);
+
+        /// <summary>타일 법선맵 핸들 업로드 (binding=5, FS에서 사용)</summary>
+        public void UploadNormalMapHandles(ulong[] handles, int count)
+            => UploadHandleBuffer(_normalMapHandleSsbo, handles, count);
+
+        /// <summary>타일 피처맵 핸들 업로드 (binding=6, FS에서 사용)</summary>
+        public void UploadFeatureMapHandles(ulong[] handles, int count)
+            => UploadHandleBuffer(_featureMapHandleSsbo, handles, count);
+
         public override void Dispatch()
         {
             if (_activeCount == 0) return;
 
-            ResetPerFrameBuffers();  // ← 여기로 이동 (매 프레임 리셋)
+            ResetPerFrameBuffers();  // 매 프레임 리셋
 
             while (Gl.GetError() != ErrorCode.NoError) { }
 
@@ -217,19 +234,26 @@ namespace Terrain
             if (_activeCount == 0) return;
 
             RenderShader.Bind();
-            RenderShader.LoadTessParams(1f, 16f, 50f, 1000f);  // TessMin, TessMax, DistMin, DistMax
+            RenderShader.LoadTessParams(1f, 16f, 50f, 1000f);
+            RenderShader.LoadDebugMode(DebugMode);
+            RenderShader.LoadColorTexcoordScaling(800.0f);
+            RenderShader.LoadSlopeBlendEdges(0.35f, 0.60f);
+            RenderShader.LoadFaultParams(0.0001f, 80.0f, 0.05f, 0.7f);
+            RenderShader.LoadRiverEdgeDist(14);
+            RenderShader.LoadIsDetailMap(true);
+            RenderShader.LoadHeightThresholds(100f, 300f, 500f, 800f, 1200f);
 
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, _heightMapHandleSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 5, _normalMapHandleSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 6, _featureMapHandleSsbo);
             Gl.BindBufferBase(BufferTarget.UniformBuffer, 0, cameraUbo);
 
-            // 쿼드 패치 설정 (Step 1에서 IBO를 4정점 패치로 구성했으므로 반드시 4)
             Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
 
             Gl.BindVertexArray(_quadVao);
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _drawCmdBuffer);
-            // Triangles → Patches (TCS/TES 파이프라인 활성화)
             Gl.DrawElementsIndirect(PrimitiveType.Patches, DrawElementsType.UnsignedInt, IntPtr.Zero);
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
             Gl.BindVertexArray(0);
@@ -237,6 +261,8 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 5, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 6, 0);
 
             RenderShader.Unbind();
         }
@@ -256,11 +282,11 @@ namespace Terrain
                 Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
 
                 // DrawElementsIndirectCommand 레이아웃:
-                // [0] Count        : uint (4B) ← 건드리지 않음 (IBO 인덱스 수 고정값)
-                // [4] InstanceCount: uint (4B) ← 여기만 0으로 리셋
-                // [8] FirstIndex   : uint (4B)
-                // [12] BaseVertex  : int  (4B)
-                // [16] BaseInstance: uint (4B)
+                // [0]  Count        : uint (4B) ← 건드리지 않음 (IBO 인덱스 수 고정값)
+                // [4]  InstanceCount: uint (4B) ← 여기만 0으로 리셋
+                // [8]  FirstIndex   : uint (4B)
+                // [12] BaseVertex   : int  (4B)
+                // [16] BaseInstance : uint (4B)
                 Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _drawCmdBuffer);
                 Gl.BufferSubData(BufferTarget.DrawIndirectBuffer,
                     new IntPtr(sizeof(uint)),   // offset=4 → InstanceCount
@@ -276,7 +302,11 @@ namespace Terrain
             CreateSSBOBuffer(ref _visibleIndexSsbo, 1, (uint)(MaxAABBCount * sizeof(uint)), BufferUsage.DynamicCopy);
             CreateSSBOBuffer(ref _counterSsbo, 3, sizeof(uint), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _heightMapHandleSsbo, 4, (uint)(MaxAABBCount * sizeof(ulong)), BufferUsage.DynamicDraw);
-            CreateDrawCmdBuffer(ref _drawCmdBuffer);    // binding=2, DrawIndirectBuffer, DrawArraysIndirectCommand
+            CreateSSBOBuffer(ref _normalMapHandleSsbo, 5, (uint)(MaxAABBCount * sizeof(ulong)), BufferUsage.DynamicDraw);
+            CreateSSBOBuffer(ref _featureMapHandleSsbo, 6, (uint)(MaxAABBCount * sizeof(ulong)), BufferUsage.DynamicDraw);
+
+            // _indexCount 를 읽으므로 CreateQuadPatchVAO() 이후, 그리고 마지막에 호출되어야 한다.
+            CreateDrawCmdBuffer(ref _drawCmdBuffer);    // binding=2, DrawIndirectBuffer
         }
 
         protected sealed override void CreateDrawCmdBuffer(ref uint bufferId)
@@ -310,7 +340,8 @@ namespace Terrain
             if (_quadVbo != 0) Gl.DeleteBuffers(_quadVbo);
             if (_quadEbo != 0) Gl.DeleteBuffers(_quadEbo);
 
-            Gl.DeleteBuffers(_aabbSsbo, _visibleIndexSsbo, _drawCmdBuffer, _counterSsbo, _heightMapHandleSsbo);
+            Gl.DeleteBuffers(_aabbSsbo, _visibleIndexSsbo, _drawCmdBuffer, _counterSsbo,
+                             _heightMapHandleSsbo, _normalMapHandleSsbo, _featureMapHandleSsbo);
         }
     }
 }
