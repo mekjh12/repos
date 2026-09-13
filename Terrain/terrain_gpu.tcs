@@ -1,4 +1,5 @@
 ﻿#version 430 core
+#extension GL_ARB_bindless_texture : require
 
 layout(vertices = 4) out;
 
@@ -22,6 +23,7 @@ out TCS_OUT {
     vec3 wMax;
     vec2 uv;
     uvec2 handle;
+    float debugRough;
 } tcs_out[];
 
 uniform float uTessMin;
@@ -29,12 +31,16 @@ uniform float uTessMax;
 uniform float uDistMin;
 uniform float uDistMax;
 
+// 거칠기 파라미터 (타일 높이 편차 기준, 단위 m)
+const float uFlatThreshold  = 0.3;   // 30cm 미만 → 평면
+const float uRoughThreshold = 5.0;   // 5m 이상 → 최대 디테일
+const float uInnerMinScale  = 0.125;
+
 // ----------------------------------------------------------------------------
 // 헬퍼 함수: 패치가 시야(Frustum) 안에 있는지 검사
 // ----------------------------------------------------------------------------
 bool IsPatchVisible(vec3 wMin, vec3 wMax, vec4 p0, vec4 p1, vec4 p2, vec4 p3)
 {
-    // 서브패치 꼭지점을 wMin/wMax 기반 월드 좌표로 변환
     vec4 corners[4];
     vec4 pts[4] = vec4[](p0, p1, p2, p3);
     for (int i = 0; i < 4; ++i)
@@ -42,7 +48,7 @@ bool IsPatchVisible(vec3 wMin, vec3 wMax, vec4 p0, vec4 p1, vec4 p2, vec4 p3)
         corners[i] = vec4(
             wMin.x + pts[i].x * (wMax.x - wMin.x),
             wMin.y + pts[i].y * (wMax.y - wMin.y),
-            wMin.z,  // 바닥 높이
+            wMin.z,
             1.0
         );
     }
@@ -95,13 +101,24 @@ float snapToPow2(float t)
 }
 
 // ----------------------------------------------------------------------------
-// 엣지 중점 평균 거리 기반 테셀레이션 레벨 계산
+// 엣지 중점 평균 거리 기반 테셀레이션 레벨
+// 공유 꼭짓점만 사용하므로 인접 타일과 동일한 값이 보장됨 (균열 없음)
 // ----------------------------------------------------------------------------
 float tessLevel(float dA, float dB)
 {
     float d = (dA + dB) * 0.5;
     float rawLevel = mix(uTessMax, uTessMin, d);
     return snapToPow2(rawLevel);
+}
+
+// ----------------------------------------------------------------------------
+// 타일 높이 편차 → 거칠기 계수 (0=평지, 1=험준)
+// AABB의 Z범위를 그대로 사용하므로 추가 샘플링 비용 없음
+// ----------------------------------------------------------------------------
+float roughnessFactor(vec3 wMin, vec3 wMax)
+{
+    float heightRange = wMax.z - wMin.z;
+    return smoothstep(uFlatThreshold, uRoughThreshold, heightRange);
 }
 
 // ----------------------------------------------------------------------------
@@ -118,16 +135,87 @@ float vertexViewDist(vec3 wMin, vec3 wMax, vec4 localPos)
     return length((camera.view * worldPos).xyz);
 }
 
+// ----------------------------------------------------------------------------
+// 서브패치 영역의 고저차 — 3x3 샘플로 min/max를 구한다
+// divisions=16 기준 서브패치 64m이므로 판정이 세밀하다
+// ----------------------------------------------------------------------------
+float subPatchRoughness(uvec2 handle, vec2 uvMin, vec2 uvMax)
+{
+    if (handle.x == 0u && handle.y == 0u) return 0.0;
+
+    sampler2D hm = sampler2D(handle);
+
+    float hMin =  1e10;
+    float hMax = -1e10;
+
+    for (int y = 0; y <= 2; ++y)
+    {
+        for (int x = 0; x <= 2; ++x)
+        {
+            vec2 uv = mix(uvMin, uvMax, vec2(float(x), float(y)) * 0.5);
+            float h = textureLod(hm, uv, 0.0).r;
+            hMin = min(hMin, h);
+            hMax = max(hMax, h);
+        }
+    }
+
+    return hMax - hMin;
+}
+
+// ----------------------------------------------------------------------------
+// 서브패치의 평면 근사 오차 — 경사는 무시하고 굴곡만 측정
+// 네 모서리로 만든 이중선형 평면과 실제 높이의 최대 편차
+// ----------------------------------------------------------------------------
+float subPatchCurvature(uvec2 handle, vec2 uvMin, vec2 uvMax)
+{
+    if (handle.x == 0u && handle.y == 0u) return 0.0;
+
+    sampler2D hm = sampler2D(handle);
+
+    // 네 모서리 — 테셀레이션이 실제로 재현하는 기준면
+    float h00 = textureLod(hm, vec2(uvMin.x, uvMin.y), 0.0).r;
+    float h10 = textureLod(hm, vec2(uvMax.x, uvMin.y), 0.0).r;
+    float h01 = textureLod(hm, vec2(uvMin.x, uvMax.y), 0.0).r;
+    float h11 = textureLod(hm, vec2(uvMax.x, uvMax.y), 0.0).r;
+
+    float maxErr = 0.0;
+
+    // 내부 2x2 샘플 (t = 1/3, 2/3)
+    for (int y = 1; y <= 2; ++y)
+    {
+        for (int x = 1; x <= 2; ++x)
+        {
+            vec2 t  = vec2(float(x), float(y)) / 3.0;
+            vec2 uv = mix(uvMin, uvMax, t);
+
+            float hPred = mix(mix(h00, h10, t.x),
+                              mix(h01, h11, t.x), t.y);
+            float hReal = textureLod(hm, uv, 0.0).r;
+
+            maxErr = max(maxErr, abs(hReal - hPred));
+        }
+    }
+
+    return maxErr;
+}
+
 void main()
 {
-    // ✅ gl_Position 패스스루 (이게 없으면 TES에서 전부 0)
     gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
 
+    // ── 거칠기 계산 (모든 invocation이 동일 결과) ─────────────────────────
+    vec2 uvMin = min(gl_in[0].gl_Position.xy, gl_in[2].gl_Position.xy);
+    vec2 uvMax = max(gl_in[0].gl_Position.xy, gl_in[2].gl_Position.xy);
+
+    float curvature = subPatchCurvature(tcs_in[0].handle, uvMin, uvMax);
+    float rough     = smoothstep(uFlatThreshold, uRoughThreshold, curvature);
+
     // 패스스루
-    tcs_out[gl_InvocationID].wMin   = tcs_in[gl_InvocationID].wMin;
-    tcs_out[gl_InvocationID].wMax   = tcs_in[gl_InvocationID].wMax;
-    tcs_out[gl_InvocationID].uv     = tcs_in[gl_InvocationID].uv;
-    tcs_out[gl_InvocationID].handle = tcs_in[gl_InvocationID].handle;
+    tcs_out[gl_InvocationID].wMin       = tcs_in[gl_InvocationID].wMin;
+    tcs_out[gl_InvocationID].wMax       = tcs_in[gl_InvocationID].wMax;
+    tcs_out[gl_InvocationID].uv         = tcs_in[gl_InvocationID].uv;
+    tcs_out[gl_InvocationID].handle     = tcs_in[gl_InvocationID].handle;
+    tcs_out[gl_InvocationID].debugRough = rough;
 
     if (gl_InvocationID == 0)
     {
@@ -163,14 +251,25 @@ void main()
         d2 = clamp((d2 - uDistMin) / (uDistMax - uDistMin), 0.0, 1.0);
         d3 = clamp((d3 - uDistMin) / (uDistMax - uDistMin), 0.0, 1.0);
 
-        // 엣지 중점 평균으로 Outer 레벨 결정
+        // ── Outer: 거리만 사용 — 이웃과 값이 일치하므로 균열 없음 ──────────
         gl_TessLevelOuter[0] = tessLevel(d0, d3); // Left:   LB ↔ LT
         gl_TessLevelOuter[1] = tessLevel(d0, d1); // Bottom: LB ↔ RB
         gl_TessLevelOuter[2] = tessLevel(d1, d2); // Right:  RB ↔ RT
         gl_TessLevelOuter[3] = tessLevel(d3, d2); // Top:    LT ↔ RT
 
-        // Inner는 외곽 최대값 기준
-        gl_TessLevelInner[0] = max(gl_TessLevelOuter[1], gl_TessLevelOuter[3]);
-        gl_TessLevelInner[1] = max(gl_TessLevelOuter[0], gl_TessLevelOuter[2]);
+        // ── Inner: 서브패치 거칠기로 감축 ──────────────────────────────────
+        vec2 uvMin = min(gl_in[0].gl_Position.xy, gl_in[2].gl_Position.xy);
+        vec2 uvMax = max(gl_in[0].gl_Position.xy, gl_in[2].gl_Position.xy);
+
+        float heightRange = subPatchRoughness(tcs_in[0].handle, uvMin, uvMax);
+        float rough       = smoothstep(uFlatThreshold, uRoughThreshold, heightRange);
+
+        float innerScale = mix(uInnerMinScale, 1.0, rough);
+
+        float innerBase0 = max(gl_TessLevelOuter[1], gl_TessLevelOuter[3]);
+        float innerBase1 = max(gl_TessLevelOuter[0], gl_TessLevelOuter[2]);
+
+        gl_TessLevelInner[0] = max(2.0, snapToPow2(innerBase0 * innerScale));
+        gl_TessLevelInner[1] = max(2.0, snapToPow2(innerBase1 * innerScale));
     }
 }

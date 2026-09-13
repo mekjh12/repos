@@ -64,6 +64,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Debug\TileGridDebugShader.cs" />
+    <Compile Include="FarTerrainRenderer.cs" />
     <Compile Include="HiZBufferRenderer.cs" />
     <Compile Include="HiZCullComputeShader.cs" />
     <Compile Include="Loader\AdjacentHeightMapArray.cs" />
@@ -90,6 +91,7 @@
     <Compile Include="TerrainRenderer.Debug.cs" />
     <Compile Include="TerrainGPUCuller.cs" />
     <Compile Include="TerrainRenderShader.cs" />
+    <Compile Include="TerrainTextureSet.cs" />
     <Compile Include="WaterSim\DisplayShader.cs" />
     <Compile Include="WaterSim\RiverMaskPass1ComputeShader.cs" />
     <Compile Include="WaterSim\RiverMaskPass2ComputeShader.cs" />

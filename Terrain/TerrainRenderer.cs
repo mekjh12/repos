@@ -82,20 +82,17 @@ namespace Terrain
         int[] _count1 = new int[5];
 
         // --------------------------------------------------------
+        // 원거리 지형
+        // --------------------------------------------------------
+        FarTerrainRenderer _farTerrainRenderer;
+
+        // --------------------------------------------------------
         // 단층 파라미터 설정
         // --------------------------------------------------------
         float _faultScale = 0.0001f;           // UV 스케일 (값이 작을수록 넓은 범위 표현)
         float _displacement = 80.0f;           // 단층으로 인한 상하/좌우 변위량 (미터 단위)
         float _zoneWidth = 0.05f;              // 단층 경계면(각력암)의 폭
         float _intensity = 0.1f;               // 단층 흔적의 시각적 강도
-
-        // --------------------------------------------------
-        // 원거리 단일 메시 지형
-        // --------------------------------------------------
-        uint _farTerrainTexId;
-        uint _farTerrainNormalTexId;
-        FarTerrainMesh _farTerrainMesh;
-        FarTerrainShader _farTerrainShader;
 
         // --------------------------------------------------------
         // GPU 컬링
@@ -118,15 +115,7 @@ namespace Terrain
         // --------------------------------------------------
         // 텍스처
         // --------------------------------------------------
-        Texture[] _groundTextures;  // 높이에 따른 블렌딩 텍스처
-        Texture _detailTexture;     // 세부 디테일 텍스처
-        uint _normalTexture;        // 노멀맵 텍스처 ID (GPU에 직접 로드된 경우)
-        Texture _rockTexture;       // 바위 텍스처
-        Texture _faultTexture;      // 단층 텍스처
-        Texture _riverMap;          // 강 텍스처
-        Texture _mossRockTexture;   // 이끼 낀 바위 텍스처
-        Texture _roadTexture;       // 도로 텍스처
-        Texture _waterNormalTexture; // 수면 노멀맵 텍스처
+        TerrainTextureSet _textureSet;
 
         // --------------------------------------------------
         // 속도 향상을 위한 재사용 변수들
@@ -135,6 +124,7 @@ namespace Terrain
         uint _normalMapTextureId = 0;       // 현재 타일의 노멀맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
         uint _featureMapTextureId = 0;      // 현재 타일의 피처맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
         uint _waterNormalMapTexId = 0;      // 수면 노멀맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
+
         private ulong[] _gpuHeightMapHandles = new ulong[49];
         // 핸들 캐시 (텍스처 ID → Bindless 핸들)
         private Dictionary<uint, ulong> _bindlessHandleCache = new Dictionary<uint, ulong>();
@@ -227,15 +217,16 @@ namespace Terrain
             _renderTileDict = new Dictionary<long, bool>();
             _renderTileDict.Clear();
 
-            // 초기화
-            _farTerrainMesh = new FarTerrainMesh();
-            _farTerrainMesh.Initialize();
-            _farTerrainShader = new FarTerrainShader(StrRes.PROJECT_PATH);
+            // 지형 텍스처 세트 초기화
+            _textureSet = new TerrainTextureSet();
 
-            // 지형 단층맵 만들기
-            _faultTexture = FaultTextureMapGenerator.Generate(512, 512, 45);
+            // 단층 텍스처 생성
+            _textureSet.Fault = FaultTextureMapGenerator.Generate(512, 512, 45);
 
             _gpuAabbScratch = new TerrainGPUCuller.AABB[49]; // 최대 49개 (고해상도 9 + 저해상도 최대 40)
+
+            // 원거리 단일 메시 지형 렌더러 초기화
+            _farTerrainRenderer = new FarTerrainRenderer(_textureSet);
         }
 
         private ulong MakeResident(uint texId)
@@ -442,58 +433,54 @@ namespace Terrain
         #region 텍스처 로드 영역
         public void SetMossRockTexture(string fileName)
         {
-            _mossRockTexture = new Texture(fileName);
+            _textureSet.MossRock = new Texture(fileName);
         }
 
         public void SetRiverMapTexture(string fileName)
         {
-            _riverMap = new Texture(fileName);
+            _textureSet.River = new Texture(fileName);
         }
 
         public void SetWaterNormalMapTexture(string fileName)
         {
-            _waterNormalTexture = new Texture(fileName);
-            _waterNormalMapTexId = _waterNormalTexture.TextureID;
+            _textureSet.WaterNormal = new Texture(fileName);
+            _waterNormalMapTexId = _textureSet.WaterNormal.TextureID;
         }
 
         public void SetRockTexture(string fileName)
         {
-            _rockTexture = new Texture(fileName);
+            _textureSet.Rock = new Texture(fileName);
         }
 
         public void SetRoadTexture(string fileName)
         {
-            _roadTexture = new Texture(fileName);
+            _textureSet.Road = new Texture(fileName);
         }
 
         public void SetTerrainLevelTextures(string path, string[] fileNames)
         {
-            _groundTextures = new Texture[fileNames.Length];
-            for (int i = 0; i < fileNames.Length; i++)
+            if (fileNames.Length != _textureSet.GroundCount)
             {
-                _groundTextures[i] = new Texture(path + fileNames[i]);
+                throw new Exception($"지형 레벨 텍스처 개수는 {_textureSet.GroundCount}개여야 합니다. 현재 개수: {fileNames.Length}");
             }
-        }
 
+            for (int i = 0; i < fileNames.Length; i++)
+                _textureSet.SetGroundTexture(i, new Texture(path + fileNames[i]));
+        }
 
         public void SetFarTerrainTexture(uint farTexId, uint farNormalTexId)
         {
-            // 먼 지형 텍스처 아이디를 업데이트한다.
-            if (farTexId != 0)
-                _farTerrainTexId = farTexId;
-            if (farNormalTexId != 0)
-                _farTerrainNormalTexId = farNormalTexId;
+            _farTerrainRenderer.SetFarTerrainTexture(farTexId, farNormalTexId);
         }
-
 
         public void SetDetailTexture(string fileName)
         {
-            _detailTexture = new Texture(fileName);
+            _textureSet.Detail = new Texture(fileName);
         }
 
         public void LoadTerrainNormalMap(uint textureId)
         {
-            _normalTexture = textureId;
+            _textureSet.NormalTextureId = textureId;
         }
 
         #endregion
@@ -561,7 +548,7 @@ namespace Terrain
             }
 
             // 원거리 단일 메시 지형 업데이트
-            _farTerrainMesh.Update(camera, viewFrustum);
+            _farTerrainRenderer.Update(camera, viewFrustum, _currentRegionX, _currentRegionY);
         }
 
         private void UploadGpuCullerAABBs()
@@ -798,7 +785,7 @@ namespace Terrain
             float prevFarDistance = camera.FAR;
             _cameraUbo = cameraUBO.UboHandle;
 
-            // ── 패스 1: 실제 타일 렌더링 + 스텐실 쓰기 ──
+            // ── 패스 1: 근거리 메시 렌더링 + 스텐실 쓰기 ──
             Gl.Enable(EnableCap.StencilTest);
             Gl.StencilMask(0xFF);           // 쓰기 허용
             Gl.StencilFunc(StencilFunction.Always, 1, 0xFF);  // 항상 통과
@@ -821,71 +808,15 @@ namespace Terrain
             Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Keep);
 
             // 2. 원거리 메시 렌더링
-
-            // HiZ 빌드
-            using (PerfTimer.Measure("FarTerrain Render"))
+            float result = GpuTimerManager.GetMilliseconds("FarTerrainShader");
+            if (result >= 0)
             {
-                float result = GpuTimerManager.GetMilliseconds("FarTerrainShader");
-                if (result >= 0)
-                {
-                    _lastHizTime = result;
-                    //Console.WriteLine($"FarTerrainShader Render {_lastHizTime:F3}ms");
-                }
-                GpuTimerManager.Begin("FarTerrainShader");
-
-                // 원거리 메시 렌더링을 위해 카메라의 원근 범위를 확장한다.
-                camera.NEAR = 50;    // 5km 이상도 렌더링 (실제 지형은 10km 정도지만 여유 있게 설정)
-                camera.FAR = 100_000;   // 50km 이상도 렌더링 (실제 지형은 10km 정도지만 여유 있게 설정)
-
-                // Update() 대신 행렬만 직접 계산(왜냐하면 카메라의 원근 범위만 일시적으로 변경하면 되기 때문)
-                Matrix4x4f farProj = Matrix4x4F.CreateProjectionMatrix(
-                    camera.FOV, camera.AspectRatio, camera.NEAR, camera.FAR);
-                Matrix4x4f farView = camera.ViewMatrix;  // View는 그대로
-                cameraUBO.UpdateViewProjMatrices(farView, farProj, camera.Position);
-                _farTerrainShader.Bind();
-                {
-                    _farTerrainShader.LoadDetailMap(_detailTexture == null ? 0 : _detailTexture.TextureID);
-                    _farTerrainShader.LoadHeightMap(_farTerrainTexId);
-                    _farTerrainShader.LoadRockTexture(_rockTexture.TextureID);
-                    _farTerrainShader.LoadNormalMap(_farTerrainNormalTexId);
-                    _farTerrainShader.LoadTerrainHeights(0, 1700);
-                    _farTerrainShader.LoadModel(Matrix4x4f.Identity);
-                    _farTerrainShader.LoadCameraPivot(camera.PivotPosition);
-                    _farTerrainShader.LoadTerrainTextures(
-                        _groundTextures[0].TextureID,
-                        _groundTextures[1].TextureID,
-                        _groundTextures[2].TextureID,
-                        _groundTextures[3].TextureID,
-                        _groundTextures[4].TextureID);
-                    _farTerrainShader.LoadHeightThresholds(100, 300, 500, 800, 1200);
-                    _farTerrainShader.LoadColorTexCoordScaling(800.0f);
-
-                    _farTerrainShader.LoadCameraRegionOffset(_currentRegionX, _currentRegionY);
-                    foreach (var region in _farTerrainMesh.VisibleRegions)
-                    {
-                        int rx = region.X;
-                        int ry = region.Y;
-                        _farTerrainShader.LoadRegionOffset(rx, ry);
-                        int lod = Math.Max(Math.Abs(_currentRegionX - rx), Math.Abs(_currentRegionY - ry)) - 1;
-                        lod = lod.Clamp(0, 2);
-                        _farTerrainMesh.Render(lod);
-                    }
-                }
-                _farTerrainShader.Unbind();
+                _lastHizTime = result;
+                //Console.WriteLine($"FarTerrainShader Render {_lastHizTime:F3}ms");
             }
-
-            // ── 정리 ──
-            Gl.StencilMask(0xFF);
-            Gl.Disable(EnableCap.StencilTest);
-
-            // 카메라 원래값 복원
-            camera.NEAR = prevNearDistance;
-            camera.FAR = prevFarDistance;
-            camera.UpdateCameraVectors();
-            cameraUBO.UpdateViewProjMatrices(camera.ViewMatrix, camera.ProjectiveMatrix, camera.Position);
-
-            GpuTimerManager.End("FarTerrainShader");
+            _farTerrainRenderer.Render(camera, cameraUBO, prevNearDistance, prevFarDistance);
         }
+
 
         public void RenderWaterSurface(Camera camera, Matrix4x4f vp,
             uint gPositionTexId, uint gAlbedoTexId, uint skyTexId, 
@@ -1034,15 +965,15 @@ namespace Terrain
         {
             _shader.LoadTime(_time);
             _shader.LoadClipPlane(isClipPlane ? _clipPlane : new Vertex4f(0, 0, 1, 1e10f));
-            _shader.LoadDetailMap(_detailTexture == null ? 0 : _detailTexture.TextureID);
+            _shader.LoadDetailMap(_textureSet.Detail == null ? 0 : _textureSet.Detail.TextureID);
             _shader.LoadTerrainTextures(
-                _groundTextures[0].TextureID, _groundTextures[1].TextureID,
-                _groundTextures[2].TextureID, _groundTextures[3].TextureID,
-                _groundTextures[4].TextureID);
-            _shader.LoadMossRockTexture(_mossRockTexture.TextureID);
-            _shader.LoadRoadTexture(_roadTexture.TextureID);
-            _shader.LoadRockTexture(_rockTexture.TextureID);
-            _shader.LoadFaultMap(_faultTexture.TextureID);
+                _textureSet.GroundTextures[0].TextureID, _textureSet.GroundTextures[1].TextureID,
+                _textureSet.GroundTextures[2].TextureID, _textureSet.GroundTextures[3].TextureID,
+                _textureSet.GroundTextures[4].TextureID);
+            _shader.LoadMossRockTexture(_textureSet.MossRock.TextureID);
+            _shader.LoadRoadTexture(_textureSet.Road.TextureID);
+            _shader.LoadRockTexture(_textureSet.Rock.TextureID);
+            _shader.LoadFaultMap(_textureSet.Fault.TextureID);
             _shader.LoadFaultParameters(_faultScale, _displacement, _zoneWidth, _intensity);
             _shader.LoadIsDetailMap(true);
             _shader.LoadColorTexCoordScaling(Constants.TERRAIN_VERTICAL_SCALE);
@@ -1113,7 +1044,7 @@ namespace Terrain
             _shader.LoadFeatureMap(_featureMapTextureId);
 
             _shader.LoadAdjacentHeightMaps(_streamingManager.GetAdjTileTextures(cx, cy));
-            _shader.LoadRiverRoadMap(_riverMap.TextureID);// _streamingManager.GetRiverRoadTexture(cx, cy));
+            _shader.LoadRiverRoadMap(_textureSet.River.TextureID);// _streamingManager.GetRiverRoadTexture(cx, cy));
 
             // 타일 렌더링
             Gl.DrawElements(PrimitiveType.Patches, count, DrawElementsType.UnsignedInt, IntPtr.Zero);

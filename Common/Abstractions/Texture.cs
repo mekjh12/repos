@@ -8,7 +8,7 @@ using System.IO;
 
 namespace Common.Abstractions
 {
-    public class Texture
+    public class Texture: IDisposable
     {
         [Flags]
         public enum TextureMapType
@@ -32,6 +32,8 @@ namespace Common.Abstractions
 
         public int Width => _width;
         public int Height => _height;
+
+        private bool _disposed;
 
         public TextureMapType TextureType
         {
@@ -286,6 +288,27 @@ namespace Common.Abstractions
                     Debug.WriteLine($"{fn} 깊이맵 파일이 없어 깊이맵 플래그를 제거합니다.");
                 }
             }
+        }
+
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+
+            List<uint> ids = new List<uint>();
+            if (_textureID > 0) ids.Add(_textureID);
+            if (_normalMapID > 0) ids.Add(_normalMapID);
+            if (_specularMapID > 0) ids.Add(_specularMapID);
+            if (_depthMapID > 0) ids.Add(_depthMapID);
+
+            if (ids.Count > 0)
+                Gl.DeleteTextures(ids.ToArray());
+
+            _textureID = 0;
+            _normalMapID = 0;
+            _specularMapID = 0;
+            _depthMapID = 0;
         }
     }
 }

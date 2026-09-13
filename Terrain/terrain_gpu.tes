@@ -16,6 +16,7 @@ in TCS_OUT {
     vec3 wMax;
     vec2 uv;
     uvec2 handle;
+    float debugRough;
 } tes_in[];
 
 out TES_OUT {
@@ -23,8 +24,8 @@ out TES_OUT {
     vec4 fragPos;
     float viewDepth;
     vec3 viewPosOut;
+    float debugRough;
 } tes_out;
-
 
 void main()
 {
@@ -75,5 +76,6 @@ void main()
     tes_out.viewPosOut = viewPos.xyz;
     tes_out.uv         = heightmapUV;
     tes_out.fragPos    = fragPos;
+    tes_out.debugRough = tes_in[0].debugRough;   // 패치 전체 동일값
     gl_Position        = camera.vp * fragPos;
 }

@@ -217,7 +217,7 @@ namespace Terrain
             if (_activeCount == 0) return;
 
             RenderShader.Bind();
-            RenderShader.LoadTessParams(2f, 64f, 10f, 400f);  // TessMin, TessMax, DistMin, DistMax
+            RenderShader.LoadTessParams(1f, 16f, 50f, 1000f);  // TessMin, TessMax, DistMin, DistMax
 
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);
