@@ -61,7 +61,7 @@ namespace csgl3d
         // 3D 관련 변수들
         HierarchyZBuffer _hiZBuffer;                        // 계층적 Z 버퍼
         HiZBufferRenderer _hiZBufferRenderer;               // HiZ 버퍼 렌더러
-        const int DOWN_LEVEL = 2;                           // 다운샘플링 레벨
+        const int DOWN_LEVEL = 0;                           // 다운샘플링 레벨
 
         // 지형 관련 변수들
         TerrainStreamingManager _terrainStreamer;           // 지형 스트러머
@@ -341,7 +341,7 @@ namespace csgl3d
             // 카메라 위치가 변경되었는지 확인
             using (PerfTimer.Measure("camera.IsCameraFrameMoved"))
             {
-                if (camera.IsCameraFrameMoved)
+                //if (camera.IsCameraFrameMoved)
                 {
                     _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera);
 
@@ -533,7 +533,7 @@ namespace csgl3d
 
                 Gl.Disable(EnableCap.Blend);
                 Gl.Disable(EnableCap.DepthTest);
-                Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
+                //Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
                 Gl.Enable(EnableCap.Blend);
             }
             GpuTimerManager.End("Blit_UI2D");
@@ -580,6 +580,8 @@ namespace csgl3d
                 case Keys.Right:
                 case Keys.Up:
                 case Keys.Down:
+                case Keys.Z:
+                case Keys.C:
                     e.IsInputKey = true;
                     break;
             }
@@ -609,6 +611,20 @@ namespace csgl3d
 
                 case Keys.Down:
                     _sunLight.SetDeltaElevation(-deltaTheta * 0.2f);
+                    needUpdate = true;
+                    break;
+
+                case Keys.C:
+                    _level++;
+                    _level = Math.Min(_hiZBuffer.Levels - 1, _level);
+                    Console.WriteLine($"HiZ Buffer Level = {_level}");
+                    needUpdate = true;
+                    break;
+
+                case Keys.Z:
+                    _level--;
+                    _level = Math.Max(_level, 0);
+                    Console.WriteLine($"HiZ Buffer Level = {_level}");
                     needUpdate = true;
                     break;
             }
@@ -648,10 +664,17 @@ namespace csgl3d
             // ← 추가: 초기화 전이면 무시
             if (_hiZBuffer == null) return;
 
-            _waterRenderer?.Resize(width, height);
+            // 1. 이전 버퍼 해제
+            _hiZBuffer.Dispose();
 
-            _hiZBuffer = new HierarchyZBuffer(width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);
+            // 2. 새 버퍼 생성
+            _hiZBuffer = new HierarchyZBuffer(
+                width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);
+
             _stencilDebug.Initialize(width, height);
+
+            // 3. ✅ TerrainRenderer(및 내부 gpuCuller)에 새 버퍼 전달
+            _terrainRenderer.UpdateHiZBuffer(_hiZBuffer);
         }
 
         public void Form_Load(object sender, EventArgs e)
@@ -689,8 +712,8 @@ namespace csgl3d
 
             "F: FillMode " +
             "G: Grid " +
-            "-키: HiZDown  " +
-            "+키: HiZUp  " +
+            "PageDown: HiZDown  " +
+            "PageUp: HiZUp  " +
             "/: 월드축  " +
             "화살표: 태양각" +
             "\n";

@@ -231,6 +231,11 @@ namespace Terrain
             _farTerrainRenderer = new FarTerrainRenderer(_textureSet);
         }
 
+        public void UpdateHiZBuffer(HierarchyZBuffer hiZBuffer)
+        {
+            _gpuCuller?.UpdateHiZBuffer(hiZBuffer);
+        }
+
         private ulong MakeResident(uint texId)
         {
             if (texId == 0) return 0;
@@ -251,7 +256,7 @@ namespace Terrain
             var computeShader = new TerrainCullComputeShader(StrRes.PROJECT_PATH);
             var renderShader = new TerrainRenderShader(StrRes.PROJECT_PATH);
 
-            _gpuCuller = new TerrainGPUCuller(computeShader, renderShader);
+            _gpuCuller = new TerrainGPUCuller(computeShader, renderShader, hiZBuffer);
         }
 
         /// <summary>

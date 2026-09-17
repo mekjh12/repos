@@ -14,11 +14,7 @@ namespace Shader
         const string FRAGMENT_FILE = @"\Shader\HzmShader\depth.frag";
 
         // ✅ 유니폼 위치 캐싱
-        private int loc_LOD;
-        private int loc_IsPerspective;
         private int loc_DepthTexture;
-        private int loc_CameraFar;
-        private int loc_CameraNear;
 
         public HzmDepthShader(string projectPath) : base()
         {
@@ -34,29 +30,12 @@ namespace Shader
 
         protected override void GetAllUniformLocations()
         {
-            loc_LOD = GetUniformLocation("LOD");
-            loc_IsPerspective = GetUniformLocation("IsPerspective");
             loc_DepthTexture = GetUniformLocation("DepthTexture");
-            loc_CameraFar = GetUniformLocation("CameraFar");
-            loc_CameraNear = GetUniformLocation("CameraNear");
         }
 
         protected override void BindAttributes()
         {
             //base.BindAttribute(0, "position");
-        }
-
-        public void LoadLOD(int lod)
-        {
-            Gl.Uniform1(loc_LOD, lod);
-        }
-
-        /// <summary>
-        /// 깊이맵을 원근형 렌더링 여부
-        /// </summary>
-        public void LoadIsPerspective(bool isPerspective)
-        {
-            Gl.Uniform1(loc_IsPerspective, isPerspective ? 1 : 0);
         }
 
         public void LoadDepthTexture(TextureUnit textureUnit, uint texture)
@@ -65,16 +44,6 @@ namespace Shader
             Gl.Uniform1(loc_DepthTexture, ind);
             Gl.ActiveTexture(textureUnit);
             Gl.BindTexture(TextureTarget.Texture2d, texture);
-        }
-
-        public void LoadCameraFar(float far)
-        {
-            Gl.Uniform1(loc_CameraFar, far);
-        }
-
-        public void LoadCameraNear(float near)
-        {
-            Gl.Uniform1(loc_CameraNear, near);
         }
     }
 }

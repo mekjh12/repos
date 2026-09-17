@@ -11,33 +11,45 @@ struct AABB {
 };
 
 struct DrawCmd {
-    uint count;          // 인덱스 수 (IBO)
-    uint instanceCount;  // Compute가 채움
-    uint firstIndex;     // IBO 오프셋 (0)
-    int  baseVertex;     // VBO 오프셋 (0)
-    uint baseInstance;   // 0
+    uint count;
+    uint instanceCount;
+    uint firstIndex;
+    int  baseVertex;
+    uint baseInstance;
 };
 
-layout(std430, binding = 0) buffer AABBBuffer { AABB aabbs[]; };
+layout(std430, binding = 0) buffer AABBBuffer    { AABB aabbs[]; };
 layout(std430, binding = 1) buffer VisibleBuffer { uint visibleIndices[]; };
-layout(std430, binding = 2) buffer DrawCmdBuffer { DrawCmd cmd;};
-layout(std430, binding = 3) buffer CounterBuffer { uint visibleCount;}; // 가시 인스턴스 카운터 (atomic)
+layout(std430, binding = 2) buffer DrawCmdBuffer { DrawCmd cmd; };
+layout(std430, binding = 3) buffer CounterBuffer { uint visibleCount; };
+layout(std430, binding = 9) buffer DebugBuffer {
+    vec4 debugData[];   // x=박스 최소 뷰깊이(월드), y=판정 레벨 Hi-Z max(월드), z=판정 lod, w=visible
+};
 
-uniform int uActiveCount;       // 실제 활성 AABB 개수
-uniform vec4 uFrustumPlanes[6]; // 프러스텀 6평면 (CPU에서 추출해서 전달)
+uniform int         uActiveCount;
+uniform vec4        uFrustumPlanes[6];
 
-// AABB와 단일 평면의 충돌 테스트
+uniform sampler2D   uHiZMaps[16];
+uniform int         uHiZMipCount;
+
+uniform mat4        uViewProj;
+uniform mat4        uView;
+uniform bool        uUseHiZ;
+uniform vec2        uHiZScreenSize;
+uniform float       uDepthRange;      // terrain_depth.frag의 100000.0과 동일한 값
+
+// ─────────────────────────────────────────────────────────────
+// Frustum
+// ─────────────────────────────────────────────────────────────
 bool testPlane(AABB box, vec4 plane)
 {
-    // center/extent 기반 Conservative Test: dist+radius >= 0 이면 평면 앞쪽
-    vec3 center = (box.Min.xyz + box.Max.xyz) * 0.5;   // AABB 중심
-    vec3 extent = (box.Max.xyz - box.Min.xyz) * 0.5;   // 반지름 벡터
-    float dist   = dot(plane.xyz, center) + plane.w;        // 중심까지 부호 거리
-    float radius = dot(extent, abs(plane.xyz));              // 투영 반지름
-    return (dist + radius) >= 0.0;                          // 완전히 바깥이면 false
+    vec3 center = (box.Min.xyz + box.Max.xyz) * 0.5;
+    vec3 extent = (box.Max.xyz - box.Min.xyz) * 0.5;
+    float dist   = dot(plane.xyz, center) + plane.w;
+    float radius = dot(extent, abs(plane.xyz));
+    return (dist + radius) >= 0.0;
 }
 
-// 6개 평면 모두 통과해야 가시 판정
 bool isVisible(AABB box)
 {
     for (int i = 0; i < 6; i++)
@@ -45,18 +57,135 @@ bool isVisible(AABB box)
     return true;
 }
 
+// ─────────────────────────────────────────────────────────────
+// Hi-Z 헬퍼 (GLSL 4.30은 샘플러 배열에 동적 인덱스 불가 → switch)
+// ─────────────────────────────────────────────────────────────
+ivec2 hizSize(int lod)
+{
+    switch (lod)
+    {
+        case 0:  return textureSize(uHiZMaps[0],  0);
+        case 1:  return textureSize(uHiZMaps[1],  0);
+        case 2:  return textureSize(uHiZMaps[2],  0);
+        case 3:  return textureSize(uHiZMaps[3],  0);
+        case 4:  return textureSize(uHiZMaps[4],  0);
+        case 5:  return textureSize(uHiZMaps[5],  0);
+        case 6:  return textureSize(uHiZMaps[6],  0);
+        case 7:  return textureSize(uHiZMaps[7],  0);
+        case 8:  return textureSize(uHiZMaps[8],  0);
+        case 9:  return textureSize(uHiZMaps[9],  0);
+        case 10: return textureSize(uHiZMaps[10], 0);
+        case 11: return textureSize(uHiZMaps[11], 0);
+        case 12: return textureSize(uHiZMaps[12], 0);
+        case 13: return textureSize(uHiZMaps[13], 0);
+        case 14: return textureSize(uHiZMaps[14], 0);
+        default: return textureSize(uHiZMaps[15], 0);
+    }
+}
+
+float fetchHiZ(int lod, ivec2 p)
+{
+    switch (lod)
+    {
+        case 0:  return texelFetch(uHiZMaps[0],  p, 0).r;
+        case 1:  return texelFetch(uHiZMaps[1],  p, 0).r;
+        case 2:  return texelFetch(uHiZMaps[2],  p, 0).r;
+        case 3:  return texelFetch(uHiZMaps[3],  p, 0).r;
+        case 4:  return texelFetch(uHiZMaps[4],  p, 0).r;
+        case 5:  return texelFetch(uHiZMaps[5],  p, 0).r;
+        case 6:  return texelFetch(uHiZMaps[6],  p, 0).r;
+        case 7:  return texelFetch(uHiZMaps[7],  p, 0).r;
+        case 8:  return texelFetch(uHiZMaps[8],  p, 0).r;
+        case 9:  return texelFetch(uHiZMaps[9],  p, 0).r;
+        case 10: return texelFetch(uHiZMaps[10], p, 0).r;
+        case 11: return texelFetch(uHiZMaps[11], p, 0).r;
+        case 12: return texelFetch(uHiZMaps[12], p, 0).r;
+        case 13: return texelFetch(uHiZMaps[13], p, 0).r;
+        case 14: return texelFetch(uHiZMaps[14], p, 0).r;
+        default: return texelFetch(uHiZMaps[15], p, 0).r;
+    }
+}
+
+// ─────────────────────────────────────────────────────────────
+// Hi-Z 컬링: 박스 화면 크기에 맞는 레벨 1개만 검사
+// ─────────────────────────────────────────────────────────────
+bool passesHiZ(AABB box, uint id)
+{
+    // ── 1. AABB 8코너 투영 ──
+    vec3  minNDC = vec3( 1.0);
+    vec3  maxNDC = vec3(-1.0);
+    float minViewDepth = 1e30;
+
+    for (int i = 0; i < 8; i++)
+    {
+        vec3 c = vec3((i & 1) != 0 ? box.Max.x : box.Min.x,
+                      (i & 2) != 0 ? box.Max.y : box.Min.y,
+                      (i & 4) != 0 ? box.Max.z : box.Min.z);
+
+        vec4 clip = uViewProj * vec4(c, 1.0);
+
+        if (clip.w <= 1e-5)
+        {
+            debugData[id] = vec4(0.0, 0.0, -1.0, 1.0);
+            return true;
+        }
+
+        vec3 ndc = clip.xyz / clip.w;
+        minNDC = min(minNDC, ndc);
+        maxNDC = max(maxNDC, ndc);
+        minViewDepth = min(minViewDepth, (uView * vec4(c, 1.0)).z);
+    }
+
+    // ── 2. UV 사각형 + 깊이 정규화 ──
+    vec2 minUV = clamp(minNDC.xy * 0.5 + 0.5, 0.0, 1.0);
+    vec2 maxUV = clamp(maxNDC.xy * 0.5 + 0.5, 0.0, 1.0);
+
+    float boxDepth = minViewDepth / uDepthRange;
+
+    // ── 3. 시작 레벨: 박스가 2x2 텍셀 이내에 들어오는 가장 거친 레벨 ──
+    vec2  sizePx = (maxUV - minUV) * vec2(hizSize(0));
+    float maxPx  = max(max(sizePx.x, sizePx.y), 1.0);
+    int   startLod = clamp(int(ceil(log2(maxPx))), 0, uHiZMipCount - 1);
+
+    // ── 4. 거친 레벨(startLod) → 레벨 0 순으로 4코너 검사 ──
+    float lastMax = 1.0;
+
+    for (int lod = startLod; lod >= 0; lod--)
+    {
+        ivec2 size = hizSize(lod);
+        ivec2 p0 = clamp(ivec2(floor(minUV * vec2(size))), ivec2(0), size - 1);
+        ivec2 p1 = clamp(ivec2(floor(maxUV * vec2(size))), ivec2(0), size - 1);
+
+        // 4코너 max
+        float hizMax = fetchHiZ(lod, p0);
+        hizMax = max(hizMax, fetchHiZ(lod, ivec2(p1.x, p0.y)));
+        hizMax = max(hizMax, fetchHiZ(lod, ivec2(p0.x, p1.y)));
+        hizMax = max(hizMax, fetchHiZ(lod, p1));
+        lastMax = hizMax;
+
+        if (boxDepth > hizMax + 1e-5)
+        {
+            debugData[id] = vec4(minViewDepth, hizMax * uDepthRange, float(lod), 0.0);
+            return false;   // 컬링
+        }
+    }
+
+    debugData[id] = vec4(minViewDepth, lastMax * uDepthRange, 0.0, 1.0);
+    return true;
+}
+
 void main()
 {
     uint id = gl_GlobalInvocationID.x;
-    if (id >= uint(uActiveCount)) return;   // 범위 초과 스레드 조기 종료
+    if (id >= uint(uActiveCount)) return;
 
-    if (isVisible(aabbs[id]))
+    if (!isVisible(aabbs[id])) return;
+    if (uUseHiZ && !passesHiZ(aabbs[id], id)) return;
+
+    uint slot = atomicAdd(visibleCount, 1u);
+    if (slot < uint(uActiveCount))
     {
-        uint slot = atomicAdd(visibleCount, 1u);        // 슬롯 원자적 확보
-        if (slot < uint(uActiveCount))                  // 버퍼 범위 초과 방지
-        {
-            visibleIndices[slot] = id;                  // 가시 인덱스 기록
-            atomicAdd(cmd.instanceCount, 1u);           // DrawCmd 카운터 증가
-        }
+        visibleIndices[slot] = id;
+        atomicAdd(cmd.instanceCount, 1u);
     }
 }

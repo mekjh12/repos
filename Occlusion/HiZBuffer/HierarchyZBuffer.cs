@@ -88,6 +88,9 @@ namespace Occlusion
         /// </summary>
         private void CreateFramebufferAndTextures()
         {
+            // 기존 FBO가 존재하면 삭제
+            if (_fbo > 0) Dispose();            
+
             // 프레임버퍼 생성
             _fbo = Gl.GenFramebuffer();
 
@@ -256,8 +259,8 @@ namespace Occlusion
         /// <param name="maxLevel">생성할 최대 레벨 (음수이면 최대 레벨)</param>
         public void GenerateMipmapsUsingFragment(int maxLevel = -1, bool isTransferToCpu = false, bool isBufferCaptured = false)
         {
-            if (maxLevel < 0)
-                maxLevel = _levels - 1;
+            // maxLevel이 음수이면 최대 레벨로 설정
+            if (maxLevel < 0) maxLevel = _levels - 1;
 
             BindFramebuffer();
             GenerateHierachyZBufferOnGPU(maxLevel);
@@ -501,6 +504,13 @@ namespace Occlusion
             return _hzbTextures[level];
         }
 
+        public uint[] GetTextures()
+        {
+            if (_hzbTextures == null || _hzbTextures.Length == 0)
+                throw new InvalidOperationException("HZB textures are not initialized.");
+            return _hzbTextures;
+        }
+
 
         // ===================================================================
         // 디버깅 및 시각화
@@ -613,10 +623,6 @@ namespace Occlusion
             // ✅ 바인딩 전 상태 초기화
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
             shader.Bind();
-            shader.LoadCameraFar(camera.FAR);
-            shader.LoadCameraNear(camera.NEAR);
-            shader.LoadIsPerspective(false);
-            shader.LoadLOD(0);
 
             // ✅ 텍스처 바인딩 전 활성화
             Gl.ActiveTexture(TextureUnit.Texture0);

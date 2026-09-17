@@ -72,7 +72,9 @@
     <Compile Include="UI2\FlowDialog.cs" />
     <Compile Include="UI2\HValueBar.cs" />
     <Compile Include="UI2\IControlRenderable.cs" />
-    <Compile Include="UI2\ImageButton.cs" />
+    <Compile Include="UI2\ImageButton.cs">
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="UI2\ImageButton2.cs" />
     <Compile Include="UI2\ImageLabel.cs" />
     <Compile Include="UI2\Item.cs" />
