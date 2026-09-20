@@ -159,7 +159,13 @@ namespace Terrain
 
             // ── 여기서부터 변경 ──
 
-            var ready = new TileUploadReady { TileX = tileX, TileY = tileY, AABB = aabb };
+            var ready = new TileUploadReady
+            {
+                TileX = tileX,
+                TileY = tileY,
+                AABB = aabb,
+            };
+
             var cts = new CancellationTokenSource();
 
             lock (_activeTasks)
@@ -340,7 +346,7 @@ namespace Terrain
                 TileX = ready.TileX,
                 TileY = ready.TileY,
                 AABB = ready.AABB,
-                CpuBuffer = ready.CpuBuffer
+                CpuBuffer = ready.CpuBuffer,
             });
 
             _uploadJustCompleted = true;
@@ -658,6 +664,15 @@ namespace Terrain
             }
         }
 
+        public float[] GetCpuData(int tileX, int tileY)
+        {
+            lock (_tileCache)
+            {
+                if (_tileCache.TryGetValue((tileX, tileY), out CachedTile tile))
+                    return tile.CpuData;
+                return null;
+            }
+        }
         // ────────────────────────────────────────────────
         // 높이 샘플링 (CPU)
         // ────────────────────────────────────────────────
@@ -796,6 +811,33 @@ namespace Terrain
             return new AABB3f(
                 new Vertex3f(worldX, worldY, float.MinValue),
                 new Vertex3f(worldX + worldTileSize, worldY + worldTileSize, float.MinValue + 1));
+        }
+
+        private AABB3f[] LoadCellAABBs(int tileX, int tileY, string tileDir, int n)
+        {
+            string path = Path.Combine(tileDir,
+                $"tile_{tileX}_{tileY}_aabb_{n}x{n}.raw");
+
+            if (!File.Exists(path)) return null;
+
+            byte[] bytes = File.ReadAllBytes(path);
+            int count = n * n;
+            var result = new AABB3f[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                int o = i * 6 * 4;
+                float minX = BitConverter.ToSingle(bytes, o);
+                float minY = BitConverter.ToSingle(bytes, o + 4);
+                float minZ = BitConverter.ToSingle(bytes, o + 8);
+                float maxX = BitConverter.ToSingle(bytes, o + 12);
+                float maxY = BitConverter.ToSingle(bytes, o + 16);
+                float maxZ = BitConverter.ToSingle(bytes, o + 20);
+                result[i] = new AABB3f(
+                    new Vertex3f(minX, minY, minZ),
+                    new Vertex3f(maxX, maxY, maxZ));
+            }
+            return result;
         }
 
         private AABB3f LoadAABB(string rawFilePath, int tileX, int tileY)

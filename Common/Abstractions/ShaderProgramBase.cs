@@ -117,7 +117,7 @@ namespace Common
         /// </summary>
         protected void LoadUniformBool(int location, bool value)
         {
-            Gl.Uniform1i<int>(location, 1, value ? 1 : 0);
+            Gl.Uniform1i<bool>(location, 1, value);
         }
 
         /// <summary>

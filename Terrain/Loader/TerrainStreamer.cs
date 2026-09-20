@@ -17,6 +17,8 @@ namespace Terrain
         private readonly AsyncHeightmapLoader _loader;
         private readonly string _heightmapBasePath;
         private bool _isAllTilesReady = false;
+        private bool _loadCompleteEvent = false;
+
 
         private int _currentTileX = 0;// int.MinValue;
         private int _currentTileY = 0;// int.MinValue;
@@ -33,17 +35,13 @@ namespace Terrain
         // ────────────────────────────────────────────────
         // 속성
         // ────────────────────────────────────────────────
-
+        public AsyncHeightmapLoader GetLoader() => _loader;
         public string CurrentTileCoords => $"{_currentTileX}x{_currentTileY}";
         public int CurrentTileX => _currentTileX;
         public int CurrentTileY => _currentTileY;
         public uint CurrentMapTextureId => GetCurrentTexture();
         public int TileRadius => _tileRadius;
-        public bool IsAllTilesReady
-        {
-            get => _isAllTilesReady;
-            set => _isAllTilesReady = value;
-        }
+        public bool IsAllTilesReady => _isAllTilesReady;
 
         // ────────────────────────────────────────────────
         // 생성자 (Start/Stop 제거)
@@ -73,6 +71,16 @@ namespace Terrain
             // Start() / Stop() 제거: 워커 스레드 없음
         }
 
+        public bool ConsumeLoadCompleteEvent()
+        {
+            if (_loadCompleteEvent)
+            {
+                _loadCompleteEvent = false;
+                return true;
+            }
+            return false;
+        }
+
         public bool IsTileReady(int tileX, int tileY)
         { 
             return _loader.IsTileUploadComplete(tileX, tileY);
@@ -97,22 +105,24 @@ namespace Terrain
         /// </summary>
         public void UpdateStreaming(float duration, float worldX, float worldY)
         {
-            // 월드 좌표 → 타일 좌표
             GetTileCoord(worldX, worldY, out int newTileX, out int newTileY);
 
             if (newTileX != _currentTileX || newTileY != _currentTileY)
             {
                 _currentTileX = newTileX;
                 _currentTileY = newTileY;
-                _isAllTilesReady = false;  // 이동하면 리셋
+                _isAllTilesReady = false;
+                _loadCompleteEvent = false;  // 이동 시 이벤트도 리셋
                 UpdateVisibleTiles();
             }
 
             _loader.Update();
 
-            // 큐가 비어야 완료
             if (_loader.CheckUploadCompleted())
+            {
                 _isAllTilesReady = true;
+                _loadCompleteEvent = true;   // 이벤트 발생
+            }
         }
 
         // ────────────────────────────────────────────────

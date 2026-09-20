@@ -20,16 +20,16 @@ in TCS_OUT {
 patch in vec3  pWMin;
 patch in vec3  pWMax;
 patch in uvec2 pHandle;
-patch in float pDebugRough;
 patch in uint  pTileIdx;
+patch in float pDebugValue;
 
 out TES_OUT {
     vec2      uv;
     vec4      fragPos;
     float     viewDepth;
     vec3      viewPosOut;
-    float     debugRough;
     flat uint tileIdx;   // 정수형 FS 입력 → flat 필수
+    float     debugValue;
 } tes_out;
 
 void main()
@@ -68,8 +68,8 @@ void main()
     tes_out.fragPos    = fragPos;
     tes_out.viewDepth  = viewPos.z;
     tes_out.viewPosOut = viewPos.xyz;
-    tes_out.debugRough = pDebugRough;   // patch in → 패치 전체 동일값
     tes_out.tileIdx    = pTileIdx;
+    tes_out.debugValue = pDebugValue;
 
     gl_Position = camera.vp * fragPos;
 }

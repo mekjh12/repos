@@ -60,8 +60,8 @@ in TES_OUT {
     vec4      fragPos;     // 월드 좌표
     float     viewDepth;   // 뷰 공간 Z
     vec3      viewPosOut;  // 뷰 공간 위치
-    float     debugRough;  // 패치 거칠기 (TCS)
     flat uint tileIdx;     // 타일 인덱스
+    float     debugValue;  // 패치 거칠기 (TCS)
 } frag_in;
 
 // ── 타일별 바인드리스 핸들 ────────────────────────────────────
@@ -221,7 +221,7 @@ vec3 DebugAlbedo(vec2 uv)
     }
     else if (uDebugMode == 1)
     {
-        float r = frag_in.debugRough;
+        float r = frag_in.debugValue;
         return vec3(0.0, r, 1.0 - r);
     }
 

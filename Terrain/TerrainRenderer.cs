@@ -460,16 +460,19 @@ namespace Terrain
         #endregion
 
         public void Update(float duration, Camera camera, Matrix4x4f vp, Matrix4x4f view,
-           Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer)
+           Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer, bool useCellHiZCulling = false)
         {
             _time += duration;
 
+            // 현재 카메라 위치를 기준으로 리전 좌표를 계산한다. (리전 좌표는 타일 좌표보다 4칸 더 넓게 잡는다)
             _currentRegionX = (int)(camera.Position.x / TERRAIN_REGION_WIDTH) + 4;
             _currentRegionY = (int)(camera.Position.y / TERRAIN_REGION_WIDTH) + 4;
 
+            // 현재 타일 좌표를 가져온다.
             int currentTileX = _streamingManager.CurrentTileX;
             int currentTileY = _streamingManager.CurrentTileY;
 
+            // 타일 좌표가 변경되었는지 확인하고, 변경되었다면 IsChangedTile을 true로 설정한다.
             if (currentTileX != _lastTileX || currentTileY != _lastTileY)
             {
                 _lastTileX = currentTileX;
@@ -481,17 +484,22 @@ namespace Terrain
                 IsChangedTile = false;
             }
 
+            // 타일 후보 리스트를 갱신한다. (컬링 없음)
             UpdateTileTravCoords();
 
+            // 컬링을 적용하여 실제 렌더링할 타일 리스트를 갱신한다.
             if (UseGpuCulling && _gpuCuller != null)
             {
+                // -- GPU 컬링을 사용하여 렌더링
                 if (IsChangedTile)
                 {
+                    // 타일이 변경되었으므로 GPU 컬링용 AABB를 즉시 업로드
                     UploadGpuCullerAABBs();
                     _aabbUpdateFrame = 0;
                 }
                 else if (!_streamingManager.IsAllTilesReady)
                 {
+                    // 타일이 모두 준비되지 않았으므로 GPU 컬링용 AABB를 일정 간격으로 업로드
                     _aabbUpdateFrame++;
                     if (_aabbUpdateFrame >= AABB_UPDATE_INTERVAL)
                     {
@@ -500,13 +508,19 @@ namespace Terrain
                     }
                 }
 
+                // GPU 컬링을 수행하여 실제 렌더링할 타일 리스트를 갱신
                 _gpuCuller.SetDispatchPlanes(viewFrustum.Planes);
                 _gpuCuller.SetViewProjMatrix(vp);
                 _gpuCuller.SetViewMatrix(view);
+                _gpuCuller.SetPyramidSsboId(_streamingManager.PyramidSsboId);
+                _gpuCuller.SetMinTile(_streamingManager.CurrentTileX - 3, _streamingManager.CurrentTileY - 3);
+                _gpuCuller.SetUseCellCulling(_streamingManager.IsAllTilesReady && _streamingManager.IsPyramidVisualSaved);
+                //_gpuCuller.SetUseCellHiZCulling(useCellHiZCulling);
                 _gpuCuller.Dispatch();
             }
             else
             {
+                // -- CPU 컬링을 사용하여 렌더링
                 ApplyCulling(vp, view, viewFrustum, hiZBuffer);
             }
 

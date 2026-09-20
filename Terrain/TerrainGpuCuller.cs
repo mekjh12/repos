@@ -39,11 +39,11 @@ namespace Terrain
         [StructLayout(LayoutKind.Sequential)]
         private struct DrawElementsIndirectCommand
         {
-            public uint Count;          // IBO 인덱스 수
-            public uint InstanceCount;  // Compute Shader가 채움 (0으로 초기화)
-            public uint FirstIndex;     // 0
-            public int BaseVertex;      // 0
-            public uint BaseInstance;   // 0
+            public uint Count;          // 렌더링할 인덱스(Index)의 총 개수
+            public uint InstanceCount;  // 그려질 인스턴스 개수 (Compute Shader에서 가시성 검사 후 개수 채움)
+            public uint FirstIndex;     // 인덱스 버퍼(IBO)에서 읽기 시작할 첫 번째 인덱스 오프셋
+            public int BaseVertex;      // 정점 버퍼(VBO)에서 인덱스 값을 참조할 때 더해줄 기본 정점 오프셋
+            public uint BaseInstance;   // 인스턴스 버퍼 접근 시 적용할 기본 인스턴스 ID 오프셋 (gl_BaseInstance)
         }
 
         // Quad Patch VAO/VBO/EBO
@@ -57,12 +57,17 @@ namespace Terrain
         private uint _heightMapHandleSsbo;  // binding=4 : 타일 높이맵 핸들 (TES)
         private uint _normalMapHandleSsbo;  // binding=5 : 타일 법선맵 핸들 (FS)
         private uint _featureMapHandleSsbo; // binding=6 : 타일 피처맵 핸들 (FS)
+        private uint _pyramidSsboId;        // binding=7 : 피라미드 LOD 정보 (FS)
         private uint _debugSsbo;            // binding=9 : 디버그 출력
 
         // Dispatch/Draw 파라미터
         private Plane[] _frustumPlanes;
         private Matrix4x4f _viewProj;
         private Matrix4x4f _view;
+
+        private int _minTileX, _minTileY;
+        private bool _useCellCulling = false;
+        private bool _useCellHiZCulling = true;
 
         private int _indexCount;
 
@@ -71,6 +76,7 @@ namespace Terrain
         public uint HeightMapHandleSsbo => _heightMapHandleSsbo;
         public uint NormalMapHandleSsbo => _normalMapHandleSsbo;
         public uint FeatureMapHandleSsbo => _featureMapHandleSsbo;
+        public uint PyramidSsboId => _pyramidSsboId;
         public uint DrawCmdBuffer => _drawCmdBuffer;
 
         private HierarchyZBuffer _hiZBuffer;
@@ -90,12 +96,17 @@ namespace Terrain
             _hiZBuffer = hiZBuffer;
         }
 
-        private void CreateQuadPatchVAO()
+        public void SetMinTile(int minTileX, int minTileY)
+        {
+            _minTileX = minTileX;
+            _minTileY = minTileY;
+        }
+
+        private void CreateQuadPatchVAO(int divisions = 16)
         {
             if (_quadVao != 0) return; // 이미 생성되었으면 스킵
 
-            const int divisions = 16;
-            const int vertCount = divisions + 1;
+            int vertCount = divisions + 1;
 
             float[] verts = new float[vertCount * vertCount * 3];
             int vi = 0;
@@ -150,6 +161,9 @@ namespace Terrain
         public void SetDispatchPlanes(Plane[] frustumPlanes) => _frustumPlanes = frustumPlanes;
         public void SetViewProjMatrix(Matrix4x4f viewProj) => _viewProj = viewProj;
         public void SetViewMatrix(Matrix4x4f view) => _view = view;
+        public void SetPyramidSsboId(uint pyramidSsboId) => _pyramidSsboId = pyramidSsboId;
+        public void SetUseCellCulling(bool useCellCulling) => _useCellCulling = useCellCulling;
+        public void SetUseCellHiZCulling(bool useCellHiZCulling) => _useCellHiZCulling = useCellHiZCulling;
 
         public override void Upload()
         {
@@ -313,12 +327,16 @@ namespace Terrain
             RenderShader.LoadRiverEdgeDist(14);
             RenderShader.LoadIsDetailMap(true);
             RenderShader.LoadHeightThresholds(100f, 300f, 500f, 800f, 1200f);
+            RenderShader.LoadUseCellCulling(_useCellCulling);
+            RenderShader.LoadUseCellHiZCulling(_useCellHiZCulling);
+            RenderShader.LoadMinTile(_minTileX, _minTileY);
 
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, _heightMapHandleSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 5, _normalMapHandleSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 6, _featureMapHandleSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, _pyramidSsboId);
             Gl.BindBufferBase(BufferTarget.UniformBuffer, 0, cameraUbo);
 
             Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
@@ -334,6 +352,7 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 5, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 6, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, 0);
 
             RenderShader.Unbind();
         }
@@ -378,13 +397,14 @@ namespace Terrain
 
         protected sealed override void CreateDrawCmdBuffer(ref uint bufferId)
         {
-            if (bufferId == 0)
-                bufferId = Gl.GenBuffer();
+            // DrawElementsIndirectCommand 구조체를 담을 DrawIndirectBuffer 생성
+            if (bufferId == 0) bufferId = Gl.GenBuffer();
 
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, bufferId);
 
             var cmd = new DrawElementsIndirectCommand { Count = (uint)_indexCount };
 
+            // DrawElementsIndirectCommand 구조체를 unmanaged 메모리로 변환하여 GPU에 업로드
             int size = Marshal.SizeOf<DrawElementsIndirectCommand>();
             IntPtr ptr = Marshal.AllocHGlobal(size);
             try
@@ -398,7 +418,7 @@ namespace Terrain
                 Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
             }
 
-            // ✅ 생성 직후 readback
+            // DrawIndirectBuffer에 업로드된 데이터를 확인 (디버그용)
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, bufferId);
             uint[] verify = new uint[5];
             unsafe

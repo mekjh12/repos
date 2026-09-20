@@ -1,4 +1,5 @@
-﻿using Common;
+﻿using System;
+using Common;
 using OpenGL;
 
 namespace Terrain
@@ -39,6 +40,10 @@ namespace Terrain
         private int _locDistMin;
         private int _locDistMax;
         private int _locDebugMode;
+        private int _locUseCellCulling;
+        private int _locUseCellHiZCulling;
+        private int _locMinTileX;
+        private int _locMinTileY;
 
         public TerrainRenderShader(string projectPath) : base()
         {
@@ -60,7 +65,27 @@ namespace Terrain
             _locDistMin   = GetUniformLocation("uDistMin");
             _locDistMax   = GetUniformLocation("uDistMax");
             _locDebugMode = GetUniformLocation("uDebugMode");
+            _locUseCellCulling = GetUniformLocation("uUseCellCulling");
+            _locUseCellHiZCulling = GetUniformLocation("uUseCellHiZCulling");
+            _locMinTileX = GetUniformLocation("uMinTileX");
+            _locMinTileY = GetUniformLocation("uMinTileY");
         }
+
+        public void LoadMinTile(int minTileX, int minTileY)
+        {
+            LoadUniform1i(_locMinTileX, minTileX);
+            LoadUniform1i(_locMinTileY, minTileY);
+        }
+
+        public void LoadUseCellCulling(bool use)
+        {
+            LoadUniform1i(_locUseCellCulling, use ? 1 : 0);
+        }
+
+        public void LoadUseCellHiZCulling(bool use)
+        {
+            LoadUniform1i(_locUseCellHiZCulling, use ? 1 : 0);
+        } 
 
         public void LoadTessParams(float tessMin, float tessMax, float distMin, float distMax)
         {
@@ -76,7 +101,9 @@ namespace Terrain
         /// 나머지는 진단용이다.
         /// </summary>
         public void LoadDebugMode(DebugMode mode)
-            => LoadUniform1i(_locDebugMode, (int)mode);
+        {
+            LoadUniform1i(_locDebugMode, (int)mode);
+        }
 
         public void LoadColorTexcoordScaling(float value)
             => Gl.Uniform1(GetUniformLocation("gColorTexcoordScaling"), value);

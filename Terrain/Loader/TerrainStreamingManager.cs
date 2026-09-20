@@ -33,12 +33,29 @@ namespace Terrain
         private int _lastTileY = 0;// int.MinValue;
 
         // --------------------------------------------------------
+        // 피라미드 빌더 관련 변수들
+        // --------------------------------------------------------
+        private HeightmapPyramidBuilder _pyramidBuilder;
+        private bool _pyramidQueued = false;
+        
+        // --------------------------------------------------------
         // 먼 타일 로딩 안정성 체크 변수들
         // --------------------------------------------------------
         private readonly string _farTerrainTextureFileName = "";        // 먼 지형 텍스처 파일 이름
         private readonly string _farTerrainNormalTextureFileName = "";  // 먼 지형 노말맵 텍스처 파일 이름
         private readonly uint _farTerrainTexId = 0;                     // 먼 지형 텍스처 아이디
         private readonly uint _farTerrainNormalTexId = 0;               // 먼 지형 노말맵 텍스처 아이디
+
+        private bool _pyramidVisualSaved = false;
+
+        // --------------------------------------------------------
+        // 타일 로딩 완료 여부 체크 변수들
+        // --------------------------------------------------------
+        private bool _isHighTilesReady = false;
+        private bool _isLowTilesReady = false;
+        private bool _isNormalTilesReady = false;
+        private bool _isLowNormalTilesReady = false;
+        private bool _isFeatureTilesReady = false;
 
         // --------------------------------------------------------
         // 속성
@@ -50,12 +67,19 @@ namespace Terrain
         public int CurrentTileY => _terrainLowStreamer.CurrentTileY;
         public uint FarTerrainTextureId => _farTerrainTexId;
         public uint FarTerrainNormalTextureId => _farTerrainNormalTexId;
-
+        public bool IsPyramidReady => _pyramidBuilder.IsGpuReady;
+        public uint PyramidSsboId => _pyramidBuilder.IsGpuReady ? _pyramidBuilder.SsboId : 0;
         // 모든 타일이 로드 완료됐는지 여부
         public bool IsAllTilesReady =>
-            _terrainLowStreamer.IsAllTilesReady &&
-            _terrainNormalMapStreamer.IsAllTilesReady &&
-            _terrainFeatureStreamer.IsAllTilesReady;
+            _isHighTilesReady && _isLowTilesReady && _isNormalTilesReady && _isLowNormalTilesReady && _isFeatureTilesReady;
+
+        public bool IsLowTilesReady => _isLowTilesReady;
+        public bool IsHighTilesReady => _isHighTilesReady;
+        public bool IsNormalTilesReady => _isNormalTilesReady;
+        public bool IsLowNormalTilesReady => _isLowNormalTilesReady;
+        public bool IsFeatureTilesReady => _isFeatureTilesReady;
+        public bool IsPyramidVisualSaved => _pyramidVisualSaved;
+
 
         // --------------------------------------------------------
         // 생성자
@@ -109,23 +133,34 @@ namespace Terrain
                 Console.WriteLine("먼 지형 높이맵 텍스처 파일이 존재하지 않습니다: " + _farTerrainTextureFileName);
                 Console.WriteLine("먼 지형 법선맵 텍스처 파일이 존재하지 않습니다: " + _farTerrainNormalTextureFileName);
             }
+
+            // 피라미드 빌더 초기화
+            _pyramidBuilder = new HeightmapPyramidBuilder();
         }
 
         public void Update(float duration, float x, float y)
         {
-            // 현재 타일 좌표
-            int tileRadius = _terrainLowStreamer.TileRadius;
             int currentTileX = _terrainLowStreamer.CurrentTileX;
             int currentTileY = _terrainLowStreamer.CurrentTileY;
 
-            // 타일이 바뀐 경우에만 업데이트한다.
+            // 현재 타일 좌표가 변경되었는지 확인하고, 변경되었다면 상태를 초기화한다.
             if (currentTileX != _lastTileX || currentTileY != _lastTileY)
             {
                 _lastTileX = currentTileX;
                 _lastTileY = currentTileY;
-            }            
 
-            // 스트리머를 업데이트한다. 
+                _isFeatureTilesReady = false;
+                _isHighTilesReady = false;
+                _isLowTilesReady = false;
+                _isNormalTilesReady = false;
+                _isLowNormalTilesReady = false;
+
+                // 피라미드 빌더 상태 초기화
+                _pyramidQueued = false;
+                _pyramidVisualSaved = false;
+                _pyramidBuilder.Reset();
+            }
+
             _terrainHighStreamer.UpdateStreaming(duration, x, y);
             _terrainLowStreamer.UpdateStreaming(duration, x, y);
             _terrainNormalMapStreamer.UpdateStreaming(duration, x, y);
@@ -133,25 +168,47 @@ namespace Terrain
             _terrainFeatureStreamer.UpdateStreaming(duration, x, y);
             _waterMeshStreamer.UpdateStreaming(x, y);
 
-            // 각 스트리머는 내부적으로 로딩이 완료되었는지 체크한다.
-            if (_terrainHighStreamer.IsAllTilesReady && 
-                _terrainLowStreamer.IsAllTilesReady && 
-                _terrainNormalMapStreamer.IsAllTilesReady && 
-                _terrainFeatureStreamer.IsAllTilesReady &&
-                _terrainNormalLowMapStreamer.IsAllTilesReady)
-            {
-                Console.WriteLine("*** 로딩완료 " + _terrainLowStreamer.CurrentTileX + "," + _terrainLowStreamer.CurrentTileY);
-                _terrainHighStreamer.IsAllTilesReady = false;
-                _terrainLowStreamer.IsAllTilesReady = false;
-                _terrainNormalMapStreamer.IsAllTilesReady = false;
-                _terrainNormalLowMapStreamer.IsAllTilesReady = false;
-                _terrainFeatureStreamer.IsAllTilesReady = false;
+            // 이벤트 소비 (단락평가 방지: 모두 개별 변수로)
+            bool high = _terrainHighStreamer.ConsumeLoadCompleteEvent();
+            bool low = _terrainLowStreamer.ConsumeLoadCompleteEvent();
+            bool normal = _terrainNormalMapStreamer.ConsumeLoadCompleteEvent();
+            bool normalLow = _terrainNormalLowMapStreamer.ConsumeLoadCompleteEvent();
+            bool feature = _terrainFeatureStreamer.ConsumeLoadCompleteEvent();
 
-                // 주변 타일들의 텍스처 아이디를 업데이트한다.
-                UpdateAdjTilesTextureIds();
+            if (high) _isHighTilesReady = true;
+            if (low) _isLowTilesReady = true;
+            if (normal) _isNormalTilesReady = true;
+            if (normalLow) _isLowNormalTilesReady = true;
+            if (feature) _isFeatureTilesReady = true;
+
+            bool anyEvent = high || low || normal || normalLow || feature;
+
+            // 순간 이벤트가 아니라 "누적 플래그"로 판정한다.
+            if (IsAllTilesReady)
+            {
+                if (!_pyramidQueued)
+                {
+                    Console.WriteLine($"*** 로딩완료 {currentTileX},{currentTileY}");
+                    _pyramidBuilder.EnqueueAll(currentTileX, currentTileY);
+                    _pyramidQueued = true;
+                }
+
+                // 텍스처 ID는 새 업로드가 있었던 프레임에만 갱신 (매 프레임 49×8 루프 방지)
+                if (anyEvent || _adjTilesTextures.Count == 0)
+                    UpdateAdjTilesTextureIds();
             }
+
+            // 피라미드 빌더를 매 프레임 업데이트하여 GPU에 준비되도록 한다.
+            _pyramidBuilder.Update(_terrainLowStreamer.GetLoader());
+
+            // 피라미드 빌더가 GPU 준비 완료 상태가 되면 _pyramidVisualSaved를 true로 설정하여 이후에는 다시 설정하지 않도록 한다.
+            if (_pyramidBuilder.IsGpuReady && !_pyramidVisualSaved)
+                _pyramidVisualSaved = true;
         }
 
+        /// <summary>
+        /// 인접 타일들의 텍스처 ID를 업데이트한다. (고해상도 우선, 없으면 저해상도 폴백)
+        /// </summary>
         private void UpdateAdjTilesTextureIds()
         {
             int _tileRadius = _terrainLowStreamer.TileRadius;
@@ -326,6 +383,7 @@ namespace Terrain
         public void Cleanup()
         {
             _waterMeshStreamer.Cleanup();
+            _pyramidBuilder.Dispose();
         }
 
 
