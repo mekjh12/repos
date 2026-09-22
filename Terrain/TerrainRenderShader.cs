@@ -44,6 +44,10 @@ namespace Terrain
         private int _locUseCellHiZCulling;
         private int _locMinTileX;
         private int _locMinTileY;
+        private int _locViewProj;
+        private int _locView;
+        private int _locDepthRange;
+        private int _locHiZMipCount;
 
         public TerrainRenderShader(string projectPath) : base()
         {
@@ -69,7 +73,25 @@ namespace Terrain
             _locUseCellHiZCulling = GetUniformLocation("uUseCellHiZCulling");
             _locMinTileX = GetUniformLocation("uMinTileX");
             _locMinTileY = GetUniformLocation("uMinTileY");
+            _locViewProj = GetUniformLocation("uViewProj");
+            _locView = GetUniformLocation("uView");
+            _locDepthRange = GetUniformLocation("uDepthRange");
+            _locHiZMipCount = GetUniformLocation("uHiZMipCount");
         }
+
+        public void LoadHiZMipCount(int mipCount)
+        {
+            LoadUniform1i(_locHiZMipCount, mipCount);
+        }
+
+        public void LoadDepthRange(float depthRange)
+        {
+            LoadUniform1f(_locDepthRange, depthRange);
+        }
+
+        public void LoadViewProj(Matrix4x4f viewProj) => LoadUniformMatrix4(_locViewProj, viewProj);
+
+        public void LoadView(Matrix4x4f view) => LoadUniformMatrix4(_locView, view);
 
         public void LoadMinTile(int minTileX, int minTileY)
         {

@@ -534,7 +534,7 @@ namespace csgl3d
 
                 Gl.Disable(EnableCap.Blend);
                 Gl.Disable(EnableCap.DepthTest);
-                Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
+                //Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
                 Gl.Enable(EnableCap.Blend);
             }
             GpuTimerManager.End("Blit_UI2D");
@@ -701,23 +701,11 @@ namespace csgl3d
         // 도움말 텍스트
         // ----------------------------------------------------------------------------------------
         readonly string HELP_TEXT =
-            "D1: HiZ버퍼  " +
-            "D2: 스트러처버퍼 " +
-            "D3: G버퍼 " +
-            "D4: 렌더깊이버퍼 " +
-            "D5: 스텐실버퍼 " +   // ← 변경
-
-            "D0: 랜덤위치  " +
-            "O: 원점  " +
-            "\n" +
-
-            "F: FillMode " +
-            "G: Grid " +
-            "PageDown: HiZDown  " +
-            "PageUp: HiZUp  " +
-            "/: 월드축  " +
-            "화살표: 태양각" +
-            "\n";
+            "[디버그 뷰]" +
+            "  D1: HiZ버퍼    D2: 스트럭처버퍼    D3: G버퍼    D4: 렌더깊이버퍼    D5: 스텐실버퍼 \n" +
+            "[카메라/이동]  D0: 랜덤위치    O: 원점    Space: 이동속도 전환 " +
+            "[HiZ 레벨]  Z: 레벨↓    C: 레벨↑" +
+            "[태양광] ←→: 방위각    ↑↓: 고도각";
 
         public void KeyUpEvent(object sender, KeyEventArgs e)
         {
@@ -759,8 +747,10 @@ namespace csgl3d
                 Console.WriteLine("구름 가우시안 블러처리=" + _cloudRenderer.IsGaussianBlurEnabled);
             }
 
-            else if (e.KeyCode == Keys.D7)
+            else if (e.KeyCode == Keys.X)
             {
+                _isUseCellHiZCulling = !_isUseCellHiZCulling;
+                Console.WriteLine($"셀단위 HiZ컬링{_isUseCellHiZCulling}");
             }
             else if (e.KeyCode == Keys.D9)
             {
@@ -786,9 +776,7 @@ namespace csgl3d
             }
             else if (e.KeyCode == Keys.Space)
             {
-                //Constants.CAMERA_MOVE_DELTA = Constants.CAMERA_MOVE_DELTA == 2.0f ? 0.1f : 2.0f;
-                _isUseCellHiZCulling = !_isUseCellHiZCulling;                
-                Console.WriteLine($"셀단위 HiZ컬링{_isUseCellHiZCulling}");
+                Constants.CAMERA_MOVE_DELTA = Constants.CAMERA_MOVE_DELTA == 2.0f ? 0.1f : 2.0f;
             }
             else if (e.KeyCode == Keys.PageDown)
             {

@@ -69,9 +69,12 @@ namespace Terrain
         public uint FarTerrainNormalTextureId => _farTerrainNormalTexId;
         public bool IsPyramidReady => _pyramidBuilder.IsGpuReady;
         public uint PyramidSsboId => _pyramidBuilder.IsGpuReady ? _pyramidBuilder.SsboId : 0;
-        // 모든 타일이 로드 완료됐는지 여부
         public bool IsAllTilesReady =>
-            _isHighTilesReady && _isLowTilesReady && _isNormalTilesReady && _isLowNormalTilesReady && _isFeatureTilesReady;
+            _isHighTilesReady && 
+            _isLowTilesReady && 
+            _isNormalTilesReady && 
+            _isLowNormalTilesReady && 
+            _isFeatureTilesReady;
 
         public bool IsLowTilesReady => _isLowTilesReady;
         public bool IsHighTilesReady => _isHighTilesReady;
@@ -80,6 +83,7 @@ namespace Terrain
         public bool IsFeatureTilesReady => _isFeatureTilesReady;
         public bool IsPyramidVisualSaved => _pyramidVisualSaved;
 
+        public bool IsLowTileReady(int tileX, int tileY) => _terrainLowStreamer.IsTileReady(tileX, tileY);
 
         // --------------------------------------------------------
         // 생성자

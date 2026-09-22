@@ -20,6 +20,8 @@ namespace Terrain
         // 내부 사용 상수 
         // --------------------------------------------------------
         private const float TERRAIN_REGION_WIDTH = Constants.TERRAIN_TILE_SIZE * 9.0f;
+        private const int GPU_MAX_SLOTS = 49;       // 7×7 (고해상도 9 + 저해상도 40)
+        private const int DEPTH_TILE_COUNT = 9;     // HiZ 깊이 패스용 중앙 3×3
 
         // --------------------------------------------------------
         // 내부 핵심 사용 변수
@@ -37,8 +39,8 @@ namespace Terrain
         {
             public int x; // 타일 좌표 X
             public int y; // 타일 좌표 Y
-            public int dx; // 중심 타일로부터의 상대 좌표 X (-1, 0, 1)
-            public int dy; // 중심 타일로부터의 상대 좌표 Y (-1, 0, 1)
+            public int dx; // 중심 타일로부터의 상대 좌표 X (-3 ~ 3)
+            public int dy; // 중심 타일로부터의 상대 좌표 Y (-3 ~ 3)
         }
 
         // --------------------------------------------------
@@ -55,7 +57,7 @@ namespace Terrain
 
         // 전체 타일 후보 리스트 (컬링 전)
         private TerrainTileCoord[] _travHighTileCoords;         // 항상 9개 고정
-        private List<TerrainTileCoord[]> _travLowTileCoords;     // 타입별 최대 개수
+        private List<TerrainTileCoord[]> _travLowTileCoords;    // 타입별 최대 개수
         private int _travHighTileCount = 0;                     // 실제 개수 (0~9)
         private int[] _travLowTileCounts = new int[5];          // 타입별 개수 (0: 외곽, 1: +X 인접, 2: +Y 인접, 3: -X 인접, 4: -Y 인접)
 
@@ -100,7 +102,17 @@ namespace Terrain
         public bool UseGpuCulling { get; set; } = false;
         private TerrainGPUCuller _gpuCuller;
         private Dictionary<int, TerrainTileCoord> _gpuUploadedTiles;
-        private readonly TerrainGPUCuller.AABB[] _gpuAabbScratch;// 최대 49개 (고해상도 9 + 저해상도 최대 40)
+        private readonly TerrainGPUCuller.AABB[] _gpuAabbScratch;   // 최대 49개 (고해상도 9 + 저해상도 최대 40)
+
+        // GPU에 마지막으로 업로드한 슬롯 상태 스냅샷 (변경 감지용)
+        // → 스트리밍으로 텍스처/AABB/준비 상태가 바뀌면 즉시 재업로드한다.
+        private readonly uint[] _uploadedHeightTex = new uint[GPU_MAX_SLOTS];
+        private readonly uint[] _uploadedNormalTex = new uint[GPU_MAX_SLOTS];
+        private readonly uint[] _uploadedFeatureTex = new uint[GPU_MAX_SLOTS];
+        private readonly float[] _uploadedMinZ = new float[GPU_MAX_SLOTS];
+        private readonly float[] _uploadedMaxZ = new float[GPU_MAX_SLOTS];
+        private readonly bool[] _uploadedReady = new bool[GPU_MAX_SLOTS];
+        private int _uploadedSlotCount = 0;
 
         // --------------------------------------------------
         // 셰이더
@@ -123,16 +135,14 @@ namespace Terrain
         uint _heightMapTextureId = 0;       // 현재 타일의 높이맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
         uint _normalMapTextureId = 0;       // 현재 타일의 노멀맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
         uint _featureMapTextureId = 0;      // 현재 타일의 피처맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
-        uint _waterNormalMapTexId = 0;      // 수면 노멀맵 텍스처 ID (타일의 상태에 따라 고해상도 또는 저해상도일 수 있음)
+        uint _waterNormalMapTexId = 0;      // 수면 노멀맵 텍스처 ID
 
-        private ulong[] _gpuHeightMapHandles = new ulong[49];
-        private ulong[] _gpuNormalMapHandles = new ulong[49];
-        private ulong[] _gpuFeatureMapHandles = new ulong[49];
+        private ulong[] _gpuHeightMapHandles = new ulong[GPU_MAX_SLOTS];
+        private ulong[] _gpuNormalMapHandles = new ulong[GPU_MAX_SLOTS];
+        private ulong[] _gpuFeatureMapHandles = new ulong[GPU_MAX_SLOTS];
+
         // 핸들 캐시 (텍스처 ID → Bindless 핸들)
         private Dictionary<uint, ulong> _bindlessHandleCache = new Dictionary<uint, ulong>();
-
-        int _aabbUpdateFrame = 0;               // AABB 업데이트를 위한 프레임 카운터
-        const int AABB_UPDATE_INTERVAL = 10;    // AABB 업데이트 간격 (프레임 단위)
 
         /// <summary>
         /// 물 렌더링시 사용되는 클리핑 평면을 설정합니다. (기본값: 클리핑 없음)
@@ -217,7 +227,6 @@ namespace Terrain
 
             // 렌더링할 타일 좌표를 빠르게 조회하기 위한 딕셔너리 초기화
             _renderTileDict = new Dictionary<long, bool>();
-            _renderTileDict.Clear();
 
             // 지형 텍스처 세트 초기화
             _textureSet = new TerrainTextureSet();
@@ -225,7 +234,8 @@ namespace Terrain
             // 단층 텍스처 생성
             _textureSet.Fault = FaultTextureMapGenerator.Generate(512, 512, 45);
 
-            _gpuAabbScratch = new TerrainGPUCuller.AABB[49];
+            _gpuAabbScratch = new TerrainGPUCuller.AABB[GPU_MAX_SLOTS];
+            _gpuUploadedTiles = new Dictionary<int, TerrainTileCoord>(GPU_MAX_SLOTS);
 
             // 원거리 단일 메시 지형 렌더러 초기화
             _farTerrainRenderer = new FarTerrainRenderer(_textureSet);
@@ -257,6 +267,9 @@ namespace Terrain
             var renderShader = new TerrainRenderShader(StrRes.PROJECT_PATH);
 
             _gpuCuller = new TerrainGPUCuller(computeShader, renderShader, hiZBuffer);
+
+            // 새 컬러에는 아직 아무것도 업로드되지 않았으므로 다음 Update에서 강제 업로드
+            _uploadedSlotCount = 0;
         }
 
         /// <summary>
@@ -270,24 +283,28 @@ namespace Terrain
 
         #region HiZ 버퍼 렌더링에 필요한 타일 데이터 구조체
         TerrainDepthRenderData _terrainDepthRenderData;
+        private bool _hasDepthRenderData = false;
+
+        // 깊이 패스 데이터 구축 시점의 스냅샷 (스트리밍으로 바뀌었는지 감지)
+        private readonly uint[] _depthTexIds = new uint[DEPTH_TILE_COUNT];
+        private readonly float[] _depthMinZ = new float[DEPTH_TILE_COUNT];
+        private readonly float[] _depthMaxZ = new float[DEPTH_TILE_COUNT];
 
         /// <summary>
-        /// HiZ버퍼 렌더링에 필요한 데이터를 제공합니다. 
-        /// 타일이 변경된 경우에만 새로 구축하고 타일이 변경되지 않았으면 이전에 구축된 데이터를 반환합니다.
+        /// HiZ버퍼 렌더링에 필요한 데이터를 제공합니다.
+        /// 타일이 바뀌었거나, 중앙 3×3 타일의 텍스처/AABB가 스트리밍으로 갱신된 경우에만 재구축합니다.
+        /// (기존에는 타일 변경 시에만 구축해서, 로딩 중에 만들어진 빈 데이터가 계속 남는 문제가 있었음)
         /// </summary>
         public TerrainDepthRenderData TerrainDepthRenderData
         {
             get
             {
-                if (IsChangedTile)
+                if (!_hasDepthRenderData || IsChangedTile || IsDepthRenderDataStale())
                 {
                     _terrainDepthRenderData = BuildTerrainDepthRenderData();
-                    return _terrainDepthRenderData;
+                    _hasDepthRenderData = true;
                 }
-                else
-                {
-                    return _terrainDepthRenderData;
-                }
+                return _terrainDepthRenderData;
             }
         }
 
@@ -316,17 +333,49 @@ namespace Terrain
 
                     BuildTileWorldMatrix(cx, cy);
 
-                    data[idx++] = new TileData
+                    data[idx] = new TileData
                     {
                         HeightMapTextureId = textureId,
                         WorldMatrix = _worldMatrix,
                         AABBHeight = new Vertex2f(aabb.Min.z, aabb.Max.z)
                     };
+
+                    // 변경 감지용 스냅샷
+                    _depthTexIds[idx] = textureId;
+                    _depthMinZ[idx] = aabb.Min.z;
+                    _depthMaxZ[idx] = aabb.Max.z;
+
+                    idx++;
                 }
             }
 
             data.ActiveTileCount = idx;
             return data;
+        }
+
+        /// <summary>
+        /// 깊이 패스 데이터를 만든 이후 중앙 3×3 타일의 텍스처/AABB가 바뀌었는지 검사한다.
+        /// BuildTerrainDepthRenderData()와 같은 순회 순서(dx 바깥, dy 안쪽)를 사용해야 한다.
+        /// </summary>
+        private bool IsDepthRenderDataStale()
+        {
+            int idx = 0;
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    int cx = _streamingManager.CurrentTileX + dx;
+                    int cy = _streamingManager.CurrentTileY + dy;
+
+                    if (_streamingManager.GetTileTexture(cx, cy) != _depthTexIds[idx]) return true;
+
+                    AABB3f aabb = _streamingManager.GetTileAABB(cx, cy);
+                    if (aabb.Min.z != _depthMinZ[idx] || aabb.Max.z != _depthMaxZ[idx]) return true;
+
+                    idx++;
+                }
+            }
+            return false;
         }
         #endregion
 
@@ -384,10 +433,9 @@ namespace Terrain
 
         #region 텍스처 로드 영역
 
-
         /// <summary>
         /// 지형 공통 텍스처 핸들을 UBO에 업로드한다.
-        /// 텍스처 세트가 모두 로드된 후 1회 호출.
+        /// 텍스처 세트가 모두 로드된 후 1회 호출. (핸들 캐시가 리셋될 때도 재호출됨)
         /// </summary>
         public void UploadTerrainTextureHandles()
         {
@@ -459,6 +507,10 @@ namespace Terrain
         }
         #endregion
 
+        /// <summary>
+        /// 매 프레임 호출. 반드시 TerrainStreamingManager.Update() 이후에 호출해야 한다.
+        /// (스트리밍이 텍스처를 교체/삭제한 같은 프레임 안에 GPU 슬롯을 갱신하기 위함)
+        /// </summary>
         public void Update(float duration, Camera camera, Matrix4x4f vp, Matrix4x4f view,
            Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer, bool useCellHiZCulling = false)
         {
@@ -491,21 +543,12 @@ namespace Terrain
             if (UseGpuCulling && _gpuCuller != null)
             {
                 // -- GPU 컬링을 사용하여 렌더링
-                if (IsChangedTile)
+                // 업로드 조건은 "실제 데이터가 바뀌었는가" 하나뿐이다.
+                // IsAllTilesReady 플래그나 프레임 주기에 의존하면
+                // 로딩완료 직전에 들어온 타일이 영구히 누락된다.
+                if (IsChangedTile || HasTileDataChanged())
                 {
-                    // 타일이 변경되었으므로 GPU 컬링용 AABB를 즉시 업로드
                     UploadGpuCullerAABBs();
-                    _aabbUpdateFrame = 0;
-                }
-                else if (!_streamingManager.IsAllTilesReady)
-                {
-                    // 타일이 모두 준비되지 않았으므로 GPU 컬링용 AABB를 일정 간격으로 업로드
-                    _aabbUpdateFrame++;
-                    if (_aabbUpdateFrame >= AABB_UPDATE_INTERVAL)
-                    {
-                        _aabbUpdateFrame = 0;
-                        UploadGpuCullerAABBs();
-                    }
                 }
 
                 // GPU 컬링을 수행하여 실제 렌더링할 타일 리스트를 갱신
@@ -513,9 +556,11 @@ namespace Terrain
                 _gpuCuller.SetViewProjMatrix(vp);
                 _gpuCuller.SetViewMatrix(view);
                 _gpuCuller.SetPyramidSsboId(_streamingManager.PyramidSsboId);
-                _gpuCuller.SetMinTile(_streamingManager.CurrentTileX - 3, _streamingManager.CurrentTileY - 3);
+                _gpuCuller.SetMinTile(currentTileX - 3, currentTileY - 3);
+                _gpuCuller.SetCamera(camera);
                 _gpuCuller.SetUseCellCulling(_streamingManager.IsAllTilesReady && _streamingManager.IsPyramidVisualSaved);
-                //_gpuCuller.SetUseCellHiZCulling(useCellHiZCulling);
+                _gpuCuller.SetUseCellHiZCulling(useCellHiZCulling);
+
                 _gpuCuller.Dispatch();
             }
             else
@@ -527,6 +572,8 @@ namespace Terrain
             _farTerrainRenderer.Update(camera, viewFrustum, _currentRegionX, _currentRegionY);
         }
 
+        #region GPU 컬링 슬롯 관리
+
         /// <summary>
         /// 캐시된 핸들을 모두 non-resident 로 되돌리고 캐시를 비운다.
         /// </summary>
@@ -535,19 +582,19 @@ namespace Terrain
             foreach (ulong handle in _bindlessHandleCache.Values)
                 Gl.MakeTextureHandleNonResidentARB(handle);
 
+            // 이미 삭제된 텍스처의 핸들은 GL_INVALID_OPERATION을 낼 수 있으므로 에러 큐를 비운다.
             while (Gl.GetError() != ErrorCode.NoError) { }
 
             _bindlessHandleCache.Clear();
         }
 
+        /// <summary>
+        /// 49개 슬롯의 AABB + 바인드리스 핸들 3종을 모두 다시 채워 GPU에 업로드한다.
+        /// </summary>
         private void UploadGpuCullerAABBs()
         {
             ResetBindlessHandleCache();
-
-            if (_gpuUploadedTiles == null)
-                _gpuUploadedTiles = new Dictionary<int, TerrainTileCoord>();
-            else
-                _gpuUploadedTiles.Clear();
+            _gpuUploadedTiles.Clear();
 
             int idx = 0;
 
@@ -560,6 +607,9 @@ namespace Terrain
                 for (int i = 0; i < count; i++)
                     FillGpuTileSlot(idx++, ref _travLowTileCoords[typeIdx][i]);
             }
+
+            // 변경 감지 범위 기록 (이게 0이면 HasTileDataChanged가 매 프레임 true를 반환)
+            _uploadedSlotCount = idx;
 
             _gpuCuller.SetData(_gpuAabbScratch, idx);
             _gpuCuller.Upload();
@@ -575,6 +625,63 @@ namespace Terrain
         }
 
         /// <summary>
+        /// 타일 1개 분량의 AABB + 바인드리스 핸들 3종을 슬롯에 채운다.
+        /// 높이 텍스처와 저해상도 AABB가 모두 준비되지 않은 타일은 heightMapIndex=-1로 표시해
+        /// 컴퓨트 셰이더가 그리지 않도록 한다. (그 자리는 원거리 지형이 스텐실로 채움)
+        /// </summary>
+        private void FillGpuTileSlot(int idx, ref TerrainTileCoord coord)
+        {
+            AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
+            uint heightTexId = _streamingManager.GetTileTexture(coord.x, coord.y);
+            uint normalTexId = _streamingManager.GetTileNormalTexture(coord.x, coord.y, out _);
+            uint featureTexId = _streamingManager.GetTileFeatureTexture(coord.x, coord.y);
+
+            bool ready = heightTexId != 0 && _streamingManager.IsLowTileReady(coord.x, coord.y);
+
+            _gpuUploadedTiles[idx] = coord;
+            _gpuAabbScratch[idx] = new TerrainGPUCuller.AABB(aabb.Min, aabb.Max,
+                heightMapIndex: ready ? idx : -1, tileX: coord.x, tileY: coord.y);
+
+            _gpuHeightMapHandles[idx] = MakeResident(heightTexId);
+            _gpuNormalMapHandles[idx] = MakeResident(normalTexId);
+            _gpuFeatureMapHandles[idx] = MakeResident(featureTexId);
+
+            // 변경 감지용 스냅샷
+            _uploadedHeightTex[idx] = heightTexId;
+            _uploadedNormalTex[idx] = normalTexId;
+            _uploadedFeatureTex[idx] = featureTexId;
+            _uploadedMinZ[idx] = aabb.Min.z;
+            _uploadedMaxZ[idx] = aabb.Max.z;
+            _uploadedReady[idx] = ready;
+        }
+
+        /// <summary>
+        /// 마지막 업로드 이후 슬롯의 텍스처(높이/법선/피처), AABB, 준비 상태 중 하나라도 바뀌었는지 검사한다.
+        /// 49 × 5회 조회로 비용은 무시할 수 있으며, 로딩이 끝나면 항상 false를 반환한다.
+        /// </summary>
+        private bool HasTileDataChanged()
+        {
+            if (_uploadedSlotCount == 0) return true;
+
+            for (int i = 0; i < _uploadedSlotCount; i++)
+            {
+                TerrainTileCoord c = _gpuUploadedTiles[i];
+
+                uint heightTexId = _streamingManager.GetTileTexture(c.x, c.y);
+                if (heightTexId != _uploadedHeightTex[i]) return true;
+                if (_streamingManager.GetTileNormalTexture(c.x, c.y, out _) != _uploadedNormalTex[i]) return true;
+                if (_streamingManager.GetTileFeatureTexture(c.x, c.y) != _uploadedFeatureTex[i]) return true;
+
+                AABB3f a = _streamingManager.GetTileAABB(c.x, c.y);
+                if (a.Min.z != _uploadedMinZ[i] || a.Max.z != _uploadedMaxZ[i]) return true;
+
+                bool ready = heightTexId != 0 && _streamingManager.IsLowTileReady(c.x, c.y);
+                if (ready != _uploadedReady[i]) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// 텍스처를 삭제하기 직전에 반드시 호출해야 한다.
         /// </summary>
         public void InvalidateBindlessHandle(uint texId)
@@ -585,26 +692,7 @@ namespace Terrain
             Gl.MakeTextureHandleNonResidentARB(handle);
             _bindlessHandleCache.Remove(texId);
         }
-
-        /// <summary>
-        /// 타일 1개 분량의 AABB + 바인드리스 핸들 3종을 슬롯에 채운다.
-        /// </summary>
-        private void FillGpuTileSlot(int idx, ref TerrainTileCoord coord)
-        {
-            AABB3f aabb = _streamingManager.GetTileAABB(coord.x, coord.y);
-
-            _gpuUploadedTiles[idx] = coord;
-            _gpuAabbScratch[idx] = new TerrainGPUCuller.AABB(aabb.Min, aabb.Max,
-                heightMapIndex: idx, tileX: coord.x, tileY: coord.y);
-
-            uint heightTexId = _streamingManager.GetTileTexture(coord.x, coord.y);
-            uint normalTexId = _streamingManager.GetTileNormalTexture(coord.x, coord.y, out _);
-            uint featureTexId = _streamingManager.GetTileFeatureTexture(coord.x, coord.y);
-
-            _gpuHeightMapHandles[idx] = MakeResident(heightTexId);
-            _gpuNormalMapHandles[idx] = MakeResident(normalTexId);
-            _gpuFeatureMapHandles[idx] = MakeResident(featureTexId);
-        }
+        #endregion
 
         /// <summary>
         /// 타일 후보 리스트를 갱신한다. (컬링 없음)

@@ -55,6 +55,7 @@ layout(std140, binding = 7) uniform TerrainTexHandles
 #define H_FAULT   8
 #define H_DETAIL  9
 
+
 in TES_OUT {
     vec2      uv;          // 타일 내 0~1 UV (구버전의 Tex3)
     vec4      fragPos;     // 월드 좌표
@@ -221,8 +222,13 @@ vec3 DebugAlbedo(vec2 uv)
     }
     else if (uDebugMode == 1)
     {
-        float r = frag_in.debugValue;
-        return vec3(0.0, r, 1.0 - r);
+        float v = frag_in.debugValue;
+        if (v < -2.5) return vec3(0.5);            // 회색   : 셀 컬링 OFF
+        if (v < -1.5) return vec3(1.0, 0.0, 1.0);  // 마젠타 : HiZ 미바인딩
+        if (v < -0.5) return vec3(1.0, 0.0, 0.0);  // 빨강   : invalid
+        if (v >  1.5) return vec3(1.0, 1.0, 0.0);  // 노랑   : HiZ 플래그 OFF
+        if (v >  0.5) return vec3(0.0, 1.0, 0.0);  // 초록   : HiZ 통과
+        return vec3(0.0, v, 1.0 - v);              // 그 외  : 기존 곡률 표시
     }
 
     // 0 = 체커보드

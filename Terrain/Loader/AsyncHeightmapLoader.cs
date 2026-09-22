@@ -18,6 +18,8 @@ namespace Terrain
     /// </summary>
     public class AsyncHeightmapLoader
     {
+        private const int MaxUploadsPerFrame = 4; // 튜닝 가능
+
         private readonly InterpolateMethod _interpolateMethod;
         private readonly uint TileSize = 0;
         private readonly TileFormat _format;
@@ -304,52 +306,57 @@ namespace Terrain
 
         public void Update()
         {
-            if (!_uploadQueue.TryDequeue(out TileUploadReady ready)) return;
+            int uploaded = 0;
 
-            // 취소된 타일 버림
-            if (ready.IsCancelled) return;
-
-            var key = (ready.TileX, ready.TileY);
-
-            // 캐시 중복 확인
-            lock (_tileCache)
+            while (uploaded < MaxUploadsPerFrame && _uploadQueue.TryDequeue(out TileUploadReady ready))
             {
-                if (_tileCache.ContainsKey(key)) return;
-            }
-
-            // ── 여기서부터는 메인 스레드(GL 컨텍스트) 전용 ──
-            uint texId = CreateEmptyTexture();   // GL
-
-            if (ready.FloatData != null)
-            {
-                UploadFloatData(texId, ready.FloatData);
-            }
-            else if (ready.ByteData != null)
-            {
-                UploadByteData(texId, ready.ByteData);
-            }
-
-            // 취소 토큰 정리
-            lock (_activeTasks)
-            {
-                if (_activeTasks.TryGetValue(key, out var entry))
+                // 취소된 타일 버림 (메모리 즉시 해제)
+                if (ready.IsCancelled)
                 {
-                    entry.Cts.Dispose();
-                    _activeTasks.Remove(key);
+                    ready.FloatData = null;  // ← GC 대상으로
+                    ready.ByteData = null;
+                    continue;
                 }
+
+                var key = (ready.TileX, ready.TileY);
+
+                lock (_tileCache)
+                {
+                    if (_tileCache.ContainsKey(key)) continue;
+                }
+
+                uint texId = CreateEmptyTexture();
+
+                if (ready.FloatData != null)
+                    UploadFloatData(texId, ready.FloatData);
+                else if (ready.ByteData != null)
+                    UploadByteData(texId, ready.ByteData);
+
+                // 업로드 완료 후 메모리 즉시 해제
+                ready.FloatData = null;
+                ready.ByteData = null;
+
+                lock (_activeTasks)
+                {
+                    if (_activeTasks.TryGetValue(key, out var entry))
+                    {
+                        entry.Cts.Dispose();
+                        _activeTasks.Remove(key);
+                    }
+                }
+
+                RegisterToCache(new TileLoadState
+                {
+                    TextureId = texId,
+                    TileX = ready.TileX,
+                    TileY = ready.TileY,
+                    AABB = ready.AABB,
+                    CpuBuffer = ready.CpuBuffer,
+                });
+
+                uploaded++;
+                _uploadJustCompleted = true;
             }
-
-            // 캐시 등록
-            RegisterToCache(new TileLoadState
-            {
-                TextureId = texId,
-                TileX = ready.TileX,
-                TileY = ready.TileY,
-                AABB = ready.AABB,
-                CpuBuffer = ready.CpuBuffer,
-            });
-
-            _uploadJustCompleted = true;
         }
 
         /// <summary>

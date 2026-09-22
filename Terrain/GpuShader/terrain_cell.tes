@@ -1,0 +1,28 @@
+﻿#version 430 core
+
+layout(quads, equal_spacing, ccw) in;
+
+in TCS_OUT {
+    vec2 uv;
+} tes_in[];
+
+patch in vec3  pCellMin;
+patch in vec3  pCellMax;
+patch in float pDebugValue;
+patch in int   pCellId;
+
+out TES_OUT {
+    vec3       cellMin;
+    vec3       cellMax;
+    flat float debugValue;
+    flat int   cellId;
+} tes_out;
+
+void main()
+{
+    gl_Position        = vec4(0.0, 0.0, 0.0, 1.0);
+    tes_out.cellMin    = pCellMin;
+    tes_out.cellMax    = pCellMax;
+    tes_out.debugValue = pDebugValue;
+    tes_out.cellId     = pCellId;
+}

@@ -1,4 +1,5 @@
 ﻿using Common;
+using Common.Abstractions;
 using Occlusion;
 using OpenGL;
 using System;
@@ -10,6 +11,7 @@ namespace Terrain
         GPUDrivenRendererBase<TerrainGPUCuller.AABB, TerrainCullComputeShader, TerrainRenderShader>
     {
         private int _allocatedCapacity = 49; // 초기 버퍼 용량
+        private const int HIZ_TEX_UNIT_BASE = 16;
 
         /// <summary>AABB 구조체 — GLSL std430 레이아웃과 일치 (48 bytes)</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -80,6 +82,10 @@ namespace Terrain
         public uint DrawCmdBuffer => _drawCmdBuffer;
 
         private HierarchyZBuffer _hiZBuffer;
+        private Camera _camera;
+
+        private TerrainCellShader _terrainCellShader;
+
 
         public TerrainRenderShader.DebugMode DebugMode { get; set; }
             = TerrainRenderShader.DebugMode.Normal;
@@ -89,6 +95,8 @@ namespace Terrain
         {
             _hiZBuffer = hiZBuffer;
             InitBuffers();
+
+            _terrainCellShader = new TerrainCellShader(StrRes.PROJECT_PATH);
         }
 
         public void UpdateHiZBuffer(HierarchyZBuffer hiZBuffer)
@@ -100,6 +108,11 @@ namespace Terrain
         {
             _minTileX = minTileX;
             _minTileY = minTileY;
+        }
+
+        public void SetCamera(Camera camera)
+        {
+            _camera = camera;
         }
 
         private void CreateQuadPatchVAO(int divisions = 16)
@@ -285,7 +298,20 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 2, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 3, 0);
 
+            /*
             //ReadbackDebug(_activeCount);
+            // DrawIndirectBuffer에 기록된 인스턴스 개수 확인 (디버그용)
+            Gl.MemoryBarrier(MemoryBarrierMask.CommandBarrierBit | MemoryBarrierMask.BufferUpdateBarrierBit);
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _drawCmdBuffer);
+            uint[] cmd = new uint[5];
+            unsafe
+            {
+                fixed (uint* p = cmd)
+                    Gl.GetBufferSubData(BufferTarget.DrawIndirectBuffer, IntPtr.Zero, 5 * sizeof(uint), new IntPtr(p));
+            }
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
+            Console.WriteLine($"visible = {cmd[1]} / {_activeCount}");
+            */
         }
 
         public void ReadbackDebug(int count)
@@ -316,7 +342,46 @@ namespace Terrain
 
         public override void Draw(uint cameraUbo)
         {
+            // 디버그 오버레이 Draw
+            Gl.Enable(EnableCap.Blend);
+            Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+
+            _terrainCellShader.Bind();
+            _terrainCellShader.LoadUseCellHiZCulling(_useCellHiZCulling);
+            _terrainCellShader.LoadMinTile(_minTileX, _minTileY);
+            _terrainCellShader.LoadViewProj(_camera.VPMatrix);
+            _terrainCellShader.LoadView(_camera.ViewMatrix);
+            _terrainCellShader.LoadDepthRange(100_000f);
+            _terrainCellShader.LoadAlpha(0.5f);
+
+            // HiZ 바인딩 (기존 Draw와 동일)
+            int hizCount = Math.Min(_hiZBuffer?.Levels ?? 0, 16);
+            for (int mip = 0; mip < hizCount; mip++)
+            {
+                Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEX_UNIT_BASE + mip);
+                Gl.BindTexture(TextureTarget.Texture2d, _hiZBuffer.GetTexture(mip));
+            }
+            _terrainCellShader.LoadHiZMaps(HIZ_TEX_UNIT_BASE, hizCount);
+            _terrainCellShader.LoadHiZMipCount(hizCount);
+
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, _pyramidSsboId);
+            Gl.BindBufferBase(BufferTarget.UniformBuffer, 0, cameraUbo);
+
+            Gl.BindVertexArray(_quadVao);
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _drawCmdBuffer);
+            Gl.DrawElementsIndirect(PrimitiveType.Patches, DrawElementsType.UnsignedInt, IntPtr.Zero);
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
+            Gl.BindVertexArray(0);
+
+            _terrainCellShader.Unbind();
+            Gl.Disable(EnableCap.Blend);
+
+            /*
             if (_activeCount == 0) return;
+
+            int activeMipCount = Math.Min(_hiZBuffer.Levels, 16);
 
             RenderShader.Bind();
             RenderShader.LoadTessParams(1f, 16f, 50f, 1000f);
@@ -330,6 +395,10 @@ namespace Terrain
             RenderShader.LoadUseCellCulling(_useCellCulling);
             RenderShader.LoadUseCellHiZCulling(_useCellHiZCulling);
             RenderShader.LoadMinTile(_minTileX, _minTileY);
+            RenderShader.LoadView(_camera.ViewMatrix);
+            RenderShader.LoadViewProj(_camera.VPMatrix);
+            RenderShader.LoadDepthRange(100_000f);
+            RenderShader.LoadHiZMipCount(activeMipCount);
 
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);
@@ -355,6 +424,8 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, 0);
 
             RenderShader.Unbind();
+            */
+
         }
 
         public override void ResetPerFrameBuffers()

@@ -1,0 +1,207 @@
+﻿#version 430 core
+#extension GL_ARB_bindless_texture : require
+
+layout(vertices = 4) out;
+
+layout(std140, binding = 0) uniform CameraBlock {
+    mat4 view;
+    mat4 proj;
+    mat4 vp;
+    mat4 invVp;
+    vec4 cameraPos;
+} camera;
+
+layout(std430, binding = 7) readonly buffer CellMinMax { float cellData[]; };
+
+in VS_OUT {
+    vec3  wMin;
+    vec3  wMax;
+    vec2  uv;
+    uvec2 handle;
+    uint  tileIdx;
+    int   tileX;
+    int   tileY;
+} tcs_in[];
+
+out TCS_OUT {
+    vec2 uv;
+} tcs_out[];
+
+patch out vec3  pCellMin;
+patch out vec3  pCellMax;
+patch out float pDebugValue;
+patch out int   pCellId;    // 고유 셀 ID → 지오메트리/FS 에서 색상 결정
+
+uniform int uMinTileX;
+uniform int uMinTileY;
+
+uniform sampler2D uHiZMaps[16];
+uniform int       uHiZMipCount;
+uniform float     uDepthRange;
+uniform mat4      uViewProj;
+uniform mat4      uView;
+
+const float DBG_INVALID    = -1.0;
+const float DBG_NO_HIZ     = -2.0;
+const float DBG_HIZ_CULLED =  0.0;
+const float DBG_HIZ_PASSED =  1.0;
+const float DBG_HIZ_OFF    =  2.0;
+
+ivec2 hizSize(int lod)
+{
+    switch (lod)
+    {
+        case  0: return textureSize(uHiZMaps[0],  0);
+        case  1: return textureSize(uHiZMaps[1],  0);
+        case  2: return textureSize(uHiZMaps[2],  0);
+        case  3: return textureSize(uHiZMaps[3],  0);
+        case  4: return textureSize(uHiZMaps[4],  0);
+        case  5: return textureSize(uHiZMaps[5],  0);
+        case  6: return textureSize(uHiZMaps[6],  0);
+        case  7: return textureSize(uHiZMaps[7],  0);
+        case  8: return textureSize(uHiZMaps[8],  0);
+        case  9: return textureSize(uHiZMaps[9],  0);
+        case 10: return textureSize(uHiZMaps[10], 0);
+        case 11: return textureSize(uHiZMaps[11], 0);
+        case 12: return textureSize(uHiZMaps[12], 0);
+        case 13: return textureSize(uHiZMaps[13], 0);
+        case 14: return textureSize(uHiZMaps[14], 0);
+        default: return textureSize(uHiZMaps[15], 0);
+    }
+}
+
+float fetchHiZ(int lod, ivec2 p)
+{
+    switch (lod)
+    {
+        case  0: return texelFetch(uHiZMaps[0],  p, 0).r;
+        case  1: return texelFetch(uHiZMaps[1],  p, 0).r;
+        case  2: return texelFetch(uHiZMaps[2],  p, 0).r;
+        case  3: return texelFetch(uHiZMaps[3],  p, 0).r;
+        case  4: return texelFetch(uHiZMaps[4],  p, 0).r;
+        case  5: return texelFetch(uHiZMaps[5],  p, 0).r;
+        case  6: return texelFetch(uHiZMaps[6],  p, 0).r;
+        case  7: return texelFetch(uHiZMaps[7],  p, 0).r;
+        case  8: return texelFetch(uHiZMaps[8],  p, 0).r;
+        case  9: return texelFetch(uHiZMaps[9],  p, 0).r;
+        case 10: return texelFetch(uHiZMaps[10], p, 0).r;
+        case 11: return texelFetch(uHiZMaps[11], p, 0).r;
+        case 12: return texelFetch(uHiZMaps[12], p, 0).r;
+        case 13: return texelFetch(uHiZMaps[13], p, 0).r;
+        case 14: return texelFetch(uHiZMaps[14], p, 0).r;
+        default: return texelFetch(uHiZMaps[15], p, 0).r;
+    }
+}
+
+vec2 GetCellMinMax(int layerIndex, int cx, int cy)
+{
+    cx = clamp(cx, 0, 15);
+    cy = clamp(cy, 0, 15);
+    float minH =  1e38, maxH = -1e38;
+    for (int dy = 0; dy <= 1; dy++)
+        for (int dx = 0; dx <= 1; dx++)
+        {
+            int idx = layerIndex * 17 * 17 * 2
+                    + (cy + dy) * 17 * 2
+                    + (cx + dx) * 2;
+            minH = min(minH, cellData[idx]);
+            maxH = max(maxH, cellData[idx + 1]);
+        }
+    return vec2(minH, maxH);
+}
+
+float HiZViewDepth(vec3 worldPos)
+{
+    return -(uView * vec4(worldPos, 1.0)).z;
+}
+
+bool cellPassesHiZ(vec3 cellWMin, vec3 cellWMax)
+{
+    vec2  minNDC       = vec2( 1.0);
+    vec2  maxNDC       = vec2(-1.0);
+    float nearestDepth = 1e30;
+
+    for (int i = 0; i < 8; i++)
+    {
+        vec3 c = vec3((i & 1) != 0 ? cellWMax.x : cellWMin.x,
+                      (i & 2) != 0 ? cellWMax.y : cellWMin.y,
+                      (i & 4) != 0 ? cellWMax.z : cellWMin.z);
+        vec4 clip = uViewProj * vec4(c, 1.0);
+        if (clip.w <= 1e-5) return true;
+
+        vec2 ndc = clip.xy / clip.w;
+        minNDC = min(minNDC, ndc);
+        maxNDC = max(maxNDC, ndc);
+        nearestDepth = min(nearestDepth, HiZViewDepth(c));
+    }
+
+    if (nearestDepth <= 0.0) return true;
+
+    vec2  minUV    = clamp(minNDC * 0.5 + 0.5, 0.0, 1.0);
+    vec2  maxUV    = clamp(maxNDC * 0.5 + 0.5, 0.0, 1.0);
+    float boxDepth = clamp(nearestDepth / uDepthRange, 0.0, 1.0);
+
+    vec2  sizePx = (maxUV - minUV) * vec2(hizSize(0));
+    float maxPx  = max(max(sizePx.x, sizePx.y), 1.0);
+    int   lod    = clamp(int(ceil(log2(maxPx))), 0, uHiZMipCount - 1);
+
+    ivec2 size = hizSize(lod);
+    ivec2 p0   = clamp(ivec2(floor(minUV * vec2(size))), ivec2(0), size - 1);
+    ivec2 p1   = clamp(ivec2(floor(maxUV * vec2(size))), ivec2(0), size - 1);
+
+    float hizMax = fetchHiZ(lod, p0);
+    hizMax = max(hizMax, fetchHiZ(lod, ivec2(p1.x, p0.y)));
+    hizMax = max(hizMax, fetchHiZ(lod, ivec2(p0.x, p1.y)));
+    hizMax = max(hizMax, fetchHiZ(lod, p1));
+
+    return boxDepth <= hizMax + 1e-5;
+}
+
+void main()
+{
+    gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
+    tcs_out[gl_InvocationID].uv         = tcs_in[gl_InvocationID].uv;
+
+    if (gl_InvocationID != 0) return;
+
+    vec3 wMin = tcs_in[0].wMin;
+    vec3 wMax = tcs_in[0].wMax;
+
+    int cellId     = gl_PrimitiveID % 256;
+    int cx         = cellId % 16;
+    int cy         = cellId / 16;
+    int layerIndex = (tcs_in[0].tileY - uMinTileY) * 7 + (tcs_in[0].tileX - uMinTileX);
+
+    // 타일별 고유 셀 ID (0 ~ 49*256): 지오메트리/FS 에서 색상 해시에 사용
+    pCellId = layerIndex * 256 + cellId;
+
+    if (layerIndex < 0 || layerIndex >= 49)
+    {
+        float cellW = (wMax.x - wMin.x) / 16.0;
+        float cellH = (wMax.y - wMin.y) / 16.0;
+        pCellMin    = vec3(wMin.x + cx * cellW, wMin.y + cy * cellH, wMin.z);
+        pCellMax    = vec3(wMin.x + (cx+1) * cellW, wMin.y + (cy+1) * cellH, wMin.z + 1.0);
+        pDebugValue = DBG_INVALID;
+    }
+    else
+    {
+        vec2  cellMM = GetCellMinMax(layerIndex, cx, cy);
+        float cellW  = (wMax.x - wMin.x) / 16.0;
+        float cellH  = (wMax.y - wMin.y) / 16.0;
+
+        pCellMin = vec3(wMin.x + cx       * cellW, wMin.y + cy       * cellH, cellMM.x);
+        pCellMax = vec3(wMin.x + (cx + 1) * cellW, wMin.y + (cy + 1) * cellH, cellMM.y);
+
+        if (uHiZMipCount <= 0)
+            pDebugValue = DBG_NO_HIZ;
+        else
+        {
+            bool passed = cellPassesHiZ(pCellMin, pCellMax);
+            pDebugValue = passed ? DBG_HIZ_PASSED : DBG_HIZ_CULLED;
+        }
+    }
+
+    gl_TessLevelOuter[0] = gl_TessLevelOuter[1] =
+    gl_TessLevelOuter[2] = gl_TessLevelOuter[3] = 1.0;
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = 1.0;
+}

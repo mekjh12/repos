@@ -81,6 +81,7 @@
     <Compile Include="Shader\TerrainNormalLineShader.cs" />
     <Compile Include="Shader\TerrainTessellationShader.cs" />
     <Compile Include="Shader\WaterSurfaceShader.cs" />
+    <Compile Include="TerrainCellShader.cs" />
     <Compile Include="TerrainCullComputeShader.cs" />
     <Compile Include="TerrainDepthRenderData.cs" />
     <Compile Include="TerrainRenderer.Code.cs" />
@@ -106,6 +107,10 @@
     <None Include="app.config" />
     <None Include="Debug\tile_grid.frag" />
     <None Include="Debug\tile_grid.vert" />
+    <None Include="GpuShader\terrain_cell.geom" />
+    <None Include="GpuShader\terrain_cell.tcs" />
+    <None Include="GpuShader\terrain_cell.tes" />
+    <None Include="GpuShader\terrain_cell.frag" />
     <None Include="hiz_cull.comp" />
     <None Include="packages.config" />
     <None Include="Shader\gpu_terrain.frag" />
