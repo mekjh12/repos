@@ -342,6 +342,7 @@ namespace Terrain
 
         public override void Draw(uint cameraUbo)
         {
+            /*
             // 디버그 오버레이 Draw
             Gl.Enable(EnableCap.Blend);
             Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
@@ -352,7 +353,7 @@ namespace Terrain
             _terrainCellShader.LoadViewProj(_camera.VPMatrix);
             _terrainCellShader.LoadView(_camera.ViewMatrix);
             _terrainCellShader.LoadDepthRange(100_000f);
-            _terrainCellShader.LoadAlpha(0.5f);
+            _terrainCellShader.LoadAlpha(1.0f);
 
             // HiZ 바인딩 (기존 Draw와 동일)
             int hizCount = Math.Min(_hiZBuffer?.Levels ?? 0, 16);
@@ -377,13 +378,34 @@ namespace Terrain
 
             _terrainCellShader.Unbind();
             Gl.Disable(EnableCap.Blend);
+            */
 
-            /*
             if (_activeCount == 0) return;
 
-            int activeMipCount = Math.Min(_hiZBuffer.Levels, 16);
+
+            bool useHiZ = _hiZBuffer != null;
+            int hizCount = useHiZ ? Math.Min(_hiZBuffer.Levels, 16) : 0;
 
             RenderShader.Bind();
+
+            if (useHiZ && hizCount > 0)
+            {
+                for (int mip = 0; mip < hizCount; mip++)
+                {
+                    uint tex = _hiZBuffer.GetTexture(mip);
+                    if (tex == 0) continue;
+
+                    Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEX_UNIT_BASE + mip);
+                    Gl.BindTexture(TextureTarget.Texture2d, tex);
+                }
+                RenderShader.LoadHiZMaps(HIZ_TEX_UNIT_BASE, hizCount);
+                RenderShader.LoadHiZMipCount(hizCount);
+            }
+            else
+            {
+                RenderShader.LoadHiZMipCount(0);
+            }
+
             RenderShader.LoadTessParams(1f, 16f, 50f, 1000f);
             RenderShader.LoadDebugMode(DebugMode);
             RenderShader.LoadColorTexcoordScaling(800.0f);
@@ -398,8 +420,6 @@ namespace Terrain
             RenderShader.LoadView(_camera.ViewMatrix);
             RenderShader.LoadViewProj(_camera.VPMatrix);
             RenderShader.LoadDepthRange(100_000f);
-            RenderShader.LoadHiZMipCount(activeMipCount);
-
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, _heightMapHandleSsbo);
@@ -416,6 +436,17 @@ namespace Terrain
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
             Gl.BindVertexArray(0);
 
+            // 사용 후 텍스처 해제
+            if (useHiZ && hizCount > 0)
+            {
+                for (int mip = 0; mip < hizCount; mip++)
+                {
+                    Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEX_UNIT_BASE + mip);
+                    Gl.BindTexture(TextureTarget.Texture2d, 0);
+                }
+                Gl.ActiveTexture(TextureUnit.Texture0);
+            }
+
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, 0);
@@ -424,7 +455,6 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, 0);
 
             RenderShader.Unbind();
-            */
 
         }
 

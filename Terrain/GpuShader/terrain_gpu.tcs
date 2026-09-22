@@ -52,8 +52,10 @@ uniform int uMinTileY;  // centerTileY - 3
 // ── HiZ 컬링 ─────────────────────────────────────────────────────────────
 uniform sampler2D uHiZMaps[16];
 uniform int       uHiZMipCount;
+
 uniform float     uDepthRange;    // terrain_depth.frag 와 동일한 값 (100000.0)
 uniform vec2      uHiZScreenSize;
+
 uniform mat4        uViewProj;
 uniform mat4        uView;
 
@@ -179,22 +181,29 @@ float subPatchCurvature(uvec2 handle, vec2 uvMin, vec2 uvMax)
     return maxErr;
 }
 
-// ----------------------------------------------------------------------------
-// HiZ 헬퍼 (동적 인덱스 불가 → switch)
-// ----------------------------------------------------------------------------
+// ─────────────────────────────────────────────────────────────
+// Hi-Z 헬퍼 (GLSL 4.30은 샘플러 배열에 동적 인덱스 불가 → switch)
+// ─────────────────────────────────────────────────────────────
 ivec2 hizSize(int lod)
 {
     switch (lod)
     {
-        case  0: return textureSize(uHiZMaps[0],  0);
-        case  1: return textureSize(uHiZMaps[1],  0);
-        case  2: return textureSize(uHiZMaps[2],  0);
-        case  3: return textureSize(uHiZMaps[3],  0);
-        case  4: return textureSize(uHiZMaps[4],  0);
-        case  5: return textureSize(uHiZMaps[5],  0);
-        case  6: return textureSize(uHiZMaps[6],  0);
-        case  7: return textureSize(uHiZMaps[7],  0);
-        default: return textureSize(uHiZMaps[7],  0);
+        case 0:  return textureSize(uHiZMaps[0],  0);
+        case 1:  return textureSize(uHiZMaps[1],  0);
+        case 2:  return textureSize(uHiZMaps[2],  0);
+        case 3:  return textureSize(uHiZMaps[3],  0);
+        case 4:  return textureSize(uHiZMaps[4],  0);
+        case 5:  return textureSize(uHiZMaps[5],  0);
+        case 6:  return textureSize(uHiZMaps[6],  0);
+        case 7:  return textureSize(uHiZMaps[7],  0);
+        case 8:  return textureSize(uHiZMaps[8],  0);
+        case 9:  return textureSize(uHiZMaps[9],  0);
+        case 10: return textureSize(uHiZMaps[10], 0);
+        case 11: return textureSize(uHiZMaps[11], 0);
+        case 12: return textureSize(uHiZMaps[12], 0);
+        case 13: return textureSize(uHiZMaps[13], 0);
+        case 14: return textureSize(uHiZMaps[14], 0);
+        default: return textureSize(uHiZMaps[15], 0);
     }
 }
 
@@ -202,17 +211,25 @@ float fetchHiZ(int lod, ivec2 p)
 {
     switch (lod)
     {
-        case  0: return texelFetch(uHiZMaps[0], p, 0).r;
-        case  1: return texelFetch(uHiZMaps[1], p, 0).r;
-        case  2: return texelFetch(uHiZMaps[2], p, 0).r;
-        case  3: return texelFetch(uHiZMaps[3], p, 0).r;
-        case  4: return texelFetch(uHiZMaps[4], p, 0).r;
-        case  5: return texelFetch(uHiZMaps[5], p, 0).r;
-        case  6: return texelFetch(uHiZMaps[6], p, 0).r;
-        case  7: return texelFetch(uHiZMaps[7], p, 0).r;
-        default: return texelFetch(uHiZMaps[7], p, 0).r;
+        case 0:  return texelFetch(uHiZMaps[0],  p, 0).r;
+        case 1:  return texelFetch(uHiZMaps[1],  p, 0).r;
+        case 2:  return texelFetch(uHiZMaps[2],  p, 0).r;
+        case 3:  return texelFetch(uHiZMaps[3],  p, 0).r;
+        case 4:  return texelFetch(uHiZMaps[4],  p, 0).r;
+        case 5:  return texelFetch(uHiZMaps[5],  p, 0).r;
+        case 6:  return texelFetch(uHiZMaps[6],  p, 0).r;
+        case 7:  return texelFetch(uHiZMaps[7],  p, 0).r;
+        case 8:  return texelFetch(uHiZMaps[8],  p, 0).r;
+        case 9:  return texelFetch(uHiZMaps[9],  p, 0).r;
+        case 10: return texelFetch(uHiZMaps[10], p, 0).r;
+        case 11: return texelFetch(uHiZMaps[11], p, 0).r;
+        case 12: return texelFetch(uHiZMaps[12], p, 0).r;
+        case 13: return texelFetch(uHiZMaps[13], p, 0).r;
+        case 14: return texelFetch(uHiZMaps[14], p, 0).r;
+        default: return texelFetch(uHiZMaps[15], p, 0).r;
     }
 }
+
 
 
 // ----------------------------------------------------------------------------
@@ -224,13 +241,8 @@ vec2 GetCellMinMax(int layerIndex, int cx, int cy)
 {
     cx = clamp(cx, 0, 15);
     cy = clamp(cy, 0, 15);
-
-    float minH =  1e38;
-    float maxH = -1e38;
-
-    // 4 꼭짓점: (cx,cy), (cx+1,cy), (cx,cy+1), (cx+1,cy+1)
+    float minH =  1e38, maxH = -1e38;
     for (int dy = 0; dy <= 1; dy++)
-    {
         for (int dx = 0; dx <= 1; dx++)
         {
             int idx = layerIndex * 17 * 17 * 2
@@ -239,7 +251,6 @@ vec2 GetCellMinMax(int layerIndex, int cx, int cy)
             minH = min(minH, cellData[idx]);
             maxH = max(maxH, cellData[idx + 1]);
         }
-    }
     return vec2(minH, maxH);
 }
 
@@ -289,66 +300,82 @@ bool CalcCellAABB(int primitiveID, int tileX, int tileY, vec3 wMin, vec3 wMax, o
     return true;
 }
 
-// ----------------------------------------------------------------------------
-// 셀 AABB HiZ 컬링
-// compute shader의 passesHiZ와 동일한 방식
-// ----------------------------------------------------------------------------
-bool cellPassesHiZ(vec3 cellWMin, vec3 cellWMax)
+// ─────────────────────────────────────────────────────────────
+// 한 레벨 검사 — lodConst 는 반드시 리터럴로만 호출할 것
+// (그래야 hizSize/fetchHiZ 의 switch 가 상수 폴딩되어
+//  TCS 에서 동적 분기 텍스처 페치가 생기지 않는다)
+// ─────────────────────────────────────────────────────────────
+bool hizCullsAt(int lodConst, vec2 minUV, vec2 maxUV, float boxDepth)
 {
-    // ── 1. AABB 8코너 투영 ──
-    vec3  minNDC = vec3( 1.0);
-    vec3  maxNDC = vec3(-1.0);
+    ivec2 size = hizSize(lodConst);
+    if (size.x <= 0 || size.y <= 0) return false;
+
+    ivec2 p0 = clamp(ivec2(floor(minUV * vec2(size))), ivec2(0), size - 1);
+    ivec2 p1 = clamp(ivec2(floor(maxUV * vec2(size))), ivec2(0), size - 1);
+
+    float m = fetchHiZ(lodConst, p0);
+    m = max(m, fetchHiZ(lodConst, ivec2(p1.x, p0.y)));
+    m = max(m, fetchHiZ(lodConst, ivec2(p0.x, p1.y)));
+    m = max(m, fetchHiZ(lodConst, p1));
+
+    return boxDepth > m + 1e-5;   // true = 컬링
+}
+
+// 거친 레벨 → 세밀한 레벨 순서 유지
+#define HIZ_TEST(L)                                            \
+    if ((L) <= startLod && (L) < uHiZMipCount) {               \
+        if (hizCullsAt((L), minUV, maxUV, boxDepth))           \
+            return false;                                      \
+    }
+
+// ─────────────────────────────────────────────────────────────
+// Hi-Z 컬링
+// ─────────────────────────────────────────────────────────────
+bool passesHiZ(vec3 cellMin, vec3 cellMax)
+{
+    if (uHiZMipCount <= 0) return true;
+
+    vec3  minNDC       = vec3( 1.0);
+    vec3  maxNDC       = vec3(-1.0);
     float minViewDepth = 1e30;
 
     for (int i = 0; i < 8; i++)
     {
-        vec3 c = vec3((i & 1) != 0 ? cellWMax.x : cellWMin.x,
-                      (i & 2) != 0 ? cellWMax.y : cellWMin.y,
-                      (i & 4) != 0 ? cellWMax.z : cellWMin.z);
+        vec3 c = vec3((i & 1) != 0 ? cellMax.x : cellMin.x,
+                      (i & 2) != 0 ? cellMax.y : cellMin.y,
+                      (i & 4) != 0 ? cellMax.z : cellMin.z);
 
         vec4 clip = uViewProj * vec4(c, 1.0);
-
-        // clip.w가 0에 가까우면 NDC 계산 불가 → 컬링 통과
         if (clip.w <= 1e-5) return true;
 
         vec3 ndc = clip.xyz / clip.w;
         minNDC = min(minNDC, ndc);
         maxNDC = max(maxNDC, ndc);
-        minViewDepth = min(minViewDepth, ((uView * vec4(c, 1.0)).z));
+        minViewDepth = min(minViewDepth, (uView * vec4(c, 1.0)).z);
     }
 
-    // ── 2. UV 사각형 + 깊이 정규화 ──
     vec2 minUV = clamp(minNDC.xy * 0.5 + 0.5, 0.0, 1.0);
     vec2 maxUV = clamp(maxNDC.xy * 0.5 + 0.5, 0.0, 1.0);
 
+    // 잘 동작하는 컴퓨트 셰이더와 동일한 깊이 계산
     float boxDepth = minViewDepth / uDepthRange;
 
-    // ── 3. 시작 레벨: 박스가 2x2 텍셀 이내에 들어오는 가장 거친 레벨 ──
-    vec2  sizePx = (maxUV - minUV) * vec2(hizSize(0));
-    float maxPx  = max(max(sizePx.x, sizePx.y), 1.0);
+    vec2  sizePx   = (maxUV - minUV) * vec2(hizSize(0));
+    float maxPx    = max(max(sizePx.x, sizePx.y), 1.0);
     int   startLod = clamp(int(ceil(log2(maxPx))), 0, uHiZMipCount - 1);
 
-    // ── 4. 거친 레벨(startLod) → 레벨 0 순으로 4코너 검사 ──
-    float lastMax = 1.0;
-
-    for (int lod = startLod; lod >= 0; lod--)
-    {
-        ivec2 size = hizSize(lod);
-        ivec2 p0 = clamp(ivec2(floor(minUV * vec2(size))), ivec2(0), size - 1);
-        ivec2 p1 = clamp(ivec2(floor(maxUV * vec2(size))), ivec2(0), size - 1);
-
-        // 4코너 max
-        float hizMax = fetchHiZ(lod, p0);
-        hizMax = max(hizMax, fetchHiZ(lod, ivec2(p1.x, p0.y)));
-        hizMax = max(hizMax, fetchHiZ(lod, ivec2(p0.x, p1.y)));
-        hizMax = max(hizMax, fetchHiZ(lod, p1));
-        lastMax = hizMax;
-
-        if (boxDepth > hizMax + 1e-5)
-        {
-            return false;   // 컬링
-        }
-    }
+    HIZ_TEST(11)
+    HIZ_TEST(10)
+    HIZ_TEST( 9)
+    HIZ_TEST( 8)
+    HIZ_TEST( 7)
+    HIZ_TEST( 6)
+    HIZ_TEST( 5)
+    HIZ_TEST( 4)
+    HIZ_TEST( 3)
+    HIZ_TEST( 2)
+    HIZ_TEST( 1)
+    HIZ_TEST( 0)
 
     return true;
 }
@@ -389,17 +416,35 @@ void main()
     // ────────────────────────────────────────────────────────────────────────
     if (uUseCellCulling)
     {
-        // 타일을 4×4로 분해해서 근사 셀 AABB 계산 (CellData 없이 wMin/wMax만으로)
-        int cx = gl_PrimitiveID % 16;
-        int cy = gl_PrimitiveID / 16;
-    
+        // ── 셀 인덱스 ────────────────────────────────────────────────────────
+        int cellId     = gl_PrimitiveID % 256;
+        int cx         = cellId % 16;
+        int cy         = cellId / 16;
+        int layerIndex = (tcs_in[0].tileY - uMinTileY) * 7 + (tcs_in[0].tileX - uMinTileX);
+
         float cellW = (wMax.x - wMin.x) / 16.0;
         float cellH = (wMax.y - wMin.y) / 16.0;
-    
-        vec3 approxMin = vec3(wMin.x + cx * cellW, wMin.y + cy * cellH, wMin.z);            // Z는 타일 전체 min로 근사
-        vec3 approxMax = vec3(wMin.x + (cx+1) * cellW, wMin.y + (cy+1) * cellH, wMax.z);    // Z는 타일 전체 max로 근사
 
-        if (!IsCellVisible(approxMin, approxMax))
+        // ── 셀 AABB: 피라미드 있으면 정밀 Z, 없으면 타일 Z로 근사 ────────────
+        vec3 cellMin = vec3(wMin.x + cx       * cellW, wMin.y + cy       * cellH, wMin.z);
+        vec3 cellMax = vec3(wMin.x + (cx + 1) * cellW, wMin.y + (cy + 1) * cellH, wMax.z);
+
+        bool hasPyramid = (layerIndex >= 0 && layerIndex < 49);
+        if (hasPyramid)
+        {
+            vec2 mm   = GetCellMinMax(layerIndex, cx, cy);
+            cellMin.z = mm.x;
+            cellMax.z = mm.y;
+        }
+
+        // ── 1단계: 뷰프러스텀 (항상) ─────────────────────────────────────────
+        bool culled = !IsCellVisible(cellMin, cellMax);
+        
+        // ── 2단계: HiZ (토글) ────────────────────────────────────────────────
+        if (!culled && uUseCellHiZCulling && hasPyramid && uHiZMipCount > 0)
+            culled = !passesHiZ(cellMin, cellMax);
+
+        if (culled)
         {
             gl_TessLevelOuter[0] = gl_TessLevelOuter[1] =
             gl_TessLevelOuter[2] = gl_TessLevelOuter[3] = -1.0;
