@@ -61,11 +61,11 @@ namespace csgl3d
         // 3D 관련 변수들
         HierarchyZBuffer _hiZBuffer;                        // 계층적 Z 버퍼
         HiZBufferRenderer _hiZBufferRenderer;               // HiZ 버퍼 렌더러
-        const int DOWN_LEVEL = 2;                           // 다운샘플링 레벨
+        const int DOWN_LEVEL = 4;                           // 다운샘플링 레벨
 
         // 지형 관련 변수들
         TerrainStreamingManager _terrainStreamer;           // 지형 스트러머
-        TerrainRenderer _terrainRenderer;           // 지형 렌더러
+        TerrainRenderer _terrainRenderer;                   // 지형 렌더러
 
         // 라이팅 관련 변수들
         LightingManager _lightingManager;                   // 라이팅 매니저
@@ -507,7 +507,7 @@ namespace csgl3d
                 GpuTimerManager.Begin("Blit_Cloud");
                 using (PerfTimer.Measure("_cloudRenderer.Render"))
                 {
-                    _cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
+                    //_cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
                 }
                 GpuTimerManager.End("Blit_Cloud");
             }

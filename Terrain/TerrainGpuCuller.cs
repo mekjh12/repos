@@ -60,6 +60,7 @@ namespace Terrain
         private uint _normalMapHandleSsbo;  // binding=5 : 타일 법선맵 핸들 (FS)
         private uint _featureMapHandleSsbo; // binding=6 : 타일 피처맵 핸들 (FS)
         private uint _pyramidSsboId;        // binding=7 : 피라미드 LOD 정보 (FS)
+        private uint _tcsCellCounterSsbo;   // binding=8 : TCS 살아남은 셀 수
         private uint _debugSsbo;            // binding=9 : 디버그 출력
 
         // Dispatch/Draw 파라미터
@@ -80,6 +81,7 @@ namespace Terrain
         public uint FeatureMapHandleSsbo => _featureMapHandleSsbo;
         public uint PyramidSsboId => _pyramidSsboId;
         public uint DrawCmdBuffer => _drawCmdBuffer;
+        public uint TcsCellCounterSsbo => _tcsCellCounterSsbo;
 
         private HierarchyZBuffer _hiZBuffer;
         private Camera _camera;
@@ -264,7 +266,7 @@ namespace Terrain
                 ComputeShader.LoadViewProj(_viewProj);
                 ComputeShader.LoadView(_view);
                 ComputeShader.LoadHiZMipCount(activeMipCount);
-                ComputeShader.LoadDepthRange(100000f);                              // 깊이 패스와 동일한 값
+                ComputeShader.LoadDepthRange(100_000f);                              // 깊이 패스와 동일한 값
                 ComputeShader.LoadHiZScreenSize(_hiZBuffer.Width, _hiZBuffer.Height);
 
                 // 샘플러 배열 uHiZMaps[16] 유니폼 설정
@@ -342,44 +344,6 @@ namespace Terrain
 
         public override void Draw(uint cameraUbo)
         {
-            /*
-            // 디버그 오버레이 Draw
-            Gl.Enable(EnableCap.Blend);
-            Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
-
-            _terrainCellShader.Bind();
-            _terrainCellShader.LoadUseCellHiZCulling(_useCellHiZCulling);
-            _terrainCellShader.LoadMinTile(_minTileX, _minTileY);
-            _terrainCellShader.LoadViewProj(_camera.VPMatrix);
-            _terrainCellShader.LoadView(_camera.ViewMatrix);
-            _terrainCellShader.LoadDepthRange(100_000f);
-            _terrainCellShader.LoadAlpha(1.0f);
-
-            // HiZ 바인딩 (기존 Draw와 동일)
-            int hizCount = Math.Min(_hiZBuffer?.Levels ?? 0, 16);
-            for (int mip = 0; mip < hizCount; mip++)
-            {
-                Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEX_UNIT_BASE + mip);
-                Gl.BindTexture(TextureTarget.Texture2d, _hiZBuffer.GetTexture(mip));
-            }
-            _terrainCellShader.LoadHiZMaps(HIZ_TEX_UNIT_BASE, hizCount);
-            _terrainCellShader.LoadHiZMipCount(hizCount);
-
-            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
-            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);
-            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, _pyramidSsboId);
-            Gl.BindBufferBase(BufferTarget.UniformBuffer, 0, cameraUbo);
-
-            Gl.BindVertexArray(_quadVao);
-            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _drawCmdBuffer);
-            Gl.DrawElementsIndirect(PrimitiveType.Patches, DrawElementsType.UnsignedInt, IntPtr.Zero);
-            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
-            Gl.BindVertexArray(0);
-
-            _terrainCellShader.Unbind();
-            Gl.Disable(EnableCap.Blend);
-            */
-
             if (_activeCount == 0) return;
 
 
@@ -388,22 +352,13 @@ namespace Terrain
 
             RenderShader.Bind();
 
-            if (useHiZ && hizCount > 0)
+            // ── 밉 체인 추가 바인딩 (기존과 겹치지 않는 슬롯 사용) ──────────────────
+            RenderShader.LoadHiZMipCount(useHiZ && hizCount > 0 ? hizCount : 0);
+            if (useHiZ && _hiZBuffer.MipChain != 0)
             {
-                for (int mip = 0; mip < hizCount; mip++)
-                {
-                    uint tex = _hiZBuffer.GetTexture(mip);
-                    if (tex == 0) continue;
-
-                    Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEX_UNIT_BASE + mip);
-                    Gl.BindTexture(TextureTarget.Texture2d, tex);
-                }
-                RenderShader.LoadHiZMaps(HIZ_TEX_UNIT_BASE, hizCount);
-                RenderShader.LoadHiZMipCount(hizCount);
-            }
-            else
-            {
-                RenderShader.LoadHiZMipCount(0);
+                Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEX_UNIT_BASE + 16); // 슬롯 32
+                Gl.BindTexture(TextureTarget.Texture2d, _hiZBuffer.MipChain);
+                RenderShader.LoadHiZNew(HIZ_TEX_UNIT_BASE + 16);
             }
 
             RenderShader.LoadTessParams(1f, 16f, 50f, 1000f);
@@ -417,8 +372,6 @@ namespace Terrain
             RenderShader.LoadUseCellCulling(_useCellCulling);
             RenderShader.LoadUseCellHiZCulling(_useCellHiZCulling);
             RenderShader.LoadMinTile(_minTileX, _minTileY);
-            RenderShader.LoadView(_camera.ViewMatrix);
-            RenderShader.LoadViewProj(_camera.VPMatrix);
             RenderShader.LoadDepthRange(100_000f);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);
@@ -426,6 +379,8 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 5, _normalMapHandleSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 6, _featureMapHandleSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, _pyramidSsboId);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 8, _tcsCellCounterSsbo);
+
             Gl.BindBufferBase(BufferTarget.UniformBuffer, 0, cameraUbo);
 
             Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
@@ -447,12 +402,20 @@ namespace Terrain
                 Gl.ActiveTexture(TextureUnit.Texture0);
             }
 
+            if (useHiZ && _hiZBuffer.MipChain != 0)
+            {
+                Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEX_UNIT_BASE + 16);
+                Gl.BindTexture(TextureTarget.Texture2d, 0);
+            }
+            Gl.ActiveTexture(TextureUnit.Texture0);
+
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 5, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 6, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 8, 0);
 
             RenderShader.Unbind();
 
@@ -473,6 +436,10 @@ namespace Terrain
                 Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _drawCmdBuffer);
                 Gl.BufferSubData(BufferTarget.DrawIndirectBuffer, new IntPtr(sizeof(uint)), sizeof(uint), new IntPtr(&zero));
                 Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
+
+                Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _tcsCellCounterSsbo);
+                Gl.BufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, sizeof(uint), new IntPtr(&zero));
+                Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
             }
         }
 
@@ -489,6 +456,7 @@ namespace Terrain
             CreateSSBOBuffer(ref _heightMapHandleSsbo, 4, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _normalMapHandleSsbo, 5, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _featureMapHandleSsbo, 6, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
+            CreateSSBOBuffer(ref _tcsCellCounterSsbo, 8, sizeof(uint), BufferUsage.DynamicCopy);
 
             CreateDrawCmdBuffer(ref _drawCmdBuffer);
             Console.WriteLine($"[InitBuffers] _drawCmdBuffer = {_drawCmdBuffer}");
@@ -535,6 +503,27 @@ namespace Terrain
             Console.WriteLine($"[CreateDrawCmd] count={verify[0]} instanceCount={verify[1]}");
         }
 
+        /// <summary>
+        /// TCS에서 살아남은 셀 수를 GPU에서 읽어 콘솔에 출력한다.
+        /// Draw() 완료 후 호출할 것 (MemoryBarrier 포함).
+        /// </summary>
+        public void LogTcsSurvivedCellCount()
+        {
+            Gl.MemoryBarrier(MemoryBarrierMask.ShaderStorageBarrierBit | MemoryBarrierMask.BufferUpdateBarrierBit);
+
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _tcsCellCounterSsbo);
+            uint survived;
+            unsafe
+            {
+                Gl.GetBufferSubData(BufferTarget.ShaderStorageBuffer,
+                    IntPtr.Zero, sizeof(uint), new IntPtr(&survived));
+            }
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+
+            int totalCells = _activeCount * 256; // 타일당 16×16 = 256 셀
+            Console.WriteLine($"[TCS] survived cells = {survived} / {totalCells}  (tiles={_activeCount})");
+        }
+
         public override void Dispose()
         {
             if (_disposed) return;
@@ -552,6 +541,7 @@ namespace Terrain
                 _heightMapHandleSsbo,
                 _normalMapHandleSsbo,
                 _featureMapHandleSsbo,
+                _tcsCellCounterSsbo,
                 _debugSsbo
             );
         }

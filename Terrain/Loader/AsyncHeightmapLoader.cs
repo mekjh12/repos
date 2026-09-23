@@ -18,7 +18,7 @@ namespace Terrain
     /// </summary>
     public class AsyncHeightmapLoader
     {
-        private const int MaxUploadsPerFrame = 4; // 튜닝 가능
+        private const int MaxUploadsPerFrame = 1; // 튜닝 가능
 
         private readonly InterpolateMethod _interpolateMethod;
         private readonly uint TileSize = 0;

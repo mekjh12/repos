@@ -25,6 +25,7 @@ namespace Occlusion
         protected uint[] _hzbTextures;              // 계층별 텍스처
         protected uint _depthTexture;               // 깊이 텍스처
         protected uint _colorTexture;               // 색상 텍스처
+        private uint _hizMipChain;                  // 밉맵 체인용 텍스처
 
         // Z-버퍼 속성
         protected int _levels;                      // 계층 수
@@ -44,6 +45,7 @@ namespace Occlusion
         // ===================================================================
         public uint Framebuffer => _fbo;
         public uint DepthTexture => _depthTexture;
+        public uint MipChain => _hizMipChain;
         public uint[] HiZTexture => _hzbTextures;
         public int Levels => _levels;
         public int Width => _width;
@@ -146,6 +148,18 @@ namespace Occlusion
             }
             Gl.BindTexture(TextureTarget.Texture2d, 0);
 
+            // ── 밉 체인 텍스처 추가 (기존 _hzbTextures 대체용, 현재는 병행) ──────────
+            _hizMipChain = Gl.GenTexture();
+            Gl.BindTexture(TextureTarget.Texture2d, _hizMipChain);
+            Gl.TexStorage2D(TextureTarget.Texture2d, _levels, InternalFormat.R32f, _width, _height);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, Gl.NEAREST_MIPMAP_NEAREST);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, Gl.NEAREST);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS, Gl.CLAMP_TO_EDGE);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, Gl.CLAMP_TO_EDGE);
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+            Console.WriteLine($"[HiZ] MipChain 텍스처 생성: {_width}x{_height} levels={_levels}");
+            // ─────────────────────────────────────────────────────────────────────────
+
             // 프레임버퍼에 텍스처 연결
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbo);
             Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2d, _colorTexture, 0);
@@ -163,6 +177,7 @@ namespace Occlusion
                     _zbuffer.Add(depthValues);
                 }
             }
+
         }
 
 
@@ -355,6 +370,14 @@ namespace Occlusion
 
                 Gl.MemoryBarrier(MemoryBarrierMask.TextureFetchBarrierBit
                                | MemoryBarrierMask.ShaderImageAccessBarrierBit);
+
+                // ── _hzbTextures[i] → _hizMipChain 레벨 i 복사 ──────────────────────────
+                const int GL_TEXTURE_2D = 0x0DE1;
+                Gl.CopyImageSubData(
+                    _hzbTextures[i], (BufferTarget)GL_TEXTURE_2D, 0, 0, 0, 0,
+                    _hizMipChain, (BufferTarget)GL_TEXTURE_2D, i, 0, 0, 0,
+                    _width >> i, _height >> i, 1);
+                // ─────────────────────────────────────────────────────────────────────────
 
                 Gl.Enable(EnableCap.DepthTest);
             }
@@ -650,6 +673,7 @@ namespace Occlusion
         {
             Gl.DeleteFramebuffers(1, _fbo);
             Gl.DeleteTextures(_hzbTextures);
+            Gl.DeleteTextures(1, _hizMipChain);
             Gl.DeleteTextures(1, _depthTexture);
             Gl.DeleteTextures(1, _colorTexture);
         }

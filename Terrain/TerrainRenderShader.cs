@@ -44,11 +44,9 @@ namespace Terrain
         private int _locUseCellHiZCulling;
         private int _locMinTileX;
         private int _locMinTileY;
-        private int _locViewProj;
-        private int _locView;
         private int _locDepthRange;
         private int _locHiZMipCount;
-        private readonly int[] _locHiZMaps = new int[16];
+        private int _locHiZNew;
 
         public TerrainRenderShader(string projectPath) : base()
         {
@@ -74,28 +72,14 @@ namespace Terrain
             _locUseCellHiZCulling = GetUniformLocation("uUseCellHiZCulling");
             _locMinTileX = GetUniformLocation("uMinTileX");
             _locMinTileY = GetUniformLocation("uMinTileY");
-            _locViewProj = GetUniformLocation("uViewProj");
-            _locView = GetUniformLocation("uView");
             _locDepthRange = GetUniformLocation("uDepthRange");
             _locHiZMipCount = GetUniformLocation("uHiZMipCount");
-            for (int i = 0; i < 16; i++)
-                _locHiZMaps[i] = GetUniformLocation($"uHiZMaps[{i}]");
+            _locHiZNew = GetUniformLocation("uHiZ");
         }
 
-        public void LoadHiZMaps(int baseUnit, int count)
+        public void LoadHiZNew(int unit)
         {
-            if (count <= 0) return;
-
-            int lastValidUnit = baseUnit + count - 1;
-
-            for (int i = 0; i < 16; i++)
-            {
-                if (_locHiZMaps[i] < 0) continue;
-
-                // count 범위 내는 정상 유닛 지정, 남은 슬롯은 안전하게 lastValidUnit으로 맵핑
-                int unitToBind = (i < count) ? (baseUnit + i) : lastValidUnit;
-                LoadUniform1i(_locHiZMaps[i], unitToBind);
-            }
+            LoadUniform1i(_locHiZNew, unit);
         }
 
         public void LoadHiZMipCount(int mipCount)
@@ -107,10 +91,6 @@ namespace Terrain
         {
             LoadUniform1f(_locDepthRange, depthRange);
         }
-
-        public void LoadViewProj(Matrix4x4f viewProj) => LoadUniformMatrix4(_locViewProj, viewProj);
-
-        public void LoadView(Matrix4x4f view) => LoadUniformMatrix4(_locView, view);
 
         public void LoadMinTile(int minTileX, int minTileY)
         {
