@@ -71,6 +71,7 @@
     <Compile Include="Loader\AsyncHeightmapLoader.cs" />
     <Compile Include="FarTerrainLoader.cs" />
     <Compile Include="FarTerrainMesh.cs" />
+    <Compile Include="Loader\CurvatureSSBO.cs" />
     <Compile Include="Loader\HeightmapPyramidBuilder.cs" />
     <Compile Include="Loader\WaterMeshStreamer.cs" />
     <Compile Include="Shader\FarTerrainNormalShader.cs" />

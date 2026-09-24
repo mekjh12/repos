@@ -556,6 +556,7 @@ namespace Terrain
                 _gpuCuller.SetViewProjMatrix(vp);
                 _gpuCuller.SetViewMatrix(view);
                 _gpuCuller.SetPyramidSsboId(_streamingManager.PyramidSsboId);
+                _gpuCuller.SetCurvatureSsboId(_streamingManager.CurvatureSsboId);
                 _gpuCuller.SetMinTile(currentTileX - 3, currentTileY - 3);
                 _gpuCuller.SetCamera(camera);
                 _gpuCuller.SetUseCellCulling(_streamingManager.IsAllTilesReady && _streamingManager.IsPyramidVisualSaved);

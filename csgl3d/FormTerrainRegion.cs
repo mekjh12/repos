@@ -507,7 +507,7 @@ namespace csgl3d
                 GpuTimerManager.Begin("Blit_Cloud");
                 using (PerfTimer.Measure("_cloudRenderer.Render"))
                 {
-                    //_cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
+                    _cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
                 }
                 GpuTimerManager.End("Blit_Cloud");
             }
@@ -711,8 +711,6 @@ namespace csgl3d
         {
             if (e.KeyCode == Keys.R)
             {
-                _terrainRenderer.NextDebugMode();
-
             }
             else if (e.KeyCode == Keys.D1)
             {
@@ -720,22 +718,42 @@ namespace csgl3d
                 _culledText.Text = $"HiZBuffer {_isVisibleHiZDepthBuffer}";
             }
             else if (e.KeyCode == Keys.D2)
+                _terrainRenderer.NextDebugMode(1);
+            else if (e.KeyCode == Keys.D3)
+                _terrainRenderer.NextDebugMode(2);
+            else if (e.KeyCode == Keys.D4)
+                _terrainRenderer.NextDebugMode(3);
+            else if (e.KeyCode == Keys.D5)
+                _terrainRenderer.NextDebugMode(4);
+            else if (e.KeyCode == Keys.D6)
+                _terrainRenderer.NextDebugMode(5);
+            else if (e.KeyCode == Keys.D7)
+                _terrainRenderer.NextDebugMode(6);
+            else if (e.KeyCode == Keys.D8)
+                _terrainRenderer.NextDebugMode(0);
+
+            else if (e.KeyCode == Keys.F2)
+            {
+                _isVisibleHiZDepthBuffer = !_isVisibleHiZDepthBuffer;
+                _culledText.Text = $"HiZBuffer {_isVisibleHiZDepthBuffer}";
+            }
+            else if (e.KeyCode == Keys.F3)
             {
                 _showStructureDebug = !_showStructureDebug;
                 _culledText.Text = $"Structure Buffer {_showStructureDebug}";
             }
-            else if (e.KeyCode == Keys.D3)
+            else if (e.KeyCode == Keys.F4)
             {
                 _isVisibleGbuffer = !_isVisibleGbuffer;
                 _culledText.Text = $"G-Buffer {_isVisibleGbuffer}";
             }
-            else if (e.KeyCode == Keys.D4)
+            else if (e.KeyCode == Keys.F5)
             {
                 _isVisibleRenderDepthBuffer = !_isVisibleRenderDepthBuffer;
                 _culledText.Text = $"RenderDepthBuffer {_isVisibleRenderDepthBuffer}";
             }
             // KeyUpEvent에서 D5 수정
-            else if (e.KeyCode == Keys.D5)
+            else if (e.KeyCode == Keys.F6)
             {
                 _showStencilDebug = !_showStencilDebug;
                 _culledText.Text = $"Stencil Debug {_showStencilDebug}";
@@ -780,11 +798,11 @@ namespace csgl3d
             }
             else if (e.KeyCode == Keys.PageDown)
             {
-                
+
             }
             else if (e.KeyCode == Keys.PageUp)
             {
-               
+
             }
         }
 

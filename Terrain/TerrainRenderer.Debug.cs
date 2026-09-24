@@ -24,7 +24,18 @@ namespace Terrain
             _debugQuadVao = CreateFullscreenQuadVao();
         }
 
-        public void NextDebugMode()
+        /// <summary>
+        ///   0 = 체커보드        : 테셀레이션 UV 확인<br/>
+        ///   1 = 패치 거칠기     : TCS subPatchCurvature<br/>
+        ///   2 = 법선맵 원본 RGB : 마젠타면 핸들 미장착<br/>
+        ///   3 = 법선맵 디코딩   : 평지가 푸르면(+Z) 정상<br/>
+        ///   4 = 피처맵 디코딩   : 강=파랑, 도로=종류별 색<br/>
+        ///   5 = 타일 인덱스     : 타일 경계 확인<br/>
+        ///   6 = Lit            : 실제 법선 + 중간 회색 → 디퍼드 라이팅 검증<br/>
+        ///   7 = Normal         : 실제 지형 렌더링 (기본값)<br/>
+        /// </summary>
+        /// <param name="setMode"></param>
+        public void NextDebugMode(int setMode = -1)
         {
             int mode = ((((int)_gpuCuller.DebugMode) + 1) % 8);
             //   0 = 체커보드        : 테셀레이션 UV 확인
@@ -35,6 +46,15 @@ namespace Terrain
             //   5 = 타일 인덱스     : 타일 경계 확인
             //   6 = Lit            : 실제 법선 + 중간 회색 → 디퍼드 라이팅 검증
             //   7 = Normal         : 실제 지형 렌더링 (기본값)
+
+            if (setMode == 0) mode = ((int)_gpuCuller.DebugMode != 7) ? 7 : setMode;
+            if (setMode == 1) mode = ((int)_gpuCuller.DebugMode != 7) ? 7 : setMode;
+            if (setMode == 2) mode = ((int)_gpuCuller.DebugMode != 7) ? 7 : setMode;
+            if (setMode == 3) mode = ((int)_gpuCuller.DebugMode != 7) ? 7 : setMode;
+            if (setMode == 4) mode = ((int)_gpuCuller.DebugMode != 7) ? 7 : setMode;
+            if (setMode == 5) mode = ((int)_gpuCuller.DebugMode != 7) ? 7 : setMode;
+            if (setMode == 6) mode = ((int)_gpuCuller.DebugMode != 7) ? 7 : setMode;
+
             if (mode == 0) Console.WriteLine("체커보드        : 테셀레이션 UV 확인");
             if (mode == 1) Console.WriteLine("패치 거칠기     : TCS subPatchCurvature");
             if (mode == 2) Console.WriteLine("법선맵 원본 RGB : 마젠타면 핸들 미장착");

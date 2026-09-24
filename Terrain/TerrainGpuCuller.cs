@@ -60,7 +60,7 @@ namespace Terrain
         private uint _normalMapHandleSsbo;  // binding=5 : 타일 법선맵 핸들 (FS)
         private uint _featureMapHandleSsbo; // binding=6 : 타일 피처맵 핸들 (FS)
         private uint _pyramidSsboId;        // binding=7 : 피라미드 LOD 정보 (FS)
-        private uint _tcsCellCounterSsbo;   // binding=8 : TCS 살아남은 셀 수
+        private uint _curvatureSsboId;      // binding=8 : 곡률 분류 16×16
         private uint _debugSsbo;            // binding=9 : 디버그 출력
 
         // Dispatch/Draw 파라미터
@@ -81,13 +81,13 @@ namespace Terrain
         public uint FeatureMapHandleSsbo => _featureMapHandleSsbo;
         public uint PyramidSsboId => _pyramidSsboId;
         public uint DrawCmdBuffer => _drawCmdBuffer;
-        public uint TcsCellCounterSsbo => _tcsCellCounterSsbo;
 
         private HierarchyZBuffer _hiZBuffer;
         private Camera _camera;
 
         private TerrainCellShader _terrainCellShader;
 
+        public void SetCurvatureSsboId(uint id) => _curvatureSsboId = id;
 
         public TerrainRenderShader.DebugMode DebugMode { get; set; }
             = TerrainRenderShader.DebugMode.Normal;
@@ -361,7 +361,7 @@ namespace Terrain
                 RenderShader.LoadHiZNew(HIZ_TEX_UNIT_BASE + 16);
             }
 
-            RenderShader.LoadTessParams(1f, 16f, 50f, 1000f);
+            RenderShader.LoadTessParams(1f, 16f, 20f, 1500f);
             RenderShader.LoadDebugMode(DebugMode);
             RenderShader.LoadColorTexcoordScaling(800.0f);
             RenderShader.LoadSlopeBlendEdges(0.35f, 0.60f);
@@ -379,7 +379,7 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 5, _normalMapHandleSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 6, _featureMapHandleSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, _pyramidSsboId);
-            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 8, _tcsCellCounterSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 8, _curvatureSsboId);
 
             Gl.BindBufferBase(BufferTarget.UniformBuffer, 0, cameraUbo);
 
@@ -436,10 +436,6 @@ namespace Terrain
                 Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _drawCmdBuffer);
                 Gl.BufferSubData(BufferTarget.DrawIndirectBuffer, new IntPtr(sizeof(uint)), sizeof(uint), new IntPtr(&zero));
                 Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
-
-                Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _tcsCellCounterSsbo);
-                Gl.BufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, sizeof(uint), new IntPtr(&zero));
-                Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
             }
         }
 
@@ -456,7 +452,6 @@ namespace Terrain
             CreateSSBOBuffer(ref _heightMapHandleSsbo, 4, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _normalMapHandleSsbo, 5, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _featureMapHandleSsbo, 6, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
-            CreateSSBOBuffer(ref _tcsCellCounterSsbo, 8, sizeof(uint), BufferUsage.DynamicCopy);
 
             CreateDrawCmdBuffer(ref _drawCmdBuffer);
             Console.WriteLine($"[InitBuffers] _drawCmdBuffer = {_drawCmdBuffer}");
@@ -503,27 +498,6 @@ namespace Terrain
             Console.WriteLine($"[CreateDrawCmd] count={verify[0]} instanceCount={verify[1]}");
         }
 
-        /// <summary>
-        /// TCS에서 살아남은 셀 수를 GPU에서 읽어 콘솔에 출력한다.
-        /// Draw() 완료 후 호출할 것 (MemoryBarrier 포함).
-        /// </summary>
-        public void LogTcsSurvivedCellCount()
-        {
-            Gl.MemoryBarrier(MemoryBarrierMask.ShaderStorageBarrierBit | MemoryBarrierMask.BufferUpdateBarrierBit);
-
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _tcsCellCounterSsbo);
-            uint survived;
-            unsafe
-            {
-                Gl.GetBufferSubData(BufferTarget.ShaderStorageBuffer,
-                    IntPtr.Zero, sizeof(uint), new IntPtr(&survived));
-            }
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
-
-            int totalCells = _activeCount * 256; // 타일당 16×16 = 256 셀
-            Console.WriteLine($"[TCS] survived cells = {survived} / {totalCells}  (tiles={_activeCount})");
-        }
-
         public override void Dispose()
         {
             if (_disposed) return;
@@ -541,7 +515,6 @@ namespace Terrain
                 _heightMapHandleSsbo,
                 _normalMapHandleSsbo,
                 _featureMapHandleSsbo,
-                _tcsCellCounterSsbo,
                 _debugSsbo
             );
         }

@@ -9,7 +9,7 @@ namespace Terrain
 {
     public partial class TerrainGPUCuller
     {
-        public unsafe void zDEBUG_ReadBackHiZDebug()
+        public unsafe void _zDEBUG_ReadBackHiZDebug()
         {
             if (_activeCount == 0 || _debugSsbo == 0) return;
 

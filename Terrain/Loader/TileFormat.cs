@@ -131,6 +131,20 @@ namespace Terrain
             NormalizeValue = 1.0f
         };
 
+        /// <summary>
+        /// 곡률 분류맵 — 16×16 (256바이트)
+        /// 0=평탄, 1=오목/볼록 깊음
+        /// </summary>
+        public static TileFormat CurvatureMap() => new TileFormat
+        {
+            TileSize = 16,
+            ChannelCount = 1,
+            PixelFormat = PixelFormat.RedInteger,
+            InternalFormat = InternalFormat.R8ui,
+            BytesPerChannel = 1,
+            NormalizeValue = 1.0f
+        };
+
         public int GetExpectedFileSize()
             => (int)(TileSize * TileSize * ChannelCount * BytesPerChannel);
     }

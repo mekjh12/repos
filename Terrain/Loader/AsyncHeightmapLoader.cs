@@ -67,7 +67,7 @@ namespace Terrain
             public float[] FloatData;   // R32f 높이맵 (heightmap용)
             public byte[] ByteData;    // raw bytes (normalmap용)
             public float[] CpuBuffer;   // CPU 높이 데이터 (keepCpuData용)
-
+            public byte[] CpuBufferBytes;
             public volatile bool IsCancelled; // UnloadTile()이 오면 true
         }
 
@@ -77,6 +77,7 @@ namespace Terrain
             public int TileX, TileY;
             public DateTime LastAccess;
             public float[] CpuData;
+            public byte[] CpuDataBytes;
             public AABB3f AABB;
         }
 
@@ -213,7 +214,9 @@ namespace Terrain
                     }
                     else
                     {
-                        ready.ByteData = raw; // normal map 등 raw 그대로
+                        ready.ByteData = raw;
+                        if (_keepCpuData)
+                            ready.CpuBufferBytes = raw;   // ← 추가 (ByteData는 업로드 후 null되므로 별도 보관)
                     }
 
                     // ④ 취소 확인 (큐 삽입 전)
@@ -345,14 +348,20 @@ namespace Terrain
                     }
                 }
 
-                RegisterToCache(new TileLoadState
+                // 변경
+                var state = new TileLoadState
                 {
                     TextureId = texId,
                     TileX = ready.TileX,
                     TileY = ready.TileY,
                     AABB = ready.AABB,
                     CpuBuffer = ready.CpuBuffer,
-                });
+                };
+                byte[] cpuBytes = ready.CpuBufferBytes;   // ← 추가
+                ready.FloatData = null;
+                ready.ByteData = null;
+                ready.CpuBufferBytes = null;              // ← 추가
+                RegisterToCache(state, cpuBytes: cpuBytes);
 
                 uploaded++;
                 _uploadJustCompleted = true;
@@ -621,7 +630,7 @@ namespace Terrain
         // 캐시 관리
         // ────────────────────────────────────────────────
 
-        private void RegisterToCache(TileLoadState state, float[] cpuData = null)
+        private void RegisterToCache(TileLoadState state, float[] cpuData = null, byte[] cpuBytes = null)
         {
             var key = (state.TileX, state.TileY);
 
@@ -643,6 +652,7 @@ namespace Terrain
                     TileY = state.TileY,
                     LastAccess = DateTime.Now,
                     CpuData = cpuData ?? state.CpuBuffer,
+                    CpuDataBytes = cpuBytes,
                     AABB = state.AABB,
                 };
                 _lruList.AddFirst(key);
@@ -680,6 +690,17 @@ namespace Terrain
                 return null;
             }
         }
+
+        public byte[] GetCpuDataBytes(int tileX, int tileY)
+        {
+            lock (_tileCache)
+            {
+                if (_tileCache.TryGetValue((tileX, tileY), out CachedTile tile))
+                    return tile.CpuDataBytes;
+                return null;
+            }
+        }
+
         // ────────────────────────────────────────────────
         // 높이 샘플링 (CPU)
         // ────────────────────────────────────────────────

@@ -26,11 +26,15 @@ namespace Terrain
         private TerrainStreamer _terrainNormalLowMapStreamer;   // 지형 노말맵 저해상도 스트리머
         private TerrainStreamer _terrainFeatureStreamer;        // 지형 특성맵 스트리머 (강, 도로 등)
         private WaterMeshStreamer _waterMeshStreamer;           // 수면 메시 스트리머
+        private TerrainStreamer _terrainCurvatureStreamer;      // 지형 곡률 스트리머 (추가)
 
         private Dictionary<(int, int), uint[]> _adjTilesTextures;   // 주변 인접 텍스처들
         //private Dictionary<(int, int), Vertex2f> _adjTileAABBs;   // 주변 타일들의 AABB 정보 (min, max)
         private int _lastTileX = 0;// int.MinValue;
         private int _lastTileY = 0;// int.MinValue;
+
+        private CurvatureSSBO _curvatureSSBO;
+        private bool _curvatureUploaded = false;
 
         // --------------------------------------------------------
         // 피라미드 빌더 관련 변수들
@@ -56,6 +60,7 @@ namespace Terrain
         private bool _isNormalTilesReady = false;
         private bool _isLowNormalTilesReady = false;
         private bool _isFeatureTilesReady = false;
+        private bool _isCurvatureTilesReady = false;
 
         // --------------------------------------------------------
         // 속성
@@ -70,11 +75,12 @@ namespace Terrain
         public bool IsPyramidReady => _pyramidBuilder.IsGpuReady;
         public uint PyramidSsboId => _pyramidBuilder.IsGpuReady ? _pyramidBuilder.SsboId : 0;
         public bool IsAllTilesReady =>
-            _isHighTilesReady && 
-            _isLowTilesReady && 
-            _isNormalTilesReady && 
-            _isLowNormalTilesReady && 
-            _isFeatureTilesReady;
+            _isHighTilesReady &&
+            _isLowTilesReady &&
+            _isNormalTilesReady &&
+            _isLowNormalTilesReady &&
+            _isFeatureTilesReady &&
+            _isCurvatureTilesReady;
 
         public bool IsLowTilesReady => _isLowTilesReady;
         public bool IsHighTilesReady => _isHighTilesReady;
@@ -82,7 +88,9 @@ namespace Terrain
         public bool IsLowNormalTilesReady => _isLowNormalTilesReady;
         public bool IsFeatureTilesReady => _isFeatureTilesReady;
         public bool IsPyramidVisualSaved => _pyramidVisualSaved;
-
+        public uint CurvatureSsboId => _curvatureSSBO.SsboId;
+        public bool IsCurvatureSSBOReady => _curvatureUploaded;
+        public bool IsCurvatureTilesReady => _isCurvatureTilesReady;
         public bool IsLowTileReady(int tileX, int tileY) => _terrainLowStreamer.IsTileReady(tileX, tileY);
 
         // --------------------------------------------------------
@@ -114,6 +122,10 @@ namespace Terrain
                 _terrainFolder, tileRadius: 3, InterpolateMethod.Nearest, maxUploadsPerFrame: 1, 
                 tileFileSuffix: "_u8_feature", TileFormat.FeatureMap(), keepCpuData: false);
 
+            _terrainCurvatureStreamer = new TerrainStreamer(
+                _terrainFolder, tileRadius: 3, InterpolateMethod.Nearest, maxUploadsPerFrame: 1,
+                tileFileSuffix: "_u8_curvature_16x16", TileFormat.CurvatureMap(), keepCpuData: true);
+
             _waterMeshStreamer = new WaterMeshStreamer(_terrainFolder, tileRadius: 3);
 
             _adjTilesTextures = new Dictionary<(int, int), uint[]>();
@@ -140,6 +152,10 @@ namespace Terrain
 
             // 피라미드 빌더 초기화
             _pyramidBuilder = new HeightmapPyramidBuilder();
+
+            // 커브처 SSBO 초기화
+            _curvatureSSBO = new CurvatureSSBO();
+            _curvatureSSBO.Initialize();
         }
 
         public void Update(float duration, float x, float y)
@@ -158,6 +174,8 @@ namespace Terrain
                 _isLowTilesReady = false;
                 _isNormalTilesReady = false;
                 _isLowNormalTilesReady = false;
+                _isCurvatureTilesReady = false;  // ← 추가
+                _curvatureUploaded = false;  // ← 추가
 
                 // 피라미드 빌더 상태 초기화
                 _pyramidQueued = false;
@@ -170,6 +188,7 @@ namespace Terrain
             _terrainNormalMapStreamer.UpdateStreaming(duration, x, y);
             _terrainNormalLowMapStreamer.UpdateStreaming(duration, x, y);
             _terrainFeatureStreamer.UpdateStreaming(duration, x, y);
+            _terrainCurvatureStreamer.UpdateStreaming(duration, x, y);  // ← 추가
             _waterMeshStreamer.UpdateStreaming(x, y);
 
             // 이벤트 소비 (단락평가 방지: 모두 개별 변수로)
@@ -178,14 +197,16 @@ namespace Terrain
             bool normal = _terrainNormalMapStreamer.ConsumeLoadCompleteEvent();
             bool normalLow = _terrainNormalLowMapStreamer.ConsumeLoadCompleteEvent();
             bool feature = _terrainFeatureStreamer.ConsumeLoadCompleteEvent();
+            bool curvature = _terrainCurvatureStreamer.ConsumeLoadCompleteEvent();  // ← 추가
 
             if (high) _isHighTilesReady = true;
             if (low) _isLowTilesReady = true;
             if (normal) _isNormalTilesReady = true;
             if (normalLow) _isLowNormalTilesReady = true;
             if (feature) _isFeatureTilesReady = true;
+            if (curvature) _isCurvatureTilesReady = true;  // ← 추가
 
-            bool anyEvent = high || low || normal || normalLow || feature;
+            bool anyEvent = high || low || normal || normalLow || feature || curvature;  // ← curvature 추가
 
             // 순간 이벤트가 아니라 "누적 플래그"로 판정한다.
             if (IsAllTilesReady)
@@ -195,6 +216,17 @@ namespace Terrain
                     Console.WriteLine($"*** 로딩완료 {currentTileX},{currentTileY}");
                     _pyramidBuilder.EnqueueAll(currentTileX, currentTileY);
                     _pyramidQueued = true;
+                }
+
+                // ← 추가
+                if (!_curvatureUploaded || anyEvent)
+                {
+                    _curvatureSSBO.Upload(
+                        currentTileX, currentTileY,
+                        (tx, ty) => _terrainCurvatureStreamer.GetCpuDataBytes(tx, ty));
+                    _curvatureUploaded = true;
+
+                    //DebugCurvature();
                 }
 
                 // 텍스처 ID는 새 업로드가 있었던 프레임에만 갱신 (매 프레임 49×8 루프 방지)
@@ -387,9 +419,156 @@ namespace Terrain
         public void Cleanup()
         {
             _waterMeshStreamer.Cleanup();
+            _curvatureSSBO.Dispose();
             _pyramidBuilder.Dispose();
         }
 
+        public void DebugCurvature()
+        {
+            int cx = CurrentTileX;
+            int cy = CurrentTileY;
 
+            Console.WriteLine("══════════════════════════════════════════════════════");
+            Console.WriteLine($"[Curvature] 중심 타일: ({cx}, {cy})");
+            Console.WriteLine($"[Curvature] SSBO Ready: {_curvatureUploaded}");
+            Console.WriteLine($"[Curvature] Streamer Ready: {_isCurvatureTilesReady}");
+            Console.WriteLine();
+
+            // ── 1. 중심 타일 파일 직접 읽기 ───────────────────────────────
+            string testPath = Path.Combine(_terrainFolder,
+                $"tile_{cx}_{cy}_u8_curvature_16x16.raw");
+
+            Console.WriteLine($"[파일 직접 확인] {testPath}");
+
+            if (!File.Exists(testPath))
+            {
+                Console.WriteLine("  ❌ 파일 없음 — JS buildTileZip() 재실행 필요");
+            }
+            else
+            {
+                byte[] raw = File.ReadAllBytes(testPath);
+                int ones = 0;
+                for (int i = 0; i < raw.Length; i++) if (raw[i] == 1) ones++;
+
+                Console.WriteLine($"  파일 크기  : {raw.Length}B  (예상: 256B) {(raw.Length == 256 ? "✓" : "❌ 크기 불일치")}");
+                Console.WriteLine($"  굴곡 셀    : {ones}/256 ({ones * 100f / Math.Max(1, raw.Length):F1}%)");
+                int previewLen = Math.Min(16, raw.Length);
+                var preview = new string[previewLen];
+                for (int i = 0; i < previewLen; i++) preview[i] = raw[i].ToString();
+                Console.WriteLine($"  첫 16바이트: [{string.Join(", ", preview)}]");
+                
+                if (ones == 0)
+                    Console.WriteLine("  ⚠ 전부 0 → CURV_THRESHOLD 너무 높거나 JS 생성 오류");
+                else
+                    Console.WriteLine("  ✓ 파일 내용 정상");
+            }
+
+            Console.WriteLine();
+
+            // ── 2. 스트리머 CpuBytes vs 파일 일치 확인 ────────────────────
+            byte[] centerCpu = _terrainCurvatureStreamer.GetCpuDataBytes(cx, cy);
+            Console.WriteLine($"[CpuBytes 확인] tile({cx},{cy})");
+
+            if (centerCpu == null)
+            {
+                Console.WriteLine("  ❌ CpuBytes null — keepCpuData:true 확인 또는 else 분기 미진입");
+            }
+            else
+            {
+                int cpuOnes = 0;
+                for (int i = 0; i < centerCpu.Length; i++) if (centerCpu[i] == 1) cpuOnes++;
+                Console.WriteLine($"  크기: {centerCpu.Length}B  굴곡: {cpuOnes}/256");
+
+                // 파일과 CpuBytes 내용 일치 여부
+                if (File.Exists(testPath))
+                {
+                    byte[] fileRaw = File.ReadAllBytes(testPath);
+                    bool match = fileRaw.Length == centerCpu.Length;
+                    if (match)
+                        for (int i = 0; i < fileRaw.Length; i++)
+                            if (fileRaw[i] != centerCpu[i]) { match = false; break; }
+
+                    Console.WriteLine($"  파일 vs CpuBytes 일치: {(match ? "✓" : "❌ 불일치")}");
+                }
+            }
+
+            Console.WriteLine();
+
+            // ── 3. 49 타일 전체 상태 ──────────────────────────────────────
+            Console.WriteLine("[49타일 전체 상태]");
+            int gpuOk = 0, gpuFail = 0, cpuOk = 0, cpuFail = 0, allZero = 0;
+
+            for (int dy = -3; dy <= 3; dy++)
+                for (int dx = -3; dx <= 3; dx++)
+                {
+                    int tx = cx + dx;
+                    int ty = cy + dy;
+
+                    bool isGpu = _terrainCurvatureStreamer.IsTileReady(tx, ty);
+                    byte[] cpuData = _terrainCurvatureStreamer.GetCpuDataBytes(tx, ty);
+
+                    if (isGpu) gpuOk++; else gpuFail++;
+                    if (cpuData != null) cpuOk++; else cpuFail++;
+
+                    int ones = 0;
+                    if (cpuData != null)
+                        for (int i = 0; i < cpuData.Length; i++) if (cpuData[i] == 1) ones++;
+
+                    if (ones == 0) allZero++;
+
+                    // 문제 있는 타일만 출력
+                    bool hasProblem = !isGpu || cpuData == null || ones == 0;
+                    string icon = hasProblem ? "⚠" : "✓";
+                    string cpuInfo = cpuData == null ? "CpuBytes=null" : $"굴곡={ones}/256";
+                    string gpuInfo = isGpu ? "GPU=✓" : "GPU=❌";
+
+                    if (hasProblem)
+                        Console.WriteLine($"  {icon} tile({tx,2},{ty,2})  {gpuInfo}  {cpuInfo}");
+                }
+
+            Console.WriteLine();
+            Console.WriteLine($"  GPU 로드    : {gpuOk}/49  {(gpuFail > 0 ? $"❌ 누락 {gpuFail}개" : "✓")}");
+            Console.WriteLine($"  CpuBytes    : {cpuOk}/49  {(cpuFail > 0 ? $"❌ null {cpuFail}개" : "✓")}");
+            Console.WriteLine($"  전부 0 타일 : {allZero}/49  {(allZero == 49 ? "❌ 파일 내용 문제" : allZero > 0 ? "⚠ 일부 0" : "✓")}");
+
+            Console.WriteLine();
+
+            // ── 4. 중심 타일 16×16 시각화 ─────────────────────────────────
+            if (centerCpu != null && centerCpu.Length == 256)
+            {
+                Console.WriteLine($"[중심 타일 16×16 시각화] tile({cx},{cy})");
+                Console.WriteLine("     0123456789ABCDEF");
+                for (int row = 0; row < 16; row++)
+                {
+                    string line = $"  {row:X}: ";
+                    for (int col = 0; col < 16; col++)
+                        line += centerCpu[row * 16 + col] == 1 ? "■" : "□";
+                    Console.WriteLine(line);
+                }
+            }
+            else
+            {
+                Console.WriteLine("[중심 타일 시각화] ❌ CpuBytes 없음 또는 크기 오류");
+            }
+
+            Console.WriteLine();
+
+            // ── 5. 진단 요약 ──────────────────────────────────────────────
+            Console.WriteLine("[진단 요약]");
+            if (!File.Exists(testPath))
+                Console.WriteLine("  → JS buildTileZip() 재실행 후 파일 생성 여부 확인");
+            else if (allZero == 49)
+                Console.WriteLine("  → JS의 CURV_THRESHOLD를 낮추세요 (현재값 → 0.3 시도)");
+            else if (cpuFail > 0)
+                Console.WriteLine("  → AsyncHeightmapLoader else 분기에서 CpuBufferBytes 할당 확인");
+            else if (gpuFail > 0)
+                Console.WriteLine("  → 파일 suffix '_u8_curvature_16x16' 또는 경로 확인");
+            else if (!_curvatureUploaded)
+                Console.WriteLine("  → CurvatureSSBO.Upload() 호출 타이밍 확인");
+            else
+                Console.WriteLine("  ✓ 정상");
+
+            Console.WriteLine("══════════════════════════════════════════════════════");
+        }
     }
 }

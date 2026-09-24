@@ -240,6 +240,9 @@ namespace Terrain
             }
         }
 
+        public byte[] GetCpuDataBytes(int tileX, int tileY)
+            => _loader.GetCpuDataBytes(tileX, tileY);
+
         public void PrintStats() => _loader.PrintStats();
 
         public void Cleanup() => _loader.Cleanup();
