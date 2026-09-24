@@ -11,22 +11,13 @@ layout(std140, binding = 0) uniform CameraBlock {
     vec4 cameraPos;
 } camera;
 
-// ── SSBO ─────────────────────────────────────────────────────────────────
-// binding=7: 셀 Min/Max 피라미드 (HeightmapPyramidBuilder 출력)
-// 레이아웃: [layerIndex * 17*17*2 + cy*17*2 + cx*2 + 0] = minH
-//           [layerIndex * 17*17*2 + cy*17*2 + cx*2 + 1] = maxH
+// binding=7: 셀 Min/Max 피라미드
 layout(std430, binding = 7) readonly buffer CellMinMax { float cellData[]; };
 
 // binding=8 : 곡률 분류 16×16 (49타일 × 64 uint)
-// 패킹: 셀 4개 → uint 1개 (byte packing)
-// tileIdx = (tileY - uMinTileY) * 7 + (tileX - uMinTileX)
-// cellIdx = cy * 16 + cx
-layout(std430, binding = 8) readonly buffer CurvatureSSBO
-{
-    uint curvCells[];   // [49 × 64]
-};
+layout(std430, binding = 8) readonly buffer CurvatureSSBO{uint curvCells[];};   // [49 × 64]
 
-// ── per-vertex 입력 ───────────────────────────────────────────────────────
+// ── per-vertex 입력
 in VS_OUT {
     vec3  wMin;
     vec3  wMax;
@@ -37,100 +28,89 @@ in VS_OUT {
     int   tileY;
 } tcs_in[];
 
-// ── per-vertex 출력 ───────────────────────────────────────────────────────
+// ── per-vertex 출력
 out TCS_OUT {
     vec2 uv;
 } tcs_out[];
 
-// ── per-patch 출력 ────────────────────────────────────────────────────────
+// ── per-patch 출력
 patch out vec3  pWMin;
 patch out vec3  pWMax;
 patch out uvec2 pHandle;
 patch out uint  pTileIdx;
-patch out float pDebugValue;
 
 uniform float uTessMin;
 uniform float uTessMax;
 uniform float uDistMin;
 uniform float uDistMax;
-uniform bool uUseCellCulling;
-uniform bool uUseCellHiZCulling;
-uniform int uMinTileX;  // centerTileX - 3
-uniform int uMinTileY;  // centerTileY - 3
+uniform bool  uUseCellCulling;
+uniform bool  uUseCellHiZCulling;
+uniform int   uMinTileX;
+uniform int   uMinTileY;
 
-// ── HiZ 컬링 ─────────────────────────────────────────────────────────────
 uniform int       uHiZMipCount;
 uniform sampler2D uHiZ;
-uniform float     uDepthRange;    // terrain_depth.frag 와 동일한 값 (100000.0)
+uniform float     uDepthRange;
 
-// ── 뷰/투영 행렬 ─────────────────────────────────────────────────────────
-
-// ── 상수 ──────────────────────────────────────────────────────────────
-const float uFlatThreshold  = 0.3;
-const float uRoughThreshold = 10.0;
-const float uInnerMinScale  = 0.125;
-uniform float uSharpEdgeThreshold = 20.0;  // 인접 픽셀 높이차 기준
-uniform float uCurvTessMin = 8.0;   // 오목/볼록 셀의 최소 테셀레이션
-
-// ── 곡률 분류 조회 ─────────────────────────────────────────────
-// 반환: 0=평탄, 1=오목/볼록 깊음
+// 곡률 조회: 0=평탄, 1=오목/볼록
 uint GetCurvature(int tileX, int tileY, int cx, int cy)
 {
-    int dx = clamp(tileX - uMinTileX, 0, 6);
-    int dy = clamp(tileY - uMinTileY, 0, 6);
+    int dx = tileX - uMinTileX;
+    int dy = tileY - uMinTileY;
+    if (dx < 0 || dx > 6 || dy < 0 || dy > 6) return 0u;
+
     int tileIdx = dy * 7 + dx;
     int cellIdx = cy * 16 + cx;
     uint packed = curvCells[tileIdx * 64 + cellIdx / 4];
-    return (packed >> (uint((cellIdx % 4) * 8))) & 0xFFu;
+    return (packed >> uint((cellIdx % 4) * 8)) & 0xFFu;
 }
 
-// 타일 경계를 넘어 인접 셀의 곡률을 조회
-uint GetCurvatureAdjacent(int tileX, int tileY, int cx, int cy)
+// ────────────────────────────────────────────────────────────────────────────
+float snapToPow2(float t)
 {
-    if (cx < 0)   { tileX -= 1; cx += 16; }
-    if (cx >= 16) { tileX += 1; cx -= 16; }
-    if (cy < 0)   { tileY -= 1; cy += 16; }
-    if (cy >= 16) { tileY += 1; cy -= 16; }
-    return GetCurvature(tileX, tileY, cx, cy);
+    if (t <=  1.0) return  1.0;
+    if (t <=  2.0) return  2.0;
+    if (t <=  4.0) return  4.0;
+    if (t <=  8.0) return  8.0;
+    if (t <= 16.0) return 16.0;
+    if (t <= 32.0) return 32.0;
+    if (t <= 64.0) return 64.0;
+    if (t <= 128.0) return 128.0;
+    return 256.0;
 }
 
-bool hasSharpEdge(uvec2 handle, vec2 uvMin, vec2 uvMax)
+// cellMin/cellMax의 특정 모서리 월드 좌표 → 카메라까지 뷰 거리
+float cornerViewDist(vec3 worldPos)
 {
-    if (handle.x == 0u && handle.y == 0u) return false;
-    sampler2D hm = sampler2D(handle);
-
-    // 4×4 샘플 그리드
-    const int N = 4;
-    float h[16];
-    for (int y = 0; y < N; y++)
-        for (int x = 0; x < N; x++)
-        {
-            vec2 uv = mix(uvMin, uvMax, vec2(x, y) / float(N - 1));
-            h[y * N + x] = textureLod(hm, uv, 0.0).r;
-        }
-
-    // 수평 인접
-    for (int y = 0; y < N; y++)
-        for (int x = 0; x < N - 1; x++)
-            if (abs(h[y * N + x] - h[y * N + x + 1]) >= uSharpEdgeThreshold)
-                return true;
-
-    // 수직 인접
-    for (int y = 0; y < N - 1; y++)
-        for (int x = 0; x < N; x++)
-            if (abs(h[y * N + x] - h[(y + 1) * N + x]) >= uSharpEdgeThreshold)
-                return true;
-
-    return false;
+    return length((camera.view * vec4(worldPos, 1.0)).xyz);
 }
 
-// ----------------------------------------------------------------------------
-// 셀 AABB 뷰프러스텀 컬링 — 8꼭짓점 직접 클립공간 변환
-// ----------------------------------------------------------------------------
+// 거리 → 정규화 → snapToPow2 LOD (최솟값 4)
+float distToOuterTess(float d)
+{
+    float t = clamp((d - uDistMin) / (uDistMax - uDistMin), 0.0, 1.0);
+    float minTess = 4;
+    if (d > 500.0f) minTess = 8;
+    if (d > 1000.0f) minTess = 4;
+    return max(minTess, snapToPow2(mix(uTessMax, uTessMin, t)));
+}
+
+float distToInnerTess(float d)
+{
+    float t = clamp((d - uDistMin) / (uDistMax - uDistMin), 0.0, 1.0);
+    return max(1, snapToPow2(mix(uTessMax, uTessMin, t)));
+}
+
+// 엣지를 공유하는 두 모서리의 거리 평균으로 Outer 레벨 결정
+float edgeTess(float dA, float dB)
+{
+    return distToOuterTess((dA + dB) * 0.5);
+}
+
+// ── AABB 8꼭짓점 뷰프러스텀 컬링
 bool IsAABBVisible(vec3 boxMin, vec3 boxMax)
 {
-int outCode[6] = int[](0, 0, 0, 0, 0, 0);
-
+    int outCode[6] = int[](0, 0, 0, 0, 0, 0);
     for (int i = 0; i < 8; i++)
     {
         vec4 p = camera.vp * vec4(
@@ -138,7 +118,6 @@ int outCode[6] = int[](0, 0, 0, 0, 0, 0);
             (i & 2) != 0 ? boxMax.y : boxMin.y,
             (i & 4) != 0 ? boxMax.z : boxMin.z,
             1.0);
-
         if (p.x < -p.w) outCode[0]++;
         if (p.x >  p.w) outCode[1]++;
         if (p.y < -p.w) outCode[2]++;
@@ -146,98 +125,67 @@ int outCode[6] = int[](0, 0, 0, 0, 0, 0);
         if (p.z < -p.w) outCode[4]++;
         if (p.z >  p.w) outCode[5]++;
     }
-
     for (int i = 0; i < 6; i++)
         if (outCode[i] == 8) return false;
     return true;
 }
 
-// ----------------------------------------------------------------------------
-// 셀 AABB 뷰프러스텀 컬링 
-// ----------------------------------------------------------------------------
-bool IsCellVisible(vec3 cellWMin, vec3 cellWMax)
+// ── HiZ 컬링
+bool passesHiZ(vec3 cellMin, vec3 cellMax)
 {
-    return IsAABBVisible(cellWMin, cellWMax);
+    if (uHiZMipCount <= 0) return true;
+
+    vec2  uvMin    = vec2( 1e30);
+    vec2  uvMax    = vec2(-1e30);
+    float minViewZ = 1e30;
+
+    float thick = cellMax.z - cellMin.z;
+    if (thick < 100.0) {
+        float pad = (100.0 - thick) * 0.5;
+        cellMin.z -= pad;
+        cellMax.z += pad;
+    }
+
+    for (int i = 0; i < 8; i++)
+    {
+        vec3 c = vec3(
+            (i & 1) != 0 ? cellMax.x : cellMin.x,
+            (i & 2) != 0 ? cellMax.y : cellMin.y,
+            (i & 4) != 0 ? cellMax.z : cellMin.z);
+        vec4 clip = camera.vp * vec4(c, 1.0);
+        if (clip.w <= 1e-5) return true;
+        vec2 uv  = clip.xy / clip.w * 0.5 + 0.5;
+        uvMin    = min(uvMin, uv);
+        uvMax    = max(uvMax, uv);
+        minViewZ = min(minViewZ, (camera.view * vec4(c, 1.0)).z);
+    }
+
+    uvMin = clamp(uvMin, 0.0, 1.0);
+    uvMax = clamp(uvMax, 0.0, 1.0);
+
+    float boxDepth = minViewZ / uDepthRange;
+    vec2  sizePx   = (uvMax - uvMin) * vec2(textureSize(uHiZ, 0));
+    float maxPx    = max(max(sizePx.x, sizePx.y), 1.0);
+    int   startLod = clamp(int(ceil(log2(maxPx))), 0, uHiZMipCount - 1);
+
+    for (int lod = startLod; lod >= 0; lod--)
+    {
+        ivec2 size = textureSize(uHiZ, lod);
+        ivec2 p0   = clamp(ivec2(uvMin * vec2(size)), ivec2(0), size - 1);
+        ivec2 p1   = clamp(ivec2(uvMax * vec2(size)), ivec2(0), size - 1);
+
+        float m = texelFetch(uHiZ, p0,                    lod).r;
+        m = max(m, texelFetch(uHiZ, ivec2(p1.x, p0.y),   lod).r);
+        m = max(m, texelFetch(uHiZ, ivec2(p0.x, p1.y),   lod).r);
+        m = max(m, texelFetch(uHiZ, p1,                   lod).r);
+
+        if (boxDepth > m + (300.0 / uDepthRange))
+            return false;
+    }
+    return true;
 }
 
-// ----------------------------------------------------------------------------
-float snapToPow2(float t)
-{
-    if (t <=   1.0) return   1.0;
-    if (t <=   2.0) return   2.0;
-    if (t <=   4.0) return   4.0;
-    if (t <=   8.0) return   8.0;
-    if (t <=  16.0) return  16.0;
-    if (t <=  32.0) return  32.0;
-    if (t <=  64.0) return  64.0;
-    if (t <= 128.0) return 128.0;
-    return 256.0;
-}
-
-// ----------------------------------------------------------------------------
-float tessLevel(float dA, float dB)
-{    
-    float d = (dA + dB) * 0.5;    
-    return snapToPow2(mix(uTessMax, uTessMin, d));
-}
-
-
-// ----------------------------------------------------------------------------
-float vertexViewDist(vec3 wMin, vec3 wMax, vec4 localPos)
-{
-    vec4 worldPos = vec4(
-        wMin.x + localPos.x * (wMax.x - wMin.x),
-        wMin.y + localPos.y * (wMax.y - wMin.y),
-        0.0, 1.0
-    );
-    return length((camera.view * worldPos).xyz);
-}
-
-// ----------------------------------------------------------------------------
-float subPatchRoughness(uvec2 handle, vec2 uvMin, vec2 uvMax)
-{
-    if (handle.x == 0u && handle.y == 0u) return 0.0;
-    sampler2D hm = sampler2D(handle);
-    float hMin =  1e10, hMax = -1e10;
-    for (int y = 0; y <= 2; ++y)
-        for (int x = 0; x <= 2; ++x)
-        {
-            float h = textureLod(hm, mix(uvMin, uvMax, vec2(x, y) * 0.5), 0.0).r;
-            hMin = min(hMin, h);
-            hMax = max(hMax, h);
-        }
-    return hMax - hMin;
-}
-
-// ----------------------------------------------------------------------------
-float subPatchCurvature(uvec2 handle, vec2 uvMin, vec2 uvMax)
-{
-    if (handle.x == 0u && handle.y == 0u) return 0.0;
-    sampler2D hm = sampler2D(handle);
-
-    float h00 = textureLod(hm, vec2(uvMin.x, uvMin.y), 0.0).r;
-    float h10 = textureLod(hm, vec2(uvMax.x, uvMin.y), 0.0).r;
-    float h01 = textureLod(hm, vec2(uvMin.x, uvMax.y), 0.0).r;
-    float h11 = textureLod(hm, vec2(uvMax.x, uvMax.y), 0.0).r;
-
-    float maxErr = 0.0;
-    for (int y = 1; y <= 2; ++y)
-        for (int x = 1; x <= 2; ++x)
-        {
-            vec2  t     = vec2(x, y) / 3.0;
-            vec2  uv    = mix(uvMin, uvMax, t);
-            float hPred = mix(mix(h00, h10, t.x), mix(h01, h11, t.x), t.y);
-            float hReal = textureLod(hm, uv, 0.0).r;
-            maxErr = max(maxErr, abs(hReal - hPred));
-        }
-    return maxErr;
-}
-
-// ----------------------------------------------------------------------------
-// 셀 SSBO에서 4꼭짓점 min/max 읽기
-// cx, cy: 0~15 (16×16 셀 인덱스)
-// layerIndex: 0~48 (타일 레이어)
-// ----------------------------------------------------------------------------
+// ── 셀 SSBO: 4꼭짓점 min/max 읽기
 vec2 GetCellMinMax(int layerIndex, int cx, int cy)
 {
     cx = clamp(cx, 0, 15);
@@ -262,260 +210,88 @@ void CullCell()
     gl_TessLevelInner[0] = gl_TessLevelInner[1] = -1.0;
 }
 
-// 셀의 MinTess (곡률 셀이면 상향). 타일 경계를 넘는 인접 셀도 처리
-float CellTessMin(int tileX, int tileY, int cx, int cy)
-{
-    if (cx < 0)       { tileX--; cx += 16; }
-    else if (cx > 15) { tileX++; cx -= 16; }
-    if (cy < 0)       { tileY--; cy += 16; }
-    else if (cy > 15) { tileY++; cy -= 16; }
-
-    return (GetCurvature(tileX, tileY, cx, cy) == 1u)
-           ? max(uTessMin, uCurvTessMin)
-           : uTessMin;
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// 밉 체인 단일 텍스처를 사용한 HiZ 컬링
-// ─────────────────────────────────────────────────────────────────────────
-bool passesHiZ(vec3 cellMin, vec3 cellMax)
-{
-    if (uHiZMipCount <= 0) return true;
-
-    vec2  uvMin    = vec2( 1e30);
-    vec2  uvMax    = vec2(-1e30);
-    float minViewZ = 1e30;
-
-    // 얇은 셀은 최소 두께 보장하여 실패 확률 줄임
-    float thick = cellMax.z - cellMin.z;
-    if (thick < 100.0) {
-        float pad = (100.0 - thick) * 0.5;  // 부족한 두께의 절반을 양쪽에 패딩
-        cellMin.z -= pad;
-        cellMax.z += pad;
-    }
-
-    for (int i = 0; i < 8; i++)
-    {
-        vec3 c = vec3(
-            (i & 1) != 0 ? cellMax.x : cellMin.x,
-            (i & 2) != 0 ? cellMax.y : cellMin.y,
-            (i & 4) != 0 ? cellMax.z : cellMin.z);
-
-        vec4 clip = camera.vp * vec4(c, 1.0);
-        if (clip.w <= 1e-5) return true;
-
-        vec2 uv  = clip.xy / clip.w * 0.5 + 0.5;
-        uvMin    = min(uvMin, uv);
-        uvMax    = max(uvMax, uv);
-        minViewZ = min(minViewZ, (camera.view * vec4(c, 1.0)).z);
-    }
-
-    uvMin = clamp(uvMin, 0.0, 1.0);
-    uvMax = clamp(uvMax, 0.0, 1.0);
-
-    float boxDepth = (minViewZ) / uDepthRange;
-
-    vec2  sizePx  = (uvMax - uvMin) * vec2(textureSize(uHiZ, 0));
-    float maxPx   = max(max(sizePx.x, sizePx.y), 1.0);
-    int   startLod = clamp(int(ceil(log2(maxPx))), 0, uHiZMipCount - 1);
-
-    // 거친 레벨(startLod) → 세밀한 레벨(0) 순으로 검사
-    // 거친 레벨에서 컬링되면 즉시 반환 (fetch 절약)
-    // 4개의 샘플링 포인트만으로 컬링 여부 판단 (4꼭짓점)
-    for (int lod = startLod; lod >= 0; lod--)
-    {
-        ivec2 size = textureSize(uHiZ, lod);
-        ivec2 p0   = clamp(ivec2(uvMin * vec2(size)), ivec2(0), size - 1);
-        ivec2 p1   = clamp(ivec2(uvMax * vec2(size)), ivec2(0), size - 1);
-
-        float m = texelFetch(uHiZ, p0,                lod).r;
-        m = max(m, texelFetch(uHiZ, ivec2(p1.x, p0.y), lod).r);
-        m = max(m, texelFetch(uHiZ, ivec2(p0.x, p1.y), lod).r);
-        m = max(m, texelFetch(uHiZ, p1,                lod).r);
-
-        if (boxDepth > m + (300.0f / uDepthRange)) 
-            return false; // 컬링
-    }
-
-    return true;
-}
-
-// 셀의 곡률 바닥값: 곡률 셀이면 uCurvTessMin, 아니면 0 (제한 없음)
-float CellCurvFloor(int tileX, int tileY, int cx, int cy)
-{
-    if (cx < 0)       { tileX--; cx += 16; }
-    else if (cx > 15) { tileX++; cx -= 16; }
-    if (cy < 0)       { tileY--; cy += 16; }
-    else if (cy > 15) { tileY++; cy -= 16; }
-
-    // 곡률 데이터가 없는 7×7 범위 밖은 보정 없음 (clamp로 다른 타일을 읽지 않도록)
-    int dx = tileX - uMinTileX;
-    int dy = tileY - uMinTileY;
-    if (dx < 0 || dx > 6 || dy < 0 || dy > 6) return 0.0;
-
-    return (GetCurvature(tileX, tileY, cx, cy) != 0u) ? uCurvTessMin : 0.0;
-}
-
-float tessLevel(float dA, float dB, float curvFloor)
-{
-    float d = (dA + dB) * 0.5;
-    float t = snapToPow2(mix(uTessMax, uTessMin, d));  // 기존 거리 기반 그대로
-    return max(t, snapToPow2(curvFloor));               // 곡률 셀은 거리와 무관하게 바닥값 보장
-}
-
 // ============================================================================
 void main()
 {
-    // ── per-vertex: gl_Position 패스스루 + uv ────────────────────────────────
     gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
     tcs_out[gl_InvocationID].uv         = tcs_in[gl_InvocationID].uv;
 
-    // ── 이후는 패치 단위 작업: invocation 0 만 실행 ──────────────────────────
-    // 1개의 패치는 4개의 정점을 가지므로 1패치만 실행되는게 아니라,
-    // 4개의 invocation이 동시에 실행됨. 따라서 패치 단위 작업은 invocation 0만 수행.
     if (gl_InvocationID != 0) return;
 
     vec3  wMin   = tcs_in[0].wMin;
     vec3  wMax   = tcs_in[0].wMax;
     uvec2 handle = tcs_in[0].handle;
 
-    // per-patch 공통 데이터 기록 (1회)
     pWMin    = wMin;
     pWMax    = wMax;
     pHandle  = handle;
     pTileIdx = tcs_in[0].tileIdx;
 
-    // ── UV 범위 ──────────────────────────────────────────────────────────────
-    vec2 uvMin = min(gl_in[0].gl_Position.xy, gl_in[2].gl_Position.xy);
-    vec2 uvMax = max(gl_in[0].gl_Position.xy, gl_in[2].gl_Position.xy);
+    // ── 셀 인덱스
+    int cellId     = gl_PrimitiveID % 256;
+    int cx         = cellId % 16;
+    int cy         = cellId / 16;
+    int layerIndex = (tcs_in[0].tileY - uMinTileY) * 7 + (tcs_in[0].tileX - uMinTileX);
 
-    // ── 디버그용 곡률 ────────────────────────────────────────────────────────
-    float curvature = subPatchCurvature(handle, uvMin, uvMax);
-    pDebugValue     = smoothstep(uFlatThreshold, uRoughThreshold, curvature);
+    float cellW = (wMax.x - wMin.x) / 16.0;
+    float cellH = (wMax.y - wMin.y) / 16.0;
 
-    // ────────────────────────────────────────────────────────────────────────
-    // 셀 단위 뷰프러스텀 컬링
-    // ────────────────────────────────────────────────────────────────────────
-    if (uUseCellCulling)
+    vec3 cellMin = vec3(wMin.x +  cx      * cellW, wMin.y +  cy      * cellH, wMin.z);
+    vec3 cellMax = vec3(wMin.x + (cx + 1) * cellW, wMin.y + (cy + 1) * cellH, wMax.z);
+
+    // ── 피라미드로 Z 정밀화
+    bool hasPyramid = (layerIndex >= 0 && layerIndex < 49);
+    if (hasPyramid)
     {
-        // ── 셀 인덱스 ────────────────────────────────────────────────────────
-        int cellId     = gl_PrimitiveID % 256;
-        int cx         = cellId % 16;
-        int cy         = cellId / 16;
-        int layerIndex = (tcs_in[0].tileY - uMinTileY) * 7 + (tcs_in[0].tileX - uMinTileX);
-
-        float cellW = (wMax.x - wMin.x) / 16.0;
-        float cellH = (wMax.y - wMin.y) / 16.0;
-
-        // ── 셀 AABB: 피라미드 있으면 정밀 Z, 없으면 타일 Z로 근사 ────────────
-        vec3 cellMin = vec3(wMin.x + cx       * cellW, wMin.y + cy       * cellH, wMin.z);
-        vec3 cellMax = vec3(wMin.x + (cx + 1) * cellW, wMin.y + (cy + 1) * cellH, wMax.z);
-
-        bool hasPyramid = (layerIndex >= 0 && layerIndex < 49);
-        if (hasPyramid)
-        {
-            vec2 mm   = GetCellMinMax(layerIndex, cx, cy);
-            cellMin.z = mm.x;
-            cellMax.z = mm.y;
-
-            bool culled = !IsCellVisible(cellMin, cellMax);
-            if (!culled && uUseCellHiZCulling && uHiZMipCount > 0)
-                culled = !passesHiZ(cellMin, cellMax);
-
-            if (culled) { CullCell(); return; }
-        }
-        // 피라미드 없는 타일: 컬링 없이 아래 테셀레이션 계산으로 진행
-        else
-        {
-            // 피라미드 없는 타일은 컬링하지 않고 무조건 렌더링
-        }
-
-        // ── 1단계: 뷰프러스텀 (항상) ─────────────────────────────────────────
-        bool culled = !IsCellVisible(cellMin, cellMax);
-        
-        // ── 2단계: HiZ (토글) ────────────────────────────────────────────────
-        if (!culled && uUseCellHiZCulling && hasPyramid && uHiZMipCount > 0) {
-            culled = !passesHiZ(cellMin, cellMax);
-        }
-
-        if (culled) {
-            CullCell();
-            return;
-        }
-
-    }
-    else
-    {
-        // 타일을 4×4로 분해해서 근사 셀 AABB 계산 (CellData 없이 wMin/wMax만으로)
-        int cx = gl_PrimitiveID % 16;
-        int cy = gl_PrimitiveID / 16;
-    
-        float cellW = (wMax.x - wMin.x) / 16.0;
-        float cellH = (wMax.y - wMin.y) / 16.0;
-    
-        vec3 approxMin = vec3(wMin.x + cx * cellW, wMin.y + cy * cellH, wMin.z);            // Z는 타일 전체 min로 근사
-        vec3 approxMax = vec3(wMin.x + (cx+1) * cellW, wMin.y + (cy+1) * cellH, wMax.z);    // Z는 타일 전체 max로 근사
-
-        if (!IsCellVisible(approxMin, approxMax))
-        {
-            CullCell();
-            return;
-        }
+        vec2 mm   = GetCellMinMax(layerIndex, cx, cy);
+        cellMin.z = mm.x;
+        cellMax.z = mm.y;
     }
 
+    // ── 뷰프러스텀 컬링
+    if (!IsAABBVisible(cellMin, cellMax)) { CullCell(); return; }
+
+    // ── HiZ 컬링
+    if (uUseCellHiZCulling && hasPyramid && uHiZMipCount > 0)
+        if (!passesHiZ(cellMin, cellMax)) { CullCell(); return; }
+
     // ────────────────────────────────────────────────────────────────────────
-    // 거리 계산 → Outer 테셀레이션 레벨
+    // 테셀레이션 레벨: cellMin/cellMax 네 모서리의 카메라 거리 기반 LOD
+    //
+    //   corner 배치 (XY 평면 위에서)
+    //
+    //   c3 (xMin,yMax) ── edge3(Outer[3]) ── c2 (xMax,yMax)
+    //       |                                      |
+    //   edge0(Outer[0])                      edge2(Outer[2])
+    //       |                                      |
+    //   c0 (xMin,yMin) ── edge1(Outer[1]) ── c1 (xMax,yMin)
+    //
+    // Outer[0] = 왼쪽 엣지  (c0↔c3)
+    // Outer[1] = 아래 엣지  (c0↔c1)
+    // Outer[2] = 오른쪽 엣지(c1↔c2)
+    // Outer[3] = 위쪽 엣지  (c2↔c3)
     // ────────────────────────────────────────────────────────────────────────
-    float d0 = vertexViewDist(wMin, wMax, gl_in[0].gl_Position); // LB
-    float d1 = vertexViewDist(wMin, wMax, gl_in[1].gl_Position); // RB
-    float d2 = vertexViewDist(wMin, wMax, gl_in[2].gl_Position); // RT
-    float d3 = vertexViewDist(wMin, wMax, gl_in[3].gl_Position); // LT
+    float zMid = (cellMin.z + cellMax.z) * 0.5;
 
-    float invRange = 1.0 / (uDistMax - uDistMin);
-    d0 = clamp((d0 - uDistMin) * invRange, 0.0, 1.0);
-    d1 = clamp((d1 - uDistMin) * invRange, 0.0, 1.0);
-    d2 = clamp((d2 - uDistMin) * invRange, 0.0, 1.0);
-    d3 = clamp((d3 - uDistMin) * invRange, 0.0, 1.0);
+    float dC0 = cornerViewDist(vec3(cellMin.x, cellMin.y, zMid)); // LB
+    float dC1 = cornerViewDist(vec3(cellMax.x, cellMin.y, zMid)); // RB
+    float dC2 = cornerViewDist(vec3(cellMax.x, cellMax.y, zMid)); // RT
+    float dC3 = cornerViewDist(vec3(cellMin.x, cellMax.y, zMid)); // LT
 
-    // ── 거칠기 → Inner 테셀레이션 레벨 감축 ─────────────────────────────────
-    float heightRange = subPatchRoughness(handle, uvMin, uvMax);
-    float rough       = smoothstep(uFlatThreshold, uRoughThreshold, heightRange);
-    float innerScale  = mix(uInnerMinScale, 1.0, rough);
+    gl_TessLevelOuter[0] = edgeTess(dC0, dC3); // 왼쪽
+    gl_TessLevelOuter[1] = edgeTess(dC0, dC1); // 아래
+    gl_TessLevelOuter[2] = edgeTess(dC1, dC2); // 오른쪽
+    gl_TessLevelOuter[3] = edgeTess(dC2, dC3); // 위
 
-    // ── 곡률 기반 테셀레이션 최솟값 상향 ────────────────────────
-    // 오목/볼록 깊은 셀은 최소 테셀레이션을 높여 형태 보존
+    // ── Inner: 거리 기반 독립 계산, 곡률 셀이면 최솟값 8 보장
+    float dCenter = cornerViewDist(vec3((cellMin.x + cellMax.x) * 0.5,
+                                        (cellMin.y + cellMax.y) * 0.5,
+                                        zMid));
+    float innerVal = distToInnerTess(dCenter);
 
-    // ── 곡률 기반 MinTess: 엣지 공유 셀끼리 max → 인접 패치와 동일 ──────────
-    int cellId = gl_PrimitiveID % 256;
-    int cx = cellId % 16;
-    int cy = cellId / 16;
-    int tX = tcs_in[0].tileX;
-    int tY = tcs_in[0].tileY;
+    bool hasCurvature = (GetCurvature(tcs_in[0].tileX, tcs_in[0].tileY, cx, cy) != 0u);
+    if (hasCurvature) innerVal = max(innerVal, 8.0);
 
-    float fC = CellCurvFloor(tX, tY, cx,     cy    );  // 현재
-    float fL = CellCurvFloor(tX, tY, cx - 1, cy    );  // 왼쪽
-    float fB = CellCurvFloor(tX, tY, cx,     cy - 1);  // 아래
-    float fR = CellCurvFloor(tX, tY, cx + 1, cy    );  // 오른쪽
-    float fT = CellCurvFloor(tX, tY, cx,     cy + 1);  // 위
-
-    // 엣지를 공유하는 두 셀 중 큰 바닥값 → 인접 패치와 동일
-    gl_TessLevelOuter[0] = tessLevel(d0, d3, max(fC, fL));
-    gl_TessLevelOuter[1] = tessLevel(d0, d1, max(fC, fB));
-    gl_TessLevelOuter[2] = tessLevel(d1, d2, max(fC, fR));
-    gl_TessLevelOuter[3] = tessLevel(d3, d2, max(fC, fT));
-
-    float outerMax0 = max(gl_TessLevelOuter[1], gl_TessLevelOuter[3]);
-    float outerMax1 = max(gl_TessLevelOuter[0], gl_TessLevelOuter[2]);
-
-    if (hasSharpEdge(handle, uvMin, uvMax))
-    {
-        gl_TessLevelInner[0] = max(snapToPow2(outerMax0), uTessMax * 0.5);
-        gl_TessLevelInner[1] = max(snapToPow2(outerMax1), uTessMax * 0.5);
-    }
-    else
-    {
-        float innerFloor = (fC > 0.0) ? snapToPow2(fC) : 2.0;
-        gl_TessLevelInner[0] = max(innerFloor, snapToPow2(outerMax0 * innerScale));
-        gl_TessLevelInner[1] = max(innerFloor, snapToPow2(outerMax1 * innerScale));
-    }
+    gl_TessLevelInner[0] = innerVal;
+    gl_TessLevelInner[1] = innerVal;
 }
