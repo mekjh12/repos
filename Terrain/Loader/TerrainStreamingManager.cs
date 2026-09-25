@@ -188,7 +188,7 @@ namespace Terrain
             _terrainNormalMapStreamer.UpdateStreaming(duration, x, y);
             _terrainNormalLowMapStreamer.UpdateStreaming(duration, x, y);
             _terrainFeatureStreamer.UpdateStreaming(duration, x, y);
-            _terrainCurvatureStreamer.UpdateStreaming(duration, x, y);  // ← 추가
+            _terrainCurvatureStreamer.UpdateStreaming(duration, x, y);
             _waterMeshStreamer.UpdateStreaming(x, y);
 
             // 이벤트 소비 (단락평가 방지: 모두 개별 변수로)
@@ -197,16 +197,16 @@ namespace Terrain
             bool normal = _terrainNormalMapStreamer.ConsumeLoadCompleteEvent();
             bool normalLow = _terrainNormalLowMapStreamer.ConsumeLoadCompleteEvent();
             bool feature = _terrainFeatureStreamer.ConsumeLoadCompleteEvent();
-            bool curvature = _terrainCurvatureStreamer.ConsumeLoadCompleteEvent();  // ← 추가
+            bool curvature = _terrainCurvatureStreamer.ConsumeLoadCompleteEvent();
 
             if (high) _isHighTilesReady = true;
             if (low) _isLowTilesReady = true;
             if (normal) _isNormalTilesReady = true;
             if (normalLow) _isLowNormalTilesReady = true;
             if (feature) _isFeatureTilesReady = true;
-            if (curvature) _isCurvatureTilesReady = true;  // ← 추가
+            if (curvature) _isCurvatureTilesReady = true;
 
-            bool anyEvent = high || low || normal || normalLow || feature || curvature;  // ← curvature 추가
+            bool anyEvent = high || low || normal || normalLow || feature || curvature;
 
             // 순간 이벤트가 아니라 "누적 플래그"로 판정한다.
             if (IsAllTilesReady)

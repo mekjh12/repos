@@ -35,10 +35,14 @@ namespace Terrain
         private readonly ConcurrentQueue<TileUploadReady> _uploadQueue = new ConcurrentQueue<TileUploadReady>(); //백그라운드 완료 → GPU 업로드 대기 큐
         private readonly Dictionary<(int, int), (CancellationTokenSource Cts, TileUploadReady Ready)> _activeTasks
             = new Dictionary<(int, int), (CancellationTokenSource, TileUploadReady)>(); // 타일별 취소 토큰 (Task 취소 + IsCancelled 플래그 접근용)
-        private int _pendingTaskCount = 0;  // 진행 중인 Task 수 (CheckUploadCompleted 판단용)
 
         // ── 완료 감지 ──
+        private int _generation = 0;
+        private int _expectedTileCount = 0;
+        private int _uploadedTileCount = 0;
         private bool _uploadJustCompleted = false;
+        private int _pendingTaskCount = 0;  // 진행 중인 Task 수 (CheckUploadCompleted 판단용)
+        private readonly HashSet<(int, int)> _missingTiles = new HashSet<(int, int)>();  // 파일이 없는 타일
 
         // ── 통계 ──
         private readonly LoaderStatistics _stats = new LoaderStatistics();
@@ -68,7 +72,8 @@ namespace Terrain
             public byte[] ByteData;    // raw bytes (normalmap용)
             public float[] CpuBuffer;   // CPU 높이 데이터 (keepCpuData용)
             public byte[] CpuBufferBytes;
-            public volatile bool IsCancelled; // UnloadTile()이 오면 true
+            public volatile bool IsCancelled;   // UnloadTile()이 오면 true
+            public int Generation;              // 로드 요청 순서 추적용
         }
 
         private class CachedTile
@@ -126,6 +131,16 @@ namespace Terrain
         // ────────────────────────────────────────────────
         // 공개 인터페이스
         // ────────────────────────────────────────────────
+        /// <summary>
+        /// 타일 세트 변경 시 세대 증가 및 카운터 리셋
+        /// </summary>
+        public void ResetForNewTileSet()
+        {
+            Interlocked.Increment(ref _generation);
+            Interlocked.Exchange(ref _expectedTileCount, 0);
+            Interlocked.Exchange(ref _uploadedTileCount, 0);
+            _uploadJustCompleted = false;
+        }
 
         /// <summary>
         /// 타일 로드 요청
@@ -135,7 +150,9 @@ namespace Terrain
         {
             var key = (tileX, tileY);
 
-            // 캐시 히트 (기존 그대로)
+            Interlocked.Increment(ref _expectedTileCount);  // ← 항상 카운트 (맨 위로 이동)
+
+            // 캐시 히트
             lock (_tileCache)
             {
                 if (_tileCache.ContainsKey(key))
@@ -143,30 +160,45 @@ namespace Terrain
                     _stats.CacheHits++;
                     _tileCache[key].LastAccess = DateTime.Now;
                     UpdateLRU(key);
+                    Interlocked.Increment(ref _uploadedTileCount);  // 즉시 완료
                     return;
                 }
             }
 
-            // 이미 진행 중인지 확인 (기존 foreach → 딕셔너리로 교체)
+            // 이미 진행 중
             lock (_activeTasks)
             {
-                if (_activeTasks.ContainsKey(key)) return;
+                if (_activeTasks.ContainsKey(key))
+                {
+                    Interlocked.Increment(ref _uploadedTileCount);  // ← 추가
+                    return;
+                }
             }
 
             _stats.CacheMisses++;
 
+            // 파일 없으면 즉시 완료 처리
+            if (!File.Exists(filePath))
+            {
+                _missingTiles.Add(key);                          // ← 추가
+                Interlocked.Increment(ref _uploadedTileCount);
+                return;
+            }
+
+            // 이하 기존 Task.Run 로직 동일
             string tileDir = Path.GetDirectoryName(filePath);
             AABB3f aabb = (_tileFileSuffix == "_rgb3u8_elev_low")
                 ? LoadAABB(filePath, tileX, tileY)
                 : LoadDefaultAABB(tileX, tileY);
 
-            // ── 여기서부터 변경 ──
+            int capturedGen = _generation;
 
             var ready = new TileUploadReady
             {
                 TileX = tileX,
                 TileY = tileY,
                 AABB = aabb,
+                Generation = capturedGen,
             };
 
             var cts = new CancellationTokenSource();
@@ -180,18 +212,13 @@ namespace Terrain
             {
                 try
                 {
-                    // ① 취소 확인 (IO 전)
                     if (cts.Token.IsCancellationRequested) return;
 
                     string path = BuildTilePath(tileDir, tileX, tileY);
-                    if (!File.Exists(path)) return;
+                    byte[] raw = File.ReadAllBytes(path);
 
-                    byte[] raw = File.ReadAllBytes(path); // ← 백그라운드에서 실행
-
-                    // ② 취소 확인 (디코딩 전)
                     if (cts.Token.IsCancellationRequested) return;
 
-                    // ③ suffix에 따라 디코딩 (백그라운드)
                     if (_tileFileSuffix == "_r32f_elev" || _tileFileSuffix == "_rgb3u8_elev_low")
                     {
                         float[] f32 = new float[raw.Length / 4];
@@ -210,19 +237,18 @@ namespace Terrain
                     }
                     else if (_tileFileSuffix == "_rgb3u8_elev")
                     {
-                        ready.FloatData = DecodeMapboxRGBToR32F(raw); // 무거운 루프
+                        ready.FloatData = DecodeMapboxRGBToR32F(raw);
                     }
                     else
                     {
                         ready.ByteData = raw;
                         if (_keepCpuData)
-                            ready.CpuBufferBytes = raw;   // ← 추가 (ByteData는 업로드 후 null되므로 별도 보관)
+                            ready.CpuBufferBytes = raw;
                     }
 
-                    // ④ 취소 확인 (큐 삽입 전)
                     if (cts.Token.IsCancellationRequested) return;
 
-                    _uploadQueue.Enqueue(ready); // ← 메인 스레드에 신호
+                    _uploadQueue.Enqueue(ready);
                 }
                 finally
                 {
@@ -230,6 +256,12 @@ namespace Terrain
                 }
             }, cts.Token);
         }
+
+        /// <summary>
+        /// 파일이 존재하지 않아 로딩을 건너뛴 타일인지 여부
+        /// </summary>
+        public bool IsTileMissing(int tileX, int tileY)
+            => _missingTiles.Contains((tileX, tileY));
 
         /// <summary>
         /// 타일 언로드
@@ -292,8 +324,9 @@ namespace Terrain
         /// </summary>
         public bool CheckUploadCompleted()
         {
-            // 큐도 비고 진행 중인 Task도 없어야 완료
-            if (_uploadJustCompleted
+            if (_expectedTileCount == 0) return false;  // 아직 세팅 전
+
+            if (_uploadedTileCount >= _expectedTileCount
                 && _uploadQueue.IsEmpty
                 && _pendingTaskCount == 0)
             {
@@ -313,10 +346,10 @@ namespace Terrain
 
             while (uploaded < MaxUploadsPerFrame && _uploadQueue.TryDequeue(out TileUploadReady ready))
             {
-                // 취소된 타일 버림 (메모리 즉시 해제)
-                if (ready.IsCancelled)
+                // 취소되거나 세대가 다르면 버림  ← 수정
+                if (ready.IsCancelled || ready.Generation != _generation)
                 {
-                    ready.FloatData = null;  // ← GC 대상으로
+                    ready.FloatData = null;
                     ready.ByteData = null;
                     continue;
                 }
@@ -335,7 +368,6 @@ namespace Terrain
                 else if (ready.ByteData != null)
                     UploadByteData(texId, ready.ByteData);
 
-                // 업로드 완료 후 메모리 즉시 해제
                 ready.FloatData = null;
                 ready.ByteData = null;
 
@@ -348,7 +380,6 @@ namespace Terrain
                     }
                 }
 
-                // 변경
                 var state = new TileLoadState
                 {
                     TextureId = texId,
@@ -357,12 +388,11 @@ namespace Terrain
                     AABB = ready.AABB,
                     CpuBuffer = ready.CpuBuffer,
                 };
-                byte[] cpuBytes = ready.CpuBufferBytes;   // ← 추가
-                ready.FloatData = null;
-                ready.ByteData = null;
-                ready.CpuBufferBytes = null;              // ← 추가
+                byte[] cpuBytes = ready.CpuBufferBytes;
+                ready.CpuBufferBytes = null;
                 RegisterToCache(state, cpuBytes: cpuBytes);
 
+                Interlocked.Increment(ref _uploadedTileCount);  // ← 추가
                 uploaded++;
                 _uploadJustCompleted = true;
             }

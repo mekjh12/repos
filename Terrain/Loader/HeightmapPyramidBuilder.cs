@@ -86,9 +86,15 @@ namespace Terrain
             _completedCount = 0;
             _gpuReady = false;
 
+            //Console.WriteLine($"centerTile {centerTileX},{centerTileY}");
             for (int dy = -3; dy <= 3; dy++)
+            {
                 for (int dx = -3; dx <= 3; dx++)
+                {
+                   // Console.WriteLine($"_buildQueue Enqueue {centerTileX + dx}x{centerTileY + dy}");
                     _buildQueue.Enqueue((centerTileX + dx, centerTileY + dy));
+                }
+            }
         }
 
         /// <summary>
@@ -123,7 +129,10 @@ namespace Terrain
                 // 아직 로딩 안 됐으면 다시 큐에 넣기
                 if (cpuData == null)
                 {
-                    _buildQueue.Enqueue((tx, ty));
+                    if (lowLoader.IsTileMissing(tx, ty))
+                        _completedCount++;              // 파일 없음 → 완료로 간주 (레이어는 비워둠)
+                    else
+                        _buildQueue.Enqueue((tx, ty));  // 아직 로딩 중 → 다음 프레임 재시도
                     continue;
                 }
 

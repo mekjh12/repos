@@ -711,6 +711,7 @@ namespace csgl3d
         {
             if (e.KeyCode == Keys.R)
             {
+                _terrainRenderer.IsDebugMode = !_terrainRenderer.IsDebugMode;
             }
             else if (e.KeyCode == Keys.D1)
             {

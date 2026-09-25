@@ -346,7 +346,6 @@ namespace Terrain
         {
             if (_activeCount == 0) return;
 
-
             bool useHiZ = _hiZBuffer != null;
             int hizCount = useHiZ ? Math.Min(_hiZBuffer.Levels, 16) : 0;
 
@@ -418,7 +417,6 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 8, 0);
 
             RenderShader.Unbind();
-
         }
 
         public override void ResetPerFrameBuffers()

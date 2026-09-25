@@ -737,10 +737,17 @@ namespace Terrain
             if (UseGpuCulling && _gpuCuller != null)
             {
                 // GPU 컬링을 사용하여 렌더링
-                _textureSet.BindUBO();
-                _gpuCuller.Draw(_cameraUbo);
-                //_gpuCuller.LogTcsSurvivedCellCount();
-                _textureSet.UnbindUBO();
+                if (IsDebugMode)
+                {
+                    _gpuCuller._zDEBUG_Draw_AABB(_cameraUbo);
+                }
+                else
+                {
+                    _textureSet.BindUBO();
+                    _gpuCuller.Draw(_cameraUbo);
+                    //_gpuCuller.LogTcsSurvivedCellCount();
+                    _textureSet.UnbindUBO();
+                }
             }
             else
             {

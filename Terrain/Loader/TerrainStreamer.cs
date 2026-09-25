@@ -134,8 +134,10 @@ namespace Terrain
         /// </summary>
         private void UpdateVisibleTiles()
         {
+            _loader.ResetForNewTileSet();  // ← 추가 (세대 증가 + 카운터 리셋)
+
             _newVisibleTiles.Clear();
-            _pendingTileCount = 0;  // 리셋
+            _pendingTileCount = 0;
 
             for (int dy = -_tileRadius; dy <= _tileRadius; dy++)
             {
@@ -167,7 +169,6 @@ namespace Terrain
                 _loader.UnloadTile(x, y);
             }
 
-            // Swap (GC 압력 감소)
             var temp = _loadedTiles;
             _loadedTiles = _newVisibleTiles;
             _newVisibleTiles = temp;

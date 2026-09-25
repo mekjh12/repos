@@ -1,4 +1,5 @@
-﻿using OpenGL;
+﻿using Camera3d;
+using OpenGL;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,6 +10,46 @@ namespace Terrain
 {
     public partial class TerrainGPUCuller
     {
+        public void _zDEBUG_Draw_AABB(uint cameraUbo)
+        {
+            // 디버그 오버레이 Draw
+            Gl.Enable(EnableCap.Blend);
+            Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+
+            _terrainCellShader.Bind();
+            _terrainCellShader.LoadUseCellHiZCulling(_useCellHiZCulling);
+            _terrainCellShader.LoadMinTile(_minTileX, _minTileY);
+            _terrainCellShader.LoadViewProj(_camera.VPMatrix);
+            _terrainCellShader.LoadView(_camera.ViewMatrix);
+            _terrainCellShader.LoadDepthRange(100_000f);
+            _terrainCellShader.LoadAlpha(1.0f);
+
+            // HiZ 바인딩 (기존 Draw와 동일)
+            int hizCount = Math.Min(_hiZBuffer?.Levels ?? 0, 16);
+            for (int mip = 0; mip < hizCount; mip++)
+            {
+                Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEX_UNIT_BASE + mip);
+                Gl.BindTexture(TextureTarget.Texture2d, _hiZBuffer.GetTexture(mip));
+            }
+            _terrainCellShader.LoadHiZMaps(HIZ_TEX_UNIT_BASE, hizCount);
+            _terrainCellShader.LoadHiZMipCount(hizCount);
+
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, _pyramidSsboId);
+            Gl.BindBufferBase(BufferTarget.UniformBuffer, 0, cameraUbo);
+
+            Gl.BindVertexArray(_quadVao);
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _drawCmdBuffer);
+            Gl.DrawElementsIndirect(PrimitiveType.Patches, DrawElementsType.UnsignedInt, IntPtr.Zero);
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
+            Gl.BindVertexArray(0);
+
+            _terrainCellShader.Unbind();
+            Gl.Disable(EnableCap.Blend);
+
+        }
+
         public unsafe void _zDEBUG_ReadBackHiZDebug()
         {
             if (_activeCount == 0 || _debugSsbo == 0) return;
