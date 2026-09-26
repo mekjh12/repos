@@ -1,0 +1,297 @@
+﻿using Common;
+using OpenGL;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+
+namespace Terrain.Loader2
+{
+    /// <summary>
+    /// 저해상도 타일 전용 스트리머.
+    /// IO → GPU 업로드를 1프레임 내 메인스레드에서 즉시 처리한다.
+    /// 비동기 없음, 큐 없음, 취소 없음.
+    /// </summary>
+    public class LowTerrainStreamer : IDisposable
+    {
+        private readonly string _basePath;
+        private readonly string _suffix;
+        private readonly TileFormat _format;
+        private readonly int _tileRadius;
+        private readonly int _worldTileSize;
+        private readonly bool _keepCpuData;
+
+        private int _currentTileX = 0;
+        private int _currentTileY = 0;
+        private bool _isAllTilesReady = false;
+
+        private readonly Dictionary<(int, int), CachedTile> _cache
+            = new Dictionary<(int, int), CachedTile>();
+        private readonly HashSet<string> _existingFiles;
+
+        private class CachedTile
+        {
+            public uint TextureId;
+            public ulong Handle;
+            public float[] CpuData;
+            public byte[] CpuDataBytes;
+            public AABB3f AABB;
+        }
+
+        // ── 속성 ─────────────────────────────────────────────────────
+        public int CurrentTileX => _currentTileX;
+        public int CurrentTileY => _currentTileY;
+        public bool IsAllTilesReady => _isAllTilesReady;
+        public int TileSize => (int)_format.TileSize;
+        public int TileRadius => _tileRadius;
+
+        // ── 생성자 ───────────────────────────────────────────────────
+        public LowTerrainStreamer(
+            string basePath,
+            string tileFileSuffix,
+            TileFormat format,
+            int tileRadius,
+            int worldTileSize,
+            bool keepCpuData = false,
+            HashSet<string> existingFiles = null)
+        {
+            _basePath = basePath;
+            _suffix = tileFileSuffix;
+            _format = format;
+            _tileRadius = tileRadius;
+            _worldTileSize = worldTileSize;
+            _keepCpuData = keepCpuData;
+            _existingFiles = existingFiles;
+        }
+
+        // ── 매 프레임 ────────────────────────────────────────────────
+        public void Update(float worldX, float worldY)
+        {
+            GetTileCoord(worldX, worldY, out int tx, out int ty);
+
+            if (tx == _currentTileX && ty == _currentTileY) return;
+
+            _currentTileX = tx;
+            _currentTileY = ty;
+            _isAllTilesReady = false;
+            RefreshVisibleTiles();
+            _isAllTilesReady = true;
+        }
+
+        private void RefreshVisibleTiles()
+        {
+            var nextVisible = new HashSet<(int, int)>();
+
+            for (int dy = -_tileRadius; dy <= _tileRadius; dy++)
+                for (int dx = -_tileRadius; dx <= _tileRadius; dx++)
+                {
+                    var key = (_currentTileX + dx, _currentTileY + dy);
+                    nextVisible.Add(key);
+
+                    if (!_cache.ContainsKey(key))
+                        LoadTile(key.Item1, key.Item2);
+                }
+
+            foreach (var key in _cache.Keys.Where(k => !nextVisible.Contains(k)).ToList())
+                UnloadTile(key);
+        }
+
+        // ── 타일 로드 (IO → GPU 즉시) ────────────────────────────────
+        private void LoadTile(int tileX, int tileY)
+        {
+            string path = GetTilePath(tileX, tileY);
+            string fullPath = Path.GetFullPath(path);
+
+            bool exists = _existingFiles != null
+                ? _existingFiles.Contains(fullPath)
+                : File.Exists(path);
+
+            if (!exists) return;
+
+            byte[] raw;
+            try { raw = File.ReadAllBytes(path); }
+            catch { return; }
+
+            int expected = _format.GetExpectedFileSize();
+            if (raw.Length != expected)
+            {
+                Console.WriteLine($"[LowStreamer] 크기 불일치 {path} ({raw.Length} != {expected})");
+                return;
+            }
+
+            uint texId = CreateTexture();
+            UploadToGpu(texId, raw);
+            ulong handle = Gl.GetTextureHandleARB(texId);
+            Gl.MakeTextureHandleResidentARB(handle);
+
+            var tile = new CachedTile
+            {
+                TextureId = texId,
+                Handle = handle,
+                AABB = LoadAABB(path, tileX, tileY),
+            };
+
+            if (_keepCpuData)
+            {
+                if (_format.InternalFormat == InternalFormat.R32f)
+                {
+                    float[] f32 = new float[raw.Length / 4];
+                    System.Buffer.BlockCopy(raw, 0, f32, 0, raw.Length);
+                    tile.CpuData = f32;
+                }
+                else
+                {
+                    tile.CpuDataBytes = raw;
+                }
+            }
+
+            _cache[(tileX, tileY)] = tile;
+        }
+
+        private void UnloadTile((int, int) key)
+        {
+            if (!_cache.TryGetValue(key, out var tile)) return;
+            Gl.MakeTextureHandleNonResidentARB(tile.Handle);
+            Gl.DeleteTextures(tile.TextureId);
+            _cache.Remove(key);
+        }
+
+        private uint CreateTexture()
+        {
+            uint texId = Gl.GenTexture();
+            int tileSize = (int)_format.TileSize;
+
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS, Gl.CLAMP_TO_EDGE);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, Gl.CLAMP_TO_EDGE);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, Gl.LINEAR);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, Gl.LINEAR);
+            Gl.TexStorage2D(TextureTarget.Texture2d, 1, _format.InternalFormat, tileSize, tileSize);
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+
+            return texId;
+        }
+
+        private void UploadToGpu(uint texId, byte[] raw)
+        {
+            int tileSize = (int)_format.TileSize;
+            bool isFloat32 = _format.InternalFormat == InternalFormat.R32f;
+
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+
+            if (isFloat32)
+            {
+                float[] f32 = new float[raw.Length / 4];
+                System.Buffer.BlockCopy(raw, 0, f32, 0, raw.Length);
+                var h = GCHandle.Alloc(f32, GCHandleType.Pinned);
+                try
+                {
+                    Gl.TexSubImage2D(TextureTarget.Texture2d, 0,
+                        0, 0, tileSize, tileSize,
+                        _format.PixelFormat, PixelType.Float,
+                        h.AddrOfPinnedObject());
+                }
+                finally { h.Free(); }
+            }
+            else
+            {
+                Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
+                var h = GCHandle.Alloc(raw, GCHandleType.Pinned);
+                try
+                {
+                    Gl.TexSubImage2D(TextureTarget.Texture2d, 0,
+                        0, 0, tileSize, tileSize,
+                        _format.PixelFormat, PixelType.UnsignedByte,
+                        h.AddrOfPinnedObject());
+                }
+                finally { h.Free(); }
+                Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 4);
+            }
+
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+        }
+
+        // ── AABB ─────────────────────────────────────────────────────
+        private AABB3f LoadAABB(string rawPath, int tileX, int tileY)
+        {
+            string dir = Path.GetDirectoryName(rawPath);
+            string meta = Path.Combine(dir, $"tile_{tileX}_{tileY}_meta.txt");
+
+            float minH = 0f, maxH = 1f;
+            if (File.Exists(meta))
+            {
+                foreach (var line in File.ReadAllLines(meta))
+                {
+                    if (line.StartsWith("minHeight="))
+                        float.TryParse(line.Substring(10), out minH);
+                    else if (line.StartsWith("maxHeight="))
+                        float.TryParse(line.Substring(10), out maxH);
+                }
+            }
+
+            float wx = tileX * _worldTileSize;
+            float wy = tileY * _worldTileSize;
+            return new AABB3f(
+                new Vertex3f(wx, wy, minH),
+                new Vertex3f(wx + _worldTileSize, wy + _worldTileSize, maxH));
+        }
+
+        // ── 공개 API ─────────────────────────────────────────────────
+        public float? SampleHeight(int tileX, int tileY, float localX, float localY)
+        {
+            if (!_cache.TryGetValue((tileX, tileY), out var tile)
+                || tile.CpuData == null) return null;
+
+            int size = (int)_format.TileSize;
+            float texelX = localX - 0.5f;
+            float texelY = localY - 0.5f;
+            if (texelX < 0 || texelY < 0 || texelX >= size - 1 || texelY >= size - 1)
+                return null;
+
+            int ix = (int)Math.Floor(texelX);
+            int iy = (int)Math.Floor(texelY);
+            float s = texelX - ix;
+            float t = texelY - iy;
+
+            float h00 = tile.CpuData[iy * size + ix];
+            float h10 = tile.CpuData[iy * size + ix + 1];
+            float h01 = tile.CpuData[(iy + 1) * size + ix];
+            float h11 = tile.CpuData[(iy + 1) * size + ix + 1];
+
+            return (h00 * (1 - s) + h10 * s) * (1 - t)
+                 + (h01 * (1 - s) + h11 * s) * t;
+        }
+
+        public uint GetTileTexture(int tileX, int tileY)
+            => _cache.TryGetValue((tileX, tileY), out var t) ? t.TextureId : 0;
+
+        public ulong GetTileHandle(int tileX, int tileY)
+            => _cache.TryGetValue((tileX, tileY), out var t) ? t.Handle : 0UL;
+
+        public AABB3f GetTileAABB(int tileX, int tileY)
+            => _cache.TryGetValue((tileX, tileY), out var t)
+               ? t.AABB
+               : new AABB3f(new Vertex3f(0, 0, 0), new Vertex3f(1, 1, 1));
+
+        public void GetTileCoord(float worldX, float worldY, out int tileX, out int tileY)
+        {
+            tileX = (int)Math.Floor(worldX / _worldTileSize);
+            tileY = (int)Math.Floor(worldY / _worldTileSize);
+        }
+
+        private string GetTilePath(int tx, int ty)
+            => Path.Combine(_basePath, $"tile_{tx}_{ty}{_suffix}.raw");
+
+        // ── Dispose ──────────────────────────────────────────────────
+        public void Dispose()
+        {
+            foreach (var tile in _cache.Values)
+            {
+                Gl.MakeTextureHandleNonResidentARB(tile.Handle);
+                Gl.DeleteTextures(tile.TextureId);
+            }
+            _cache.Clear();
+        }
+    }
+}

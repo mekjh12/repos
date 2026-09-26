@@ -6,7 +6,7 @@ using System.IO;
 using Terrain.Loader;
 using ZetaExt;
 
-namespace Terrain
+namespace Terrain.Loader
 {
     public class TerrainStreamingManager
     {

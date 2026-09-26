@@ -3,9 +3,9 @@ using OpenGL;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using static Terrain.AsyncHeightmapLoader;
+using static Terrain.Loader.AsyncHeightmapLoader;
 
-namespace Terrain
+namespace Terrain.Loader
 {
     /// <summary>
     /// 타일 기반 지형 스트리밍

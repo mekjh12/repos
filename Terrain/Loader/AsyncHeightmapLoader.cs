@@ -8,9 +8,9 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
-using static Terrain.AsyncHeightmapLoader;
+using static Terrain.Loader.AsyncHeightmapLoader;
 
-namespace Terrain
+namespace Terrain.Loader
 {
     /// <summary>
     /// 하이트맵 로더

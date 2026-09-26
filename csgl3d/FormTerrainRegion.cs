@@ -5,7 +5,6 @@ using Geometry;
 using GlWindow;
 using Light;
 using Lights;
-using Model3d;
 using Occlusion;
 using OpenGL;
 using Renderer;
@@ -15,9 +14,9 @@ using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
 using Terrain;
+using Terrain.Loader;
 using Ui3d;
 using ZetaExt;
-using static Terrain.TerrainRenderShader;
 
 namespace csgl3d
 {
@@ -251,7 +250,7 @@ namespace csgl3d
 
             // 지형 렌더러 초기화
             _terrainRenderer = new TerrainRenderer(_terrainStreamer);
-            _terrainRenderer.SetFarTerrainTexture(_terrainStreamer.FarTerrainTextureId, _terrainStreamer.FarTerrainNormalTextureId);
+            //_terrainRenderer.SetFarTerrainTexture(_terrainStreamer.FarTerrainTextureId, _terrainStreamer.FarTerrainNormalTextureId);
             _terrainRenderer.SetTerrainLevelTextures(EXE_PATH + @"\Res\Terrain\blend\", StrRes.TERRAIN_BIOM_TOLEDO_TEXTURES);
             _terrainRenderer.SetDetailTexture(StrRes.TERRAIN_DETAILMAP_FILENAMES);
             _terrainRenderer.SetRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\cv_toledo_fortress_cliff.png");
@@ -347,8 +346,10 @@ namespace csgl3d
                     _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera);
 
                     _cameraPivotPosition = camera.PivotPosition;
-                    float? terrainHeight = _terrainStreamer.SampleHeightWorld(worldX, worldY,
-                        verticalScale: Constants.TERRAIN_VERTICAL_SCALE, baseHeight: 0.0f);
+                    float? terrainHeight = 0.0f;
+                    
+                    //_terrainStreamer.SampleHeightWorld(worldX, worldY,
+                    //    verticalScale: Constants.TERRAIN_VERTICAL_SCALE, baseHeight: 0.0f);
 
                     _cameraPivotPosition.z = terrainHeight != null ? (float)(terrainHeight + 2.0f) : 0.0f;
                     camera.PivotPosition = _cameraPivotPosition;

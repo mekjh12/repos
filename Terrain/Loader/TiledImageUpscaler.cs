@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using OpenGL;
 
-namespace Terrain
+namespace Terrain.Loader
 {
 
     public class TiledImageUpscaler

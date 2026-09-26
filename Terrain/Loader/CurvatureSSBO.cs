@@ -1,7 +1,7 @@
 ﻿using OpenGL;
 using System;
 
-namespace Terrain
+namespace Terrain.Loader
 {
     /// <summary>
     /// 7×7 타일의 16×16 곡률 분류값을 SSBO에 올린다.

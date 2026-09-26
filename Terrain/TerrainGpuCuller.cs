@@ -372,6 +372,8 @@ namespace Terrain
             RenderShader.LoadUseCellHiZCulling(_useCellHiZCulling);
             RenderShader.LoadMinTile(_minTileX, _minTileY);
             RenderShader.LoadDepthRange(100_000f);
+            RenderShader.LoadHiZMipCount(0);                   // HiZ 없음
+
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, _heightMapHandleSsbo);

@@ -93,6 +93,12 @@
     <Compile Include="FormSlopeBlend.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormTerrain2.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="FormTerrain2.Designer.cs">
+      <DependentUpon>FormTerrain2.cs</DependentUpon>
+    </Compile>
     <Compile Include="FormTerrainRegion.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -127,6 +133,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="FormSlopeBlend.resx">
       <DependentUpon>FormSlopeBlend.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="FormTerrain2.resx">
+      <DependentUpon>FormTerrain2.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="FormTerrainRegion.resx">
       <DependentUpon>FormTerrainRegion.cs</DependentUpon>

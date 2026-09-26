@@ -4,7 +4,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using OpenGL;
 
-namespace Terrain
+namespace Terrain.Loader
 {
     /// <summary>
     /// 3x3 리전의 강/도로 텍스처를 관리합니다.

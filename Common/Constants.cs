@@ -15,5 +15,7 @@
         public const int GROUND_FOG_MAX_INSTANCES = 5_000;
 
         public const int TERRAIN_TILE_SIZE = 1024;          // 1024+1
+        public const int TERRAIN_TILE_SIZE_LOW = 1024;
+        public const int TERRAIN_TILE_SIZE_HIGH = 256;
     }
 }

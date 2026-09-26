@@ -7,7 +7,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using ZetaExt;
 
-namespace Terrain
+namespace Terrain.Loader
 {
     /// <summary>
     /// 저해상도 높이맵(129×129)으로 Min/Max 피라미드를 생성하고

@@ -89,9 +89,11 @@ float cornerViewDist(vec3 worldPos)
 float distToOuterTess(float d)
 {
     float t = clamp((d - uDistMin) / (uDistMax - uDistMin), 0.0, 1.0);
-    float minTess = 4;
+    float minTess = 1;
     if (d > 500.0f) minTess = 8;
-    if (d > 1000.0f) minTess = 4;
+    if (d > 1500.0f) minTess = 4;
+    if (d > 2000.0f) minTess = 2;
+    if (d > 2500.0f) minTess = 1;
     return max(minTess, snapToPow2(mix(uTessMax, uTessMin, t)));
 }
 
@@ -313,22 +315,24 @@ void main()
     float dC1 = cornerViewDist(vec3(cellMax.x, cellMin.y, zMid)); // RB
     float dC2 = cornerViewDist(vec3(cellMax.x, cellMax.y, zMid)); // RT
     float dC3 = cornerViewDist(vec3(cellMin.x, cellMax.y, zMid)); // LT
+    
+    uint curv         = GetCurvature(tcs_in[0].tileX, tcs_in[0].tileY, cx, cy);
+    bool hasCurvature = (curv & 0x01u) != 0u;  // bit0
+    bool isFlat       = (curv & 0x02u) != 0u;  // bit1
+    bool isCliff      = (curv & 0x04u) != 0u;  // bit2
+
 
     gl_TessLevelOuter[0] = edgeTess(dC0, dC3); // 왼쪽
     gl_TessLevelOuter[1] = edgeTess(dC0, dC1); // 아래
     gl_TessLevelOuter[2] = edgeTess(dC1, dC2); // 오른쪽
     gl_TessLevelOuter[3] = edgeTess(dC2, dC3); // 위
 
+
     // ── Inner: 거리 기반 독립 계산, 곡률 셀이면 최솟값 8 보장
     float dCenter = cornerViewDist(vec3((cellMin.x + cellMax.x) * 0.5,
                                         (cellMin.y + cellMax.y) * 0.5,
                                         zMid));
     float innerVal = distToInnerTess(dCenter);
-
-    uint curv         = GetCurvature(tcs_in[0].tileX, tcs_in[0].tileY, cx, cy);
-    bool hasCurvature = (curv & 0x01u) != 0u;  // bit0
-    bool isFlat       = (curv & 0x02u) != 0u;  // bit1
-    bool isCliff      = (curv & 0x04u) != 0u;  // bit2
 
     if (hasCurvature) innerVal = max(innerVal, 8.0);
     if (isFlat)       innerVal = min(innerVal, 2.0);

@@ -9,6 +9,7 @@ using OpenGL;
 using Shader;
 using System;
 using System.Collections.Generic;
+using Terrain.Loader;
 using Terrain.Terrain;
 using ZetaExt;
 

@@ -1,6 +1,6 @@
 ﻿using OpenGL;
 
-namespace Terrain
+namespace Terrain.Loader
 {
     public class AdjacentHeightMapArray
     {

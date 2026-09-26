@@ -67,6 +67,9 @@
     <Compile Include="FarTerrainRenderer.cs" />
     <Compile Include="HiZBufferRenderer.cs" />
     <Compile Include="HiZCullComputeShader.cs" />
+    <Compile Include="Loader2\LowTerrainStreamer.cs" />
+    <Compile Include="Loader2\TerrainStreamingManager2.cs" />
+    <Compile Include="Loader2\TileFormat.cs" />
     <Compile Include="Loader\AdjacentHeightMapArray.cs" />
     <Compile Include="Loader\AsyncHeightmapLoader.cs" />
     <Compile Include="FarTerrainLoader.cs" />
@@ -85,6 +88,8 @@
     <Compile Include="TerrainCellShader.cs" />
     <Compile Include="TerrainCullComputeShader.cs" />
     <Compile Include="TerrainDepthRenderData.cs" />
+    <Compile Include="TerrainRenderer2.Debug.cs" />
+    <Compile Include="TerrainRenderer2.cs" />
     <Compile Include="TerrainRenderer.Code.cs" />
     <Compile Include="TerrainRenderer.Cpu.cs" />
     <Compile Include="TerrainRenderer.cs" />
