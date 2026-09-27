@@ -11,6 +11,9 @@ layout(std140, binding = 0) uniform CameraBlock {
     vec4 cameraPos;
 } camera;
 
+// binding=10 : 타일 페이드 상태 (0=기존, 1=페이드인, 2=페이드아웃)
+layout(std430, binding = 10) readonly buffer TileStateBuffer { int tileStates[]; };
+
 // ── per-vertex 입력 ───────────────────────────────────────────────────────
 in TCS_OUT {
     vec2 uv;
@@ -29,11 +32,34 @@ out TES_OUT {
     vec4        fragPos;
     float       viewDepth;
     vec3        viewPosOut;
-    flat uint   tileIdx;   // 정수형 FS 입력 → flat 필수
+    flat uint   tileIdx;        // 정수형 FS 입력 → flat 필수
     float       debugValue;
     float       tessLevel;
     vec2        tileWorldSize;
+    flat int    isNewTile;      // 타일 페이드 상태 (0/1/2)
+    float       fadeT;          // 근거리 가중치 (0=원거리 표면, 1=근거리 표면)
 } tes_out;
+
+// ── 타일 페이드 ───────────────────────────────────────────────────────────
+uniform float  uCurrentTime;
+uniform float  uFadeStartTime;
+uniform float  uFadeDuration;
+uniform uvec2  uFarHeightHandle;
+uniform vec2   uFarWorldOrigin;
+uniform vec2   uFarWorldSize;
+
+const int TILE_STABLE   = 0;
+const int TILE_FADE_IN  = 1;
+const int TILE_FADE_OUT = 2;
+
+// 타일 상태 → 근거리 가중치
+float ComputeFadeT(int state)
+{
+    if (state == TILE_STABLE) return 1.0;
+
+    float t = clamp((uCurrentTime - uFadeStartTime) / max(uFadeDuration, 1e-4), 0.0, 1.0);
+    return (state == TILE_FADE_IN) ? t : 1.0 - t;
+}
 
 void main()
 {
@@ -47,34 +73,48 @@ void main()
     vec4 LT = gl_in[3].gl_Position;
 
     vec4 p = mix(mix(LB, RB, u), mix(LT, RT, u), v);
-    // p.xy: 서브패치 범위(예: 0.0~0.0625) → 월드로 직접 매핑
 
     // ── 월드 좌표 ────────────────────────────────────────────────────────────
     float worldX = pWMin.x + p.x * (pWMax.x - pWMin.x);
     float worldY = pWMin.y + p.y * (pWMax.y - pWMin.y);
 
-    // ── Bindless 높이 샘플링 ─────────────────────────────────────────────────
-    // heightmapUV == p.xy 이지만 wMin/wMax 변경에도 안전하도록 명시
-    vec2  heightmapUV = vec2(
+    vec2 heightmapUV = vec2(
         (worldX - pWMin.x) / (pWMax.x - pWMin.x),
         (worldY - pWMin.y) / (pWMax.y - pWMin.y)
     );
-    float worldZ = pWMin.z;
+
+    // ── 근거리 높이 ──────────────────────────────────────────────────────────
+    float nearZ = pWMin.z;
     if (pHandle.x != 0u || pHandle.y != 0u)
-        worldZ = textureLod(sampler2D(pHandle), heightmapUV, 0.0).r;
+        nearZ = textureLod(sampler2D(pHandle), heightmapUV, 0.0).r;
+
+    // ── 페이드: 원거리 높이 ↔ 근거리 높이 ────────────────────────────────────
+    int   state  = tileStates[pTileIdx];
+    float fadeT  = ComputeFadeT(state);
+    bool  hasFar = (uFarHeightHandle.x != 0u || uFarHeightHandle.y != 0u);
+
+    float worldZ = nearZ;
+    if (fadeT < 1.0 && hasFar)   // 기존 타일·페이드 완료 타일은 원거리 샘플링 생략
+    {
+        vec2  farUV = (vec2(worldX, worldY) - uFarWorldOrigin) / uFarWorldSize;
+        float farZ  = textureLod(sampler2D(uFarHeightHandle), farUV, 0.0).r;
+        worldZ = mix(farZ, nearZ, smoothstep(0.0, 1.0, fadeT));
+    }
 
     // ── 최종 위치 ────────────────────────────────────────────────────────────
-    vec4 fragPos      = vec4(worldX, worldY, worldZ, 1.0);
-    vec4 viewPos      = camera.view * fragPos;
+    vec4 fragPos = vec4(worldX, worldY, worldZ, 1.0);
+    vec4 viewPos = camera.view * fragPos;
 
-    tes_out.uv         = heightmapUV;
-    tes_out.fragPos    = fragPos;
-    tes_out.viewDepth  = viewPos.z;
-    tes_out.viewPosOut = viewPos.xyz;
-    tes_out.tileIdx    = pTileIdx;
-    tes_out.debugValue = pDebugValue;
-    tes_out.tessLevel = pTessLevel;
+    tes_out.uv            = heightmapUV;
+    tes_out.fragPos       = fragPos;
+    tes_out.viewDepth     = viewPos.z;
+    tes_out.viewPosOut    = viewPos.xyz;
+    tes_out.tileIdx       = pTileIdx;
+    tes_out.debugValue    = pDebugValue;
+    tes_out.tessLevel     = pTessLevel;
     tes_out.tileWorldSize = vec2(pWMax.x - pWMin.x, pWMax.y - pWMin.y);
+    tes_out.isNewTile     = state;
+    tes_out.fadeT         = fadeT;
 
     gl_Position = camera.vp * fragPos;
 }

@@ -48,6 +48,14 @@ namespace Terrain
         private int _locHiZMipCount;
         private int _locHiZNew;
 
+        private int _locCurrentTime;
+        private int _locFadeStartTime;
+        private int _locFadeDuration;
+        private int _locFarHeightHandle;
+        private int _locFarWorldOrigin;
+        private int _locFarWorldSize;
+        private int _locFarNormalHandle;
+
         public TerrainRenderShader(string projectPath) : base()
         {
             _name = GetType().Name;
@@ -75,6 +83,38 @@ namespace Terrain
             _locDepthRange = GetUniformLocation("uDepthRange");
             _locHiZMipCount = GetUniformLocation("uHiZMipCount");
             _locHiZNew = GetUniformLocation("uHiZ");
+
+            _locCurrentTime = GetUniformLocation("uCurrentTime");
+            _locFadeStartTime = GetUniformLocation("uFadeStartTime");
+            _locFadeDuration = GetUniformLocation("uFadeDuration");
+            _locFarHeightHandle = GetUniformLocation("uFarHeightHandle");
+            _locFarWorldOrigin = GetUniformLocation("uFarWorldOrigin");
+            _locFarWorldSize = GetUniformLocation("uFarWorldSize");
+            _locFarNormalHandle = GetUniformLocation("uFarNormalHandle");
+
+        }
+
+        public void LoadFarNormalHandle(ulong handle)
+            => Gl.Uniform2ui(_locFarNormalHandle, 1, handle);
+
+        public void LoadCurrentTime(float t)
+            => LoadUniform1f(_locCurrentTime, t);
+
+        public void LoadFadeStartTime(float t)
+            => LoadUniform1f(_locFadeStartTime, t);
+
+        public void LoadFadeDuration(float d)
+            => LoadUniform1f(_locFadeDuration, d);
+
+        public void LoadFarHeightHandle(ulong handle)
+        {
+            Gl.Uniform2ui(_locFarHeightHandle, 1, handle);
+        }
+
+        public void LoadFarWorldParam(float originX, float originY, float sizeX, float sizeY)
+        {
+            Gl.Uniform2f(_locFarWorldOrigin, 1, new Vertex2f(originX, originY));
+            Gl.Uniform2f(_locFarWorldSize, 1, new Vertex2f(sizeX, sizeY));
         }
 
         public void LoadHiZNew(int unit)

@@ -8,6 +8,11 @@ namespace Terrain
     {
         const string VERT = @"\Terrain\Shader\far_terrain.vert";
         const string FRAG = @"\Terrain\Shader\far_terrain.frag";
+        const string TCS = @"\Terrain\Shader\far_terrain.tcs";
+        const string TES = @"\Terrain\Shader\far_terrain.tes";
+
+        private int loc_tessMin, loc_tessMax, loc_tessDistMin, loc_tessDistMax;
+        private int loc_nearRect;
 
         private int loc_heightMap;
 
@@ -36,6 +41,8 @@ namespace Terrain
             _name = this.GetType().Name;
             VertFileName = projectPath + VERT;
             FragFileName = projectPath + FRAG;
+            TcsFileName = projectPath + TCS;
+            TesFileName = projectPath + TES;
             InitCompileShader();
         }
 
@@ -80,7 +87,25 @@ namespace Terrain
             loc_regionY = GetUniformLocation("regionY");
             loc_cameraRegionX = GetUniformLocation("cameraRegionX");
             loc_cameraRegionY = GetUniformLocation("cameraRegionY");
+
+            loc_tessMin = GetUniformLocation("uTessMin");
+            loc_tessMax = GetUniformLocation("uTessMax");
+            loc_tessDistMin = GetUniformLocation("uTessDistMin");
+            loc_tessDistMax = GetUniformLocation("uTessDistMax");
+            loc_nearRect = GetUniformLocation("uNearRect");
         }
+
+        public void LoadTessParams(float tessMin, float tessMax, float distMin, float distMax)
+        {
+            LoadUniform1f(loc_tessMin, tessMin);
+            LoadUniform1f(loc_tessMax, tessMax);
+            LoadUniform1f(loc_tessDistMin, distMin);
+            LoadUniform1f(loc_tessDistMax, distMax);
+        }
+
+        /// <summary>근거리 창 컬링 영역. min > max 를 넘기면 비활성.</summary>
+        public void LoadNearRect(float minX, float minY, float maxX, float maxY)
+            => LoadUniform4f(loc_nearRect, new Vertex4f(minX, minY, maxX, maxY));
 
         public void LoadRegionOffset(int regionX, int regionY)
         {

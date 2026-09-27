@@ -30,6 +30,10 @@ namespace Terrain.Loader2
             = new Dictionary<(int, int), CachedTile>();
         private readonly HashSet<string> _existingFiles;
 
+        // 창 밖으로 나갔지만 페이드아웃 동안 GPU 리소스를 유지하는 타일
+        private readonly Dictionary<(int, int), CachedTile> _retiring
+            = new Dictionary<(int, int), CachedTile>();
+
         private class CachedTile
         {
             public uint TextureId;
@@ -89,12 +93,37 @@ namespace Terrain.Loader2
                     var key = (_currentTileX + dx, _currentTileY + dy);
                     nextVisible.Add(key);
 
-                    if (!_cache.ContainsKey(key))
+                    if (_cache.ContainsKey(key)) continue;
+
+                    // 은퇴 중이던 타일이 다시 창에 들어오면 재로딩 없이 복귀
+                    if (_retiring.TryGetValue(key, out var revived))
+                    {
+                        _retiring.Remove(key);
+                        _cache[key] = revived;
+                    }
+                    else
+                    {
                         LoadTile(key.Item1, key.Item2);
+                    }
                 }
 
+            // 즉시 삭제하지 않고 은퇴 목록으로 이동
             foreach (var key in _cache.Keys.Where(k => !nextVisible.Contains(k)).ToList())
-                UnloadTile(key);
+            {
+                _retiring[key] = _cache[key];
+                _cache.Remove(key);
+            }
+        }
+
+        /// <summary>페이드아웃이 끝난 뒤 렌더러가 호출. 은퇴 타일의 GPU 리소스를 해제한다.</summary>
+        public void ReleaseRetiredTiles()
+        {
+            foreach (var tile in _retiring.Values)
+            {
+                Gl.MakeTextureHandleNonResidentARB(tile.Handle);
+                Gl.DeleteTextures(tile.TextureId);
+            }
+            _retiring.Clear();
         }
 
         // ── 타일 로드 (IO → GPU 즉시) ────────────────────────────────
@@ -263,14 +292,17 @@ namespace Terrain.Loader2
                  + (h01 * (1 - s) + h11 * s) * t;
         }
 
+        private bool TryGetTile((int, int) key, out CachedTile tile)
+            => _cache.TryGetValue(key, out tile) || _retiring.TryGetValue(key, out tile);
+
         public uint GetTileTexture(int tileX, int tileY)
-            => _cache.TryGetValue((tileX, tileY), out var t) ? t.TextureId : 0;
+            => TryGetTile((tileX, tileY), out var t) ? t.TextureId : 0;
 
         public ulong GetTileHandle(int tileX, int tileY)
-            => _cache.TryGetValue((tileX, tileY), out var t) ? t.Handle : 0UL;
+            => TryGetTile((tileX, tileY), out var t) ? t.Handle : 0UL;
 
         public AABB3f GetTileAABB(int tileX, int tileY)
-            => _cache.TryGetValue((tileX, tileY), out var t)
+            => TryGetTile((tileX, tileY), out var t)
                ? t.AABB
                : new AABB3f(new Vertex3f(0, 0, 0), new Vertex3f(1, 1, 1));
 
@@ -292,6 +324,8 @@ namespace Terrain.Loader2
                 Gl.DeleteTextures(tile.TextureId);
             }
             _cache.Clear();
+
+            ReleaseRetiredTiles();
         }
     }
 }

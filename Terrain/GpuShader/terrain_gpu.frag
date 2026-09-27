@@ -56,14 +56,16 @@ layout(std140, binding = 7) uniform TerrainTexHandles
 #define H_DETAIL  9
 
 in TES_OUT {
-    vec2      uv;          // 타일 내 0~1 UV (구버전의 Tex3)
-    vec4      fragPos;     // 월드 좌표
-    float     viewDepth;   // 뷰 공간 Z
-    vec3      viewPosOut;  // 뷰 공간 위치
-    flat uint tileIdx;     // 타일 인덱스
-    float     debugValue;  // 패치 거칠기 (TCS)
-    float     tessLevel;   // 패치 테셀레이션 레벨 (TCS)
+    vec2      uv;
+    vec4      fragPos;
+    float     viewDepth;
+    vec3      viewPosOut;
+    flat uint tileIdx;
+    float     debugValue;
+    float     tessLevel;
     vec2      tileWorldSize;
+    flat int  isNewTile;
+    float     fadeT;
 } frag_in;
 
 // ── 타일별 바인드리스 핸들 ────────────────────────────────────
@@ -86,6 +88,13 @@ uniform float gHeight1 = 300.0;
 uniform float gHeight2 = 500.0;
 uniform float gHeight3 = 800.0;
 uniform float gHeight4 = 1200.0;
+
+// ── 원거리 지형 재현용 ────────────────────────────────────────
+uniform uvec2 uFarHeightHandle;
+uniform uvec2 uFarNormalHandle;
+uniform vec2  uFarWorldOrigin;
+uniform vec2  uFarWorldSize;
+
 
 // ── featureMap 비트 레이아웃 ──────────────────────────────────
 //   bit0    : 도로 여부
@@ -631,6 +640,53 @@ vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld)
     return finalColor;
 }
 
+// far_terrain.frag 의 색상/법선 계산을 그대로 재현 (값·순서 변경 금지)
+void FarTerrainSurface(vec3 worldPos, out vec3 farAlbedo, out vec3 farNormal)
+{
+    vec2  farUV  = (worldPos.xy - uFarWorldOrigin) / uFarWorldSize;
+    float height = texture(sampler2D(uFarHeightHandle), farUV).r;   // = vHRatio
+
+    // 1. 법선
+    vec3 n = texture(sampler2D(uFarNormalHandle), farUV).rgb * 2.0 - 1.0;
+    n.xy *= height / 100.0;
+    farNormal = normalize(n);
+
+    // 2. 경사도
+    float slope = 1.0 - clamp(farNormal.z, 0.0, 1.0);
+
+    // 3. 고도 노이즈 변조
+    float noiseWeight = mix(60.0, 150.0, slope);
+    float h = height + (noise2d(worldPos.xy * 0.01) - 0.5) * noiseWeight + slope * 250.0;
+
+    // 4. 고도 기반 색상 (원거리 스케일: * 0.0001 * 9)
+    vec2 uv = worldPos.xy * (gColorTexcoordScaling * 0.0001 * 9.0);
+    vec4 albedo;
+    if (h < gHeight0)
+        albedo = SafeTexture(terrainHandles[H_GROUND0], uv);
+    else if (h < gHeight1)
+        albedo = mix(SafeTexture(terrainHandles[H_GROUND0], uv), SafeTexture(terrainHandles[H_GROUND1], uv),
+                     (h - gHeight0) / (gHeight1 - gHeight0));
+    else if (h < gHeight2)
+        albedo = mix(SafeTexture(terrainHandles[H_GROUND1], uv), SafeTexture(terrainHandles[H_GROUND2], uv),
+                     (h - gHeight1) / (gHeight2 - gHeight1));
+    else if (h < gHeight3)
+        albedo = mix(SafeTexture(terrainHandles[H_GROUND2], uv), SafeTexture(terrainHandles[H_GROUND3], uv),
+                     (h - gHeight2) / (gHeight3 - gHeight2));
+    else
+        albedo = mix(SafeTexture(terrainHandles[H_GROUND3], uv), SafeTexture(terrainHandles[H_GROUND4], uv),
+                     clamp((h - gHeight3) / (gHeight4 - gHeight3), 0.0, 1.0));
+
+    // 5. 바위
+    vec4 rock = SafeTexture(terrainHandles[H_ROCK], worldPos.xy * (gColorTexcoordScaling * 0.00001));
+    albedo = mix(albedo, rock, smoothstep(gSlopeBlendEdge0, gSlopeBlendEdge1, slope));
+
+    // 6. 디테일맵
+    if (IsValid(terrainHandles[H_DETAIL]))
+        albedo.rgb *= texture(sampler2D(terrainHandles[H_DETAIL]), farUV * 50.0).rgb;
+
+    farAlbedo = albedo.rgb;
+}
+
 // ============================================================
 void main()
 {
@@ -645,9 +701,20 @@ void main()
 
     if (uDebugMode == MODE_NORMAL)
     {
-        // 일반 렌더링 — 실제 법선 + 지형 텍스처 블렌딩
         albedo    = BlendTerrainTexturesAdvanced(worldPos, normalWorld).rgb;
         outNormal = normalWorld;
+
+        // 타일 페이드: 원거리 표면 ↔ 근거리 표면 (1=페이드인, 2=페이드아웃)
+        if (frag_in.isNewTile != 0 && frag_in.fadeT < 1.0
+            && IsValid(uFarHeightHandle) && IsValid(uFarNormalHandle))
+        {
+            vec3 farAlbedo, farNormal;
+            FarTerrainSurface(worldPos, farAlbedo, farNormal);
+
+            float t   = smoothstep(0.0, 1.0, frag_in.fadeT);
+            albedo    = mix(farAlbedo, albedo, t);
+            outNormal = normalize(mix(farNormal, outNormal, t));
+        }
     }
     else if (uDebugMode == MODE_LIT)
     {
@@ -667,4 +734,18 @@ void main()
     gNormal    = vec4(outNormal, 1.0);
     gDepth     = frag_in.viewDepth / DEPTH_SCALE;
     gStructure = CalculateStructureOutput(frag_in.viewPosOut.z);
+
+    
+
+    if (frag_in.isNewTile != 0 && frag_in.fadeT < 1.0
+    && IsValid(uFarHeightHandle) && IsValid(uFarNormalHandle))
+    {
+        // far_terrain.frag 와 동일한 색상/법선을 재현
+        vec3 farAlbedo, farNormal;
+        FarTerrainSurface(worldPos, farAlbedo, farNormal);
+
+        float t   = smoothstep(0.0, 1.0, frag_in.fadeT);
+        albedo    = mix(farAlbedo, albedo, t);
+        outNormal = normalize(mix(farNormal, outNormal, t));
+    }
 }

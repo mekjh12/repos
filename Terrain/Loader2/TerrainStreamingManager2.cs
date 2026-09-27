@@ -13,15 +13,25 @@ namespace Terrain.Loader2
         private readonly LowTerrainStreamer _elevStreamer;
         private readonly LowTerrainStreamer _normalStreamer;
 
-        // --------------------------------------------------------
+        // ────────────────────────────────────────────────
         // 먼 타일 로딩 안정성 체크 변수들
-        // --------------------------------------------------------
+        // ────────────────────────────────────────────────
         private readonly string _farTerrainTextureFileName = "";        // 먼 지형 텍스처 파일 이름
         private readonly string _farTerrainNormalTextureFileName = "";  // 먼 지형 노말맵 텍스처 파일 이름
         private readonly uint _farTerrainTexId = 0;                     // 먼 지형 텍스처 아이디
         private readonly uint _farTerrainNormalTexId = 0;               // 먼 지형 노말맵 텍스처 아이디
 
+        // ────────────────────────────────────────────────
+        // 속성
+        // ────────────────────────────────────────────────
+
+        /// <summary>
+        /// 저해상도 타일의 X좌표
+        /// </summary>
         public int CurrentTileX => _elevStreamer.CurrentTileX;
+        /// <summary>
+        /// 저해상도 타일의 Y좌표
+        /// </summary>
         public int CurrentTileY => _elevStreamer.CurrentTileY;
         public bool IsReady => _elevStreamer.IsAllTilesReady;
         public int LowTileRadius => _elevStreamer.TileRadius;
@@ -112,6 +122,12 @@ namespace Terrain.Loader2
         {
             _elevStreamer?.Dispose();
             _normalStreamer?.Dispose();
+        }
+
+        public void ReleaseRetiredTiles()
+        {
+            _elevStreamer.ReleaseRetiredTiles();
+            _normalStreamer.ReleaseRetiredTiles();
         }
     }
 }

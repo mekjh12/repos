@@ -119,6 +119,8 @@
     <None Include="GpuShader\terrain_cell.frag" />
     <None Include="hiz_cull.comp" />
     <None Include="packages.config" />
+    <None Include="Shader\far_terrain.tes" />
+    <None Include="Shader\far_terrain.tcs" />
     <None Include="Shader\gpu_terrain.frag" />
     <None Include="Shader\gpu_terrain.tcs" />
     <None Include="Shader\gpu_terrain.tes" />

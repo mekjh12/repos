@@ -30,7 +30,7 @@ namespace Common
         protected readonly TCompute ComputeShader;
 
         /// <summary>Render Shader 인스턴스 (외부 소유 — Dispose 대상 아님)</summary>
-        protected readonly TRender RenderShader;
+        public readonly TRender RenderShader;
 
         /// <summary>SSBO에 업로드할 데이터 배열</summary>
         protected T[] _data;

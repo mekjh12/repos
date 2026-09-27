@@ -10,7 +10,7 @@ namespace Terrain
     public partial class TerrainGPUCuller :
         GPUDrivenRendererBase<TerrainGPUCuller.AABB, TerrainCullComputeShader, TerrainRenderShader>
     {
-        private int _allocatedCapacity = 49; // 초기 버퍼 용량
+        private int _allocatedCapacity = 64; // 초기 버퍼 용량
         private const int HIZ_TEX_UNIT_BASE = 16;
 
         /// <summary>AABB 구조체 — GLSL std430 레이아웃과 일치 (48 bytes)</summary>
@@ -62,6 +62,7 @@ namespace Terrain
         private uint _pyramidSsboId;        // binding=7 : 피라미드 LOD 정보 (FS)
         private uint _curvatureSsboId;      // binding=8 : 곡률 분류 16×16
         private uint _debugSsbo;            // binding=9 : 디버그 출력
+        private uint _tileStateSsbo;        // binding=10 : 타일 상태 (0=기존, 1=새 타일)
 
         // Dispatch/Draw 파라미터
         private Plane[] _frustumPlanes;
@@ -72,6 +73,19 @@ namespace Terrain
         private bool _useCellCulling = false;
         private bool _useCellHiZCulling = true;
 
+        // 저해상도 높이맵과 원거리맵의 페이드 인-아웃
+        private float _currentTime;
+        private float _fadeStartTime;
+        private float _fadeDuration = 0.3f;
+        private ulong _farHeightHandle;
+
+        // 원거리 지형 텍스처가 덮는 월드 범위 (9×9 리전, 리전 4가 월드 원점)
+        private const float FAR_REGION_SIZE = 9216f;
+        private const int FAR_REGION_COUNT = 9;
+        private const float FAR_WORLD_ORIGIN = -(FAR_REGION_COUNT / 2) * FAR_REGION_SIZE;  // -36864
+        private const float FAR_WORLD_SIZE = FAR_REGION_COUNT * FAR_REGION_SIZE;         //  82944
+        private ulong _farNormalHandle;
+
         private int _indexCount;
 
         public uint AabbSsbo => _aabbSsbo;
@@ -81,6 +95,7 @@ namespace Terrain
         public uint FeatureMapHandleSsbo => _featureMapHandleSsbo;
         public uint PyramidSsboId => _pyramidSsboId;
         public uint DrawCmdBuffer => _drawCmdBuffer;
+        public bool EnableHiZCulling { get; set; } = false;
 
         private HierarchyZBuffer _hiZBuffer;
         private Camera _camera;
@@ -115,6 +130,16 @@ namespace Terrain
         public void SetCamera(Camera camera)
         {
             _camera = camera;
+        }
+
+        public void SetFadeParams(float currentTime, float fadeStartTime, float fadeDuration,
+                          ulong farHeightHandle, ulong farNormalHandle)
+        {
+            _currentTime = currentTime;
+            _fadeStartTime = fadeStartTime;
+            _fadeDuration = fadeDuration;
+            _farHeightHandle = farHeightHandle;
+            _farNormalHandle = farNormalHandle;
         }
 
         private void CreateQuadPatchVAO(int divisions = 16)
@@ -203,6 +228,24 @@ namespace Terrain
             CreateSSBOBuffer(ref _normalMapHandleSsbo, 5, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _featureMapHandleSsbo, 6, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             //CreateSSBOBuffer(ref _debugSsbo, 9, (uint)(_allocatedCapacity * 4 * sizeof(float)), BufferUsage.DynamicCopy);
+            CreateSSBOBuffer(ref _tileStateSsbo, 10, (uint)(_allocatedCapacity * sizeof(int)), BufferUsage.DynamicDraw);
+        }
+
+        public void UploadTileStates(int[] states, int count)
+        {
+            if (_tileStateSsbo == 0 || states == null || count <= 0) return;
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _tileStateSsbo);
+            unsafe
+            {
+                fixed (int* ptr = states)
+                {
+                    Gl.BufferSubData(BufferTarget.ShaderStorageBuffer,
+                        IntPtr.Zero,
+                        (uint)(count * sizeof(int)),
+                        new IntPtr(ptr));
+                }
+            }
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
         }
 
         private static void UploadHandleBuffer(uint ssbo, ulong[] handles, int count)
@@ -244,16 +287,16 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 2, _drawCmdBuffer);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 3, _counterSsbo);
 
-            bool useHiZ = _hiZBuffer != null;
+            //bool useHiZ = _hiZBuffer != null;
 
             // ── 2. Compute Shader 바인딩 및 유니폼 설정 ───────────────────────
             ComputeShader.Bind();
             ComputeShader.LoadActiveCount(_activeCount);
             ComputeShader.LoadFrustumPlanes(_frustumPlanes);
-            ComputeShader.LoadUseHiZ(useHiZ);
+            ComputeShader.LoadUseHiZ(EnableHiZCulling);
 
             int activeMipCount = 0;
-            if (useHiZ)
+            if (EnableHiZCulling)
             {
                 activeMipCount = Math.Min(_hiZBuffer.Levels, 16);
 
@@ -283,7 +326,7 @@ namespace Terrain
                 MemoryBarrierMask.ShaderStorageBarrierBit);
 
             // ── 5. 리소스 언바인드 및 상태 복원 ─────────────────────────────
-            if (useHiZ)
+            if (EnableHiZCulling)
             {
                 // 바인딩했던 모든 ActiveTexture 슬롯에 대해 텍스처 해제
                 for (int mip = 0; mip < activeMipCount; mip++)
@@ -351,6 +394,14 @@ namespace Terrain
 
             RenderShader.Bind();
 
+            // ── 페이드 유니폼 (Bind 이후에만 유효) ──────────────────────────────
+            RenderShader.LoadCurrentTime(_currentTime);
+            RenderShader.LoadFadeStartTime(_fadeStartTime);
+            RenderShader.LoadFadeDuration(_fadeDuration);
+            RenderShader.LoadFarHeightHandle(_farHeightHandle);
+            RenderShader.LoadFarWorldParam(FAR_WORLD_ORIGIN, FAR_WORLD_ORIGIN, FAR_WORLD_SIZE, FAR_WORLD_SIZE);
+            RenderShader.LoadFarNormalHandle(_farNormalHandle);
+
             // ── 밉 체인 추가 바인딩 (기존과 겹치지 않는 슬롯 사용) ──────────────────
             RenderShader.LoadHiZMipCount(useHiZ && hizCount > 0 ? hizCount : 0);
             if (useHiZ && _hiZBuffer.MipChain != 0)
@@ -381,6 +432,7 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 6, _featureMapHandleSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, _pyramidSsboId);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 8, _curvatureSsboId);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 10, _tileStateSsbo);
 
             Gl.BindBufferBase(BufferTarget.UniformBuffer, 0, cameraUbo);
 
@@ -417,6 +469,7 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 6, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 8, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 10, 0);
 
             RenderShader.Unbind();
         }
@@ -457,6 +510,8 @@ namespace Terrain
             Console.WriteLine($"[InitBuffers] _drawCmdBuffer = {_drawCmdBuffer}");
 
             //CreateSSBOBuffer(ref _debugSsbo, 9, (uint)(_allocatedCapacity * 4 * sizeof(float)), BufferUsage.DynamicCopy);
+            CreateSSBOBuffer(ref _tileStateSsbo, 10, (uint)(_allocatedCapacity * sizeof(int)), BufferUsage.DynamicDraw);
+
         }
 
         protected sealed override void CreateDrawCmdBuffer(ref uint bufferId)
@@ -517,6 +572,8 @@ namespace Terrain
                 _featureMapHandleSsbo,
                 _debugSsbo
             );
+
+            Gl.DeleteBuffers(_tileStateSsbo);
         }
     }
 }

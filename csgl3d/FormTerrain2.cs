@@ -81,7 +81,6 @@ namespace csgl3d
         private HzmDepthShader _hzmDepthShader;             // HZM 깊이 셰이더
         const int DOWN_LEVEL = 3;                           // 다운샘플링 레벨
         int _hiZLevel = 0;                                  // 현재 Z 버퍼 레벨
-        bool _isHiZBuffer = true;                           // HiZ 버퍼 사용유무
 
         // 디버깅 관련 변수들
         bool _isVisibleHiZDepthBuffer = false;              // 깊이 Z버퍼 가시화 여부
@@ -478,8 +477,8 @@ namespace csgl3d
             switch (e.KeyCode)
             {
                 case Keys.H:
-                    _isHiZBuffer = !_isHiZBuffer;
-                    _terrainRenderer.UpdateHiZBuffer(_isHiZBuffer ? _hiZBuffer : null);
+                    bool res = _terrainRenderer.ToggleHiZCulling();
+                    Console.WriteLine($"HiZCulling={res}");
                     break;
                 case Keys.X:
                     _hiZLevel = Math.Min(_hiZLevel--, 0);
@@ -541,7 +540,7 @@ namespace csgl3d
             _hiZBuffer = new HierarchyZBuffer(
                 width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);
 
-            _terrainRenderer.UpdateHiZBuffer(_isHiZBuffer? _hiZBuffer: null);
+            _terrainRenderer.UpdateHiZBuffer(_hiZBuffer);
         }
 
         private void FormTerrain2_FormClosing(object sender, FormClosingEventArgs e)
