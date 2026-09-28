@@ -68,7 +68,10 @@
     <Compile Include="HiZBufferRenderer.cs" />
     <Compile Include="HiZCullComputeShader.cs" />
     <Compile Include="Loader2\LowTerrainStreamer.cs" />
+    <Compile Include="Loader2\TerrainConstants.cs" />
     <Compile Include="Loader2\TerrainStreamingManager2.cs" />
+    <Compile Include="Loader2\TerrainTextureSet.cs" />
+    <Compile Include="Loader2\TerrainTileManager.cs" />
     <Compile Include="Loader2\TileFormat.cs" />
     <Compile Include="Loader\AdjacentHeightMapArray.cs" />
     <Compile Include="Loader\AsyncHeightmapLoader.cs" />
@@ -101,7 +104,6 @@
     <Compile Include="TerrainRenderer.Debug.cs" />
     <Compile Include="TerrainGPUCuller.cs" />
     <Compile Include="TerrainRenderShader.cs" />
-    <Compile Include="TerrainTextureSet.cs" />
     <Compile Include="WaterSim\DisplayShader.cs" />
     <Compile Include="WaterSim\RiverMaskPass1ComputeShader.cs" />
     <Compile Include="WaterSim\RiverMaskPass2ComputeShader.cs" />

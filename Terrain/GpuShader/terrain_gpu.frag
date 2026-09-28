@@ -40,20 +40,21 @@ layout(std140, binding = 0) uniform CameraBlock
 // std140 배열 원소는 16바이트 정렬 → C# 쪽도 16바이트 간격으로 기록
 layout(std140, binding = 7) uniform TerrainTexHandles
 {
-    uvec2 terrainHandles[10];
+    uvec2 terrainHandles[12];
 };
 
-// 핸들 인덱스 — C# TerrainTextureSet 의 IDX_* 상수와 1:1 대응
-#define H_GROUND0 0
-#define H_GROUND1 1
-#define H_GROUND2 2
-#define H_GROUND3 3
-#define H_GROUND4 4
-#define H_ROCK    5
-#define H_ROAD    6
-#define H_RIVER   7
-#define H_FAULT   8
-#define H_DETAIL  9
+#define H_GROUND0     0
+#define H_GROUND1     1
+#define H_GROUND2     2
+#define H_GROUND3     3
+#define H_GROUND4     4
+#define H_ROCK        5
+#define H_MOSS_ROCK   6   // ← 추가 (아직 미사용이면 슬롯만 예약)
+#define H_ROAD        7
+#define H_RIVER       8
+#define H_FAULT       9
+#define H_DETAIL      10
+#define H_WATER_NORMAL 11  // ← 추가 (아직 미사용이면 슬롯만 예약)
 
 in TES_OUT {
     vec2      uv;
@@ -736,16 +737,4 @@ void main()
     gStructure = CalculateStructureOutput(frag_in.viewPosOut.z);
 
     
-
-    if (frag_in.isNewTile != 0 && frag_in.fadeT < 1.0
-    && IsValid(uFarHeightHandle) && IsValid(uFarNormalHandle))
-    {
-        // far_terrain.frag 와 동일한 색상/법선을 재현
-        vec3 farAlbedo, farNormal;
-        FarTerrainSurface(worldPos, farAlbedo, farNormal);
-
-        float t   = smoothstep(0.0, 1.0, frag_in.fadeT);
-        albedo    = mix(farAlbedo, albedo, t);
-        outNormal = normalize(mix(farNormal, outNormal, t));
-    }
 }

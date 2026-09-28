@@ -52,6 +52,17 @@ const int TILE_STABLE   = 0;
 const int TILE_FADE_IN  = 1;
 const int TILE_FADE_OUT = 2;
 
+// 경계 강제 구간 폭 (UV 기준). 높이맵 해상도 1~2텍셀 정도 권장
+uniform float uFadeEdgeWidth = 0.01;
+
+// 타일 경계 근접도: 경계=1, 내부=0
+float EdgeWeight(vec2 uv, float w)
+{
+    vec2  d = min(uv, 1.0 - uv);          // 가장 가까운 경계까지 거리
+    float m = min(d.x, d.y);
+    return 1.0 - smoothstep(0.0, max(w, 1e-5), m);
+}
+
 // 타일 상태 → 근거리 가중치
 float ComputeFadeT(int state)
 {
@@ -89,12 +100,17 @@ void main()
         nearZ = textureLod(sampler2D(pHandle), heightmapUV, 0.0).r;
 
     // ── 페이드: 원거리 높이 ↔ 근거리 높이 ────────────────────────────────────
-    int   state  = tileStates[pTileIdx];
-    float fadeT  = ComputeFadeT(state);
-    bool  hasFar = (uFarHeightHandle.x != 0u || uFarHeightHandle.y != 0u);
+    int   state = tileStates[pTileIdx];
+    float fadeT = ComputeFadeT(state);
+
+    // ── 타일 경계는 페이드 없이 nearZ 고정 → 인접 타일과 Z 일치 ──
+    float edgeW = EdgeWeight(heightmapUV, uFadeEdgeWidth);
+    fadeT = mix(fadeT, 1.0, edgeW);
+
+    bool hasFar = (uFarHeightHandle.x != 0u || uFarHeightHandle.y != 0u);
 
     float worldZ = nearZ;
-    if (fadeT < 1.0 && hasFar)   // 기존 타일·페이드 완료 타일은 원거리 샘플링 생략
+    if (fadeT < 1.0 && hasFar)
     {
         vec2  farUV = (vec2(worldX, worldY) - uFarWorldOrigin) / uFarWorldSize;
         float farZ  = textureLod(sampler2D(uFarHeightHandle), farUV, 0.0).r;

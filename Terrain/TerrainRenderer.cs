@@ -10,6 +10,7 @@ using Shader;
 using System;
 using System.Collections.Generic;
 using Terrain.Loader;
+using Terrain.Loader2;
 using Terrain.Terrain;
 using ZetaExt;
 
@@ -451,8 +452,8 @@ namespace Terrain
             MakeResident(_textureSet.Fault?.TextureID ?? 0);
             MakeResident(_textureSet.Detail?.TextureID ?? 0);
 
-            _textureSet.CreateUBO();
-            _textureSet.UploadHandles(_bindlessHandleCache);
+            //_textureSet.CreateUBO();
+            //_textureSet.UploadHandles(_bindlessHandleCache);
         }
 
         public void SetMossRockTexture(string fileName)
@@ -504,7 +505,7 @@ namespace Terrain
 
         public void LoadTerrainNormalMap(uint textureId)
         {
-            _textureSet.NormalTextureId = textureId;
+            //_textureSet.NormalTextureId = textureId;
         }
         #endregion
 

@@ -64,6 +64,7 @@
     <Compile Include="FPSDisplay.cs" />
     <Compile Include="HealthBar.cs" />
     <Compile Include="HitMarker.cs" />
+    <Compile Include="HudTextGroup.cs" />
     <Compile Include="InteractionPrompt.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Shader\BillboardShader.cs" />

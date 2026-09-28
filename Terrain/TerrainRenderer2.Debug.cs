@@ -3,7 +3,6 @@ using Common.Abstractions;
 using OpenGL;
 using Shader;
 using System;
-using System.Runtime.InteropServices;
 
 namespace Terrain
 {
@@ -12,6 +11,7 @@ namespace Terrain
         private TileGridDebugShader _tileGridDebugShader;
         private AABBBoxShader _boxShader;
         private uint _debugQuadVao = 0;
+        private const int TILE_RADIUS = Constants.TILE_RADIUS;
 
         public bool ShowNormals { get; set; } = false;
         public float NormalLength { get; set; } = 0.3f;

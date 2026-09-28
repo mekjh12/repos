@@ -69,7 +69,7 @@ namespace Occlusion
         /// <param name="projectPath">셰이더 파일이 위치한 프로젝트의 루트 경로</param>
         public HierarchyZBuffer(int width, int height, string projectPath)
         {
-            Console.WriteLine($"HiZBuffer 생성: {width}x{height}"); // ← 추가
+            Console.WriteLine($"HiZBuffer 생성: {width}x{height}");
 
             // 기본 속성 초기화
             _width = width;
@@ -83,6 +83,21 @@ namespace Occlusion
 
             // 셰이더 초기화
             if (_mipmapShader == null) _mipmapShader = new HzmMipmapShader(projectPath);
+        }
+
+        public void ReBuild(int width, int height)
+        {
+            Console.WriteLine($"HiZBuffer 재설정: {width}x{height}");
+
+            // 기본 속성 초기화
+            _width = width;
+            _height = height;
+
+            _levels = (int)Math.Floor(Math.Log(Math.Max(width, height), 2));
+            _hzbTextures = new uint[_levels];
+
+            Dispose();
+            CreateFramebufferAndTextures();
         }
 
         /// <summary>

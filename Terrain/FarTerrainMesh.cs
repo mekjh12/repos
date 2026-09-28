@@ -10,28 +10,28 @@ namespace Terrain
 {
     public class FarTerrainMesh
     {
+        // === 리전 상수 ===
+        private const int REGION_DIVISION = 9;
+        private const float REGION_SIZE = MAP_SIZE;
+        private const float REGION_HEIGHT_MIN = 0f;
+        private const float REGION_HEIGHT_MAX = 6000f;
+        private const int VISIBLE_LIST_CAPACITY = 49;
 
         // === 구성 상수 (Configuration Constants) ===
-        private const float GRID_SIZE = 128f;                     // LOD0 기준 셀 크기
-        private const int GRID_COUNT_LOD0 = 72;                       // LOD0: 72x72
-        private const int GRID_COUNT_LOD1 = GRID_COUNT_LOD0 / 2;     // LOD1: 36x36
-        private const int GRID_COUNT_LOD2 = GRID_COUNT_LOD0 / 4;     // LOD2: 18x18
-        private const float MAP_SIZE = 9216f;                   // 리전 크기
-        private const float WORLD_OFFSET_BASE = 4096f;
-        private const float WORLD_OFFSET_EXTRA = 512f;
-        private const int FLOATS_PER_VERTEX = 5;                     // x, y, z, u, v
-        private const int LOD_COUNT = 3;
-        private const int PATCHES_PER_SIDE = 9;   // 9 × 1024 = 9216 → 패치 = 근거리 타일 크기
+        private const float GRID_SIZE = 128f;                           // LOD0 기준 셀 크기
+        private const int GRID_COUNT_LOD0 = 72;                         // LOD0: 72x72
+        private const int GRID_COUNT_LOD1 = GRID_COUNT_LOD0 / 2;        // LOD1: 36x36
+        private const int GRID_COUNT_LOD2 = GRID_COUNT_LOD0 / 4;        // LOD2: 18x18
+        private const float MAP_SIZE = 9216f;                           // 리전 크기
+        private const float WORLD_OFFSET_BASE = 4096f;                  // 
+        private const float WORLD_OFFSET_EXTRA = 512f;                  //
+        private const int FLOATS_PER_VERTEX = 5;                        // x, y, z, u, v
+        private const int LOD_COUNT = 3;                                //
+        private const int PATCHES_PER_SIDE = 9;                         // 9 × 1024 = 9216 → 패치 = 근거리 타일 크기
         private const float PATCH_SIZE = MAP_SIZE / PATCHES_PER_SIDE;   // 1152m
 
         private uint _vao, _vbo, _ibo;
         private int _indexCount;
-
-        // === 렌더링 리소스 (LOD별) ===
-        //private readonly uint[] _vao = new uint[LOD_COUNT];
-        //private readonly uint[] _vbo = new uint[LOD_COUNT];
-        //private readonly uint[] _ibo = new uint[LOD_COUNT];
-        //private readonly int[] _indexCount = new int[LOD_COUNT];
 
         private static readonly int[] GridCountPerLod =
         {
@@ -40,25 +40,16 @@ namespace Terrain
             GRID_COUNT_LOD2,   // LOD2
         };
 
-        // === 리전 상수 ===
-        private const int REGION_DIVISION = 9;
-        private const float REGION_SIZE = MAP_SIZE;
-        private const float REGION_HEIGHT_MIN = 0f;
-        private const float REGION_HEIGHT_MAX = 6000f;
-        private const int VISIBLE_LIST_CAPACITY = 49;
         // === 리전 AABB / 가시 목록 ===
         private readonly AABB3f[,] _regionAABBs = new AABB3f[REGION_DIVISION, REGION_DIVISION];
         private readonly List<(int X, int Y)> _visibleRegions = new List<(int, int)>(VISIBLE_LIST_CAPACITY);
 
         public IReadOnlyList<(int X, int Y)> VisibleRegions => _visibleRegions;
 
-        // ─────────────────────────────────────────
         public void Initialize()
         {
             CreatePatchMesh();
             Console.WriteLine($"[FarTerrainMesh] 패치 {PATCHES_PER_SIDE}x{PATCHES_PER_SIDE} / 패치 크기 {PATCH_SIZE}m");
-
-            Console.WriteLine($"[FarTerrainMesh] 초기화 완료");
 
             // 리전 AABB 초기화 (9×9 = 81개)
             for (int ry = 0; ry < REGION_DIVISION; ry++)
@@ -76,9 +67,10 @@ namespace Terrain
                     );
                 }
             }
+
+            Console.WriteLine($"[FarTerrainMesh] 초기화 완료");
         }
 
-        // ─────────────────────────────────────────
         private void CreatePatchMesh()
         {
             int vertCount = PATCHES_PER_SIDE + 1;

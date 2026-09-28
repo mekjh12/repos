@@ -33,7 +33,7 @@ namespace Terrain.Loader2
         /// 저해상도 타일의 Y좌표
         /// </summary>
         public int CurrentTileY => _elevStreamer.CurrentTileY;
-        public bool IsReady => _elevStreamer.IsAllTilesReady;
+        public bool IsLowReady => _elevStreamer.IsAllTilesReady;
         public int LowTileRadius => _elevStreamer.TileRadius;
         public uint FarTerrainTextureId => _farTerrainTexId;
         public uint FarTerrainNormalTextureId => _farTerrainNormalTexId;

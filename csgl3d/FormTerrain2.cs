@@ -30,6 +30,28 @@ namespace csgl3d
         private bool _isStarted = false;
         private float _lastFps = 0f;
 
+        // ── 시스템 관련 ────────────────────────────────────────────────
+
+        // UI 2D
+        private HudTextGroup _hudGroup;
+
+        // 토글
+        private bool _isVisibleWorldAxis = true;
+
+        // HiZ버퍼
+        HierarchyZBuffer _hiZBuffer;                        // 계층적 Z 버퍼
+        HiZBufferRenderer _hiZBufferRenderer;               // HiZ 버퍼 렌더러
+        private HzmDepthShader _hzmDepthShader;             // HZM 깊이 셰이더
+        const int DOWN_LEVEL = 3;                           // 다운샘플링 레벨
+        int _hiZLevel = 0;                                  // 현재 Z 버퍼 레벨
+
+        // 디버깅 관련 변수들
+        bool _isVisibleHiZDepthBuffer = false;              // 깊이 Z버퍼 가시화 여부
+        bool _isVisibleRenderDepthBuffer = false;           // 렌더링 깊이 버퍼 가시화 여부
+        bool _isVisibleGbuffer = false;                     // G-버퍼 가시화 여부
+
+        // ── 렌더링 + 세이더 ────────────────────────────────────────────
+
         // 렌더러
         private WorldAxisRenderer _worldAxisRenderer;
         private DeferredRenderer _deferredRenderer;
@@ -40,12 +62,8 @@ namespace csgl3d
         private DeferredShadingShader _deferredShadingShader;
         private RenderDepthBufferShader _renderDepthShader; // 렌더 깊이 셰이더
 
-        // UI 2D
-        private Text2d _fpsText;
-        private Text2d _titleText;
-        private Text2d _camPosText;
-        private BackgroundText2d _infoText;
-        private BackgroundText2d _culledText;
+
+        // ── 렌더링 관련 ────────────────────────────────────────────────
 
         // 지형
         private TerrainStreamingManager2 _terrainStreamer;
@@ -72,21 +90,6 @@ namespace csgl3d
         // 수면 렌더러
         private WaterRenderer _waterRenderer;
         
-        // 토글
-        private bool _isVisibleWorldAxis = true;
-
-        // HiZBuffer
-        HierarchyZBuffer _hiZBuffer;                        // 계층적 Z 버퍼
-        HiZBufferRenderer _hiZBufferRenderer;               // HiZ 버퍼 렌더러
-        private HzmDepthShader _hzmDepthShader;             // HZM 깊이 셰이더
-        const int DOWN_LEVEL = 3;                           // 다운샘플링 레벨
-        int _hiZLevel = 0;                                  // 현재 Z 버퍼 레벨
-
-        // 디버깅 관련 변수들
-        bool _isVisibleHiZDepthBuffer = false;              // 깊이 Z버퍼 가시화 여부
-        bool _isVisibleRenderDepthBuffer = false;           // 렌더링 깊이 버퍼 가시화 여부
-        bool _isVisibleGbuffer = false;                     // G-버퍼 가시화 여부
-
         // ── 생성자 ───────────────────────────────────────────────────
         public FormTerrain2()
         {
@@ -151,26 +154,14 @@ namespace csgl3d
         // ── Init2d ───────────────────────────────────────────────────
         public void Init2d(int width, int height)
         {
-            _fpsText = new Text2d("FPS: 0", width / 2, 10, width, height,
-                Text2d.TextAlignment.Center, heightInPixels: 30);
-            _fpsText.Color = Color.Yellow;
-
-            _titleText = new Text2d(TITLE, 10, 10, width, height,
-                Text2d.TextAlignment.Left, heightInPixels: 18);
-            _titleText.Color = Color.Yellow;
-
-            _camPosText = new Text2d("카메라 위치 (0,0,0)", width - 10, height, width, height,
-                Text2d.TextAlignment.TopRight, heightInPixels: 15);
-            _camPosText.Color = Color.Yellow;
-
-            _infoText = new BackgroundText2d("", 10, height, width, height,
-                Text2d.TextAlignment.TopLeft, heightInPixels: 15);
-            _infoText.ShowBackground = true;
-            _infoText.EnableFrameCounter(120);
-
-            _culledText = new BackgroundText2d("태양각", 10, (height * 0.1f), width, height,
-                Text2d.TextAlignment.Left, heightInPixels: 24);
-            _culledText.EnableFrameCounter(120);
+            int w = width;
+            int h = height;
+            _hudGroup = new HudTextGroup();
+            _hudGroup.AddBackgroundText("fps", "FPS: 0", w / 2 - 10, 50, w, h, Color.Yellow);
+            _hudGroup.AddText("title", "Title", 10, 90, w, h, Color.Yellow);
+            _hudGroup.AddBackgroundText("camPos", "Cam: 0", width - 750, height - 50, w, h, Color.Yellow);
+            _hudGroup.AddBackgroundText("info", "Info", 10, 140, w, h, Color.Yellow);
+            _hudGroup.AddBackgroundText("culled", "Culled", 10, 170, w, h, Color.Yellow);
         }
 
         // ── Init3d ───────────────────────────────────────────────────
@@ -190,16 +181,27 @@ namespace csgl3d
             _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "yangshuo");
 
             // 지형 렌더러 초기화
-            _terrainRenderer = new TerrainRenderer2(_terrainStreamer);
-            _terrainRenderer.SetFarTerrainTexture(_terrainStreamer.FarTerrainTextureId, _terrainStreamer.FarTerrainNormalTextureId);
-            _terrainRenderer.SetTerrainLevelTextures(EXE_PATH + @"\Res\Terrain\blend\", StrRes.TERRAIN_BIOM_TOLEDO_TEXTURES);
-            _terrainRenderer.SetDetailTexture(StrRes.TERRAIN_DETAILMAP_FILENAMES);
-            _terrainRenderer.SetRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\cv_toledo_fortress_cliff.png");
-            _terrainRenderer.SetMossRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\rock.png");
-            _terrainRenderer.SetRoadTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\grass_1.png");
-            _terrainRenderer.SetRiverMapTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\stone.png");
-            _terrainRenderer.SetWaterNormalMapTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\water339_normal.png");
-            _terrainRenderer.InitializeBindlessTextures(); // 모든 로드 완료 후 1회
+            _terrainRenderer = new TerrainRenderer2(_terrainStreamer, _hiZBuffer);
+            _terrainRenderer.SetFarTerrainTexture(
+                _terrainStreamer.FarTerrainTextureId,
+                _terrainStreamer.FarTerrainNormalTextureId);
+
+            string toledoRoot = Path.Combine(EXE_PATH, @"Res\Terrain\blend\toledo\");
+            _terrainRenderer.Textures.Load(new TerrainTexturePaths
+            {
+                Root = Path.Combine(EXE_PATH, @"Res\Terrain\blend\"),
+                GroundLevels = StrRes.TERRAIN_BIOM_TOLEDO_TEXTURES,
+                Detail = StrRes.TERRAIN_DETAILMAP_FILENAMES,   // 절대경로면 그대로 사용됨
+                Rock = Path.Combine(toledoRoot, "cv_toledo_fortress_cliff.png"),
+                MossRock = Path.Combine(toledoRoot, "rock.png"),
+                Road = Path.Combine(toledoRoot, "grass_1.png"),
+                River = Path.Combine(toledoRoot, "stone.png"),
+                WaterNormal = Path.Combine(EXE_PATH, @"Res\water339_normal.png"),
+            });
+
+            // 진단 (누락 텍스처 있으면 콘솔 출력)
+            foreach (var missing in _terrainRenderer.Textures.GetMissingSlots())
+                Console.WriteLine($"[경고] 지형 텍스처 누락: {missing}");
 
             // 하늘 렌더러 초기화
             float azimuth = float.Parse(IniFile.GetPrivateProfileString("sunlight", "Azimuth", "0"));
@@ -207,7 +209,7 @@ namespace csgl3d
             _sunLight = new SunLight(azimuth, elevation);
             _skyRenderer = new SkyRenderer(StrRes.PROJECT_PATH);
 
-            // 초기 라이팅 설정
+            // 초기 광원 설정
             _lightingManager = new LightingManager();
             _lightingManager.SetSunDirection(_sunLight.Direction);
 
@@ -299,21 +301,21 @@ namespace csgl3d
             float fps = FramePerSecond.FPS;
             if (Math.Abs(fps - _lastFps) > 0.5f)
             {
-                _fpsText.Text = $"FPS: {fps:F1}";
+                _hudGroup.UpdateText("fps", $"FPS: {fps}");
                 _lastFps = fps;
             }
 
-            _camPosText.Text =
+            _hudGroup.UpdateText("camPos",
                 $"Tile({_terrainStreamer.CurrentTileX}, {_terrainStreamer.CurrentTileY}) " +
                 $"카메라 피봇 위치 " +
                 $"({camera.PivotPosition.x:F1}, " +
                 $"{camera.PivotPosition.y:F1}, " +
                 $"{camera.PivotPosition.z:F1}), " +
-                $"Dist={camera.Distance}m";
+                $"Dist={camera.Distance}m");
 
-            _infoText.Text =
-                $"Ready={_terrainStreamer.IsReady}  " +
-                $"[W: 월드축  G: 그리드]";
+            _hudGroup.UpdateText("info",
+                $"Ready={_terrainStreamer.IsLowReady}  " +
+                $"[W: 월드축  G: 그리드]");
         }
 
         // ── RenderFrame ──────────────────────────────────────────────
@@ -386,7 +388,7 @@ namespace csgl3d
                 GpuTimerManager.Begin("Blit_Cloud");
                 using (PerfTimer.Measure("_cloudRenderer.Render"))
                 {
-                    _cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
+                    //_cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
                 }
                 GpuTimerManager.End("Blit_Cloud");
             }
@@ -404,13 +406,7 @@ namespace csgl3d
                 Gl.Disable(EnableCap.CullFace);
                 Gl.Viewport(0, 0, w, h);
                 Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
-
-                _fpsText.Render();
-                _titleText.Render();
-                _infoText.Render();
-                _camPosText.Render();
-                _culledText.Render();
-
+                _hudGroup.Render();
                 Gl.Disable(EnableCap.Blend);
                 Gl.Disable(EnableCap.DepthTest);
                 Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
@@ -468,7 +464,7 @@ namespace csgl3d
             {
                 Vertex3f sunDirection = _sunLight.Direction;
                 _lightingManager.SetSunDirection(sunDirection);
-                _culledText.Text = $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도";
+                _hudGroup.UpdateText("culled", $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도");
             }
         }
 
@@ -493,7 +489,7 @@ namespace csgl3d
                     break;
                 case Keys.OemQuestion:
                     _isVisibleWorldAxis = !_isVisibleWorldAxis;
-                    _infoText.Text = $"월드축 {(_isVisibleWorldAxis ? "ON" : "OFF")}";
+                    _hudGroup.UpdateText("info", $"월드축 {(_isVisibleWorldAxis ? "ON" : "OFF")}");
                     break;
                 case Keys.G:
                     _glControl3.IsVisibleGrid = !_glControl3.IsVisibleGrid;
@@ -516,6 +512,7 @@ namespace csgl3d
                 _glControl3.MouseMode = GlControl3.MOUSE_GAME_MODE.NONE;
         }
 
+        // ── 창 관련 ─────────────────────────────────────────────────────
         public void Form_Load(object sender, EventArgs e)
         {
             this.ClientSize = new Size(1280, 800);
@@ -533,14 +530,14 @@ namespace csgl3d
             int height = _glControl3.Height;
 
             if (width <= 0 || height <= 0) return;
+
+            _hudGroup?.OnScreenResize(width, height);
+
             if (_hiZBuffer == null) return;
+            _hiZBuffer.ReBuild(width >> DOWN_LEVEL, height >> DOWN_LEVEL);
 
-            _hiZBuffer.Dispose();
-
-            _hiZBuffer = new HierarchyZBuffer(
-                width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);
-
-            _terrainRenderer.UpdateHiZBuffer(_hiZBuffer);
+            _hudGroup.Position("fps", (int)(width / 2) - 10, 50);
+            _hudGroup.Position("camPos", (int)(width) - 750, height);
         }
 
         private void FormTerrain2_FormClosing(object sender, FormClosingEventArgs e)
@@ -551,6 +548,7 @@ namespace csgl3d
             // 리소스 해제
             _cloudRenderer?.Dispose();
             _waterRenderer?.Dispose();
+            _hudGroup?.Dispose();
         }
     }
 }

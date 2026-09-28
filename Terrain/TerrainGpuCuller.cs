@@ -398,8 +398,8 @@ namespace Terrain
             RenderShader.LoadCurrentTime(_currentTime);
             RenderShader.LoadFadeStartTime(_fadeStartTime);
             RenderShader.LoadFadeDuration(_fadeDuration);
-            RenderShader.LoadFarHeightHandle(_farHeightHandle);
             RenderShader.LoadFarWorldParam(FAR_WORLD_ORIGIN, FAR_WORLD_ORIGIN, FAR_WORLD_SIZE, FAR_WORLD_SIZE);
+            RenderShader.LoadFarHeightHandle(_farHeightHandle);
             RenderShader.LoadFarNormalHandle(_farNormalHandle);
 
             // ── 밉 체인 추가 바인딩 (기존과 겹치지 않는 슬롯 사용) ──────────────────

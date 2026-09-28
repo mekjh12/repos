@@ -15,32 +15,37 @@ namespace Terrain.Loader2
     /// </summary>
     public class LowTerrainStreamer : IDisposable
     {
-        private readonly string _basePath;
-        private readonly string _suffix;
-        private readonly TileFormat _format;
-        private readonly int _tileRadius;
-        private readonly int _worldTileSize;
-        private readonly bool _keepCpuData;
+        private readonly string _basePath;      // 로딩할 기본 폴더
+        private readonly string _suffix;        // 확장자
+        private readonly TileFormat _format;    // 타일 포맷
+        private readonly int _tileRadius;       // 상하좌우로 로딩할 좌표 수
+        private readonly int _worldTileSize;    // 타일의 크기 
+        private readonly bool _keepCpuData;     // Cpu 데이터 보관유무
 
-        private int _currentTileX = 0;
-        private int _currentTileY = 0;
-        private bool _isAllTilesReady = false;
+        private int _currentTileX = 0;          // 현재 타일 X 좌표
+        private int _currentTileY = 0;          // 현재 타일 Y 좌표
+        private bool _isAllTilesReady = false;  // 타일 로딩 완료 유무
 
-        private readonly Dictionary<(int, int), CachedTile> _cache
-            = new Dictionary<(int, int), CachedTile>();
-        private readonly HashSet<string> _existingFiles;
+        /// <summary>
+        /// 현재 좌표에서의 타일 캐시
+        /// </summary>
+        private readonly Dictionary<(int, int), CachedTile> _cache = new Dictionary<(int, int), CachedTile>();
 
-        // 창 밖으로 나갔지만 페이드아웃 동안 GPU 리소스를 유지하는 타일
-        private readonly Dictionary<(int, int), CachedTile> _retiring
-            = new Dictionary<(int, int), CachedTile>();
+        /// <summary>
+        /// 창 밖으로 나갔지만 페이드아웃 동안 GPU 리소스를 유지하는 타일
+        /// </summary>
+        private readonly Dictionary<(int, int), CachedTile> _retiring = new Dictionary<(int, int), CachedTile>();
+
+        private readonly HashSet<string> _existingFiles;    // 참조만 하므로 생성자 없음
+        private HashSet<(int, int)> _nextVisible = new HashSet<(int, int)>();   // GC를 위해 재활용
 
         private class CachedTile
         {
-            public uint TextureId;
-            public ulong Handle;
-            public float[] CpuData;
-            public byte[] CpuDataBytes;
-            public AABB3f AABB;
+            public uint TextureId;          // [필수] 텍스처 ID
+            public ulong Handle;            // [필수] 텍스처 핸들
+            public AABB3f AABB;             // [필수] 타일의 AABB
+            public float[] CpuData;         // [선택] 텍스처 실수형 배열, 포맷에 따라 사용하는 배열이 다름
+            public byte[] CpuDataBytes;     // [선택] 텍스처 바이트형 배열
         }
 
         // ── 속성 ─────────────────────────────────────────────────────
@@ -79,20 +84,25 @@ namespace Terrain.Loader2
             _currentTileX = tx;
             _currentTileY = ty;
             _isAllTilesReady = false;
+
+            // 현재 중심에서 주변 타일을 cache에 로드한다.[동기]
             RefreshVisibleTiles();
+            
             _isAllTilesReady = true;
         }
 
         private void RefreshVisibleTiles()
         {
-            var nextVisible = new HashSet<(int, int)>();
+            _nextVisible.Clear();
 
+            // 기본은 3으로 7*7 타일을 로드한다.
             for (int dy = -_tileRadius; dy <= _tileRadius; dy++)
                 for (int dx = -_tileRadius; dx <= _tileRadius; dx++)
                 {
                     var key = (_currentTileX + dx, _currentTileY + dy);
-                    nextVisible.Add(key);
+                    _nextVisible.Add(key);
 
+                    // 이미 로드되었으면 넘어간다.
                     if (_cache.ContainsKey(key)) continue;
 
                     // 은퇴 중이던 타일이 다시 창에 들어오면 재로딩 없이 복귀
@@ -108,7 +118,7 @@ namespace Terrain.Loader2
                 }
 
             // 즉시 삭제하지 않고 은퇴 목록으로 이동
-            foreach (var key in _cache.Keys.Where(k => !nextVisible.Contains(k)).ToList())
+            foreach (var key in _cache.Keys.Where(k => !_nextVisible.Contains(k)).ToList())
             {
                 _retiring[key] = _cache[key];
                 _cache.Remove(key);
@@ -318,6 +328,7 @@ namespace Terrain.Loader2
         // ── Dispose ──────────────────────────────────────────────────
         public void Dispose()
         {
+            // 타일 캐시의 텍스처와 높이맵 핸들을 해제한다.
             foreach (var tile in _cache.Values)
             {
                 Gl.MakeTextureHandleNonResidentARB(tile.Handle);
