@@ -86,6 +86,15 @@ namespace Terrain
         private const float FAR_WORLD_SIZE = FAR_REGION_COUNT * FAR_REGION_SIZE;         //  82944
         private ulong _farNormalHandle;
 
+        // Tess 엣지 Level 공유
+        private const int VERTEX_LOD_BINDING = 11;
+        private const int GRID = 7 * 16 + 1;          // 113
+        private const float TESS_MIN = 1f, TESS_MAX = 16f, DIST_MIN = 20f, DIST_MAX = 1500f;
+        private uint _vertexLodSsbo;                   // binding=11 : 전역 정점 LOD 113×113
+        private TerrainSharedEdgeTessCompute _vertexLodShader;
+        private bool _hasGridOrigin;
+        private float _gridOriginX, _gridOriginY, _cellSize;
+
         private int _indexCount;
 
         public uint AabbSsbo => _aabbSsbo;
@@ -116,11 +125,6 @@ namespace Terrain
             _terrainCellShader = new TerrainCellShader(StrRes.PROJECT_PATH);
         }
 
-        public void UpdateHiZBuffer(HierarchyZBuffer hiZBuffer)
-        {
-            _hiZBuffer = hiZBuffer;
-        }
-
         public void SetMinTile(int minTileX, int minTileY)
         {
             _minTileX = minTileX;
@@ -144,32 +148,35 @@ namespace Terrain
 
         private void CreateQuadPatchVAO(int divisions = 16)
         {
-            if (_quadVao != 0) return; // 이미 생성되었으면 스킵
+            if (_quadVao != 0) return;
 
-            int vertCount = divisions + 1;
+            int vertCount = divisions + 1;   // divisions=16 → 17×17 = 289 정점
 
+            // ── 정점 생성 (UV 좌표, 타일 [0,1] 정규화) ─────────────────────
             float[] verts = new float[vertCount * vertCount * 3];
             int vi = 0;
             for (int row = 0; row < vertCount; row++)
             {
                 for (int col = 0; col < vertCount; col++)
                 {
-                    verts[vi++] = col / (float)divisions; // x
-                    verts[vi++] = row / (float)divisions; // y
-                    verts[vi++] = 0f;                      // z
+                    verts[vi++] = col / (float)divisions;   // x  [0,1]
+                    verts[vi++] = row / (float)divisions;   // y  [0,1]
+                    verts[vi++] = 0f;                        // z
                 }
             }
 
+            // ── 인덱스 생성 (패치당 4정점, 반시계 방향) ─────────────────────
+            // divisions=16  →  16×16 = 256 패치,  256×4 = 1024 인덱스
             uint[] indices = new uint[divisions * divisions * 4];
             int ii = 0;
             for (int row = 0; row < divisions; row++)
             {
                 for (int col = 0; col < divisions; col++)
                 {
-                    uint lb = (uint)(row * vertCount + col);
-                    uint rb = (uint)(row * vertCount + col + 1);
-                    uint rt = (uint)((row + 1) * vertCount + col + 1);
-                    uint lt = (uint)((row + 1) * vertCount + col);
+                    uint lb = (uint)(row * vertCount + col);             // left-bottom
+                    uint rb = (uint)(row * vertCount + col + 1);         // right-bottom
+                    uint rt = (uint)((row + 1) * vertCount + col + 1);  // right-top
+                    uint lt = (uint)((row + 1) * vertCount + col);      // left-top
 
                     indices[ii++] = lb;
                     indices[ii++] = rb;
@@ -178,6 +185,7 @@ namespace Terrain
                 }
             }
 
+            // ── VAO / VBO / EBO 생성 ────────────────────────────────────────
             _quadVao = Gl.GenVertexArray();
             _quadVbo = Gl.GenBuffer();
             _quadEbo = Gl.GenBuffer();
@@ -185,17 +193,19 @@ namespace Terrain
             Gl.BindVertexArray(_quadVao);
 
             Gl.BindBuffer(BufferTarget.ArrayBuffer, _quadVbo);
-            Gl.BufferData(BufferTarget.ArrayBuffer, (uint)(verts.Length * sizeof(float)), verts, BufferUsage.StaticDraw);
+            Gl.BufferData(BufferTarget.ArrayBuffer,
+                (uint)(verts.Length * sizeof(float)), verts, BufferUsage.StaticDraw);
 
             Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _quadEbo);
-            Gl.BufferData(BufferTarget.ElementArrayBuffer, (uint)(indices.Length * sizeof(uint)), indices, BufferUsage.StaticDraw);
+            Gl.BufferData(BufferTarget.ElementArrayBuffer,
+                (uint)(indices.Length * sizeof(uint)), indices, BufferUsage.StaticDraw);
 
             Gl.EnableVertexAttribArray(0);
             Gl.VertexAttribPointer(0, 3, VertexAttribType.Float, false, 3 * sizeof(float), IntPtr.Zero);
 
             Gl.BindVertexArray(0);
 
-            _indexCount = indices.Length; // 1024
+            _indexCount = indices.Length;   // 1024
         }
 
         public void SetDispatchPlanes(Plane[] frustumPlanes) => _frustumPlanes = frustumPlanes;
@@ -216,6 +226,27 @@ namespace Terrain
             }
 
             UploadToSSBO(_aabbSsbo, _data, _activeCount);
+            UpdateGridOrigin();
+        }
+
+        /// <summary>
+        /// 윈도우 최소 타일의 AABB에서 그리드 원점과 셀 크기를 얻는다.
+        /// VS가 TCS에 넘기는 wMin과 같은 값이므로 좌표가 비트 단위로 일치한다.
+        /// </summary>
+        private void UpdateGridOrigin()
+        {
+            _hasGridOrigin = false;
+            for (int i = 0; i < _activeCount; i++)
+            {
+                ref AABB a = ref _data[i];
+                if (a.TileX != _minTileX || a.TileY != _minTileY) continue;
+
+                _gridOriginX = a.Min.x;
+                _gridOriginY = a.Min.y;
+                _cellSize = (a.Max.x - a.Min.x) / 16f;
+                _hasGridOrigin = true;
+                return;
+            }
         }
 
         private void ReallocateCapacity(int newCapacity)
@@ -385,12 +416,33 @@ namespace Terrain
             }
         }
 
+        private void PrecomputeSharedEdgeTess(uint cameraUbo)
+        {
+            _vertexLodShader.Bind();
+            _vertexLodShader.LoadGrid(_gridOriginX, _gridOriginY, _cellSize);
+            _vertexLodShader.LoadTessParams(TESS_MIN, TESS_MAX, DIST_MIN, DIST_MAX);
+
+            Gl.BindBufferBase(BufferTarget.UniformBuffer, 0, cameraUbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, _pyramidSsboId);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, VERTEX_LOD_BINDING, _vertexLodSsbo);
+
+            uint groups = (uint)((GRID + 7) / 8);   // 15
+            Gl.DispatchCompute(groups, groups, 1u);
+
+            // TCS가 SSBO를 읽기 전에 쓰기 완료 보장
+            Gl.MemoryBarrier(MemoryBarrierMask.ShaderStorageBarrierBit);
+
+            _vertexLodShader.Unbind();
+        }
+
         public override void Draw(uint cameraUbo)
         {
             if (_activeCount == 0) return;
 
-            bool useHiZ = _hiZBuffer != null;
-            int hizCount = useHiZ ? Math.Min(_hiZBuffer.Levels, 16) : 0;
+            // ── 0. 전역 정점 LOD 계산 (RenderShader 바인딩 전에 실행) ──────────
+            PrecomputeSharedEdgeTess(cameraUbo);
+
+            bool useHiZ = _hiZBuffer != null && _hiZBuffer.MipChain != 0;
 
             RenderShader.Bind();
 
@@ -402,16 +454,17 @@ namespace Terrain
             RenderShader.LoadFarHeightHandle(_farHeightHandle);
             RenderShader.LoadFarNormalHandle(_farNormalHandle);
 
-            // ── 밉 체인 추가 바인딩 (기존과 겹치지 않는 슬롯 사용) ──────────────────
-            RenderShader.LoadHiZMipCount(useHiZ && hizCount > 0 ? hizCount : 0);
-            if (useHiZ && _hiZBuffer.MipChain != 0)
+            // ── HiZ 밉 체인 (슬롯 32) ────────────────────────────────────────────
+            if (useHiZ)
             {
-                Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEX_UNIT_BASE + 16); // 슬롯 32
+                Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEX_UNIT_BASE + 16);
                 Gl.BindTexture(TextureTarget.Texture2d, _hiZBuffer.MipChain);
                 RenderShader.LoadHiZNew(HIZ_TEX_UNIT_BASE + 16);
             }
+            RenderShader.LoadHiZMipCount(0);   // 셀 HiZ 컬링 비활성 (기존 동작 유지)
 
-            RenderShader.LoadTessParams(1f, 16f, 20f, 1500f);
+            // ── 테셀레이션 (compute 패스와 같은 상수 공유) ──────────────────────
+            RenderShader.LoadTessParams(TESS_MIN, TESS_MAX, DIST_MIN, DIST_MAX);
             RenderShader.LoadDebugMode(DebugMode);
             RenderShader.LoadColorTexcoordScaling(800.0f);
             RenderShader.LoadSlopeBlendEdges(0.35f, 0.60f);
@@ -423,8 +476,8 @@ namespace Terrain
             RenderShader.LoadUseCellHiZCulling(_useCellHiZCulling);
             RenderShader.LoadMinTile(_minTileX, _minTileY);
             RenderShader.LoadDepthRange(100_000f);
-            RenderShader.LoadHiZMipCount(0);                   // HiZ 없음
 
+            // ── 버퍼 바인딩 ─────────────────────────────────────────────────────
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 4, _heightMapHandleSsbo);
@@ -433,9 +486,11 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, _pyramidSsboId);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 8, _curvatureSsboId);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 10, _tileStateSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, VERTEX_LOD_BINDING, _vertexLodSsbo);
 
             Gl.BindBufferBase(BufferTarget.UniformBuffer, 0, cameraUbo);
 
+            // ── 드로우 ──────────────────────────────────────────────────────────
             Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
 
             Gl.BindVertexArray(_quadVao);
@@ -444,18 +499,8 @@ namespace Terrain
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
             Gl.BindVertexArray(0);
 
-            // 사용 후 텍스처 해제
-            if (useHiZ && hizCount > 0)
-            {
-                for (int mip = 0; mip < hizCount; mip++)
-                {
-                    Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEX_UNIT_BASE + mip);
-                    Gl.BindTexture(TextureTarget.Texture2d, 0);
-                }
-                Gl.ActiveTexture(TextureUnit.Texture0);
-            }
-
-            if (useHiZ && _hiZBuffer.MipChain != 0)
+            // ── 정리 ────────────────────────────────────────────────────────────
+            if (useHiZ)
             {
                 Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEX_UNIT_BASE + 16);
                 Gl.BindTexture(TextureTarget.Texture2d, 0);
@@ -470,9 +515,12 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 8, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 10, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, VERTEX_LOD_BINDING, 0);
 
             RenderShader.Unbind();
         }
+
+
 
         public override void ResetPerFrameBuffers()
         {
@@ -511,6 +559,10 @@ namespace Terrain
 
             //CreateSSBOBuffer(ref _debugSsbo, 9, (uint)(_allocatedCapacity * 4 * sizeof(float)), BufferUsage.DynamicCopy);
             CreateSSBOBuffer(ref _tileStateSsbo, 10, (uint)(_allocatedCapacity * sizeof(int)), BufferUsage.DynamicDraw);
+
+            _vertexLodShader = new TerrainSharedEdgeTessCompute(StrRes.PROJECT_PATH);
+            CreateSSBOBuffer(ref _vertexLodSsbo, VERTEX_LOD_BINDING,
+                             (uint)(GRID * GRID * sizeof(float)), BufferUsage.DynamicCopy);
 
         }
 
@@ -573,7 +625,12 @@ namespace Terrain
                 _debugSsbo
             );
 
-            Gl.DeleteBuffers(_tileStateSsbo);
+            Gl.DeleteBuffers(
+                _tileStateSsbo,
+                _vertexLodSsbo
+                );
+
+            _terrainCellShader?.Dispose();
         }
     }
 }

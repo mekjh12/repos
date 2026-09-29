@@ -17,6 +17,10 @@ layout(std430, binding = 7) readonly buffer CellMinMax { float cellData[]; };
 // binding=8 : 곡률 분류 16×16 (49타일 × 64 uint)
 layout(std430, binding = 8) readonly buffer CurvatureSSBO{uint curvCells[];};   // [49 × 64]
 
+layout(std430, binding = 11) readonly buffer VertexLod { float vertLod[]; };
+
+float VLod(int gx, int gy) { return vertLod[gy * 113 + gx]; }
+
 // ── per-vertex 입력
 in VS_OUT {
     vec3  wMin;
@@ -88,6 +92,11 @@ float cornerViewDist(vec3 worldPos)
 // 거리 → 정규화 → snapToPow2 LOD (최솟값 4)
 float distToOuterTess(float d)
 {
+// 인접 셀과 공유하는 엣지의 거리를 셀 크기로 반올림
+    // → 인접 셀이 동일한 반올림 결과를 가짐
+    float cellSize = (uDistMax - uDistMin) / 16.0; // 대략적인 셀 크기
+    d = floor(d / cellSize) * cellSize;             // 셀 크기 단위로 양자화
+
     float t = clamp((d - uDistMin) / (uDistMax - uDistMin), 0.0, 1.0);
     float minTess = 1;
     if (d > 500.0f) minTess = 8;
@@ -230,41 +239,38 @@ void main()
 
     vec3  wMin   = tcs_in[0].wMin;
     vec3  wMax   = tcs_in[0].wMax;
-    uvec2 handle = tcs_in[0].handle;
 
     pWMin    = wMin;
     pWMax    = wMax;
-    pHandle  = handle;
+    pHandle  = tcs_in[0].handle;
     pTileIdx = tcs_in[0].tileIdx;
 
     // ────────────────────────────────────────────────────────────────────────
-    // 공통 변수 선언 (스코프 문제 해결)
+    // 셀 인덱스와 셀 AABB (인스턴스마다 gl_PrimitiveID는 0~255)
     // ────────────────────────────────────────────────────────────────────────
-    vec3 cellMin = wMin;
-    vec3 cellMax = wMax;
-    int  cx      = 0;
-    int  cy      = 0;
+    int cellId = gl_PrimitiveID % 256;
+    int cx     = cellId % 16;
+    int cy     = cellId / 16;
+
+    float cellW = (wMax.x - wMin.x) / 16.0;
+    float cellH = (wMax.y - wMin.y) / 16.0;
+
+    vec3 cellMin = vec3(wMin.x +  cx      * cellW, wMin.y +  cy      * cellH, wMin.z);
+    vec3 cellMax = vec3(wMin.x + (cx + 1) * cellW, wMin.y + (cy + 1) * cellH, wMax.z);
+
+    // 7×7 윈도우 내 타일 위치 (페이드아웃 타일은 범위 밖)
+    int  tdx      = tcs_in[0].tileX - uMinTileX;
+    int  tdy      = tcs_in[0].tileY - uMinTileY;
+    bool inWindow = (tdx >= 0 && tdx < 7 && tdy >= 0 && tdy < 7);
 
     // ────────────────────────────────────────────────────────────────────────
-    // 셀 단위 뷰프러스텀 컬링
+    // 셀 단위 컬링
     // ────────────────────────────────────────────────────────────────────────
     if (uUseCellCulling)
     {
-        // ── 셀 인덱스
-        int cellId     = gl_PrimitiveID % 256;
-        cx             = cellId % 16;
-        cy             = cellId / 16;
-        int layerIndex = (tcs_in[0].tileY - uMinTileY) * 7 + (tcs_in[0].tileX - uMinTileX);
-
-        float cellW = (wMax.x - wMin.x) / 16.0;
-        float cellH = (wMax.y - wMin.y) / 16.0;
-
-        cellMin = vec3(wMin.x +  cx      * cellW, wMin.y +  cy      * cellH, wMin.z);
-        cellMax = vec3(wMin.x + (cx + 1) * cellW, wMin.y + (cy + 1) * cellH, wMax.z);
-
         // ── 피라미드로 Z 정밀화
-        bool hasPyramid = (layerIndex >= 0 && layerIndex < 49);
-        if (hasPyramid)
+        int layerIndex = tdy * 7 + tdx;
+        if (inWindow)
         {
             vec2 mm   = GetCellMinMax(layerIndex, cx, cy);
             cellMin.z = mm.x;
@@ -275,68 +281,62 @@ void main()
         if (!IsAABBVisible(cellMin, cellMax)) { CullCell(); return; }
 
         // ── HiZ 컬링
-        if (uUseCellHiZCulling && hasPyramid && uHiZMipCount > 0)
+        if (uUseCellHiZCulling && inWindow && uHiZMipCount > 0)
             if (!passesHiZ(cellMin, cellMax)) { CullCell(); return; }
     }
     else
     {
-        // 타일을 16×16으로 분해해서 근사 셀 AABB 계산 (CellData 없이 wMin/wMax만으로)
-        cx = gl_PrimitiveID % 16;
-        cy = gl_PrimitiveID / 16;
-
-        float cellW = (wMax.x - wMin.x) / 16.0;
-        float cellH = (wMax.y - wMin.y) / 16.0;
-
-        cellMin = vec3(wMin.x +  cx      * cellW, wMin.y +  cy      * cellH, wMin.z);
-        cellMax = vec3(wMin.x + (cx + 1) * cellW, wMin.y + (cy + 1) * cellH, wMax.z);
-
+        // CellData 없이 타일 wMin/wMax Z 범위로 근사 컬링
         if (!IsCellVisible(cellMin, cellMax)) { CullCell(); return; }
     }
 
     // ────────────────────────────────────────────────────────────────────────
-    // 테셀레이션 레벨: cellMin/cellMax 네 모서리의 카메라 거리 기반 LOD
+    // 테셀레이션 레벨: 모서리 정점 LOD
     //
-    //   corner 배치 (XY 평면 위에서)
+    //   c3 (xMin,yMax) ── Outer[3] ── c2 (xMax,yMax)
+    //       |                             |
+    //    Outer[0]                      Outer[2]
+    //       |                             |
+    //   c0 (xMin,yMin) ── Outer[1] ── c1 (xMax,yMin)
     //
-    //   c3 (xMin,yMax) ── edge3(Outer[3]) ── c2 (xMax,yMax)
-    //       |                                      |
-    //   edge0(Outer[0])                      edge2(Outer[2])
-    //       |                                      |
-    //   c0 (xMin,yMin) ── edge1(Outer[1]) ── c1 (xMax,yMin)
-    //
-    // Outer[0] = 왼쪽 엣지  (c0↔c3)
-    // Outer[1] = 아래 엣지  (c0↔c1)
-    // Outer[2] = 오른쪽 엣지(c1↔c2)
-    // Outer[3] = 위쪽 엣지  (c2↔c3)
+    // 윈도우 안: 전역 정점 그리드(113×113) SSBO에서 읽는다.
+    //   인접 패치의 공유 모서리는 같은 슬롯을 읽으므로 레벨이 반드시 일치.
+    // 윈도우 밖(페이드아웃 타일): 기존 거리 계산으로 대체.
     // ────────────────────────────────────────────────────────────────────────
-    float zMid = (cellMin.z + cellMax.z) * 0.5;
+    float l0, l1, l2, l3;
 
-    float dC0 = cornerViewDist(vec3(cellMin.x, cellMin.y, zMid)); // LB
-    float dC1 = cornerViewDist(vec3(cellMax.x, cellMin.y, zMid)); // RB
-    float dC2 = cornerViewDist(vec3(cellMax.x, cellMax.y, zMid)); // RT
-    float dC3 = cornerViewDist(vec3(cellMin.x, cellMax.y, zMid)); // LT
-    
-    uint curv         = GetCurvature(tcs_in[0].tileX, tcs_in[0].tileY, cx, cy);
-    bool hasCurvature = (curv & 0x01u) != 0u;  // bit0
-    bool isFlat       = (curv & 0x02u) != 0u;  // bit1
-    bool isCliff      = (curv & 0x04u) != 0u;  // bit2
+    if (inWindow)
+    {
+        int gx = tdx * 16 + cx;
+        int gy = tdy * 16 + cy;
+        l0 = VLod(gx,     gy    );   // c0 LB
+        l1 = VLod(gx + 1, gy    );   // c1 RB
+        l2 = VLod(gx + 1, gy + 1);   // c2 RT
+        l3 = VLod(gx,     gy + 1);   // c3 LT
+    }
+    else
+    {
+        float zMid = (cellMin.z + cellMax.z) * 0.5;
+        l0 = distToOuterTess(cornerViewDist(vec3(cellMin.x, cellMin.y, zMid)));
+        l1 = distToOuterTess(cornerViewDist(vec3(cellMax.x, cellMin.y, zMid)));
+        l2 = distToOuterTess(cornerViewDist(vec3(cellMax.x, cellMax.y, zMid)));
+        l3 = distToOuterTess(cornerViewDist(vec3(cellMin.x, cellMax.y, zMid)));
+    }
 
+    // max는 인수 순서와 무관 → 공유 엣지는 양쪽 패치에서 같은 값
+    gl_TessLevelOuter[0] = max(l0, l3);   // 왼쪽
+    gl_TessLevelOuter[1] = max(l0, l1);   // 아래
+    gl_TessLevelOuter[2] = max(l1, l2);   // 오른쪽
+    gl_TessLevelOuter[3] = max(l2, l3);   // 위
 
-    gl_TessLevelOuter[0] = edgeTess(dC0, dC3); // 왼쪽
-    gl_TessLevelOuter[1] = edgeTess(dC0, dC1); // 아래
-    gl_TessLevelOuter[2] = edgeTess(dC1, dC2); // 오른쪽
-    gl_TessLevelOuter[3] = edgeTess(dC2, dC3); // 위
+    // ── Inner: 공유되지 않으므로 자유롭게 조정 가능
+    float innerVal = max(max(l0, l1), max(l2, l3));
 
-
-    // ── Inner: 거리 기반 독립 계산, 곡률 셀이면 최솟값 8 보장
-    float dCenter = cornerViewDist(vec3((cellMin.x + cellMax.x) * 0.5,
-                                        (cellMin.y + cellMax.y) * 0.5,
-                                        zMid));
-    float innerVal = distToInnerTess(dCenter);
-
-    if (hasCurvature) innerVal = max(innerVal, 8.0);
-    if (isFlat)       innerVal = min(innerVal, 2.0);
-    if (isCliff)      innerVal = min(innerVal, 32.0);
+    // 곡률 기반 조정 (필요 시 주석 해제 — Outer는 건드리지 말 것)
+    //uint curv = GetCurvature(tcs_in[0].tileX, tcs_in[0].tileY, cx, cy);
+    //if ((curv & 0x01u) != 0u) innerVal = max(innerVal, 8.0);   // 곡률
+    //if ((curv & 0x02u) != 0u) innerVal = min(innerVal, 2.0);   // 평탄
+    //if ((curv & 0x04u) != 0u) innerVal = min(innerVal, 32.0);  // 절벽
 
     gl_TessLevelInner[0] = innerVal;
     gl_TessLevelInner[1] = innerVal;

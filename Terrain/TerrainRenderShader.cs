@@ -91,7 +91,6 @@ namespace Terrain
             _locFarWorldOrigin = GetUniformLocation("uFarWorldOrigin");
             _locFarWorldSize = GetUniformLocation("uFarWorldSize");
             _locFarNormalHandle = GetUniformLocation("uFarNormalHandle");
-
         }
 
         public void LoadFarNormalHandle(ulong handle)

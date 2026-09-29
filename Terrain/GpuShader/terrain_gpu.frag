@@ -96,6 +96,7 @@ uniform uvec2 uFarNormalHandle;
 uniform vec2  uFarWorldOrigin;
 uniform vec2  uFarWorldSize;
 
+uniform float uFarNormalStrength = 2.0;
 
 // ── featureMap 비트 레이아웃 ──────────────────────────────────
 //   bit0    : 도로 여부
@@ -245,8 +246,9 @@ vec3 DebugAlbedo(vec2 uv)
     }
 
     // 0 = 체커보드
-    vec2  checker = floor(uv * 8.0);
+    vec2  checker = floor(uv * 9.0);
     float c       = mod(checker.x + checker.y, 2.0);
+    return vec3(uv, 0);
     return vec3(0.3 + c * 0.3);
 }
 
@@ -645,22 +647,21 @@ vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld)
 void FarTerrainSurface(vec3 worldPos, out vec3 farAlbedo, out vec3 farNormal)
 {
     vec2  farUV  = (worldPos.xy - uFarWorldOrigin) / uFarWorldSize;
-    float height = texture(sampler2D(uFarHeightHandle), farUV).r;   // = vHRatio
+    float height = texture(sampler2D(uFarHeightHandle), farUV).r;
 
-    // 1. 법선
+    // 1. 법선 — 증폭 제거, 상수 배율만 사용
     vec3 n = texture(sampler2D(uFarNormalHandle), farUV).rgb * 2.0 - 1.0;
-    n.xy *= height / 100.0;
+    n.xy *= uFarNormalStrength;   // height/100.0 → 상수로 교체
     farNormal = normalize(n);
 
     // 2. 경사도
     float slope = 1.0 - clamp(farNormal.z, 0.0, 1.0);
 
-    // 3. 고도 노이즈 변조
-    float noiseWeight = mix(60.0, 150.0, slope);
-    float h = height + (noise2d(worldPos.xy * 0.01) - 0.5) * noiseWeight + slope * 250.0;
+    // 3. 고도 보정 제거 — 실제 높이 그대로 사용
+    float h = height;   // 노이즈·경사 보정 삭제
 
-    // 4. 고도 기반 색상 (원거리 스케일: * 0.0001 * 9)
-    vec2 uv = worldPos.xy * (gColorTexcoordScaling * 0.0001 * 9.0);
+    // 4. 고도 기반 색상 — UV 스케일을 근거리와 동일하게
+    vec2 uv = worldPos.xy * (gColorTexcoordScaling * 0.00001);   // 0.0001*9 → 0.00001
     vec4 albedo;
     if (h < gHeight0)
         albedo = SafeTexture(terrainHandles[H_GROUND0], uv);
@@ -677,13 +678,13 @@ void FarTerrainSurface(vec3 worldPos, out vec3 farAlbedo, out vec3 farNormal)
         albedo = mix(SafeTexture(terrainHandles[H_GROUND3], uv), SafeTexture(terrainHandles[H_GROUND4], uv),
                      clamp((h - gHeight3) / (gHeight4 - gHeight3), 0.0, 1.0));
 
-    // 5. 바위
+    // 5. 바위 — UV 스케일 근거리와 동일
     vec4 rock = SafeTexture(terrainHandles[H_ROCK], worldPos.xy * (gColorTexcoordScaling * 0.00001));
     albedo = mix(albedo, rock, smoothstep(gSlopeBlendEdge0, gSlopeBlendEdge1, slope));
 
-    // 6. 디테일맵
+    // 6. 디테일맵 — UV 스케일 근거리와 동일
     if (IsValid(terrainHandles[H_DETAIL]))
-        albedo.rgb *= texture(sampler2D(terrainHandles[H_DETAIL]), farUV * 50.0).rgb;
+        albedo.rgb *= texture(sampler2D(terrainHandles[H_DETAIL]), uv * 15.0).rgb;   // farUV*50 → uv*15
 
     farAlbedo = albedo.rgb;
 }

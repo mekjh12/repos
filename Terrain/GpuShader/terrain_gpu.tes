@@ -95,9 +95,20 @@ void main()
     );
 
     // ── 근거리 높이 ──────────────────────────────────────────────────────────
+    //float nearZ = pWMin.z;
+    //if (pHandle.x != 0u || pHandle.y != 0u)
+    //    nearZ = textureLod(sampler2D(pHandle), heightmapUV, 0.0).r;
+
+    // nearZ 샘플링 부분 교체
     float nearZ = pWMin.z;
     if (pHandle.x != 0u || pHandle.y != 0u)
-        nearZ = textureLod(sampler2D(pHandle), heightmapUV, 0.0).r;
+    {
+        sampler2D hm = sampler2D(pHandle);
+        vec2 texSize  = vec2(textureSize(hm, 0));           // 33, 33
+        vec2 sampleUV = (heightmapUV * (texSize - 1.0) + 0.5) / texSize;
+        nearZ = textureLod(hm, sampleUV, 0.0).r;
+    }
+
 
     // ── 페이드: 원거리 높이 ↔ 근거리 높이 ────────────────────────────────────
     int   state = tileStates[pTileIdx];
@@ -133,4 +144,7 @@ void main()
     tes_out.fadeT         = fadeT;
 
     gl_Position = camera.vp * fragPos;
+
+
+
 }

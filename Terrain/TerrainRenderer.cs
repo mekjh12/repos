@@ -245,7 +245,7 @@ namespace Terrain
 
         public void UpdateHiZBuffer(HierarchyZBuffer hiZBuffer)
         {
-            _gpuCuller?.UpdateHiZBuffer(hiZBuffer);
+            //_gpuCuller?.UpdateHiZBuffer(hiZBuffer);
         }
 
         private ulong MakeResident(uint texId)

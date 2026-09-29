@@ -36,6 +36,9 @@ namespace Terrain
         private int loc_cameraRegionX;
         private int loc_cameraRegionY;
 
+        private int _locFaultTex, _locHasFault;
+        private int _locFaultScale, _locFaultDisp, _locFaultWidth, _locFaultIntensity;
+
         public FarTerrainShader(string projectPath) : base()
         {
             _name = this.GetType().Name;
@@ -93,8 +96,35 @@ namespace Terrain
             loc_tessDistMin = GetUniformLocation("uTessDistMin");
             loc_tessDistMax = GetUniformLocation("uTessDistMax");
             loc_nearRect = GetUniformLocation("uNearRect");
+
+            // uniform 위치 캐시 구간에 추가
+            _locFaultTex = GetUniformLocation("gFaultTexture");
+            _locHasFault = GetUniformLocation("gHasFaultMap");
+            _locFaultScale = GetUniformLocation("gFaultMapScale");
+            _locFaultDisp = GetUniformLocation("gFaultDisplacementScale");
+            _locFaultWidth = GetUniformLocation("gFaultZoneWidth");
+            _locFaultIntensity = GetUniformLocation("gFaultZoneIntensity");
         }
 
+        private const int FAULT_TEX_UNIT = 9;   // 기존 유닛과 겹치지 않게
+
+        public void LoadFaultTexture(uint texId)
+        {
+            Gl.Uniform1(_locHasFault, texId != 0 ? 1 : 0);
+            if (texId == 0) return;
+
+            Gl.ActiveTexture(TextureUnit.Texture0 + FAULT_TEX_UNIT);
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+            Gl.Uniform1(_locFaultTex, FAULT_TEX_UNIT);
+        }
+
+        public void LoadFaultParams(float mapScale, float displacement, float zoneWidth, float intensity)
+        {
+            Gl.Uniform1(_locFaultScale, mapScale);
+            Gl.Uniform1(_locFaultDisp, displacement);
+            Gl.Uniform1(_locFaultWidth, zoneWidth);
+            Gl.Uniform1(_locFaultIntensity, intensity);
+        }
         public void LoadTessParams(float tessMin, float tessMax, float distMin, float distMax)
         {
             LoadUniform1f(loc_tessMin, tessMin);

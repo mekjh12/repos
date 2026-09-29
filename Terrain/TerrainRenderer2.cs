@@ -80,8 +80,7 @@ namespace Terrain
             // GPU 컬러 (컴퓨트 컬링 + 렌더)
             var computeShader = new TerrainCullComputeShader(StrRes.PROJECT_PATH);
             var renderShader = new TerrainRenderShader(StrRes.PROJECT_PATH);
-            _gpuCuller = new TerrainGPUCuller(computeShader, renderShader, hiZBuffer: null);
-            _gpuCuller.UpdateHiZBuffer(hiZBuffer);
+            _gpuCuller = new TerrainGPUCuller(computeShader, renderShader, hiZBuffer);
 
             // 타일 윈도우 관리자
             _tileManager = new TerrainTileManager(_streamingManager, _gpuCuller);
@@ -110,7 +109,7 @@ namespace Terrain
         // ── 메시 생성 ────────────────────────────────────────────────
         private void CreateTerrainMesh()
         {
-            // 256 사이즈 Quad 4×4개
+            // 1024m 타일을 4×4 패치(16개)로 분할, 패치 한 칸 = 256m
             RawModel3d lowPlane = Loader3d.LoadPlaneNxN(n: 4, unitSize: TILE_LOW_SIZE / 4);
             _lowVao = lowPlane.VAO;
             _lowIbo = lowPlane.IBO;
@@ -198,6 +197,59 @@ namespace Terrain
         }
         #endregion
 
+        private static float[] ReadHeightTexture(uint texId, out int width, out int height)
+        {
+            width = height = 0;
+            if (texId == 0) return null;
+
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+            Gl.GetTexLevelParameter(TextureTarget.Texture2d, 0, GetTextureParameter.TextureWidth, out width);
+            Gl.GetTexLevelParameter(TextureTarget.Texture2d, 0, GetTextureParameter.TextureHeight, out height);
+
+            var data = new float[width * height];
+            Gl.GetTexImage(TextureTarget.Texture2d, 0, PixelFormat.Red, PixelType.Float, data);
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+            return data;
+        }
+
+        private void StitchWindowEdges()
+        {
+            BufferTarget TEX2D = (BufferTarget)Gl.TEXTURE_2D;
+
+            const int R = 3;
+            const int N = 33;   // 높이맵 한 변 샘플 수
+            int bx = _streamingManager.CurrentTileX;
+            int by = _streamingManager.CurrentTileY;
+
+            // X 패스: (x,y) 왼쪽 열 ← (x-1,y) 오른쪽 열
+            for (int y = by - R; y <= by + R; y++)
+                for (int x = bx - R + 1; x <= bx + R; x++)
+                {
+                    uint src = _streamingManager.GetElevTexture(x - 1, y);
+                    uint dst = _streamingManager.GetElevTexture(x, y);
+                    if (src == 0 || dst == 0) continue;
+
+                    Gl.CopyImageSubData(
+                        src, TEX2D, 0, N - 1, 0, 0,
+                        dst, TEX2D, 0, 0, 0, 0,
+                        1, N, 1);
+                }
+
+            // Y 패스: (x,y) 아래 행 ← (x,y-1) 위 행
+            for (int y = by - R + 1; y <= by + R; y++)
+                for (int x = bx - R; x <= bx + R; x++)
+                {
+                    uint src = _streamingManager.GetElevTexture(x, y - 1);
+                    uint dst = _streamingManager.GetElevTexture(x, y);
+                    if (src == 0 || dst == 0) continue;
+
+                    Gl.CopyImageSubData(
+                        src, TEX2D, 0, 0, N - 1, 0,
+                        dst, TEX2D, 0, 0, 0, 0,
+                        N, 1, 1);
+                }
+        }
+
         // ── Update ───────────────────────────────────────────────────
         public void Update(float duration, Camera camera, Matrix4x4f vp, Matrix4x4f view,
                            Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer)
@@ -212,9 +264,13 @@ namespace Terrain
             IsChangedTile = _tileManager.UpdateTileCoords();
             if (IsChangedTile) _aabbUploaded = false;
 
+            // UploadAabbs() → UpdateGridOrigin()이 새 윈도우 기준으로 동작하도록 먼저 설정
+            _gpuCuller.SetMinTile(_tileManager.MinTileX, _tileManager.MinTileY);
+
             // 데이터 준비 완료 + 아직 업로드 전 → 49개(+페이드아웃) AABB 업로드
             if (_streamingManager.IsLowReady && !_aabbUploaded)
             {
+                StitchWindowEdges();
                 _tileManager.UploadAabbs();
                 _aabbUploaded = true;
             }
@@ -233,7 +289,7 @@ namespace Terrain
                 _gpuCuller.SetDispatchPlanes(_frustumPlanes);
                 _gpuCuller.SetViewProjMatrix(_vp);
                 _gpuCuller.SetViewMatrix(_view);
-                _gpuCuller.SetMinTile(_tileManager.MinTileX, _tileManager.MinTileY);
+                //_gpuCuller.SetMinTile(_tileManager.MinTileX, _tileManager.MinTileY);
                 _gpuCuller.Dispatch();
             }
 

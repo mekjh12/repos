@@ -1043,11 +1043,12 @@ namespace Model3d
         }
 
         /// <summary>
-        /// 2Nx2N개의 사각형으로 이루어진 평면을 가져온다. 
+        /// (2n)×(2n)개의 사각형 패치로 이루어진 평면 메시를 생성한다.
+        /// 정점은 (2n+1)×(2n+1)개이고, 각 사각형은 인덱스 4개(quads)로 구성된다.
         /// </summary>
-        /// <param name="n"></param>
-        /// <param name="unitSize"></param>
-        /// <returns></returns>
+        /// <param name="n">절반 분할 수. 사각형이 가로·세로 각 2n개 생성된다. 기본값 10 → 20×20.</param>
+        /// <param name="unitSize">사각형 한 칸의 크기(월드 단위). 기본값 1.0.</param>
+        /// <returns>VAO·IBO·인덱스 수가 채워진 <see cref="RawModel3d"/>.</returns>
         public static RawModel3d LoadPlaneNxN(int n = 10, float unitSize = 1.0f)
         {
             List<float> pos = new List<float>();

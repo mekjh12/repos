@@ -55,6 +55,12 @@ namespace Terrain
             _gpuCuller.DebugMode = (TerrainRenderShader.DebugMode)mode;
         }
 
+        public void SetDebugMode(TerrainRenderShader.DebugMode mode)
+        {
+            _gpuCuller.DebugMode = mode;
+        }
+
+
         private uint CreateFullscreenQuadVao()
         {
             float[] vertices = {

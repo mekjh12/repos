@@ -388,7 +388,7 @@ namespace csgl3d
                 GpuTimerManager.Begin("Blit_Cloud");
                 using (PerfTimer.Measure("_cloudRenderer.Render"))
                 {
-                    //_cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
+                    _cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
                 }
                 GpuTimerManager.End("Blit_Cloud");
             }
@@ -484,8 +484,35 @@ namespace csgl3d
                     _hiZLevel = Math.Max(_hiZLevel++, 0);
                     Console.WriteLine("HiZ Level=" + _hiZLevel);
                     break;
-                case Keys.D1:
+                case Keys.F2:
                     _isVisibleHiZDepthBuffer = !_isVisibleHiZDepthBuffer;
+                    break;
+                case Keys.F3:
+                    _isVisibleGbuffer = !_isVisibleGbuffer;
+                    break;
+                case Keys.D1:
+                    _terrainRenderer.SetDebugMode( TerrainRenderShader.DebugMode.Normal);
+                    _hudGroup.UpdateText("culled", "렌더링 Normal");
+                    break;
+                case Keys.D2:
+                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.NormalWorld);
+                    _hudGroup.UpdateText("culled", "디코딩된 월드 법선 — 평지가 푸르면 정상");
+                    break;
+                case Keys.D3:
+                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.NormalRaw);
+                    _hudGroup.UpdateText("culled", "법선맵 원본 RGB — 마젠타면 핸들 미장착");
+                    break;
+                case Keys.D4:
+                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.FeatureMap);
+                    _hudGroup.UpdateText("culled", "피처맵 디코딩 — 강=파랑, 도로=종류별 색");
+                    break;
+                case Keys.D5:
+                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.Checker);
+                    _hudGroup.UpdateText("culled", "체커보드 — 테셀레이션 UV 확인");
+                    break;
+                case Keys.D6:
+                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.TileIndex);
+                    _hudGroup.UpdateText("culled", "타일 인덱스 해시 색 — 타일 경계 확인");
                     break;
                 case Keys.OemQuestion:
                     _isVisibleWorldAxis = !_isVisibleWorldAxis;
@@ -497,6 +524,8 @@ namespace csgl3d
                 case Keys.Space:
                     Constants.CAMERA_MOVE_DELTA = Constants.CAMERA_MOVE_DELTA == 10.0f ? 1.0f : 10.0f;
                     break;
+
+
             }
         }
 
