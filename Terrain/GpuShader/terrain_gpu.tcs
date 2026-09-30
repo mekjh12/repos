@@ -65,8 +65,8 @@ uint GetCurvature(int tileX, int tileY, int cx, int cy)
 
     int tileIdx = dy * 7 + dx;
     int cellIdx = cy * 16 + cx;
-    uint packed = curvCells[tileIdx * 64 + cellIdx / 4];
-    return (packed >> uint((cellIdx % 4) * 8)) & 0xFFu;
+    uint packedBit = curvCells[tileIdx * 64 + cellIdx / 4];
+    return (packedBit >> uint((cellIdx % 4) * 8)) & 0xFFu;
 }
 
 // ────────────────────────────────────────────────────────────────────────────

@@ -73,6 +73,9 @@
     <Compile Include="Loader2\TerrainTextureSet.cs" />
     <Compile Include="Loader2\TerrainTileManager.cs" />
     <Compile Include="Loader2\TileFormat.cs" />
+    <Compile Include="Loader2\ZoneCachedTile.cs" />
+    <Compile Include="Loader2\ZoneFormat.cs" />
+    <Compile Include="Loader2\ZoneStreamer.cs" />
     <Compile Include="Loader\AdjacentHeightMapArray.cs" />
     <Compile Include="Loader\AsyncHeightmapLoader.cs" />
     <Compile Include="FarTerrainLoader.cs" />

@@ -2,41 +2,36 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using ZetaExt;
 
 namespace Terrain.Loader2
 {
     public class TerrainStreamingManager2 : IDisposable
     {
-        private readonly string _terrainFolder;
-        private readonly HashSet<string> _existingFiles;
+        private readonly string _terrainFolder;                     // Tiles 폴더 절대 경로
+        private readonly HashSet<string> _existingFiles;            // 폴더 내 .raw 파일 인덱스
+        private float _currentTime;                                 // 누적 경과 시간 (TTL 계산용)
 
-        private readonly LowTerrainStreamer _elevStreamer;
-        private readonly LowTerrainStreamer _normalStreamer;
+        private readonly LowTerrainStreamer _elevStreamer;          // 저해상도 고도맵 스트리머
+        private readonly LowTerrainStreamer _normalStreamer;        // 저해상도 법선맵 스트리머
+        private readonly ZoneStreamer _zoneStreamer;                // 고해상도 존 스트리머
 
-        // ────────────────────────────────────────────────
-        // 먼 타일 로딩 안정성 체크 변수들
-        // ────────────────────────────────────────────────
-        private readonly string _farTerrainTextureFileName = "";        // 먼 지형 텍스처 파일 이름
-        private readonly string _farTerrainNormalTextureFileName = "";  // 먼 지형 노말맵 텍스처 파일 이름
-        private readonly uint _farTerrainTexId = 0;                     // 먼 지형 텍스처 아이디
-        private readonly uint _farTerrainNormalTexId = 0;               // 먼 지형 노말맵 텍스처 아이디
+        // ── 원거리 지형 ───────────────────────────────────────────────
+        private readonly string _farTerrainTextureFileName = "";            // 원거리 고도맵 PNG 경로
+        private readonly string _farTerrainNormalTextureFileName = "";      // 원거리 법선맵 PNG 경로
+        private readonly uint _farTerrainTexId = 0;                         // 원거리 고도맵 텍스처 ID
+        private readonly uint _farTerrainNormalTexId = 0;                   // 원거리 법선맵 텍스처 ID
 
-        // ────────────────────────────────────────────────
-        // 속성
-        // ────────────────────────────────────────────────
-
-        /// <summary>
-        /// 저해상도 타일의 X좌표
-        /// </summary>
-        public int CurrentTileX => _elevStreamer.CurrentTileX;
-        /// <summary>
-        /// 저해상도 타일의 Y좌표
-        /// </summary>
-        public int CurrentTileY => _elevStreamer.CurrentTileY;
-        public bool IsLowReady => _elevStreamer.IsAllTilesReady;
-        public int LowTileRadius => _elevStreamer.TileRadius;
-        public uint FarTerrainTextureId => _farTerrainTexId;
-        public uint FarTerrainNormalTextureId => _farTerrainNormalTexId;
+        // ── 속성 ──────────────────────────────────────────────────────
+        public int CurrentTileX => _elevStreamer.CurrentTileX;              // 현재 저해상도 타일 X
+        public int CurrentTileY => _elevStreamer.CurrentTileY;              // 현재 저해상도 타일 Y
+        public bool IsLowReady => _elevStreamer.IsAllTilesReady;            // 저해상도 7×7 로드 완료 여부
+        public int LowTileRadius => _elevStreamer.TileRadius;               // 저해상도 타일 반경
+        public uint FarTerrainTextureId => _farTerrainTexId;                // 원거리 고도맵 텍스처 ID
+        public uint FarTerrainNormalTextureId => _farTerrainNormalTexId;    // 원거리 법선맵 텍스처 ID
+        public bool IsZoneReady => _zoneStreamer.IsReady;                   // 고해상도 3×3 로드 완료 여부
+        public int CurrentZoneX => _zoneStreamer.CurrentZoneX;              // 현재 Zone X
+        public int CurrentZoneY => _zoneStreamer.CurrentZoneY;              // 현재 Zone Y
 
         public TerrainStreamingManager2(string folder, string mapName)
         {
@@ -62,12 +57,15 @@ namespace Terrain.Loader2
                 keepCpuData: false,
                 existingFiles: _existingFiles);
 
-            // 원거리 타일의 텍스처 파일 이름을 초기화한다.
-            // 이 값들은 먼 지형이 안정적으로 로드된 후에 한 번만 설정되어야 한다.
+            _zoneStreamer = new ZoneStreamer(
+                basePath: _terrainFolder,
+                worldZoneSize: Constants.TERRAIN_ZONE_SIZE,
+                existingFiles: _existingFiles);
+
+            // 원거리 지형 텍스처 — 한 번만 로드
             _farTerrainTextureFileName = _terrainFolder + "\\overview_rgb3u8_elev.png";
             _farTerrainNormalTextureFileName = _terrainFolder + "\\overview_rgb3u8_normal.png";
 
-            // 먼 지형 텍스처를 로드하여 스트리머에 설정한다.
             if (File.Exists(_farTerrainTextureFileName) && File.Exists(_farTerrainNormalTextureFileName))
             {
                 _farTerrainTexId = FarTerrainLoader.LoadFarTerrainPNG(_farTerrainTextureFileName,
@@ -81,6 +79,7 @@ namespace Terrain.Loader2
             }
         }
 
+        /// <summary>Tiles 폴더의 .raw 파일을 전체 경로로 인덱싱한다.</summary>
         private static HashSet<string> BuildFileSet(string folder)
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -96,18 +95,24 @@ namespace Terrain.Loader2
             return set;
         }
 
+        /// <summary>매 프레임 호출. 현재 위치 기준으로 각 스트리머를 갱신한다.</summary>
         public void Update(float duration, float x, float y)
         {
+            _currentTime += duration;
+
             _elevStreamer.Update(x, y);
             _normalStreamer.Update(x, y);
+            _zoneStreamer.Update(_currentTime, x, y);
         }
 
+        // ── Tile (저해상도) API ────────────────────────────────────────
         public uint GetElevTexture(int tileX, int tileY) => _elevStreamer.GetTileTexture(tileX, tileY);
         public uint GetNormalTexture(int tileX, int tileY) => _normalStreamer.GetTileTexture(tileX, tileY);
         public ulong GetElevHandle(int tileX, int tileY) => _elevStreamer.GetTileHandle(tileX, tileY);
         public ulong GetNormalHandle(int tileX, int tileY) => _normalStreamer.GetTileHandle(tileX, tileY);
         public AABB3f GetTileAABB(int tileX, int tileY) => _elevStreamer.GetTileAABB(tileX, tileY);
 
+        /// <summary>월드 좌표로 저해상도 고도를 바이리니어 샘플링한다.</summary>
         public float? SampleHeight(float worldX, float worldY)
         {
             _elevStreamer.GetTileCoord(worldX, worldY, out int tx, out int ty);
@@ -118,16 +123,35 @@ namespace Terrain.Loader2
             return _elevStreamer.SampleHeight(tx, ty, localX, localY);
         }
 
-        public void Dispose()
-        {
-            _elevStreamer?.Dispose();
-            _normalStreamer?.Dispose();
-        }
+        // ── Zone (고해상도) API ────────────────────────────────────────
+        public uint GetZoneElevTexture(int zx, int zy) => _zoneStreamer.GetElevTexture(zx, zy);
+        public ulong GetZoneElevHandle(int zx, int zy) => _zoneStreamer.GetElevHandle(zx, zy);
+        public uint GetZoneNormalTexture(int zx, int zy) => _zoneStreamer.GetNormalTexture(zx, zy);
+        public ulong GetZoneNormalHandle(int zx, int zy) => _zoneStreamer.GetNormalHandle(zx, zy);
+        public uint GetZoneFeatureTexture(int zx, int zy) => _zoneStreamer.GetFeatureTexture(zx, zy);
+        public ulong GetZoneFeatureHandle(int zx, int zy) => _zoneStreamer.GetFeatureHandle(zx, zy);
+        public AABB3f GetZoneAABB(int zx, int zy) => _zoneStreamer.GetZoneAABB(zx, zy);
 
+        /// <summary>월드 좌표로 고해상도 고도를 바이리니어 샘플링한다.</summary>
+        public float? SampleZoneHeight(float worldX, float worldY) => _zoneStreamer.SampleHeight(worldX, worldY);
+
+        /// <summary>월드 좌표 → Zone 좌표 변환</summary>
+        public void GetZoneCoord(float worldX, float worldY, out int zx, out int zy)
+            => _zoneStreamer.GetZoneCoord(worldX, worldY, out zx, out zy);
+
+        /// <summary>TTL 만료된 은퇴 타일/존의 GPU 리소스를 해제한다. 매 프레임 호출.</summary>
         public void ReleaseRetiredTiles()
         {
             _elevStreamer.ReleaseRetiredTiles();
             _normalStreamer.ReleaseRetiredTiles();
+            _zoneStreamer.ReleaseRetiredZones(_currentTime);
+        }
+
+        public void Dispose()
+        {
+            _elevStreamer?.Dispose();
+            _normalStreamer?.Dispose();
+            _zoneStreamer?.Dispose();
         }
     }
 }

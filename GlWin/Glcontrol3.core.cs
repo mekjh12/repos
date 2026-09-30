@@ -215,13 +215,14 @@ namespace GlWindow
             UIEngine.EnableMouse = isEnableMouse;
 
             // OpenGL 설정
-            Animation = true;
-            MultisampleBits = ((uint)(0u));
+            MultisampleBits = 0;
             ColorBits = 24;
             DepthBits = 24;
             StencilBits = 8;
-            SwapInterval = 0;
+            SwapInterval = 0;       // V-Sync 해제
             DoubleBuffer = true;
+            AnimationTimer = false; // ① 먼저 타이머 끄기
+            Animation = true;       // ② 그 다음 루프 시작
             Render += GlControl3_Render;
             MouseWheel += (o, e) => { _mouseWheelValue = e.Delta; };
 

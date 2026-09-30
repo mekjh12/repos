@@ -18,7 +18,7 @@
         public const int TERRAIN_TILE_SIZE = 1024;          // 1024+1
         public const int TERRAIN_TILE_SIZE_LOW = 1024;
         public const int TERRAIN_TILE_SIZE_HIGH = 256;
-
+        public const int TERRAIN_ZONE_SIZE = 256;
         public const float TERRAIN_FAULT_SCALE = 0.001f;
 
         public const int TILE_RADIUS = 3;

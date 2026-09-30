@@ -207,7 +207,6 @@ namespace Terrain
 
             _indexCount = indices.Length;   // 1024
         }
-
         public void SetDispatchPlanes(Plane[] frustumPlanes) => _frustumPlanes = frustumPlanes;
         public void SetViewProjMatrix(Matrix4x4f viewProj) => _viewProj = viewProj;
         public void SetViewMatrix(Matrix4x4f view) => _view = view;
@@ -519,8 +518,6 @@ namespace Terrain
 
             RenderShader.Unbind();
         }
-
-
 
         public override void ResetPerFrameBuffers()
         {

@@ -157,11 +157,11 @@ namespace csgl3d
             int w = width;
             int h = height;
             _hudGroup = new HudTextGroup();
-            _hudGroup.AddBackgroundText("fps", "FPS: 0", w / 2 - 10, 50, w, h, Color.Yellow);
-            _hudGroup.AddText("title", "Title", 10, 90, w, h, Color.Yellow);
-            _hudGroup.AddBackgroundText("camPos", "Cam: 0", width - 750, height - 50, w, h, Color.Yellow);
+            _hudGroup.AddBackgroundText("fps", "FPS: 0", w / 2 - 10, 50, w, h, Color.Magenta, heightInPixels: 35);
+            _hudGroup.AddBackgroundText("camPos", "Cam: 0", width - 650, height, w, h, Color.Yellow, heightInPixels: 20);
+            _hudGroup.AddText("title", "Title", 10, 50, w, h, Color.Yellow);
+            _hudGroup.AddBackgroundText("culled", "Culled", 10, height, w, h, Color.Yellow);
             _hudGroup.AddBackgroundText("info", "Info", 10, 140, w, h, Color.Yellow);
-            _hudGroup.AddBackgroundText("culled", "Culled", 10, 170, w, h, Color.Yellow);
         }
 
         // ── Init3d ───────────────────────────────────────────────────
@@ -566,7 +566,10 @@ namespace csgl3d
             _hiZBuffer.ReBuild(width >> DOWN_LEVEL, height >> DOWN_LEVEL);
 
             _hudGroup.Position("fps", (int)(width / 2) - 10, 50);
-            _hudGroup.Position("camPos", (int)(width) - 750, height);
+            _hudGroup.Position("camPos", (int)(width) - 650, height);
+            _hudGroup.Position("culled", 10, height);
+            _hudGroup.Position("title", 10, 50);
+            _hudGroup.Position("info", 10, 50);
         }
 
         private void FormTerrain2_FormClosing(object sender, FormClosingEventArgs e)
