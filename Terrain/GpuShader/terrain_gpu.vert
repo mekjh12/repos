@@ -13,7 +13,7 @@ struct AABB {
     int padding;
 };
 
-layout(std430, binding = 0) readonly buffer AABBBuffer         { AABB aabbs[]; };
+layout(std430, binding = 0) readonly buffer AABBBuffer         { AABB aabbs[];          };
 layout(std430, binding = 1) readonly buffer VisibleIndexBuffer { uint visibleIndices[]; };
 layout(std430, binding = 4) readonly buffer HeightMapHandles   { uvec2 heightHandles[]; };
 

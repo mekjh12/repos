@@ -64,7 +64,7 @@ namespace csgl3d
 
         // 지형 관련 변수들
         TerrainStreamingManager _terrainStreamer;           // 지형 스트러머
-        TerrainRenderer _terrainRenderer;                   // 지형 렌더러
+        //TerrainRenderer _terrainRenderer;                   // 지형 렌더러
 
         // 라이팅 관련 변수들
         LightingManager _lightingManager;                   // 라이팅 매니저
@@ -234,7 +234,7 @@ namespace csgl3d
 
             // 계층적 Z 버퍼 초기화
             _hiZBuffer = new HierarchyZBuffer(width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);
-            _hiZBufferRenderer = new HiZBufferRenderer(StrRes.PROJECT_PATH);
+            //_hiZBufferRenderer = new HiZBufferRenderer(StrRes.PROJECT_PATH);
 
             // 지형 스트리밍 매니저 초기화
             _terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "yangshuo");
@@ -359,7 +359,7 @@ namespace csgl3d
                     {
                         _hiZBuffer.BindFramebuffer();
                         _hiZBuffer.PrepareRenderSurface();
-                        _hiZBufferRenderer.RenderTerrainDepth(_terrainRenderer.TerrainDepthRenderData);
+                        //_hiZBufferRenderer.RenderTerrainDepth(_terrainRenderer.TerrainDepthRenderData);
                         _hiZBuffer.UnbindFramebuffer();
                         
                         // HiZ Update 안에서

@@ -88,7 +88,7 @@ namespace csgl3d
         VolumetricCloudRenderer _cloudRenderer;             // 볼류메트릭 구름 렌더러
 
         // 수면 렌더러
-        private WaterRenderer _waterRenderer;
+        //private WaterRenderer _waterRenderer;
         
         // ── 생성자 ───────────────────────────────────────────────────
         public FormTerrain2()
@@ -167,15 +167,13 @@ namespace csgl3d
         // ── Init3d ───────────────────────────────────────────────────
         public void Init3d(int width, int height)
         {
+            // 순서가 중요함!
+
             // 그리드셰이더 초기화
             _glControl3.InitGridShader(StrRes.PROJECT_PATH);
 
             // 렌더러 초기화
             _worldAxisRenderer = new WorldAxisRenderer(StrRes.PROJECT_PATH);
-
-            // 계층적 Z 버퍼 초기화
-            _hiZBuffer = new HierarchyZBuffer(width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);
-            _hiZBufferRenderer = new HiZBufferRenderer(StrRes.PROJECT_PATH);
 
             // 지형 스트리밍 매니저 초기화
             _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "yangshuo");
@@ -202,6 +200,11 @@ namespace csgl3d
             // 진단 (누락 텍스처 있으면 콘솔 출력)
             foreach (var missing in _terrainRenderer.Textures.GetMissingSlots())
                 Console.WriteLine($"[경고] 지형 텍스처 누락: {missing}");
+
+            // 계층적 Z 버퍼 초기화
+            _hiZBuffer = new HierarchyZBuffer(width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);
+            _hiZBufferRenderer = new HiZBufferRenderer(StrRes.PROJECT_PATH, _terrainStreamer,
+                _terrainRenderer.QuadVao, _terrainRenderer.IndexCount);
 
             // 하늘 렌더러 초기화
             float azimuth = float.Parse(IniFile.GetPrivateProfileString("sunlight", "Azimuth", "0"));
@@ -271,7 +274,7 @@ namespace csgl3d
             _terrainStreamer.Update(duration, worldX, worldY);
 
             // 카메라 위치가 변경되었는지 확인
-            // if (camera.IsCameraFrameMoved)
+            //if (camera.IsCameraFrameMoved)
             {
                 _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera);
 
@@ -284,7 +287,8 @@ namespace csgl3d
                 {
                     _hiZBuffer.BindFramebuffer();
                     _hiZBuffer.PrepareRenderSurface();
-                    _hiZBufferRenderer.RenderTerrainDepth(_terrainRenderer.TerrainDepthRenderData);
+                    _hiZBufferRenderer.Update(camera);
+                    _hiZBufferRenderer.Render(duration);
                     _hiZBuffer.UnbindFramebuffer();
 
                     _hiZBuffer.GenerateMipmapsUsingFragment(
@@ -335,6 +339,7 @@ namespace csgl3d
             using (PerfTimer.Measure("_terrainRenderer.Render"))
             {
                 _terrainRenderer.Render(camera, _glControl3.CameraUBO, _vp, _glControl3.CameraUBO.UboHandle);
+                //_terrainRenderer.RenderNear(camera, _glControl3.CameraUBO, _vp, _glControl3.CameraUBO.UboHandle);
             }
             GpuTimerManager.End("GBuffer_Terrain");
 
@@ -388,7 +393,7 @@ namespace csgl3d
                 GpuTimerManager.Begin("Blit_Cloud");
                 using (PerfTimer.Measure("_cloudRenderer.Render"))
                 {
-                    _cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
+                    //_cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
                 }
                 GpuTimerManager.End("Blit_Cloud");
             }
@@ -474,7 +479,19 @@ namespace csgl3d
             {
                 case Keys.H:
                     bool res = _terrainRenderer.ToggleHiZCulling();
-                    Console.WriteLine($"HiZCulling={res}");
+                    _hudGroup.UpdateText("culled", $"HiZ 컬링 {res}");
+                    break;
+                case Keys.J:
+                    bool res2 = _terrainRenderer.ToggleCellCulling();
+                    _hudGroup.UpdateText("culled", $"CellCulling 컬링 {res2}");
+                    break;
+                case Keys.K:
+                    bool res3 = _terrainRenderer.ToggleHiZCellCulling();
+                    _hudGroup.UpdateText("culled", $"HiZCellCulling 컬링 {res3}");
+                    break;
+                case Keys.L:
+                    _terrainRenderer.VisibleCellAabbs = !_terrainRenderer.VisibleCellAabbs;
+                    _hudGroup.UpdateText("culled", $"VisibleCellAabbs {_terrainRenderer.VisibleCellAabbs}");
                     break;
                 case Keys.X:
                     _hiZLevel = Math.Min(_hiZLevel--, 0);
@@ -579,7 +596,7 @@ namespace csgl3d
 
             // 리소스 해제
             _cloudRenderer?.Dispose();
-            _waterRenderer?.Dispose();
+            //_waterRenderer?.Dispose();
             _hudGroup?.Dispose();
         }
     }

@@ -19,8 +19,14 @@ namespace Terrain.Loader2
     public class ZoneStreamer : IDisposable
     {
         // ── 상수 ──────────────────────────────────────────────────────
-        private const int ZONE_RADIUS = 0;    // 중심 ±1 → 3×3
+        private const int ZONE_RADIUS = 1;    // 중심 ±1 → 3×3
         private const float RETIRE_TTL = 2f;   // 은퇴 Zone GPU 유지 시간 (초)
+
+        // ── 텍스처 풀 ─────────────────────────────────────────────
+        private const int TEX_POOL_SIZE = 20;
+        private readonly Queue<uint> _elevTexPool = new Queue<uint>(TEX_POOL_SIZE);
+        private readonly Queue<uint> _normalTexPool = new Queue<uint>(TEX_POOL_SIZE);
+        private readonly Queue<uint> _featureTexPool = new Queue<uint>(TEX_POOL_SIZE);
 
         // ── 포맷 (클래스 공유) ────────────────────────────────────────
         private static readonly ZoneFormat _elevFormat = ZoneFormat.HeightmapZoneFloat();
@@ -64,6 +70,14 @@ namespace Terrain.Loader2
             _basePath = basePath;
             _worldZoneSize = worldZoneSize;
             _existingFiles = existingFiles;
+
+            // 생성자 마지막에 추가
+            for (int i = 0; i < TEX_POOL_SIZE; i++)
+            {
+                _elevTexPool.Enqueue(CreateTexture(_elevFormat));
+                _normalTexPool.Enqueue(CreateTexture(_normalFormat));
+                _featureTexPool.Enqueue(CreateTexture(_featureFormat));
+            }
         }
 
         // ── 매 프레임 ─────────────────────────────────────────────────
@@ -71,32 +85,15 @@ namespace Terrain.Loader2
         public void Update(float currentTime, float worldX, float worldY)
         {
             GetZoneCoord(worldX, worldY, out int zx, out int zy);
-
             if (zx == _currentZoneX && zy == _currentZoneY) return;
 
             _currentZoneX = zx;
             _currentZoneY = zy;
             _isReady = false;
 
-
-
-            long before = System.Diagnostics.Stopwatch.GetTimestamp();
-
-            long t0 = Stopwatch.GetTimestamp();
-            RefreshVisibleZones();
-            long t1 = Stopwatch.GetTimestamp();
-            RetireOutOfRange(currentTime);
-            long t2 = Stopwatch.GetTimestamp();
-
-            double refresh = (t1 - t0) / (double)Stopwatch.Frequency * 1000;
-            double retire = (t2 - t1) / (double)Stopwatch.Frequency * 1000;
-            Console.WriteLine($"[ZoneStreamer] refresh={refresh:F2}ms retire={retire:F2}ms");
-
             RefreshVisibleZones();
             RetireOutOfRange(currentTime);
 
-            long elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - before;
-            Console.WriteLine($"[ZoneStreamer] Zone 갱신 {elapsed / (double)System.Diagnostics.Stopwatch.Frequency * 1000:F2}ms ({zx},{zy})");
             _isReady = true;
         }
 
@@ -134,7 +131,7 @@ namespace Terrain.Loader2
                 }
             }
             int total = newLoad + oldLoad + retiredLoad;
-            Console.WriteLine($"고해상도 존 업로드현황: {newLoad}/{total} | retired={retiredLoad}, old={oldLoad}");
+            //Console.WriteLine($"고해상도 존 업로드현황: {newLoad}/{total} | retired={retiredLoad}, old={oldLoad}");
         }
 
         /// <summary>3×3 범위를 벗어난 Zone 을 은퇴 목록으로 이동한다.</summary>
@@ -181,6 +178,7 @@ namespace Terrain.Loader2
                 _retiring.Remove(key);
             }
         }
+
         private void LoadZoneSync(int zx, int zy)
         {
             uint elevTexId = 0;
@@ -188,103 +186,51 @@ namespace Terrain.Loader2
             uint featureTexId = 0;
             float[] elevCpuData = null;
 
-            // ── elev (R32f) ───────────────────────────────────────────
-            string elevPath = GetElevPath(zx, zy);
-            if (FileExists(elevPath))
+            // ── elev (R32f) ───────────────────────────────────────────────
             {
                 int size = _elevFormat.GetExpectedFileSize();
-                byte[] buf = ArrayPool<byte>.Shared.Rent(size);
-                try
+                byte[] buf = ReadRaw(GetElevPath(zx, zy), size,
+                                     out double openMs, out double readMs, out double closeMs);
+                if (buf != null)
                 {
-                    using (var fs = new FileStream(elevPath, FileMode.Open, FileAccess.Read, FileShare.Read))
-                    {
-                        if (fs.Length == size)
-                        {
-                            long t0 = Stopwatch.GetTimestamp();
-                            fs.Read(buf, 0, size);
-                            long t1 = Stopwatch.GetTimestamp();
-                            elevTexId = CreateTexture(_elevFormat);
-                            UploadToGpu(elevTexId, buf, size, _elevFormat);
-                            long t2 = Stopwatch.GetTimestamp();
-
-                            double io = (t1 - t0) / (double)Stopwatch.Frequency * 1000;
-                            double gpu = (t2 - t1) / (double)Stopwatch.Frequency * 1000;
-                            Console.WriteLine($"[ZoneStreamer] ({zx},{zy}) elev  IO={io:F2}ms GPU={gpu:F2}ms");
-
-                            elevCpuData = new float[size / 4];
-                            System.Buffer.BlockCopy(buf, 0, elevCpuData, 0, size);
-                        }
-                        else Console.WriteLine($"[ZoneStreamer] elev 크기 불일치 {elevPath} ({fs.Length} != {size})");
-                    }
+                    elevTexId = _elevTexPool.Count > 0 ? _elevTexPool.Dequeue() : CreateTexture(_elevFormat);
+                    UploadToGpu(elevTexId, buf, size, _elevFormat);
+                    elevCpuData = new float[size / 4];
+                    System.Buffer.BlockCopy(buf, 0, elevCpuData, 0, size);
+                    ArrayPool<byte>.Shared.Return(buf);
                 }
-                catch (Exception e) { Console.WriteLine($"[ZoneStreamer] elev 읽기 실패 {elevPath}: {e.Message}"); }
-                finally { ArrayPool<byte>.Shared.Return(buf); }
             }
 
-            // ── normal (Rgba8) ────────────────────────────────────────
-            string normalPath = GetNormalPath(zx, zy);
-            if (FileExists(normalPath))
+            // ── normal (Rgba8) ────────────────────────────────────────────
             {
                 int size = _normalFormat.GetExpectedFileSize();
-                byte[] buf = ArrayPool<byte>.Shared.Rent(size);
-                try
+                byte[] buf = ReadRaw(GetNormalPath(zx, zy), size,
+                                     out double openMs, out double readMs, out double closeMs);
+                if (buf != null)
                 {
-                    using (var fs = new FileStream(normalPath, FileMode.Open, FileAccess.Read, FileShare.Read))
-                    {
-                        if (fs.Length == size)
-                        {
-                            long t0 = Stopwatch.GetTimestamp();
-                            fs.Read(buf, 0, size);
-                            long t1 = Stopwatch.GetTimestamp();
-                            normalTexId = CreateTexture(_normalFormat);
-                            UploadToGpu(normalTexId, buf, size, _normalFormat);
-                            long t2 = Stopwatch.GetTimestamp();
-
-                            double io = (t1 - t0) / (double)Stopwatch.Frequency * 1000;
-                            double gpu = (t2 - t1) / (double)Stopwatch.Frequency * 1000;
-                            Console.WriteLine($"[ZoneStreamer] ({zx},{zy}) normal IO={io:F2}ms GPU={gpu:F2}ms");
-                        }
-                        else Console.WriteLine($"[ZoneStreamer] normal 크기 불일치 {normalPath} ({fs.Length} != {size})");
-                    }
+                    normalTexId = _normalTexPool.Count > 0 ? _normalTexPool.Dequeue() : CreateTexture(_normalFormat);
+                    UploadToGpu(normalTexId, buf, size, _normalFormat);
+                    ArrayPool<byte>.Shared.Return(buf);
                 }
-                catch (Exception e) { Console.WriteLine($"[ZoneStreamer] normal 읽기 실패 {normalPath}: {e.Message}"); }
-                finally { ArrayPool<byte>.Shared.Return(buf); }
             }
 
-            // ── feature (R8ui) ────────────────────────────────────────
-            string featurePath = GetFeaturePath(zx, zy);
-            if (FileExists(featurePath))
+            // ── feature (R8ui) ────────────────────────────────────────────
             {
                 int size = _featureFormat.GetExpectedFileSize();
-                byte[] buf = ArrayPool<byte>.Shared.Rent(size);
-                try
+                byte[] buf = ReadRaw(GetFeaturePath(zx, zy), size,
+                                     out double openMs, out double readMs, out double closeMs);
+                if (buf != null)
                 {
-                    using (var fs = new FileStream(featurePath, FileMode.Open, FileAccess.Read, FileShare.Read))
-                    {
-                        if (fs.Length == size)
-                        {
-                            long t0 = Stopwatch.GetTimestamp();
-                            fs.Read(buf, 0, size);
-                            long t1 = Stopwatch.GetTimestamp();
-                            featureTexId = CreateTexture(_featureFormat);
-                            UploadToGpu(featureTexId, buf, size, _featureFormat);
-                            long t2 = Stopwatch.GetTimestamp();
-
-                            double io = (t1 - t0) / (double)Stopwatch.Frequency * 1000;
-                            double gpu = (t2 - t1) / (double)Stopwatch.Frequency * 1000;
-                            Console.WriteLine($"[ZoneStreamer] ({zx},{zy}) feature IO={io:F2}ms GPU={gpu:F2}ms");
-                        }
-                        else Console.WriteLine($"[ZoneStreamer] feature 크기 불일치 {featurePath} ({fs.Length} != {size})");
-                    }
+                    featureTexId = _featureTexPool.Count > 0 ? _featureTexPool.Dequeue() : CreateTexture(_featureFormat);
+                    UploadToGpu(featureTexId, buf, size, _featureFormat);
+                    ArrayPool<byte>.Shared.Return(buf);
                 }
-                catch (Exception e) { Console.WriteLine($"[ZoneStreamer] feature 읽기 실패 {featurePath}: {e.Message}"); }
-                finally { ArrayPool<byte>.Shared.Return(buf); }
             }
 
             // 텍스처가 하나도 없으면 등록하지 않는다
             if (elevTexId == 0 && normalTexId == 0 && featureTexId == 0) return;
 
-            // ── Bindless 핸들 등록 ────────────────────────────────────
+            // ── Bindless 핸들 등록 ────────────────────────────────────────
             ulong elevHandle = elevTexId != 0 ? MakeResident(elevTexId) : 0UL;
             ulong normalHandle = normalTexId != 0 ? MakeResident(normalTexId) : 0UL;
             ulong featureHandle = featureTexId != 0 ? MakeResident(featureTexId) : 0UL;
@@ -298,7 +244,7 @@ namespace Terrain.Loader2
                 FeatureTexId = featureTexId,
                 FeatureHandle = featureHandle,
                 ElevCpuData = elevCpuData,
-                AABB = LoadAABB(elevPath, zx, zy),
+                AABB = LoadAABB(GetElevPath(zx, zy), zx, zy),
             };
         }
 
@@ -360,6 +306,42 @@ namespace Terrain.Loader2
             Gl.BindTexture(TextureTarget.Texture2d, 0);
         }
 
+        private byte[] ReadRaw(string path, int size, out double openMs, out double readMs, out double closeMs)
+        {
+            openMs = readMs = closeMs = 0;
+            if (!FileExists(path)) return null;
+
+            byte[] buf = ArrayPool<byte>.Shared.Rent(size);
+            int read = 0;
+
+            long t0 = Stopwatch.GetTimestamp();
+            var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                                    size, FileOptions.SequentialScan);
+            long t1 = Stopwatch.GetTimestamp();
+            try
+            {
+                if (fs.Length == size)
+                    while (read < size)
+                    {
+                        int n = fs.Read(buf, read, size - read);
+                        if (n <= 0) break;
+                        read += n;
+                    }
+            }
+            finally
+            {
+                long t2 = Stopwatch.GetTimestamp();
+                fs.Dispose();
+                long t3 = Stopwatch.GetTimestamp();
+                openMs = (t1 - t0) * 1000.0 / Stopwatch.Frequency;
+                readMs = (t2 - t1) * 1000.0 / Stopwatch.Frequency;
+                closeMs = (t3 - t2) * 1000.0 / Stopwatch.Frequency;
+            }
+
+            if (read != size) { ArrayPool<byte>.Shared.Return(buf); return null; }
+            return buf;
+        }
+
         private static ulong MakeResident(uint texId)
         {
             ulong handle = Gl.GetTextureHandleARB(texId);
@@ -373,9 +355,10 @@ namespace Terrain.Loader2
             if (tile.NormalHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.NormalHandle);
             if (tile.FeatureHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.FeatureHandle);
 
-            if (tile.ElevTexId != 0) Gl.DeleteTextures(tile.ElevTexId);
-            if (tile.NormalTexId != 0) Gl.DeleteTextures(tile.NormalTexId);
-            if (tile.FeatureTexId != 0) Gl.DeleteTextures(tile.FeatureTexId);
+            // DeleteTextures 대신 풀에 반납
+            if (tile.ElevTexId != 0) _elevTexPool.Enqueue(tile.ElevTexId);
+            if (tile.NormalTexId != 0) _normalTexPool.Enqueue(tile.NormalTexId);
+            if (tile.FeatureTexId != 0) _featureTexPool.Enqueue(tile.FeatureTexId);
         }
 
         // ── AABB ──────────────────────────────────────────────────────
@@ -385,7 +368,7 @@ namespace Terrain.Loader2
             string meta = Path.Combine(dir, $"tile_{zx}_{zy}_meta.txt");
 
             float minH = 0f, maxH = 1f;
-            if (File.Exists(meta))
+            if (FileExists(meta))
             {
                 foreach (var line in File.ReadAllLines(meta))
                 {
@@ -472,13 +455,16 @@ namespace Terrain.Loader2
         // ── Dispose ───────────────────────────────────────────────────
         public void Dispose()
         {
-            foreach (var tile in _cache.Values)
-                ReleaseGpu(tile);
+            foreach (var tile in _cache.Values) ReleaseGpu(tile);
             _cache.Clear();
 
-            foreach (var entry in _retiring.Values)
-                ReleaseGpu(entry.Tile);
+            foreach (var entry in _retiring.Values) ReleaseGpu(entry.Tile);
             _retiring.Clear();
+
+            // 풀 텍스처 해제
+            while (_elevTexPool.Count > 0) Gl.DeleteTextures(_elevTexPool.Dequeue());
+            while (_normalTexPool.Count > 0) Gl.DeleteTextures(_normalTexPool.Dequeue());
+            while (_featureTexPool.Count > 0) Gl.DeleteTextures(_featureTexPool.Dequeue());
         }
     }
 }

@@ -3,10 +3,21 @@
 //-----------------------------------------------------------------------------
 #version 430 core
 
-in float viewDepth;  // TES에서 전달받은 뷰 공간 깊이
+// TES에서 전달받은 뷰 공간 깊이 (단위: 미터, 양수)
+in float viewDepth;
+
+// 선형 깊이 정규화 상수
+// - MAX_DEPTH: 커버 범위 10km (10,000m)
+// - R16f 포맷 기준 분해능:
+//     0.1m(10cm) → 0.00001  → 약 1mm 정밀도 ✅
+//     1km        → 0.1      → 약 1cm 정밀도 ✅
+//     10km       → 1.0      → 약 10cm 정밀도 ✅
+// - CPU(TestOcclusion)의 ToLinearDepth()와 반드시 동일한 값 사용
+const float MAX_DEPTH = 10000.0;  // ✅ 100km → 10km (R16f 정밀도 최적화)
 
 void main()
 {
-    // 깊이 출력 (0.0 ~ 1.0 범위로 정규화)
-    gl_FragDepth = clamp(viewDepth / 100000.0, 0.0, 1.0);
+    // 선형 깊이를 [0.0, 1.0] 범위로 정규화하여 출력
+    // 0.0 = 카메라 위치, 1.0 = MAX_DEPTH(10km)
+    gl_FragDepth = clamp(viewDepth / MAX_DEPTH, 0.0, 1.0);
 }

@@ -27,21 +27,11 @@ layout(location = 3) out float gDepth;
 layout(location = 4) out vec4  gStructure;
 
 // ── 카메라 UBO (binding 0) ────────────────────────────────────
-layout(std140, binding = 0) uniform CameraBlock
-{
-    mat4 view;
-    mat4 proj;
-    mat4 vp;
-    mat4 invVp;
-    vec4 cameraPos;
-} camera;
+layout(std140, binding = 0) uniform CameraBlock { mat4 view; mat4 proj; mat4 vp; mat4 invVp; vec4 cameraPos; } camera;
 
 // ── 타일 공통 지형 텍스처 핸들 (binding 7) ───────────────────
 // std140 배열 원소는 16바이트 정렬 → C# 쪽도 16바이트 간격으로 기록
-layout(std140, binding = 7) uniform TerrainTexHandles
-{
-    uvec2 terrainHandles[12];
-};
+layout(std140, binding = 7) uniform TerrainTexHandles { uvec2 terrainHandles[12]; };
 
 #define H_GROUND0     0
 #define H_GROUND1     1

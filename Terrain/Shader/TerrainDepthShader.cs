@@ -4,90 +4,76 @@ using OpenGL;
 namespace Terrain
 {
     /// <summary>
-    /// 지형의 깊이맵 생성을 위한 셰이더입니다. (Zero-allocation)
-    /// 테셀레이션을 사용하여 지형의 높이맵을 처리하고 깊이값만 계산합니다.
+    /// HiZ 깊이 피라미드 생성 전용 셰이더. (Zero-allocation)
+    /// 테셀레이션으로 높이맵을 처리하고 깊이값만 출력한다.
+    /// VP 행렬은 CameraBlock UBO(binding=0)에서 직접 읽으므로 별도 업로드 불필요.
+    /// model 행렬 대신 uWMin/uWMax 유니폼으로 타일 월드 범위를 직접 전달한다.
     /// </summary>
     public class TerrainDepthShader : ShaderProgramBase
     {
-        const string VERTEX_FILE = @"\Terrain\Shader\terrain.vert";
-        const string TCS_FILE = @"\Terrain\Shader\terrain.tcs";
-        const string TES_FILE = @"\Terrain\Shader\terrain_depth.tes";
-        const string FRAGMENT_FILE = @"\Terrain\Shader\terrain_depth.frag";
+        private const string VERTEX_FILE = @"\Terrain\GpuShader\hiz_terrain.vert";
+        private const string TCS_FILE = @"\Terrain\GpuShader\hiz_terrain.tcs";
+        private const string TES_FILE = @"\Terrain\GpuShader\hiz_terrain.tes";
+        private const string FRAGMENT_FILE = @"\Terrain\GpuShader\hiz_terrain.frag";
 
-        // 유니폼 위치 캐싱
-        private int loc_baseHeight;
-        private int loc_maxHeight;
+        // 유니폼 위치 캐시
+        private int _locWMin;
+        private int _locWMax;
+        private int _locHeightMap;
+        private int _locTessMin, _locTessMax, _locDistMin, _locDistMax;
 
-        private int loc_model;
-        private int loc_gHeightMap;
-        private int loc_vp;             // ← 추가
-
-        /// <summary>
-        /// 지형 깊이맵 셰이더를 초기화합니다.
-        /// </summary>
-        /// <param name="projectPath">셰이더 파일이 위치한 프로젝트 경로</param>
         public TerrainDepthShader(string projectPath) : base()
         {
-            // 셰이더 초기화
-            _name = this.GetType().Name;
+            _name = nameof(TerrainDepthShader);
             VertFileName = projectPath + VERTEX_FILE;
-            FragFileName = projectPath + FRAGMENT_FILE;
             TcsFileName = projectPath + TCS_FILE;
             TesFileName = projectPath + TES_FILE;
+            FragFileName = projectPath + FRAGMENT_FILE;
 
-            // 컴파일 및 링크
             InitCompileShader();
         }
 
-        /// <summary>
-        /// 셰이더의 유니폼 변수 위치를 가져옵니다.
-        /// 변환 행렬과 높이맵 텍스처의 위치를 조회합니다.
-        /// </summary>
+        protected override void BindAttributes() { }   // VAO 레이아웃으로 지정
+
         protected override void GetAllUniformLocations()
         {
-            loc_model = GetUniformLocation("model");
-            loc_gHeightMap = GetUniformLocation("gHeightMap");
-            loc_baseHeight = GetUniformLocation("baseHeight");
-            loc_maxHeight = GetUniformLocation("maxHeight");
+            _locWMin = GetUniformLocation("uWMin");
+            _locWMax = GetUniformLocation("uWMax");
+            _locHeightMap = GetUniformLocation("gHeightMap");
+            _locTessMin = GetUniformLocation("uTessMin");
+            _locTessMax = GetUniformLocation("uTessMax");
+            _locDistMin = GetUniformLocation("uDistMin");
+            _locDistMax = GetUniformLocation("uDistMax");
         }
 
-        public void LoadBaseMaxTerrainHeight(float baseHeight, float maxHeight)
+        // ── 테셀레이션 파라미터 (본 렌더 패스와 동일한 값 전달)
+        public void LoadTessParams(float tessMin, float tessMax,
+                                   float distMin, float distMax)
         {
-            LoadUniform1f(loc_baseHeight, baseHeight);
-            LoadUniform1f(loc_maxHeight, maxHeight);
-        }
-
-        /// <summary>
-        /// 셰이더의 입력 애트리뷰트를 바인딩합니다.
-        /// 테셀레이션 셰이더에서 처리하므로 버텍스 셰이더의 애트리뷰트는 비활성화됩니다.
-        /// </summary>
-        protected override void BindAttributes()
-        {
-            //base.BindAttribute(0, "position");
-        }
-
-        public void LoadVPMatrix(in Matrix4x4f matrix)      // ← 추가
-        => LoadUniformMatrix4(loc_vp, matrix);
-
-        /// <summary>
-        /// 모델 변환 행렬을 설정합니다.
-        /// </summary>
-        public void LoadModelMatrix(in Matrix4x4f matrix)
-        {
-            LoadUniformMatrix4(loc_model, matrix);
+            LoadUniform1f(_locTessMin, tessMin);
+            LoadUniform1f(_locTessMax, tessMax);
+            LoadUniform1f(_locDistMin, distMin);
+            LoadUniform1f(_locDistMax, distMax);
         }
 
         /// <summary>
-        /// 높이맵 텍스처를 바인딩합니다.
+        /// 타일 월드 AABB를 설정한다.
+        /// TCS 코너 계산과 TES 월드 좌표 복원 모두 이 값을 사용한다.
         /// </summary>
-        /// <param name="textureUnit">텍스처 유닛</param>
-        /// <param name="texture">텍스처 ID</param>
-        public void LoadHeightMap(TextureUnit textureUnit, uint texture)
+        public void LoadWorldBounds(float minX, float minY, float minZ,
+                                    float maxX, float maxY, float maxZ)
         {
-            int textureIndex = textureUnit - TextureUnit.Texture0;
-            LoadUniform1i(loc_gHeightMap, textureIndex);
+            Gl.Uniform3f(_locWMin, 1, new Vertex3f(minX, minY, minZ));
+            Gl.Uniform3f(_locWMax, 1, new Vertex3f(maxX, maxY, maxZ));
+        }
+
+        /// <summary>높이맵 텍스처를 바인딩한다.</summary>
+        public void LoadHeightMap(TextureUnit textureUnit, uint textureId)
+        {
+            int slot = (int)(textureUnit - TextureUnit.Texture0);
+            LoadUniform1i(_locHeightMap, slot);
             Gl.ActiveTexture(textureUnit);
-            Gl.BindTexture(TextureTarget.Texture2d, texture);
+            Gl.BindTexture(TextureTarget.Texture2d, textureId);
         }
     }
 }

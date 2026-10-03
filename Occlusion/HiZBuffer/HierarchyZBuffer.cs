@@ -106,7 +106,7 @@ namespace Occlusion
         private void CreateFramebufferAndTextures()
         {
             // 기존 FBO가 존재하면 삭제
-            if (_fbo > 0) Dispose();            
+            if (_fbo > 0) Dispose();
 
             // 프레임버퍼 생성
             _fbo = Gl.GenFramebuffer();
@@ -115,9 +115,9 @@ namespace Occlusion
             _colorTexture = Gl.GenTexture();
             Gl.BindTexture(TextureTarget.Texture2d, _colorTexture);
             Gl.TexImage2D(TextureTarget.Texture2d, 0,
-                InternalFormat.R32f,  // ✅ (InternalFormat)0x822E → InternalFormat.R32f
+                InternalFormat.R16f,  // ✅ R32f → R16f
                 _width, _height, 0,
-                PixelFormat.Red, PixelType.Float,  // ✅ UnsignedByte → Float
+                PixelFormat.Red, PixelType.Float,
                 IntPtr.Zero);
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS, Gl.CLAMP_TO_EDGE);
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, Gl.CLAMP_TO_EDGE);
@@ -125,7 +125,7 @@ namespace Occlusion
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, Gl.NEAREST);
             Gl.BindTexture(TextureTarget.Texture2d, 0);
 
-            // 깊이 텍스처 초기화 (32비트 부동소수점 포맷)
+            // 깊이 텍스처 초기화 - 원본 정밀도 보존을 위해 32f 유지
             _depthTexture = Gl.GenTexture();
             Gl.BindTexture(TextureTarget.Texture2d, _depthTexture);
             Gl.TexImage2D(TextureTarget.Texture2d, 0, InternalFormat.DepthComponent32f,
@@ -138,7 +138,7 @@ namespace Occlusion
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, Gl.NEAREST);
             Gl.BindTexture(TextureTarget.Texture2d, 0);
 
-            // 각 레벨별 HZB 텍스처 생성 (32비트 부동소수점 포맷)
+            // 각 레벨별 HZB 텍스처 생성
             Console.WriteLine("-----------------[HZB Texture]------------------");
             for (int i = 0; i < _levels; i++)
             {
@@ -146,34 +146,33 @@ namespace Occlusion
                 Gl.BindTexture(TextureTarget.Texture2d, _hzbTextures[i]);
 
                 Gl.TexImage2D(TextureTarget.Texture2d, 0,
-                    InternalFormat.R32f,
+                    InternalFormat.R16f,  // ✅ R32f → R16f
                     _width >> i, _height >> i, 0,
                     PixelFormat.Red, PixelType.Float, IntPtr.Zero);
                 Gl.TexParameteri(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, Gl.NEAREST);
                 Gl.TexParameteri(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, Gl.NEAREST);
 
-                // ✅ 생성 직후 검증
+                // 생성 직후 검증
                 int actualFormat = 0;
                 int width = 0;
                 int height = 0;
                 Gl.GetTexLevelParameter(TextureTarget.Texture2d, 0, GetTextureParameter.TextureInternalFormat, out actualFormat);
                 Gl.GetTexLevelParameter(TextureTarget.Texture2d, 0, GetTextureParameter.TextureWidth, out width);
                 Gl.GetTexLevelParameter(TextureTarget.Texture2d, 0, GetTextureParameter.TextureHeight, out height);
-                Console.WriteLine($"HZB Texture {i}: Format = 0x{actualFormat:x} (예상: 0x{(int)InternalFormat.R32f:x}) wxh={width}x{height}, ");
+                Console.WriteLine($"HZB Texture {i}: Format = 0x{actualFormat:x} (예상: 0x{(int)InternalFormat.R16f:x}) wxh={width}x{height}");  // ✅
             }
             Gl.BindTexture(TextureTarget.Texture2d, 0);
 
-            // ── 밉 체인 텍스처 추가 (기존 _hzbTextures 대체용, 현재는 병행) ──────────
+            // 밉 체인 텍스처
             _hizMipChain = Gl.GenTexture();
             Gl.BindTexture(TextureTarget.Texture2d, _hizMipChain);
-            Gl.TexStorage2D(TextureTarget.Texture2d, _levels, InternalFormat.R32f, _width, _height);
+            Gl.TexStorage2D(TextureTarget.Texture2d, _levels, InternalFormat.R16f, _width, _height);  // ✅ R32f → R16f
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, Gl.NEAREST_MIPMAP_NEAREST);
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, Gl.NEAREST);
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS, Gl.CLAMP_TO_EDGE);
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, Gl.CLAMP_TO_EDGE);
             Gl.BindTexture(TextureTarget.Texture2d, 0);
             Console.WriteLine($"[HiZ] MipChain 텍스처 생성: {_width}x{_height} levels={_levels}");
-            // ─────────────────────────────────────────────────────────────────────────
 
             // 프레임버퍼에 텍스처 연결
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbo);
@@ -192,9 +191,7 @@ namespace Occlusion
                     _zbuffer.Add(depthValues);
                 }
             }
-
         }
-
 
         // ===================================================================
         // 프레임버퍼 관리
@@ -229,8 +226,28 @@ namespace Occlusion
         public void PrepareRenderSurface()
         {
             Gl.Viewport(0, 0, _width, _height);
-            Gl.Enable(EnableCap.DepthTest);      // ← 추가: 이전 상태 누출 방지
-            Gl.DepthMask(true);                  // ← 추가: 깊이 쓰기 보장
+            Gl.Enable(EnableCap.DepthTest);
+            Gl.DepthMask(true);
+
+            float[] clearVal = { 10.0f, 10.0f, 10.0f, 10.0f };
+
+            // HZB 각 레벨 텍스처 클리어
+            for (int i = 0; i < _levels; i++)
+            {
+                Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
+                    FramebufferAttachment.ColorAttachment0,
+                    TextureTarget.Texture2d, _hzbTextures[i], 0);
+                Gl.ClearBuffer( OpenGL.Buffer.Color, 0, clearVal);
+            }
+
+            // 컬러 텍스처 복원 후 클리어
+            Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
+                FramebufferAttachment.ColorAttachment0,
+                TextureTarget.Texture2d, _colorTexture, 0);
+            Gl.ClearBuffer(OpenGL.Buffer.Color, 0, clearVal);
+
+            // 깊이 버퍼 클리어
+            Gl.ClearDepth(10.0f);
             Gl.Clear(ClearBufferMask.DepthBufferBit);
         }
 
@@ -445,7 +462,11 @@ namespace Occlusion
         private int _debugLogCount = 0;
         public void ResetDebugLog() => _debugLogCount = 0;
 
-        private const float DEPTH_NORMALIZE_FACTOR = 100000.0f;
+        /// <summary>
+        /// 선형 깊이 정규화 상수 (셰이더의 MAX_DEPTH와 반드시 동일)
+        /// 커버 범위: 10km
+        /// </summary>
+        private const float MAX_DEPTH = 10_000.0f;  // ✅ 100000 → 10000
 
         private bool TestOcclusion(float minx, float miny, float minz,
                     float maxx, float maxy, float maxz)

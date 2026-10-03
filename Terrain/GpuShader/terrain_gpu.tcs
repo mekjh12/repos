@@ -3,6 +3,7 @@
 
 layout(vertices = 4) out;
 
+// ── 유니폼 블록
 layout(std140, binding = 0) uniform CameraBlock {
     mat4 view;
     mat4 proj;
@@ -11,17 +12,16 @@ layout(std140, binding = 0) uniform CameraBlock {
     vec4 cameraPos;
 } camera;
 
-// binding=7: 셀 Min/Max 피라미드
+// binding=7: 셀 Min/Max 피라미드 (타일별 17×17 격자, minH/maxH 쌍)
 layout(std430, binding = 7) readonly buffer CellMinMax { float cellData[]; };
 
-// binding=8 : 곡률 분류 16×16 (49타일 × 64 uint)
-layout(std430, binding = 8) readonly buffer CurvatureSSBO{uint curvCells[];};   // [49 × 64]
+// binding=8: 곡률 분류 16×16 (49타일 × 64 uint, 비트패킹)
+layout(std430, binding = 8) readonly buffer CurvatureSSBO { uint curvCells[]; };
 
+// binding=11: 전역 정점 LOD 테이블 (113×113)
 layout(std430, binding = 11) readonly buffer VertexLod { float vertLod[]; };
 
-float VLod(int gx, int gy) { return vertLod[gy * 113 + gx]; }
-
-// ── per-vertex 입력
+// ── 입출력
 in VS_OUT {
     vec3  wMin;
     vec3  wMax;
@@ -32,17 +32,16 @@ in VS_OUT {
     int   tileY;
 } tcs_in[];
 
-// ── per-vertex 출력
 out TCS_OUT {
     vec2 uv;
 } tcs_out[];
 
-// ── per-patch 출력
 patch out vec3  pWMin;
 patch out vec3  pWMax;
 patch out uvec2 pHandle;
 patch out uint  pTileIdx;
 
+// ── 유니폼
 uniform float uTessMin;
 uniform float uTessMax;
 uniform float uDistMin;
@@ -54,62 +53,48 @@ uniform int   uMinTileY;
 
 uniform int       uHiZMipCount;
 uniform sampler2D uHiZ;
-uniform float     uDepthRange;
-
-// 곡률 조회: 0=평탄, 1=오목/볼록
-uint GetCurvature(int tileX, int tileY, int cx, int cy)
-{
-    int dx = tileX - uMinTileX;
-    int dy = tileY - uMinTileY;
-    if (dx < 0 || dx > 6 || dy < 0 || dy > 6) return 0u;
-
-    int tileIdx = dy * 7 + dx;
-    int cellIdx = cy * 16 + cx;
-    uint packedBit = curvCells[tileIdx * 64 + cellIdx / 4];
-    return (packedBit >> uint((cellIdx % 4) * 8)) & 0xFFu;
-}
+uniform float     uDepthRange = 100000.0;
 
 // ────────────────────────────────────────────────────────────────────────────
+// LOD 유틸
+
+// 거리 → 2의 거듭제곱으로 스냅
 float snapToPow2(float t)
 {
-    if (t <=  1.0) return  1.0;
-    if (t <=  2.0) return  2.0;
-    if (t <=  4.0) return  4.0;
-    if (t <=  8.0) return  8.0;
-    if (t <= 16.0) return 16.0;
-    if (t <= 32.0) return 32.0;
-    if (t <= 64.0) return 64.0;
+    if (t <=   1.0) return   1.0;
+    if (t <=   2.0) return   2.0;
+    if (t <=   4.0) return   4.0;
+    if (t <=   8.0) return   8.0;
+    if (t <=  16.0) return  16.0;
+    if (t <=  32.0) return  32.0;
+    if (t <=  64.0) return  64.0;
     if (t <= 128.0) return 128.0;
     return 256.0;
 }
 
-// cellMin/cellMax의 특정 모서리 월드 좌표 → 카메라까지 뷰 거리
+// 월드 좌표 → 뷰 공간 거리
 float cornerViewDist(vec3 worldPos)
 {
     return length((camera.view * vec4(worldPos, 1.0)).xyz);
 }
 
-// 거리 → 정규화 → snapToPow2 LOD (최솟값 4)
+// 외부 엣지용 테셀레이션 레벨
+// - 셀 경계를 기준으로 거리를 양자화해 인접 패치와 값이 일치하도록 보장
 float distToOuterTess(float d)
 {
-// 인접 셀과 공유하는 엣지의 거리를 셀 크기로 반올림
-    // → 인접 셀이 동일한 반올림 결과를 가짐
-    float cellSize = (uDistMax - uDistMin) / 16.0; // 대략적인 셀 크기
-    d = floor(d / cellSize) * cellSize;             // 셀 크기 단위로 양자화
+    float cellSize = (uDistMax - uDistMin) / 16.0;
+    d = floor(d / cellSize) * cellSize;  // 셀 단위 양자화
 
     float t = clamp((d - uDistMin) / (uDistMax - uDistMin), 0.0, 1.0);
-    float minTess = 1;
-    if (d > 500.0f) minTess = 8;
-    if (d > 1500.0f) minTess = 4;
-    if (d > 2000.0f) minTess = 2;
-    if (d > 2500.0f) minTess = 1;
+
+    // 거리별 최소 테셀레이션 (원거리일수록 낮은 세분화)
+    float minTess = 1.0;
+    if (d > 500.0)  minTess = 8.0;
+    if (d > 1500.0) minTess = 4.0;
+    if (d > 2000.0) minTess = 2.0;
+    if (d > 2500.0) minTess = 1.0;
+
     return max(minTess, snapToPow2(mix(uTessMax, uTessMin, t)));
-}
-
-float distToInnerTess(float d)
-{
-    float t = clamp((d - uDistMin) / (uDistMax - uDistMin), 0.0, 1.0);
-    return max(1, snapToPow2(mix(uTessMax, uTessMin, t)));
 }
 
 // 엣지를 공유하는 두 모서리의 거리 평균으로 Outer 레벨 결정
@@ -118,85 +103,18 @@ float edgeTess(float dA, float dB)
     return distToOuterTess((dA + dB) * 0.5);
 }
 
-// ── AABB 8꼭짓점 뷰프러스텀 컬링
-bool IsAABBVisible(vec3 boxMin, vec3 boxMax)
-{
-    int outCode[6] = int[](0, 0, 0, 0, 0, 0);
-    for (int i = 0; i < 8; i++)
-    {
-        vec4 p = camera.vp * vec4(
-            (i & 1) != 0 ? boxMax.x : boxMin.x,
-            (i & 2) != 0 ? boxMax.y : boxMin.y,
-            (i & 4) != 0 ? boxMax.z : boxMin.z,
-            1.0);
-        if (p.x < -p.w) outCode[0]++;
-        if (p.x >  p.w) outCode[1]++;
-        if (p.y < -p.w) outCode[2]++;
-        if (p.y >  p.w) outCode[3]++;
-        if (p.z < -p.w) outCode[4]++;
-        if (p.z >  p.w) outCode[5]++;
-    }
-    for (int i = 0; i < 6; i++)
-        if (outCode[i] == 8) return false;
-    return true;
-}
+// ────────────────────────────────────────────────────────────────────────────
+// SSBO 읽기
 
-// ── HiZ 컬링
-bool passesHiZ(vec3 cellMin, vec3 cellMax)
-{
-    if (uHiZMipCount <= 0) return true;
+// 전역 정점 LOD 테이블 조회 (113×113 격자)
+float VLod(int gx, int gy) { return vertLod[gy * 113 + gx]; }
 
-    vec2  uvMin    = vec2( 1e30);
-    vec2  uvMax    = vec2(-1e30);
-    float minViewZ = 1e30;
-
-    float thick = cellMax.z - cellMin.z;
-    if (thick < 100.0) {
-        float pad = (100.0 - thick) * 0.5;
-        cellMin.z -= pad;
-        cellMax.z += pad;
-    }
-
-    for (int i = 0; i < 8; i++)
-    {
-        vec3 c = vec3(
-            (i & 1) != 0 ? cellMax.x : cellMin.x,
-            (i & 2) != 0 ? cellMax.y : cellMin.y,
-            (i & 4) != 0 ? cellMax.z : cellMin.z);
-        vec4 clip = camera.vp * vec4(c, 1.0);
-        if (clip.w <= 1e-5) return true;
-        vec2 uv  = clip.xy / clip.w * 0.5 + 0.5;
-        uvMin    = min(uvMin, uv);
-        uvMax    = max(uvMax, uv);
-        minViewZ = min(minViewZ, (camera.view * vec4(c, 1.0)).z);
-    }
-
-    uvMin = clamp(uvMin, 0.0, 1.0);
-    uvMax = clamp(uvMax, 0.0, 1.0);
-
-    float boxDepth = minViewZ / uDepthRange;
-    vec2  sizePx   = (uvMax - uvMin) * vec2(textureSize(uHiZ, 0));
-    float maxPx    = max(max(sizePx.x, sizePx.y), 1.0);
-    int   startLod = clamp(int(ceil(log2(maxPx))), 0, uHiZMipCount - 1);
-
-    for (int lod = startLod; lod >= 0; lod--)
-    {
-        ivec2 size = textureSize(uHiZ, lod);
-        ivec2 p0   = clamp(ivec2(uvMin * vec2(size)), ivec2(0), size - 1);
-        ivec2 p1   = clamp(ivec2(uvMax * vec2(size)), ivec2(0), size - 1);
-
-        float m = texelFetch(uHiZ, p0,                    lod).r;
-        m = max(m, texelFetch(uHiZ, ivec2(p1.x, p0.y),   lod).r);
-        m = max(m, texelFetch(uHiZ, ivec2(p0.x, p1.y),   lod).r);
-        m = max(m, texelFetch(uHiZ, p1,                   lod).r);
-
-        if (boxDepth > m + (300.0 / uDepthRange))
-            return false;
-    }
-    return true;
-}
-
-// ── 셀 SSBO: 4꼭짓점 min/max 읽기
+// 셀 SSBO에서 4꼭짓점 min/max 높이 읽기
+// 위쪽 패딩을 최소화하여 평지 셀의 박스가 지평선 위까지 덮는 것을 방지
+// 아래쪽 패딩은 화면 아래(= occluder 쪽)로 확장되므로 컬링률 영향 작음
+const float CELL_PAD_DOWN = 10.0;  // 아래쪽 패딩 (단위: 월드 미터)
+const float CELL_PAD_UP   = 2.0;   // 위쪽 패딩: 높이맵 정밀도 오차 + TES 추가 변위량만 허용
+                                    // 오컬링(구멍)이 생기면 값을 올릴 것
 vec2 GetCellMinMax(int layerIndex, int cx, int cy)
 {
     cx = clamp(cx, 0, 15);
@@ -211,11 +129,202 @@ vec2 GetCellMinMax(int layerIndex, int cx, int cy)
             minH = min(minH, cellData[idx]);
             maxH = max(maxH, cellData[idx + 1]);
         }
-
-    // 약갼의 패딩을 줘서 HiZ 컬링에서 false positive 방지
-    return vec2(minH - 1, maxH + 1);
+    return vec2(minH - CELL_PAD_DOWN, maxH + CELL_PAD_UP);
 }
 
+// ────────────────────────────────────────────────────────────────────────────
+// 컬링
+
+// AABB 8꼭짓점을 클립 공간으로 변환해 뷰프러스텀 컬링
+// ndcPadding: 실루엣 경계의 테셀레이션 오차 흡수용 NDC 여유
+// 월드 공간 AABB 패딩 (단위: 미터)
+const float AABB_PAD_WORLD = 1.0;   // 전 축 고정 여유 (TES 변위량 + 높이맵 오차)
+const float AABB_MIN_HALF  = 3.0;   // 각 축 최소 반두께 — 얇은 박스 오판 방지
+const float AABB_PAD_RATIO = 0.1;   // 거리 비례 추가 여유 (필요시 0.01~0.03)
+
+bool IsAABBVisible(vec3 boxMin, vec3 boxMax)
+{
+    const float ndcPadding = 0.30;
+
+    // ── 월드 공간에서 박스 확장 ──
+    // 투영 전에 부풀려야 근거리/원거리 모두 일정한 월드 여유가 보장됨
+    vec3 c = (boxMin + boxMax) * 0.5;
+    vec3 e = (boxMax - boxMin) * 0.5;
+
+    float pad = AABB_PAD_WORLD;
+    if (AABB_PAD_RATIO > 0.0)
+        pad += AABB_PAD_RATIO * max(-(camera.view * vec4(c, 1.0)).z, 0.0);
+
+    // 각 축을 독립적으로: 패딩 적용 후 최소 반두께 보장
+    e = max(e + pad, vec3(AABB_MIN_HALF));
+
+    boxMin = c - e;
+    boxMax = c + e;
+
+    // ── 기존 outcode 테스트 (그대로) ──
+    int outCode[6] = int[](0, 0, 0, 0, 0, 0);
+    int behind = 0;
+
+    for (int i = 0; i < 8; i++)
+    {
+        vec4 p = camera.vp * vec4(
+            (i & 1) != 0 ? boxMax.x : boxMin.x,
+            (i & 2) != 0 ? boxMax.y : boxMin.y,
+            (i & 4) != 0 ? boxMax.z : boxMin.z,
+            1.0);
+
+        if (p.w <= 0.0) { behind++; continue; }
+
+        float npad = ndcPadding * p.w;
+        if (p.x < -p.w - npad) outCode[0]++;
+        if (p.x >  p.w + npad) outCode[1]++;
+        if (p.y < -p.w - npad) outCode[2]++;
+        if (p.y >  p.w + npad) outCode[3]++;
+        if (p.z < -p.w - npad) outCode[4]++;
+        if (p.z >  p.w + npad) outCode[5]++;
+    }
+
+    if (behind == 8) return false;
+
+    for (int i = 0; i < 6; i++)
+        if (outCode[i] == 8) return false;
+    return true;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// HiZ 컬링 (셀 단위)
+//
+// 동작 원리:
+//   셀 AABB 8코너를 클립 공간으로 투영하여 화면 사각형(UV)과
+//   가장 가까운 뷰 깊이(minViewZ)를 구한다.
+//   HiZ 피라미드에서 해당 사각형을 덮는 최대 깊이(hizMax)를 읽어
+//   boxDepth > hizMax 이면 occluder에 완전히 가려진 것으로 판단한다.
+//
+// 2단계 검사 전략:
+//   1단계(거친): 최대 2×2 텍셀 레벨 → fetch 최대 4회, 빠른 조기 거부
+//   2단계(정밀): 최대 4×4 텍셀 레벨 → fetch 최대 16회, 1단계 통과 후 정밀 판정
+//   두 단계 모두 사각형 안의 텍셀 전체를 검사하므로 코너 누락 문제가 없다.
+//
+// uHiZ: 밉맵 체인이 있는 단일 sampler2D (texelFetch 3번째 인자로 레벨 지정)
+// ────────────────────────────────────────────────────────────────────────────
+
+// R16f 정밀도(상대 오차 2^-11) 여유값. 깜빡이면 1.0/512.0 으로 올릴 것
+const float HIZ_REL_EPS = 1.0 / 1024.0;
+const int   COARSE_SPAN = 2;    // 1단계: 최대 2×2 텍셀 (fetch 최대 4회)
+const int   FINE_SPAN   = 4;    // 2단계: 최대 4×4 텍셀 (fetch 최대 16회)
+
+// HZB 패스와 본 렌더의 테셀레이션 차이 흡수용 깊이 바이어스 (단위: 월드 미터)
+// 계곡처럼 오목한 곳에서 거친 메시의 현이 지면 위로 지나가
+// HZB에 실제보다 가까운 깊이가 기록되어 오컬링이 생기는 것을 방지
+// 박스를 카메라 쪽으로 당겨 보수적으로 판정
+// 오컬링이 없으면 0.0으로 두어도 됨. 능선 뒤가 컬링 안 되면 값을 내릴 것
+const float HIZ_DEPTH_BIAS = 5.0;
+
+// 레벨 0 픽셀 사각형(px0~px1)이 maxSpan 텍셀 이하로 들어오는 가장 세밀한 레벨 반환
+// px0/px1을 >> lod 로 내리므로 레벨 0 기준 정렬이 유지됨
+int levelForSpan(ivec2 px0, ivec2 px1, int maxSpan)
+{
+    int lod = 0;
+    while (lod < uHiZMipCount - 1)
+    {
+        ivec2 span = (px1 >> lod) - (px0 >> lod) + 1;
+        if (max(span.x, span.y) <= maxSpan) break;
+        lod++;
+    }
+    return lod;
+}
+
+// 상대 epsilon을 적용한 깊이 비교
+// boxDepth > hizMax × (1 + eps) 이면 AABB가 occluder 뒤에 있음 → 컬링 대상
+bool isOccluded(float boxDepth, float hizMax)
+{
+    return boxDepth > hizMax * (1.0 + HIZ_REL_EPS);
+}
+
+// 지정 레벨에서 픽셀 사각형 전체의 HiZ 최댓값을 반환
+// boxDepth보다 먼 텍셀(= visible 확정)을 만나면 조기 종료하여 불필요한 fetch를 줄임
+// px0/px1은 레벨 0 기준 좌표 → >> lod 로 해당 레벨 좌표로 변환
+float rectMax(int lod, ivec2 px0, ivec2 px1, float boxDepth)
+{
+    ivec2 lim = textureSize(uHiZ, lod) - 1;
+    ivec2 p0  = min(px0 >> lod, lim);
+    ivec2 p1  = min(px1 >> lod, lim);
+
+    float m = 0.0;
+    for (int y = p0.y; y <= p1.y; ++y)
+        for (int x = p0.x; x <= p1.x; ++x)
+        {
+            m = max(m, texelFetch(uHiZ, ivec2(x, y), lod).r);
+            if (!isOccluded(boxDepth, m)) return m;  // visible 확정 → 조기 종료
+        }
+    return m;
+}
+
+bool passesHiZ(vec3 cellMin, vec3 cellMax)
+{
+    if (uHiZMipCount <= 0) return true;
+
+    // ── 1. AABB 8코너 클립 공간 투영 ──
+    // 화면 사각형(uvMin ~ uvMax)과 가장 가까운 뷰 깊이를 동시에 계산
+    // 두께 패딩 없음: 사각형 전체를 검사하므로 높이가 얇은 박스도 정확히 판정됨
+    // GetCellMinMax의 위쪽 패딩(CELL_PAD_UP=2m)이 충분한 여유를 제공함
+    vec2  uvMin    = vec2( 1e30);
+    vec2  uvMax    = vec2(-1e30);
+    float minViewZ = 1e30;
+
+    for (int i = 0; i < 8; i++)
+    {
+        vec3 c = vec3(
+            (i & 1) != 0 ? cellMax.x : cellMin.x,
+            (i & 2) != 0 ? cellMax.y : cellMin.y,
+            (i & 4) != 0 ? cellMax.z : cellMin.z);
+
+        vec4 clip = camera.vp * vec4(c, 1.0);
+
+        // clip.w ≤ 0 이면 코너가 near plane 뒤에 있음
+        // → NDC 변환이 뒤집혀 사각형이 부정확해지므로 보수적으로 visible 처리
+        if (clip.w <= 1e-5) return true;
+
+        vec2 uv  = clamp(clip.xy / clip.w, -1.0, 1.0) * 0.5 + 0.5;
+        uvMin    = min(uvMin, uv);
+        uvMax    = max(uvMax, uv);
+        minViewZ = min(minViewZ, (camera.view * vec4(c, 1.0)).z);
+    }
+
+    uvMin = clamp(uvMin, 0.0, 1.0);
+    uvMax = clamp(uvMax, 0.0, 1.0);
+
+    // ── 2. 깊이 정규화 ──
+    // HIZ_DEPTH_BIAS: 박스를 카메라 쪽으로 당겨 보수적으로 판정
+    // HZB 패스(거친 테셀레이션)와 본 렌더의 테셀레이션 차이로 인해
+    // 오목한 곳의 HZB가 실제보다 가깝게 기록되는 오컬링을 흡수함
+    float boxDepth = max(minViewZ - HIZ_DEPTH_BIAS, 0.0) / uDepthRange;
+
+    // ── 3. 레벨 0 픽셀 사각형 계산 ──
+    // floor만으로 UV가 걸치는 픽셀을 모두 포함할 수 있어 추가 확장 불필요
+    // px0/px1은 이후 >> lod 로 각 레벨 좌표로 변환하므로 레벨 간 정렬이 일치함
+    ivec2 size0 = textureSize(uHiZ, 0);
+    ivec2 px0   = clamp(ivec2(uvMin * vec2(size0)), ivec2(0), size0 - 1);
+    ivec2 px1   = clamp(ivec2(uvMax * vec2(size0)), ivec2(0), size0 - 1);
+
+    // ── 4. 1단계: 거친 레벨로 빠른 컬링 (fetch 최대 4회) ──
+    int   coarseLod = levelForSpan(px0, px1, COARSE_SPAN);
+    float hizMax    = rectMax(coarseLod, px0, px1, boxDepth);
+    if (isOccluded(boxDepth, hizMax)) return false;  // 컬링 확정
+
+    // ── 5. 2단계: 세밀한 레벨로 정밀 판정 (fetch 최대 16회) ──
+    // coarseLod와 같은 레벨이면 이미 검사했으므로 건너뜀
+    int fineLod = levelForSpan(px0, px1, FINE_SPAN);
+    if (fineLod < coarseLod)
+    {
+        hizMax = rectMax(fineLod, px0, px1, boxDepth);
+        if (isOccluded(boxDepth, hizMax)) return false;  // 컬링 확정
+    }
+
+    return true;  // visible
+}
+
+// 패치를 컬링(테셀레이션 레벨 -1 → GPU가 폐기)
 void CullCell()
 {
     gl_TessLevelOuter[0] = gl_TessLevelOuter[1] =
@@ -223,31 +332,23 @@ void CullCell()
     gl_TessLevelInner[0] = gl_TessLevelInner[1] = -1.0;
 }
 
-bool IsCellVisible(vec3 cellWMin, vec3 cellWMax)
-{
-    return IsAABBVisible(cellWMin, cellWMax);
-}
-
-
 // ============================================================================
 void main()
 {
     gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
     tcs_out[gl_InvocationID].uv         = tcs_in[gl_InvocationID].uv;
 
-    if (gl_InvocationID != 0) return;
+    if (gl_InvocationID != 0) return;  // 패치당 한 번만 실행
 
-    vec3  wMin   = tcs_in[0].wMin;
-    vec3  wMax   = tcs_in[0].wMax;
+    vec3 wMin = tcs_in[0].wMin;
+    vec3 wMax = tcs_in[0].wMax;
 
     pWMin    = wMin;
     pWMax    = wMax;
     pHandle  = tcs_in[0].handle;
     pTileIdx = tcs_in[0].tileIdx;
 
-    // ────────────────────────────────────────────────────────────────────────
-    // 셀 인덱스와 셀 AABB (인스턴스마다 gl_PrimitiveID는 0~255)
-    // ────────────────────────────────────────────────────────────────────────
+    // ── 셀 인덱스와 AABB (gl_PrimitiveID: 0~255, 16×16 셀)
     int cellId = gl_PrimitiveID % 256;
     int cx     = cellId % 16;
     int cy     = cellId / 16;
@@ -258,61 +359,56 @@ void main()
     vec3 cellMin = vec3(wMin.x +  cx      * cellW, wMin.y +  cy      * cellH, wMin.z);
     vec3 cellMax = vec3(wMin.x + (cx + 1) * cellW, wMin.y + (cy + 1) * cellH, wMax.z);
 
-    // 7×7 윈도우 내 타일 위치 (페이드아웃 타일은 범위 밖)
+    // 7×7 로딩 윈도우 내 타일 위치
     int  tdx      = tcs_in[0].tileX - uMinTileX;
     int  tdy      = tcs_in[0].tileY - uMinTileY;
     bool inWindow = (tdx >= 0 && tdx < 7 && tdy >= 0 && tdy < 7);
 
-    // ────────────────────────────────────────────────────────────────────────
-    // 셀 단위 컬링
-    // ────────────────────────────────────────────────────────────────────────
+    // ── 셀 단위 컬링
     if (uUseCellCulling)
     {
-        // ── 피라미드로 Z 정밀화
-        int layerIndex = tdy * 7 + tdx;
+        // SSBO 피라미드로 Z 범위 정밀화
         if (inWindow)
         {
-            vec2 mm   = GetCellMinMax(layerIndex, cx, cy);
-            cellMin.z = mm.x;
-            cellMax.z = mm.y;
+            int  layerIndex = tdy * 7 + tdx;
+            vec2 mm         = GetCellMinMax(layerIndex, cx, cy);
+            cellMin.z       = mm.x;
+            cellMax.z       = mm.y;
         }
 
-        // ── 뷰프러스텀 컬링
         if (!IsAABBVisible(cellMin, cellMax)) { CullCell(); return; }
 
-        // ── HiZ 컬링
-        if (uUseCellHiZCulling && inWindow && uHiZMipCount > 0)
+        if (uUseCellHiZCulling && inWindow)
             if (!passesHiZ(cellMin, cellMax)) { CullCell(); return; }
     }
     else
     {
-        // CellData 없이 타일 wMin/wMax Z 범위로 근사 컬링
-        if (!IsCellVisible(cellMin, cellMax)) { CullCell(); return; }
+        // 타일 wMin/wMax Z 범위로 근사 컬링
+        if (!IsAABBVisible(cellMin, cellMax)) { CullCell(); return; }
     }
 
-    // ────────────────────────────────────────────────────────────────────────
-    // 테셀레이션 레벨: 모서리 정점 LOD
+    // ── 테셀레이션 레벨 계산
     //
     //   c3 (xMin,yMax) ── Outer[3] ── c2 (xMax,yMax)
-    //       |                             |
-    //    Outer[0]                      Outer[2]
-    //       |                             |
+    //       |                               |
+    //    Outer[0]                        Outer[2]
+    //       |                               |
     //   c0 (xMin,yMin) ── Outer[1] ── c1 (xMax,yMin)
     //
-    // 윈도우 안: 전역 정점 그리드(113×113) SSBO에서 읽는다.
-    //   인접 패치의 공유 모서리는 같은 슬롯을 읽으므로 레벨이 반드시 일치.
-    // 윈도우 밖(페이드아웃 타일): 기존 거리 계산으로 대체.
-    // ────────────────────────────────────────────────────────────────────────
+    // 윈도우 내: 전역 정점 LOD SSBO(113×113)에서 읽기
+    //   → 인접 패치가 동일 슬롯을 참조하므로 공유 엣지 레벨이 항상 일치
+    // 윈도우 밖: 거리 기반으로 폴백
+
     float l0, l1, l2, l3;
 
     if (inWindow)
     {
         int gx = tdx * 16 + cx;
         int gy = tdy * 16 + cy;
-        l0 = VLod(gx,     gy    );   // c0 LB
-        l1 = VLod(gx + 1, gy    );   // c1 RB
-        l2 = VLod(gx + 1, gy + 1);   // c2 RT
-        l3 = VLod(gx,     gy + 1);   // c3 LT
+        l0 = VLod(gx,     gy    );  // c0 LB
+        l1 = VLod(gx + 1, gy    );  // c1 RB
+        l2 = VLod(gx + 1, gy + 1);  // c2 RT
+        l3 = VLod(gx,     gy + 1);  // c3 LT
     }
     else
     {
@@ -323,21 +419,55 @@ void main()
         l3 = distToOuterTess(cornerViewDist(vec3(cellMin.x, cellMax.y, zMid)));
     }
 
-    // max는 인수 순서와 무관 → 공유 엣지는 양쪽 패치에서 같은 값
-    gl_TessLevelOuter[0] = max(l0, l3);   // 왼쪽
-    gl_TessLevelOuter[1] = max(l0, l1);   // 아래
-    gl_TessLevelOuter[2] = max(l1, l2);   // 오른쪽
-    gl_TessLevelOuter[3] = max(l2, l3);   // 위
+    // 공유 엣지는 양쪽 패치에서 동일한 max 결과를 보장
+    gl_TessLevelOuter[0] = max(l0, l3);  // 왼쪽
+    gl_TessLevelOuter[1] = max(l0, l1);  // 아래
+    gl_TessLevelOuter[2] = max(l1, l2);  // 오른쪽
+    gl_TessLevelOuter[3] = max(l2, l3);  // 위
 
-    // ── Inner: 공유되지 않으므로 자유롭게 조정 가능
+    // Inner: 공유되지 않으므로 자유롭게 결정
     float innerVal = max(max(l0, l1), max(l2, l3));
-
-    // 곡률 기반 조정 (필요 시 주석 해제 — Outer는 건드리지 말 것)
-    //uint curv = GetCurvature(tcs_in[0].tileX, tcs_in[0].tileY, cx, cy);
-    //if ((curv & 0x01u) != 0u) innerVal = max(innerVal, 8.0);   // 곡률
-    //if ((curv & 0x02u) != 0u) innerVal = min(innerVal, 2.0);   // 평탄
-    //if ((curv & 0x04u) != 0u) innerVal = min(innerVal, 32.0);  // 절벽
-
     gl_TessLevelInner[0] = innerVal;
     gl_TessLevelInner[1] = innerVal;
 }
+
+
+// ============================================================================
+// ▼▼▼ 미사용 코드 보관 ▼▼▼
+// ============================================================================
+
+//// ── distToInnerTess: main에서 호출되지 않음 (Inner는 max(l0..l3)로 직접 계산)
+//float distToInnerTess(float d)
+//{
+//    float t = clamp((d - uDistMin) / (uDistMax - uDistMin), 0.0, 1.0);
+//    return max(1, snapToPow2(mix(uTessMax, uTessMin, t)));
+//}
+
+//// ── HiZViewDepth: 호출처 없음
+//float HiZViewDepth(vec3 worldPos)
+//{
+//    return -(camera.view * vec4(worldPos, 1.0)).z;
+//}
+
+//// ── uHiZMaps 배열 샘플러: passesHiZ가 uHiZ(단일) 사용으로 전환됨
+//// GLSL 4.30은 배열 샘플러 동적 인덱스 불가 → switch로 우회했던 코드
+//uniform sampler2D uHiZMaps[16];
+
+//// ── GetCurvature + 곡률 기반 Inner 조정: main에서 주석 처리 중
+//// 곡률 조회: 비트 0=볼록/오목, 1=평탄, 2=절벽
+//uint GetCurvature(int tileX, int tileY, int cx, int cy)
+//{
+//    int dx = tileX - uMinTileX;
+//    int dy = tileY - uMinTileY;
+//    if (dx < 0 || dx > 6 || dy < 0 || dy > 6) return 0u;
+//    int tileIdx = dy * 7 + dx;
+//    int cellIdx = cy * 16 + cx;
+//    uint packedBit = curvCells[tileIdx * 64 + cellIdx / 4];
+//    return (packedBit >> uint((cellIdx % 4) * 8)) & 0xFFu;
+//}
+//
+//// main() 내부 Inner 계산 이후에 삽입 예정:
+////   uint curv = GetCurvature(tcs_in[0].tileX, tcs_in[0].tileY, cx, cy);
+////   if ((curv & 0x01u) != 0u) innerVal = max(innerVal, 8.0);   // 곡률
+////   if ((curv & 0x02u) != 0u) innerVal = min(innerVal, 2.0);   // 평탄
+////   if ((curv & 0x04u) != 0u) innerVal = min(innerVal, 32.0);  // 절벽

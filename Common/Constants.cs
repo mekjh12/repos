@@ -23,5 +23,15 @@
 
         public const int TILE_RADIUS = 3;
         public const float FADE_DURATION = 0.2f;
+
+        public const float TessMin = 1.0f;
+        public const float TessMax = 64.0f;
+        public const float DistMin = 0.0f;
+        public const float DistMax = 3000.0f;
+
+        public const float HIZ_BUFFER_TESS_MIN = 1.0f;
+        public const float HIZ_BUFFER_TESS_MAX = 16.0f;
+        public const float HIZ_BUFFER_DIST_MIN = 0.0f;
+        public const float HIZ_BUFFER_DIST_MAX = 3000.0f;
     }
 }

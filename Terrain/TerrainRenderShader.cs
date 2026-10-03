@@ -56,6 +56,10 @@ namespace Terrain
         private int _locFarWorldSize;
         private int _locFarNormalHandle;
 
+
+        // uHiZMaps[16] 유니폼 로케이션 배열
+        private int[] _locHiZMaps = new int[16];
+
         public TerrainRenderShader(string projectPath) : base()
         {
             _name = GetType().Name;
@@ -91,6 +95,24 @@ namespace Terrain
             _locFarWorldOrigin = GetUniformLocation("uFarWorldOrigin");
             _locFarWorldSize = GetUniformLocation("uFarWorldSize");
             _locFarNormalHandle = GetUniformLocation("uFarNormalHandle");
+
+            // uHiZMaps 샘플러 배열 유니폼 로케이션 캐싱
+            for (int i = 0; i < 16; i++)
+                _locHiZMaps[i] = GetUniformLocation($"uHiZMaps[{i}]");
+        }
+
+
+        /// <summary>
+        /// 시작 TextureUnit 기반 연속 바인딩 헬퍼 (예: Texture0부터 count개)
+        /// </summary>
+        public void LoadHiZMaps(TextureUnit startUnit, int count)
+        {
+            int baseSlot = (int)startUnit - (int)TextureUnit.Texture0;
+            int total = Math.Min(count, 16);
+            for (int i = 0; i < total; i++)
+            {
+                Gl.Uniform1(_locHiZMaps[i], baseSlot + i);
+            }
         }
 
         public void LoadFarNormalHandle(ulong handle)

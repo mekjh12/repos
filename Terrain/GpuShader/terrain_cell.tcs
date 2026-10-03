@@ -201,6 +201,16 @@ void main()
         }
     }
 
+    /*
+    float dist = length(camera.cameraPos.xyz - (pCellMin + pCellMax) * 0.5);
+    if (dist < 1000) {
+        gl_TessLevelOuter[0] = gl_TessLevelOuter[1] =
+        gl_TessLevelOuter[2] = gl_TessLevelOuter[3] = -1.0;
+        gl_TessLevelInner[0] = gl_TessLevelInner[1] = -1.0;
+        return;
+    }
+    */
+
     gl_TessLevelOuter[0] = gl_TessLevelOuter[1] =
     gl_TessLevelOuter[2] = gl_TessLevelOuter[3] = 1.0;
     gl_TessLevelInner[0] = gl_TessLevelInner[1] = 1.0;

@@ -11,20 +11,18 @@ struct AABB {
 };
 
 struct DrawCmd {
-    uint count;
-    uint instanceCount;
-    uint firstIndex;
-    int  baseVertex;
-    uint baseInstance;
-};
+    uint count;          // 인덱스 수 (드로우 콜당 삼각형 구성에 필요한 인덱스 총 개수) | 4byte
+    uint instanceCount;  // 렌더링할 인스턴스 수 (가시성 테스트 통과한 오브젝트 수) | 4byte
+    uint firstIndex;     // 인덱스 버퍼 시작 오프셋 (첫 번째 인덱스 위치) | 4byte
+    int  baseVertex;     // 버텍스 버퍼 기준 오프셋 (인덱스에 더해지는 베이스 버텍스) | 4byte
+    uint baseInstance;   // 인스턴스 시작 오프셋 (gl_InstanceID의 기준값) | 4byte
+};                       // 총 20byte | glDrawElementsIndirect 명령 구조체
 
 layout(std430, binding = 0) buffer AABBBuffer    { AABB aabbs[]; };
 layout(std430, binding = 1) buffer VisibleBuffer { uint visibleIndices[]; };
 layout(std430, binding = 2) buffer DrawCmdBuffer { DrawCmd cmd; };
 layout(std430, binding = 3) buffer CounterBuffer { uint visibleCount; };
-layout(std430, binding = 9) buffer DebugBuffer {
-    vec4 debugData[];   // x=박스 최소 뷰깊이(월드), y=판정 레벨 Hi-Z max(월드), z=판정 lod, w=visible
-};
+layout(std430, binding = 9) buffer DebugBuffer   { vec4 debugData[]; }; // x=박스 최소 뷰깊이(월드), y=판정 레벨 Hi-Z max(월드), z=판정 lod, w=visible
 
 uniform int         uActiveCount;
 uniform vec4        uFrustumPlanes[6];
@@ -36,7 +34,16 @@ uniform mat4        uViewProj;
 uniform mat4        uView;
 uniform bool        uUseHiZ;
 uniform vec2        uHiZScreenSize;
-uniform float       uDepthRange;      // terrain_depth.frag의 100000.0과 동일한 값
+uniform float       uDepthRange;
+
+// ─────────────────────────────────────────────────────────────
+// 조정 상수
+// ─────────────────────────────────────────────────────────────
+const float HIZ_REL_EPS   = 1.0 / 1024.0;  // R16f 반올림 오차(상대 2^-11) 여유. 깜빡이면 1/512
+const int   COARSE_SPAN   = 2;             // 1단계: 최대 2x2 텍셀 (fetch ≤ 4)
+const int   FINE_SPAN     = 4;             // 2단계: 최대 4x4 텍셀 (fetch ≤ 16). 8이면 컬링률↑
+const float MIN_THICKNESS = 100.0;         // 이보다 얇은 AABB는 z 패딩
+const float THICK_PAD     = 50.0;          // z 패딩량 (높이맵 min/max로 AABB를 만든다면 5~10 권장)
 
 // ─────────────────────────────────────────────────────────────
 // Frustum
@@ -106,8 +113,43 @@ float fetchHiZ(int lod, ivec2 p)
     }
 }
 
+// 레벨 0 픽셀 사각형이 maxSpan 텍셀 이하로 들어오는 가장 세밀한 레벨
+int levelForSpan(ivec2 px0, ivec2 px1, int maxSpan)
+{
+    int lod = 0;
+    while (lod < uHiZMipCount - 1)
+    {
+        ivec2 span = (px1 >> lod) - (px0 >> lod) + 1;
+        if (max(span.x, span.y) <= maxSpan) break;
+        lod++;
+    }
+    return lod;
+}
+
+bool isOccluded(float boxDepth, float hizMax)
+{
+    return boxDepth > hizMax * (1.0 + HIZ_REL_EPS);
+}
+
+// 사각형 전체 텍셀의 max. 박스보다 먼 텍셀을 만나면 즉시 반환(visible 확정)
+float rectMax(int lod, ivec2 px0, ivec2 px1, float boxDepth)
+{
+    ivec2 lim = hizSize(lod) - 1;
+    ivec2 p0  = min(px0 >> lod, lim);   // 레벨 0 기준으로 내려서 레벨 간 정렬 일치
+    ivec2 p1  = min(px1 >> lod, lim);
+
+    float m = 0.0;
+    for (int y = p0.y; y <= p1.y; ++y)
+        for (int x = p0.x; x <= p1.x; ++x)
+        {
+            m = max(m, fetchHiZ(lod, ivec2(x, y)));
+            if (!isOccluded(boxDepth, m)) return m;   // 조기 종료
+        }
+    return m;
+}
+
 // ─────────────────────────────────────────────────────────────
-// Hi-Z 컬링: 박스 화면 크기에 맞는 레벨 1개만 검사
+// Hi-Z 컬링: 거친 레벨 빠른 컬링 → 세밀한 레벨 정밀 판정 (둘 다 사각형 전체 검사)
 // ─────────────────────────────────────────────────────────────
 bool passesHiZ(AABB box, uint id)
 {
@@ -115,6 +157,12 @@ bool passesHiZ(AABB box, uint id)
     vec3  minNDC = vec3( 1.0);
     vec3  maxNDC = vec3(-1.0);
     float minViewDepth = 1e30;
+
+    if (box.Max.z - box.Min.z < MIN_THICKNESS)
+    {
+        box.Max.z += THICK_PAD;
+        box.Min.z -= THICK_PAD;
+    }
 
     for (int i = 0; i < 8; i++)
     {
@@ -124,6 +172,7 @@ bool passesHiZ(AABB box, uint id)
 
         vec4 clip = uViewProj * vec4(c, 1.0);
 
+        // 카메라 뒤/근평면 걸침 → 보수적으로 visible
         if (clip.w <= 1e-5)
         {
             debugData[id] = vec4(0.0, 0.0, -1.0, 1.0);
@@ -137,40 +186,37 @@ bool passesHiZ(AABB box, uint id)
     }
 
     // ── 2. UV 사각형 + 깊이 정규화 ──
-    vec2 minUV = clamp(minNDC.xy * 0.5 + 0.5, 0.0, 1.0);
-    vec2 maxUV = clamp(maxNDC.xy * 0.5 + 0.5, 0.0, 1.0);
-
+    vec2  minUV    = clamp(minNDC.xy * 0.5 + 0.5, 0.0, 1.0);
+    vec2  maxUV    = clamp(maxNDC.xy * 0.5 + 0.5, 0.0, 1.0);
     float boxDepth = minViewDepth / uDepthRange;
 
-    // ── 3. 시작 레벨: 박스가 2x2 텍셀 이내에 들어오는 가장 거친 레벨 ──
-    vec2  sizePx = (maxUV - minUV) * vec2(hizSize(0));
-    float maxPx  = max(max(sizePx.x, sizePx.y), 1.0);
-    int   startLod = clamp(int(ceil(log2(maxPx))), 0, uHiZMipCount - 1);
+    // ── 3. 레벨 0 픽셀 사각형 (floor만으로 걸치는 픽셀 전부 포함 → 확장 불필요) ──
+    ivec2 size0 = hizSize(0);
+    ivec2 px0 = clamp(ivec2(minUV * vec2(size0)), ivec2(0), size0 - 1);
+    ivec2 px1 = clamp(ivec2(maxUV * vec2(size0)), ivec2(0), size0 - 1);
 
-    // ── 4. 거친 레벨(startLod) → 레벨 0 순으로 4코너 검사 ──
-    float lastMax = 1.0;
-
-    for (int lod = startLod; lod >= 0; lod--)
+    // ── 4. 1단계: 거친 레벨로 빠른 컬링 ──
+    int   coarseLod = levelForSpan(px0, px1, COARSE_SPAN);
+    float hizMax    = rectMax(coarseLod, px0, px1, boxDepth);
+    if (isOccluded(boxDepth, hizMax))
     {
-        ivec2 size = hizSize(lod);
-        ivec2 p0 = clamp(ivec2(floor(minUV * vec2(size))), ivec2(0), size - 1);
-        ivec2 p1 = clamp(ivec2(floor(maxUV * vec2(size))), ivec2(0), size - 1);
+        debugData[id] = vec4(minViewDepth, hizMax * uDepthRange, float(coarseLod), 0.0);
+        return false;
+    }
 
-        // 4코너 max
-        float hizMax = fetchHiZ(lod, p0);
-        hizMax = max(hizMax, fetchHiZ(lod, ivec2(p1.x, p0.y)));
-        hizMax = max(hizMax, fetchHiZ(lod, ivec2(p0.x, p1.y)));
-        hizMax = max(hizMax, fetchHiZ(lod, p1));
-        lastMax = hizMax;
-
-        if (boxDepth > hizMax + 1e-5)
+    // ── 5. 2단계: 세밀한 레벨로 정밀 판정 ──
+    int fineLod = levelForSpan(px0, px1, FINE_SPAN);
+    if (fineLod < coarseLod)
+    {
+        hizMax = rectMax(fineLod, px0, px1, boxDepth);
+        if (isOccluded(boxDepth, hizMax))
         {
-            debugData[id] = vec4(minViewDepth, hizMax * uDepthRange, float(lod), 0.0);
-            return false;   // 컬링
+            debugData[id] = vec4(minViewDepth, hizMax * uDepthRange, float(fineLod), 0.0);
+            return false;
         }
     }
 
-    debugData[id] = vec4(minViewDepth, lastMax * uDepthRange, 0.0, 1.0);
+    debugData[id] = vec4(minViewDepth, hizMax * uDepthRange, float(fineLod), 1.0);
     return true;
 }
 
@@ -179,9 +225,13 @@ void main()
     uint id = gl_GlobalInvocationID.x;
     if (id >= uint(uActiveCount)) return;
 
+    // 프러스텀 테스트
     if (!isVisible(aabbs[id])) return;
+
+    // HiZ 컬링 테스트
     if (uUseHiZ && !passesHiZ(aabbs[id], id)) return;
 
+    // 이전 값 반환 → 첫 통과 시 slot=0, 이후 1,2,3...으로 증가
     uint slot = atomicAdd(visibleCount, 1u);
     if (slot < uint(uActiveCount))
     {

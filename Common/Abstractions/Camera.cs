@@ -206,7 +206,7 @@ namespace Common.Abstractions
             UpdateCameraVectors();
 
             if (_prevCameraPosition != _position 
-                || _prevCameraFoward.Dot(_cameraForward) < 0.99999f)
+                || Math.Abs(_prevCameraFoward.Dot(_cameraForward)) < 0.99999f)
             // 이 정도 정확성을 넘어가면 방향이 바뀐 것으로 간주
             // 0.999는 수직 이동시 업데이트가 끊김
             {

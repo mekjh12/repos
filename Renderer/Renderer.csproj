@@ -75,7 +75,6 @@
     <Compile Include="SkyRenderer.cs" />
     <Compile Include="UnifiedModelRenderer.cs" />
     <Compile Include="Water\DebugTextureShader.cs" />
-    <Compile Include="Water\WaterRenderer.cs" />
     <Compile Include="Water\WaterShader.cs" />
     <Compile Include="Water\WaterTerrainShader.cs" />
     <Compile Include="WorldAxisRenderer.cs" />

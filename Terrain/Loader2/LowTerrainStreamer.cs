@@ -1,6 +1,7 @@
 ﻿using Common;
 using OpenGL;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -13,7 +14,7 @@ namespace Terrain.Loader2
     /// IO → GPU 업로드를 1프레임 내 메인스레드에서 즉시 처리한다.
     /// 비동기 없음, 큐 없음, 취소 없음.
     /// </summary>
-    public class LowTerrainStreamer : IDisposable
+    public class LowTerrainStreamer : IDisposable, IHeightmapLoader
     {
         private readonly string _basePath;      // 로딩할 기본 폴더
         private readonly string _suffix;        // 확장자
@@ -160,21 +161,18 @@ namespace Terrain.Loader2
             }
 
             uint texId = CreateTexture();
-            UploadToGpu(texId, raw);
+            UploadToGpu(texId, raw);  // 내부에서 풀 사용, 즉시 반납
             ulong handle = Gl.GetTextureHandleARB(texId);
             Gl.MakeTextureHandleResidentARB(handle);
 
-            var tile = new CachedTile
-            {
-                TextureId = texId,
-                Handle = handle,
-                AABB = LoadAABB(path, tileX, tileY),
-            };
+            var tile = new CachedTile { TextureId = texId, Handle = handle, AABB = LoadAABB(path, tileX, tileY) };
 
             if (_keepCpuData)
             {
                 if (_format.InternalFormat == InternalFormat.R32f)
                 {
+                    // CpuData는 타일 생존 동안 유지해야 하므로 풀 반납 불가 → 그대로 new
+                    // 단, UploadToGpu와 중복 변환은 제거
                     float[] f32 = new float[raw.Length / 4];
                     System.Buffer.BlockCopy(raw, 0, f32, 0, raw.Length);
                     tile.CpuData = f32;
@@ -221,17 +219,25 @@ namespace Terrain.Loader2
 
             if (isFloat32)
             {
-                float[] f32 = new float[raw.Length / 4];
-                System.Buffer.BlockCopy(raw, 0, f32, 0, raw.Length);
-                var h = GCHandle.Alloc(f32, GCHandleType.Pinned);
+                int count = raw.Length / 4;
+                float[] f32 = ArrayPool<float>.Shared.Rent(count);  // 풀에서 빌림
                 try
                 {
-                    Gl.TexSubImage2D(TextureTarget.Texture2d, 0,
-                        0, 0, tileSize, tileSize,
-                        _format.PixelFormat, PixelType.Float,
-                        h.AddrOfPinnedObject());
+                    System.Buffer.BlockCopy(raw, 0, f32, 0, raw.Length);
+                    var h = GCHandle.Alloc(f32, GCHandleType.Pinned);
+                    try
+                    {
+                        Gl.TexSubImage2D(TextureTarget.Texture2d, 0,
+                            0, 0, tileSize, tileSize,
+                            _format.PixelFormat, PixelType.Float,
+                            h.AddrOfPinnedObject());
+                    }
+                    finally { h.Free(); }
                 }
-                finally { h.Free(); }
+                finally
+                {
+                    ArrayPool<float>.Shared.Return(f32);  // GPU 업로드 후 즉시 반납
+                }
             }
             else
             {
@@ -337,6 +343,38 @@ namespace Terrain.Loader2
             _cache.Clear();
 
             ReleaseRetiredTiles();
+        }
+
+        public float[] GetCpuData(int x, int y)
+        {
+            if (!TryGetTile((x, y), out var tile)) return null;
+
+            // CpuData(float[])가 있으면 그대로 반환
+            if (tile.CpuData != null) return tile.CpuData;
+
+            // CpuDataBytes(byte[])가 있으면 float[]로 변환해서 반환
+            if (tile.CpuDataBytes != null)
+            {
+                float[] f32 = new float[tile.CpuDataBytes.Length / 4];
+                System.Buffer.BlockCopy(tile.CpuDataBytes, 0, f32, 0, tile.CpuDataBytes.Length);
+                return f32;
+            }
+
+            return null;
+        }
+
+        public bool IsTileMissing(int x, int y)
+        {
+            // 캐시·은퇴 목록 모두에 없으면 → 미존재
+            if (TryGetTile((x, y), out _)) return false;
+
+            // 파일 자체가 존재하는지 확인
+            string path = GetTilePath(x, y);
+            string fullPath = Path.GetFullPath(path);
+
+            return _existingFiles != null
+                ? !_existingFiles.Contains(fullPath)
+                : !File.Exists(path);
         }
     }
 }

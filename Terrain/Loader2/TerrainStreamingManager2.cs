@@ -15,6 +15,8 @@ namespace Terrain.Loader2
         private readonly LowTerrainStreamer _elevStreamer;          // 저해상도 고도맵 스트리머
         private readonly LowTerrainStreamer _normalStreamer;        // 저해상도 법선맵 스트리머
         private readonly ZoneStreamer _zoneStreamer;                // 고해상도 존 스트리머
+        private readonly HeightmapPyramidBuilder2 _heightmapBuilder;// 피라미드식 AABB Max,Min 빌더
+        private bool _hasHeightmapPyramid = false;                  // 피라미드맵 빌드 유무
 
         // ── 원거리 지형 ───────────────────────────────────────────────
         private readonly string _farTerrainTextureFileName = "";            // 원거리 고도맵 PNG 경로
@@ -32,6 +34,8 @@ namespace Terrain.Loader2
         public bool IsZoneReady => _zoneStreamer.IsReady;                   // 고해상도 3×3 로드 완료 여부
         public int CurrentZoneX => _zoneStreamer.CurrentZoneX;              // 현재 Zone X
         public int CurrentZoneY => _zoneStreamer.CurrentZoneY;              // 현재 Zone Y
+        public bool HasHeightmapPyramid => _hasHeightmapPyramid;            // 피라미드 빌더 유무
+        public uint PyramidSsboId => _heightmapBuilder.SsboId;
 
         public TerrainStreamingManager2(string folder, string mapName)
         {
@@ -61,6 +65,8 @@ namespace Terrain.Loader2
                 basePath: _terrainFolder,
                 worldZoneSize: Constants.TERRAIN_ZONE_SIZE,
                 existingFiles: _existingFiles);
+
+            _heightmapBuilder = new HeightmapPyramidBuilder2(33);
 
             // 원거리 지형 텍스처 — 한 번만 로드
             _farTerrainTextureFileName = _terrainFolder + "\\overview_rgb3u8_elev.png";
@@ -92,6 +98,9 @@ namespace Terrain.Loader2
             foreach (string path in Directory.GetFiles(folder, "*.raw"))
                 set.Add(Path.GetFullPath(path));
 
+            foreach (string path in Directory.GetFiles(folder, "*_meta.txt"))
+                set.Add(Path.GetFullPath(path));
+
             return set;
         }
 
@@ -100,10 +109,30 @@ namespace Terrain.Loader2
         {
             _currentTime += duration;
 
+            // Update 전에 좌표를 먼저 저장
+            int prevTileX = CurrentTileX;
+            int prevTileY = CurrentTileY;
+
             _elevStreamer.Update(x, y);
+
+            // 이전 좌표와 비교
+            if (CurrentTileX != prevTileX || CurrentTileY != prevTileY)
+            {
+                _heightmapBuilder.Reset();
+                _hasHeightmapPyramid = false;
+            }
+
+            if (!_hasHeightmapPyramid && _elevStreamer.IsAllTilesReady)
+            {
+                _hasHeightmapPyramid = true;
+                _heightmapBuilder.EnqueueAll(CurrentTileX, CurrentTileY);
+            }
+            _heightmapBuilder.Update(_elevStreamer);
+
             _normalStreamer.Update(x, y);
             _zoneStreamer.Update(_currentTime, x, y);
         }
+
 
         // ── Tile (저해상도) API ────────────────────────────────────────
         public uint GetElevTexture(int tileX, int tileY) => _elevStreamer.GetTileTexture(tileX, tileY);

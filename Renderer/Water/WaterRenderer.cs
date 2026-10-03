@@ -37,7 +37,7 @@ namespace Renderer
         private int _refrW, _refrH;
 
         // ── 의존성 ───────────────────────────────────────────────────
-        private readonly TerrainRenderer _terrainRenderer;
+        //private readonly TerrainRenderer _terrainRenderer;
         private readonly WaterShader _waterShader;
 
         private bool _disposed;
