@@ -42,6 +42,7 @@ namespace Terrain
         // FRAG — 존별 핸들
         private int _locNormalHandle;
         private int _locFeatureHandle;
+        private int _locTileWorldSize;
 
         // FRAG — 공통 파라미터 (TerrainRenderShader와 동일한 이름)
         private int _locDebugMode;
@@ -88,6 +89,7 @@ namespace Terrain
             // FRAG — 존별 핸들
             _locNormalHandle = GetUniformLocation("uNormalHandle");
             _locFeatureHandle = GetUniformLocation("uFeatureHandle");
+            _locTileWorldSize = GetUniformLocation("uTileWorldSize");
 
             // FRAG — 공통
             _locDebugMode = GetUniformLocation("uDebugMode");
@@ -117,6 +119,10 @@ namespace Terrain
             LoadUniform1f(_locDistMin, distMin);
             LoadUniform1f(_locDistMax, distMax);
         }
+
+        /// <summary>타일 월드 크기(미터) — 드로우콜마다 호출.</summary>
+        public void LoadTileWorldSize(float widthMeters, float heightMeters)
+            => Gl.Uniform2f(_locTileWorldSize, 1, new Vertex2f(widthMeters, heightMeters));
 
         /// <summary>존 AABB — 드로우콜마다 호출.</summary>
         public void LoadWorldBounds(float minX, float minY, float minZ,

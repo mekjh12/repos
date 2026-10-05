@@ -39,6 +39,7 @@ namespace Camera3d
         private const float MAX_FARAWAY_DISTANCE = 20_000.0f;
         private Vertex3f _orbitPosition;
         private float _prevCameraDistance;                   // 이전 카메라 피봇 거리
+        private int _deltaTime = 0;  // 필드 추가
 
 
         public override Vertex3f Position 
@@ -96,6 +97,8 @@ namespace Camera3d
 
         public override void Update(int deltaTime)
         {
+            _deltaTime = deltaTime;  // ← 추가
+
             base.Update(deltaTime);
             _orbitPosition = _position - _cameraForward * _distance;
 
@@ -132,16 +135,21 @@ namespace Camera3d
             else if (_distance > MAX_FARAWAY_DISTANCE) { _distance = MAX_FARAWAY_DISTANCE; }
         }
 
-        public override void GoForward(float deltaDistance)
+        // speed: m/s 단위, 내부에서 deltaTime 곱해 실제 이동거리 계산
+        public override void GoForward(float speed)
         {
             Vertex3f forward = new Vertex3f(_cameraForward.x, _cameraForward.y, 0.0f);
-            _position += forward * deltaDistance;
+            _position += forward.Normalized * speed * (_deltaTime / 1000.0f);
         }
 
-        public override void GoRight(float deltaDistance)
+        public override void GoRight(float speed)
         {
             Vertex3f right = new Vertex3f(_cameraRight.x, _cameraRight.y, 0.0f);
-            _position += right * deltaDistance;
+            _position += right.Normalized * speed * (_deltaTime / 1000.0f);
+        }
+        public override void GoUp(float speed)
+        {
+            _position.z += speed * (_deltaTime / 1000.0f);
         }
 
     }

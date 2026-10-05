@@ -42,7 +42,7 @@ namespace csgl3d
         HierarchyZBuffer _hiZBuffer;                        // 계층적 Z 버퍼
         HiZBufferRenderer _hiZBufferRenderer;               // HiZ 버퍼 렌더러
         private HzmDepthShader _hzmDepthShader;             // HZM 깊이 셰이더
-        const int DOWN_LEVEL = 0;                           // 다운샘플링 레벨
+        const int DOWN_LEVEL = 3;                           // 다운샘플링 레벨
         int _hiZLevel = 0;                                  // 현재 Z 버퍼 레벨
 
         // 디버깅 관련 변수들
@@ -550,13 +550,12 @@ namespace csgl3d
                 case Keys.Space:
                     switch (Constants.CAMERA_MOVE_DELTA)
                     {
-                        case 10.0f: Constants.CAMERA_MOVE_DELTA = 0.1f; break;
-                        case 0.1f: Constants.CAMERA_MOVE_DELTA = 1.0f; break;
-                        default: Constants.CAMERA_MOVE_DELTA = 10.0f; break;
+                        case 10f: Constants.CAMERA_MOVE_DELTA = 50f; break;
+                        case 50f: Constants.CAMERA_MOVE_DELTA = 300f; break;
+                        case 300f: Constants.CAMERA_MOVE_DELTA = 10f; break;
                     }
+                    _hudGroup.UpdateText("culled", $"이동속도={Constants.CAMERA_MOVE_DELTA}m/s");
                     break;
-
-
             }
         }
 

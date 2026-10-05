@@ -285,7 +285,7 @@ namespace Terrain
                 _gpuCuller.SetViewMatrix(_view);
                 _gpuCuller.SetPyramidSsboId(_streamingManager.PyramidSsboId);
                 _gpuCuller.SetCurvatureSsboId(_streamingManager.CurvatureSsboId);
-                _gpuCuller.SetUseCellCulling(_streamingManager.HasHeightmapPyramid && _enableCellCulling);
+                _gpuCuller.SetUseCellCulling(_streamingManager.IsPyramidSsboReady && _enableCellCulling);
                 _gpuCuller.Dispatch(_terrainCullComputeShader);
             }
 
@@ -356,6 +356,11 @@ namespace Terrain
             // ── 정리: 다음 프레임 glClear가 스텐실을 지울 수 있게 복구 ──
             Gl.StencilMask(0xFF);
             Gl.Disable(EnableCap.StencilTest);
+
+
+            // 디버깅용
+            _streamingManager.ZoneStreamer.RenderDebug(_quadVao, 200, 200);
+
         }
 
         // ── Render ───────────────────────────────────────────────────
@@ -431,6 +436,10 @@ namespace Terrain
                     _zoneShader.LoadWorldBounds(
                         aabb.Min.x, aabb.Min.y, aabb.Min.z,
                         aabb.Max.x, aabb.Max.y, aabb.Max.z);
+
+                    _zoneShader.LoadTileWorldSize(
+                        aabb.Max.x - aabb.Min.x,
+                        aabb.Max.y - aabb.Min.y);
 
                     _zoneShader.LoadHeightHandle(elevHandle);
                     _zoneShader.LoadNormalHandle(normalHandle);   // 0이면 셰이더에서 평면 법선 사용

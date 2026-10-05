@@ -103,7 +103,7 @@ namespace Terrain
         private Matrix4x4f _viewProj;
         private Matrix4x4f _view;
         private int _minTileX, _minTileY;
-        private bool _enableHiZCulling = false;     // 컴퓨터 세이더에서 타일 단위 컬링
+        private bool _enableHiZCulling = true;      // 컴퓨터 세이더에서 타일 단위 컬링
         private bool _useCellCulling = false;       // 렌더링 TCS 세이더에서 셀 단위 컬링
         private bool _useCellHiZCulling = false;     // 렌더링 TCS 세이더에서 셀 단위 컬링
 

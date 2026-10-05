@@ -20,7 +20,7 @@ namespace Terrain.Loader2
 
         private readonly ZoneStreamer _zoneStreamer;                // 고해상도 존 스트리머
         private readonly HeightmapPyramidBuilder2 _heightmapBuilder;// 피라미드식 AABB Max,Min 빌더
-        private bool _hasHeightmapPyramid = false;                  // 피라미드맵 빌드 유무
+        private bool _isPyramidSsboReady = false;   // SSBO 업로드 완료 상태임을 명시
 
         // ── 원거리 지형 ───────────────────────────────────────────────
         private readonly string _farTerrainTextureFileName = "";            // 원거리 고도맵 PNG 경로
@@ -39,10 +39,11 @@ namespace Terrain.Loader2
         public bool IsZoneReady => _zoneStreamer.IsReady;                   // 고해상도 3×3 로드 완료 여부
         public int CurrentZoneX => _zoneStreamer.CurrentZoneX;              // 현재 Zone X
         public int CurrentZoneY => _zoneStreamer.CurrentZoneY;              // 현재 Zone Y
-        public bool HasHeightmapPyramid => _hasHeightmapPyramid;            // 피라미드 빌더 유무
+        public bool IsPyramidSsboReady => _isPyramidSsboReady;            // 피라미드 빌더 유무
         public uint PyramidSsboId => _heightmapBuilder.SsboId;
         public uint CurvatureSsboId => _curvatureSSBO.SsboId;
         public bool IsCurvatureSSBOReady => _curvatureUploaded;
+        public ZoneStreamer ZoneStreamer => _zoneStreamer;
 
         public TerrainStreamingManager2(string folder, string mapName)
         {
@@ -132,24 +133,27 @@ namespace Terrain.Loader2
 
             _elevStreamer.Update(x, y);
             _normalStreamer.Update(x, y);
-            _curvatureStreamer.Update(x, y);
+            _curvatureStreamer.LoadIo(x, y);
 
             // 타일 이동 감지 → 상태 리셋
             if (CurrentTileX != prevTileX || CurrentTileY != prevTileY)
             {
                 _heightmapBuilder.Reset();
-                _hasHeightmapPyramid = false;
+                _isPyramidSsboReady = false;
                 _curvatureUploaded = false;
             }
 
-            // 피라미드 빌드
-            if (!_hasHeightmapPyramid && _elevStreamer.IsAllTilesReady)
+            // 피라미드 빌드 시작 — 저해상도 타일이 모두 준비되면 큐에 추가
+            if (!_isPyramidSsboReady && _elevStreamer.IsAllTilesReady)
             {
-                _hasHeightmapPyramid = true;
+                _isPyramidSsboReady = true;
                 _heightmapBuilder.EnqueueAll(CurrentTileX, CurrentTileY);
             }
+
+            // 피라미드 빌드 업데이트 — 큐가 비워지면 GPU SSBO 업로드
             _heightmapBuilder.Update(_elevStreamer);
 
+            // [_curvatureStreamer.LoadIo 뒤에 바로와도 상관없음]
             // curvature SSBO 업로드 — curvature 스트리머 기준으로 판단
             if (!_curvatureUploaded && _curvatureStreamer.IsAllTilesReady)
             {
@@ -159,6 +163,7 @@ namespace Terrain.Loader2
                 _curvatureUploaded = true;
             }
 
+            // 고해상도 존스트리머 업데이트 
             _zoneStreamer.Update(_currentTime, x, y);
         }
 
@@ -169,9 +174,21 @@ namespace Terrain.Loader2
         public ulong GetNormalHandle(int tileX, int tileY) => _normalStreamer.GetTileHandle(tileX, tileY);
         public AABB3f GetTileAABB(int tileX, int tileY) => _elevStreamer.GetTileAABB(tileX, tileY);
 
-        /// <summary>월드 좌표로 저해상도 고도를 바이리니어 샘플링한다.</summary>
+        /// <summary>
+        /// 월드 좌표로 고도를 바이리니어 샘플링한다.
+        /// 고해상도 존 데이터가 있으면 우선 사용, 없으면 저해상도로 폴백.
+        /// </summary>
         public float? SampleHeight(float worldX, float worldY)
         {
+            // ── 1. 고해상도 존 시도 ───────────────────────────────
+            // TODO: _zoneElevStreamer 실제 클래스/변수명으로 교체
+            if (_zoneStreamer != null)
+            {
+                float? hiRes = _zoneStreamer.SampleHeight(worldX, worldY);
+                if (hiRes.HasValue) return hiRes;
+            }
+
+            // ── 2. 저해상도 폴백 ─────────────────────────────────
             _elevStreamer.GetTileCoord(worldX, worldY, out int tx, out int ty);
             float localX = (worldX - tx * Constants.TERRAIN_TILE_SIZE_LOW)
                          / Constants.TERRAIN_TILE_SIZE_LOW * _elevStreamer.TileSize;

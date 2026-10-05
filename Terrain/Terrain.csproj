@@ -64,6 +64,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Debug\TileGridDebugShader.cs" />
+    <Compile Include="Debug\ZoneQueueBarShader.cs" />
     <Compile Include="FarTerrainRenderer.cs" />
     <Compile Include="HiZBufferRenderer.cs" />
     <Compile Include="HiZCullComputeShader.cs" />
@@ -77,6 +78,7 @@
     <Compile Include="Loader2\TileFormat.cs" />
     <Compile Include="Loader2\ZoneCachedTile.cs" />
     <Compile Include="Loader2\ZoneFormat.cs" />
+    <Compile Include="Loader2\ZoneStreamer.Async.cs" />
     <Compile Include="Loader2\ZoneStreamer.cs" />
     <Compile Include="Loader\AdjacentHeightMapArray.cs" />
     <Compile Include="Loader\AsyncHeightmapLoader.cs" />
@@ -117,6 +119,8 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
+    <None Include="Debug\queue_bar.frag" />
+    <None Include="Debug\queue_bar.vert" />
     <None Include="Debug\tile_grid.frag" />
     <None Include="Debug\tile_grid.vert" />
     <None Include="GpuShader\hiz_terrain.frag" />

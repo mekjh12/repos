@@ -11,7 +11,8 @@ namespace Terrain.Loader2
 {
     /// <summary>
     /// 저해상도 타일 전용 스트리머.
-    /// IO → GPU 업로드를 1프레임 내 메인스레드에서 즉시 처리한다.
+    /// Update() : IO → GPU 업로드를 1프레임 내 메인스레드에서 즉시 처리한다.
+    /// LoadIo() : IO만 수행한다. GPU 텍스처가 불필요한 경우 사용 (ex: curvatureStreamer).
     /// 비동기 없음, 큐 없음, 취소 없음.
     /// </summary>
     public class LowTerrainStreamer : IDisposable, IHeightmapLoader
@@ -88,7 +89,26 @@ namespace Terrain.Loader2
 
             // 현재 중심에서 주변 타일을 cache에 로드한다.[동기]
             RefreshVisibleTiles();
-            
+
+            _isAllTilesReady = true;
+        }
+
+        /// <summary>
+        /// IO만 수행한다. GPU 텍스처 업로드 없이 CpuDataBytes만 보관한다.
+        /// GPU 텍스처가 불필요한 스트리머(curvatureStreamer 등)에서 사용.
+        /// </summary>
+        public void LoadIo(float worldX, float worldY)
+        {
+            GetTileCoord(worldX, worldY, out int tx, out int ty);
+
+            if (tx == _currentTileX && ty == _currentTileY) return;
+
+            _currentTileX = tx;
+            _currentTileY = ty;
+            _isAllTilesReady = false;
+
+            RefreshVisibleTilesIoOnly();
+
             _isAllTilesReady = true;
         }
 
@@ -126,13 +146,46 @@ namespace Terrain.Loader2
             }
         }
 
+        private void RefreshVisibleTilesIoOnly()
+        {
+            _nextVisible.Clear();
+
+            for (int dy = -_tileRadius; dy <= _tileRadius; dy++)
+                for (int dx = -_tileRadius; dx <= _tileRadius; dx++)
+                {
+                    var key = (_currentTileX + dx, _currentTileY + dy);
+                    _nextVisible.Add(key);
+
+                    if (_cache.ContainsKey(key)) continue;
+
+                    if (_retiring.TryGetValue(key, out var revived))
+                    {
+                        _retiring.Remove(key);
+                        _cache[key] = revived;
+                    }
+                    else
+                    {
+                        LoadTileIoOnly(key.Item1, key.Item2);
+                    }
+                }
+
+            foreach (var key in _cache.Keys.Where(k => !_nextVisible.Contains(k)).ToList())
+            {
+                _retiring[key] = _cache[key];
+                _cache.Remove(key);
+            }
+        }
+
         /// <summary>페이드아웃이 끝난 뒤 렌더러가 호출. 은퇴 타일의 GPU 리소스를 해제한다.</summary>
         public void ReleaseRetiredTiles()
         {
             foreach (var tile in _retiring.Values)
             {
-                Gl.MakeTextureHandleNonResidentARB(tile.Handle);
-                Gl.DeleteTextures(tile.TextureId);
+                if (tile.Handle != 0)
+                {
+                    Gl.MakeTextureHandleNonResidentARB(tile.Handle);
+                    Gl.DeleteTextures(tile.TextureId);
+                }
             }
             _retiring.Clear();
         }
@@ -182,6 +235,39 @@ namespace Terrain.Loader2
                     tile.CpuDataBytes = raw;
                 }
             }
+
+            _cache[(tileX, tileY)] = tile;
+        }
+
+        // ── 타일 로드 (IO만) ─────────────────────────────────────────
+        private void LoadTileIoOnly(int tileX, int tileY)
+        {
+            string path = GetTilePath(tileX, tileY);
+            string fullPath = Path.GetFullPath(path);
+
+            bool exists = _existingFiles != null
+                ? _existingFiles.Contains(fullPath)
+                : File.Exists(path);
+
+            if (!exists) return;
+
+            byte[] raw;
+            try { raw = File.ReadAllBytes(path); }
+            catch { return; }
+
+            int expected = _format.GetExpectedFileSize();
+            if (raw.Length != expected)
+            {
+                Console.WriteLine($"[LowStreamer] 크기 불일치 {path} ({raw.Length} != {expected})");
+                return;
+            }
+
+            // GPU 업로드 없이 CPU 데이터만 보관
+            var tile = new CachedTile
+            {
+                AABB = LoadAABB(path, tileX, tileY),
+                CpuDataBytes = raw
+            };
 
             _cache[(tileX, tileY)] = tile;
         }
@@ -337,8 +423,11 @@ namespace Terrain.Loader2
             // 타일 캐시의 텍스처와 높이맵 핸들을 해제한다.
             foreach (var tile in _cache.Values)
             {
-                Gl.MakeTextureHandleNonResidentARB(tile.Handle);
-                Gl.DeleteTextures(tile.TextureId);
+                if (tile.Handle != 0)
+                {
+                    Gl.MakeTextureHandleNonResidentARB(tile.Handle);
+                    Gl.DeleteTextures(tile.TextureId);
+                }
             }
             _cache.Clear();
 
