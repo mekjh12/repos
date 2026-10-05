@@ -67,6 +67,7 @@
     <Compile Include="FarTerrainRenderer.cs" />
     <Compile Include="HiZBufferRenderer.cs" />
     <Compile Include="HiZCullComputeShader.cs" />
+    <Compile Include="Loader2\CurvatureSSBO.cs" />
     <Compile Include="Loader2\HeightmapPyramidBuilder2.cs" />
     <Compile Include="Loader2\IHeightmapLoader.cs" />
     <Compile Include="Loader2\LowTerrainStreamer.cs" />
@@ -105,7 +106,8 @@
     <Compile Include="Loader\TileStreamer.cs" />
     <Compile Include="TerrainGPUCuller.cs" />
     <Compile Include="TerrainRenderShader.cs" />
-    <Compile Include="TerrainSharedEdgeTessCompute.cs" />
+    <Compile Include="TerrainSharedEdgeTessCompShader.cs" />
+    <Compile Include="TerrainZoneShader.cs" />
     <Compile Include="WaterSim\DisplayShader.cs" />
     <Compile Include="WaterSim\RiverMaskPass1ComputeShader.cs" />
     <Compile Include="WaterSim\RiverMaskPass2ComputeShader.cs" />
@@ -126,6 +128,10 @@
     <None Include="GpuShader\terrain_cell.tes" />
     <None Include="GpuShader\terrain_cell.frag" />
     <None Include="GpuShader\terrain_shared_edge_tess.comp" />
+    <None Include="GpuShader\terrain_zone.frag" />
+    <None Include="GpuShader\terrain_zone.tcs" />
+    <None Include="GpuShader\terrain_zone.tes" />
+    <None Include="GpuShader\terrain_zone.vert" />
     <None Include="hiz_cull.comp" />
     <None Include="packages.config" />
     <None Include="Shader\far_terrain.tes" />

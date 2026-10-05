@@ -34,12 +34,14 @@ in VS_OUT {
 
 out TCS_OUT {
     vec2 uv;
+    vec3 debugvalue;
 } tcs_out[];
 
 patch out vec3  pWMin;
 patch out vec3  pWMax;
 patch out uvec2 pHandle;
 patch out uint  pTileIdx;
+patch out vec4  pOuterBlendDir;  // x=Left, y=Right, z=Bottom, w=Top
 
 // ── 유니폼
 uniform float uTessMin;
@@ -50,6 +52,7 @@ uniform bool  uUseCellCulling;
 uniform bool  uUseCellHiZCulling;
 uniform int   uMinTileX;
 uniform int   uMinTileY;
+uniform float uOuterBlendStart = 0.6;
 
 uniform int       uHiZMipCount;
 uniform sampler2D uHiZ;
@@ -332,6 +335,18 @@ void CullCell()
     gl_TessLevelInner[0] = gl_TessLevelInner[1] = -1.0;
 }
 
+uint GetCurvature(int tileX, int tileY, int cx, int cy)
+{
+    int dx = tileX - uMinTileX;
+    int dy = tileY - uMinTileY;
+    if (dx < 0 || dx > 6 || dy < 0 || dy > 6) return 0u;
+    int tileIdx = dy * 7 + dx;
+    int cellIdx = cy * 16 + cx;
+    uint packedBit = curvCells[tileIdx * 64 + cellIdx / 4];
+    return (packedBit >> uint((cellIdx % 4) * 8)) & 0xFFu;
+}
+
+
 // ============================================================================
 void main()
 {
@@ -418,7 +433,6 @@ void main()
         l2 = distToOuterTess(cornerViewDist(vec3(cellMax.x, cellMax.y, zMid)));
         l3 = distToOuterTess(cornerViewDist(vec3(cellMin.x, cellMax.y, zMid)));
     }
-
     // 공유 엣지는 양쪽 패치에서 동일한 max 결과를 보장
     gl_TessLevelOuter[0] = max(l0, l3);  // 왼쪽
     gl_TessLevelOuter[1] = max(l0, l1);  // 아래
@@ -427,47 +441,34 @@ void main()
 
     // Inner: 공유되지 않으므로 자유롭게 결정
     float innerVal = max(max(l0, l1), max(l2, l3));
+
+    uint curv = GetCurvature(tcs_in[0].tileX, tcs_in[0].tileY, cx, cy);
+
+    if ((curv & 0x04u) != 0u) {
+        innerVal = clamp(innerVal, 8.0, 16.0);                              // 절벽: 최소8 최대16
+    } else if ((curv & 0x02u) != 0u) {
+        innerVal = 2.0;                                                     // 평탄: 무조건 2
+    } else {
+    }
+
     gl_TessLevelInner[0] = innerVal;
     gl_TessLevelInner[1] = innerVal;
+
+    tcs_out[gl_InvocationID].debugvalue = vec3(1,1,1);
+    //if ((curv & 0x04u) != 0u) tcs_out[gl_InvocationID].debugvalue = vec3(1,0,0);    // 절벽
+    if ((curv & 0x04u) != 0u) tcs_out[gl_InvocationID].debugvalue = vec3(1,0,1);    // 곡률
+    if ((curv & 0x02u) != 0u) tcs_out[gl_InvocationID].debugvalue = vec3(1,1,0);    // 평지
+
+
+    // ── 외곽 링 방향 판별 ─────────────────────────────────
+    // FadeOut 여부는 TES에서 판단하므로 여기선 방향만 기록
+    int maxTileX = uMinTileX + 6;
+    int maxTileY = uMinTileY + 6;
+    pOuterBlendDir = vec4(
+        tcs_in[0].tileX == uMinTileX ? 1.0 : 0.0,   // Left
+        tcs_in[0].tileX == maxTileX  ? 1.0 : 0.0,   // Right
+        tcs_in[0].tileY == uMinTileY ? 1.0 : 0.0,   // Bottom
+        tcs_in[0].tileY == maxTileY  ? 1.0 : 0.0    // Top
+    );
 }
 
-
-// ============================================================================
-// ▼▼▼ 미사용 코드 보관 ▼▼▼
-// ============================================================================
-
-//// ── distToInnerTess: main에서 호출되지 않음 (Inner는 max(l0..l3)로 직접 계산)
-//float distToInnerTess(float d)
-//{
-//    float t = clamp((d - uDistMin) / (uDistMax - uDistMin), 0.0, 1.0);
-//    return max(1, snapToPow2(mix(uTessMax, uTessMin, t)));
-//}
-
-//// ── HiZViewDepth: 호출처 없음
-//float HiZViewDepth(vec3 worldPos)
-//{
-//    return -(camera.view * vec4(worldPos, 1.0)).z;
-//}
-
-//// ── uHiZMaps 배열 샘플러: passesHiZ가 uHiZ(단일) 사용으로 전환됨
-//// GLSL 4.30은 배열 샘플러 동적 인덱스 불가 → switch로 우회했던 코드
-//uniform sampler2D uHiZMaps[16];
-
-//// ── GetCurvature + 곡률 기반 Inner 조정: main에서 주석 처리 중
-//// 곡률 조회: 비트 0=볼록/오목, 1=평탄, 2=절벽
-//uint GetCurvature(int tileX, int tileY, int cx, int cy)
-//{
-//    int dx = tileX - uMinTileX;
-//    int dy = tileY - uMinTileY;
-//    if (dx < 0 || dx > 6 || dy < 0 || dy > 6) return 0u;
-//    int tileIdx = dy * 7 + dx;
-//    int cellIdx = cy * 16 + cx;
-//    uint packedBit = curvCells[tileIdx * 64 + cellIdx / 4];
-//    return (packedBit >> uint((cellIdx % 4) * 8)) & 0xFFu;
-//}
-//
-//// main() 내부 Inner 계산 이후에 삽입 예정:
-////   uint curv = GetCurvature(tcs_in[0].tileX, tcs_in[0].tileY, cx, cy);
-////   if ((curv & 0x01u) != 0u) innerVal = max(innerVal, 8.0);   // 곡률
-////   if ((curv & 0x02u) != 0u) innerVal = min(innerVal, 2.0);   // 평탄
-////   if ((curv & 0x04u) != 0u) innerVal = min(innerVal, 32.0);  // 절벽

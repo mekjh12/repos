@@ -13,7 +13,11 @@ namespace Terrain.Loader2
         private float _currentTime;                                 // 누적 경과 시간 (TTL 계산용)
 
         private readonly LowTerrainStreamer _elevStreamer;          // 저해상도 고도맵 스트리머
-        private readonly LowTerrainStreamer _normalStreamer;        // 저해상도 법선맵 스트리머
+        private readonly LowTerrainStreamer _normalStreamer;        // 저해상도 법선맵 스트리머                                                            // 기존 필드들 아래에 추가
+        private readonly LowTerrainStreamer _curvatureStreamer;     // 곡률맵 스트리머
+        private CurvatureSSBO _curvatureSSBO;                       // 곡률 SSBO
+        private bool _curvatureUploaded = false;                    // SSBO 업로드 완료 여부
+
         private readonly ZoneStreamer _zoneStreamer;                // 고해상도 존 스트리머
         private readonly HeightmapPyramidBuilder2 _heightmapBuilder;// 피라미드식 AABB Max,Min 빌더
         private bool _hasHeightmapPyramid = false;                  // 피라미드맵 빌드 유무
@@ -28,6 +32,7 @@ namespace Terrain.Loader2
         public int CurrentTileX => _elevStreamer.CurrentTileX;              // 현재 저해상도 타일 X
         public int CurrentTileY => _elevStreamer.CurrentTileY;              // 현재 저해상도 타일 Y
         public bool IsLowReady => _elevStreamer.IsAllTilesReady;            // 저해상도 7×7 로드 완료 여부
+        public bool IsReady => _elevStreamer.IsAllTilesReady && _zoneStreamer.IsReady; // 고해상도 3×3 로드 완료 여부
         public int LowTileRadius => _elevStreamer.TileRadius;               // 저해상도 타일 반경
         public uint FarTerrainTextureId => _farTerrainTexId;                // 원거리 고도맵 텍스처 ID
         public uint FarTerrainNormalTextureId => _farTerrainNormalTexId;    // 원거리 법선맵 텍스처 ID
@@ -36,6 +41,8 @@ namespace Terrain.Loader2
         public int CurrentZoneY => _zoneStreamer.CurrentZoneY;              // 현재 Zone Y
         public bool HasHeightmapPyramid => _hasHeightmapPyramid;            // 피라미드 빌더 유무
         public uint PyramidSsboId => _heightmapBuilder.SsboId;
+        public uint CurvatureSsboId => _curvatureSSBO.SsboId;
+        public bool IsCurvatureSSBOReady => _curvatureUploaded;
 
         public TerrainStreamingManager2(string folder, string mapName)
         {
@@ -65,6 +72,18 @@ namespace Terrain.Loader2
                 basePath: _terrainFolder,
                 worldZoneSize: Constants.TERRAIN_ZONE_SIZE,
                 existingFiles: _existingFiles);
+
+            _curvatureStreamer = new LowTerrainStreamer(
+                basePath: _terrainFolder,
+                tileFileSuffix: "_curvature_low",
+                format: TileFormat.CurvatureMap(),
+                tileRadius: 3,
+                worldTileSize: Constants.TERRAIN_TILE_SIZE_LOW,
+                keepCpuData: true,
+                existingFiles: _existingFiles);
+
+            _curvatureSSBO = new CurvatureSSBO();
+            _curvatureSSBO.Initialize();
 
             _heightmapBuilder = new HeightmapPyramidBuilder2(33);
 
@@ -104,24 +123,26 @@ namespace Terrain.Loader2
             return set;
         }
 
-        /// <summary>매 프레임 호출. 현재 위치 기준으로 각 스트리머를 갱신한다.</summary>
         public void Update(float duration, float x, float y)
         {
             _currentTime += duration;
 
-            // Update 전에 좌표를 먼저 저장
             int prevTileX = CurrentTileX;
             int prevTileY = CurrentTileY;
 
             _elevStreamer.Update(x, y);
+            _normalStreamer.Update(x, y);
+            _curvatureStreamer.Update(x, y);
 
-            // 이전 좌표와 비교
+            // 타일 이동 감지 → 상태 리셋
             if (CurrentTileX != prevTileX || CurrentTileY != prevTileY)
             {
                 _heightmapBuilder.Reset();
                 _hasHeightmapPyramid = false;
+                _curvatureUploaded = false;
             }
 
+            // 피라미드 빌드
             if (!_hasHeightmapPyramid && _elevStreamer.IsAllTilesReady)
             {
                 _hasHeightmapPyramid = true;
@@ -129,10 +150,17 @@ namespace Terrain.Loader2
             }
             _heightmapBuilder.Update(_elevStreamer);
 
-            _normalStreamer.Update(x, y);
+            // curvature SSBO 업로드 — curvature 스트리머 기준으로 판단
+            if (!_curvatureUploaded && _curvatureStreamer.IsAllTilesReady)
+            {
+                _curvatureSSBO.Upload(
+                    CurrentTileX, CurrentTileY,
+                    (tx, ty) => _curvatureStreamer.GetCpuDataBytes(tx, ty));
+                _curvatureUploaded = true;
+            }
+
             _zoneStreamer.Update(_currentTime, x, y);
         }
-
 
         // ── Tile (저해상도) API ────────────────────────────────────────
         public uint GetElevTexture(int tileX, int tileY) => _elevStreamer.GetTileTexture(tileX, tileY);
@@ -173,7 +201,7 @@ namespace Terrain.Loader2
         {
             _elevStreamer.ReleaseRetiredTiles();
             _normalStreamer.ReleaseRetiredTiles();
-            _zoneStreamer.ReleaseRetiredZones(_currentTime);
+            _curvatureStreamer.ReleaseRetiredTiles();
         }
 
         public void Dispose()
@@ -181,6 +209,8 @@ namespace Terrain.Loader2
             _elevStreamer?.Dispose();
             _normalStreamer?.Dispose();
             _zoneStreamer?.Dispose();
+            _curvatureStreamer?.Dispose();
+            _curvatureSSBO?.Dispose();
         }
     }
 }

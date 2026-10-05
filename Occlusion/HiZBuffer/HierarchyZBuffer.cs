@@ -89,14 +89,14 @@ namespace Occlusion
         {
             Console.WriteLine($"HiZBuffer 재설정: {width}x{height}");
 
-            // 기본 속성 초기화
-            _width = width;
-            _height = height;
+            Dispose();          // 1. 기존 ID가 배열에 남아 있을 때 먼저 해제
 
+            _width = width;     // 2. 그다음 새 크기 설정
+            _height = height;
             _levels = (int)Math.Floor(Math.Log(Math.Max(width, height), 2));
             _hzbTextures = new uint[_levels];
+            _zbuffer = null;    // 3. CPU 버퍼도 새 크기로 재생성되도록
 
-            Dispose();
             CreateFramebufferAndTextures();
         }
 
@@ -459,9 +459,6 @@ namespace Occlusion
             return !TestOcclusion(_trans.Min.x, _trans.Min.y, _trans.Min.z, _trans.Max.x, _trans.Max.y, _trans.Max.z);
         }
 
-        private int _debugLogCount = 0;
-        public void ResetDebugLog() => _debugLogCount = 0;
-
         /// <summary>
         /// 선형 깊이 정규화 상수 (셰이더의 MAX_DEPTH와 반드시 동일)
         /// 커버 범위: 10km
@@ -542,7 +539,7 @@ namespace Occlusion
         /// <returns>계산된 LOD 레벨</returns>
         private int ComputeLODLevel(int width, int height)
         {
-            return (int)Math.Ceiling(MathF.Log2(Math.Max(width, height) * 0.5f)) - 1;   // 여기에 -1이 이상한데......
+            return (int)Math.Ceiling(MathF.Log2(Math.Max(width, height) * 0.5f)) - 1; 
         }
 
 
@@ -707,11 +704,27 @@ namespace Occlusion
         /// </summary>
         public void Dispose()
         {
-            Gl.DeleteFramebuffers(1, _fbo);
-            Gl.DeleteTextures(_hzbTextures);
-            Gl.DeleteTextures(1, _hizMipChain);
-            Gl.DeleteTextures(1, _depthTexture);
-            Gl.DeleteTextures(1, _colorTexture);
+            if (_fbo != 0)
+            {
+                Gl.DeleteFramebuffers(_fbo);
+                _fbo = 0;
+            }
+
+            if (_hzbTextures != null)
+            {
+                for (int i = 0; i < _hzbTextures.Length; i++)
+                {
+                    if (_hzbTextures[i] != 0)
+                    {
+                        Gl.DeleteTextures(_hzbTextures[i]);
+                        _hzbTextures[i] = 0;
+                    }
+                }
+            }
+
+            if (_hizMipChain != 0) { Gl.DeleteTextures(_hizMipChain); _hizMipChain = 0; }
+            if (_depthTexture != 0) { Gl.DeleteTextures(_depthTexture); _depthTexture = 0; }
+            if (_colorTexture != 0) { Gl.DeleteTextures(_colorTexture); _colorTexture = 0; }
         }
     }
 }

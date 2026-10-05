@@ -345,6 +345,12 @@ namespace Terrain.Loader2
             ReleaseRetiredTiles();
         }
 
+        public byte[] GetCpuDataBytes(int x, int y)
+        {
+            if (!TryGetTile((x, y), out var tile)) return null;
+            return tile.CpuDataBytes;
+        }
+
         public float[] GetCpuData(int x, int y)
         {
             if (!TryGetTile((x, y), out var tile)) return null;

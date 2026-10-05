@@ -10,7 +10,7 @@ namespace Terrain
 {
     public partial class TerrainGPUCuller
     {
-        public void _zDEBUG_Draw_AABB(uint cameraUbo)
+        public void _zDEBUG_Draw_AABB(uint cameraUbo, uint quadVao)
         {
             // 디버그 오버레이 Draw
             Gl.Enable(EnableCap.Blend);
@@ -24,6 +24,7 @@ namespace Terrain
             _terrainCellShader.LoadDepthRange(100_000f);
             _terrainCellShader.LoadAlpha(1.0f);
 
+            /*
             // HiZ 바인딩 (기존 Draw와 동일)
             int hizCount = Math.Min(_hiZBuffer?.Levels ?? 0, 16);
             for (int mip = 0; mip < hizCount; mip++)
@@ -33,13 +34,14 @@ namespace Terrain
             }
             _terrainCellShader.LoadHiZMaps(HIZ_TEX_UNIT_BASE, hizCount);
             _terrainCellShader.LoadHiZMipCount(hizCount);
+            */
 
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 0, _aabbSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 1, _visibleIndexSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, 7, _pyramidSsboId);
             Gl.BindBufferBase(BufferTarget.UniformBuffer, 0, cameraUbo);
 
-            Gl.BindVertexArray(_quadVao);
+            Gl.BindVertexArray(quadVao);
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _drawCmdBuffer);
             Gl.DrawElementsIndirect(PrimitiveType.Patches, DrawElementsType.UnsignedInt, IntPtr.Zero);
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);

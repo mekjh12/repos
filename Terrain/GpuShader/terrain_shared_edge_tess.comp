@@ -7,14 +7,18 @@ layout(std140, binding = 0) uniform CameraBlock {
 
 layout(std430, binding = 7)  readonly  buffer CellMinMax { float cellData[]; };
 layout(std430, binding = 11) writeonly buffer VertexLod  { float vertLod[];  };
+layout(std430, binding = 8) readonly buffer CurvatureMap { uint curvData[]; };
 
 const int TILES = 7;
 const int CELLS = 16;
 const int GRID  = TILES * CELLS + 1;   // 113
+const int CURVE_GRID = 16;  // CELLS(16) / CURVE_GRID(16) = 1px per patch
 
 uniform vec2  uGridOrigin;   // (minTileX, minTileY) 타일의 AABB.Min.xy
 uniform float uCellSize;     // (AABB.Max.x - AABB.Min.x) / 16
 uniform float uTessMin, uTessMax, uDistMin, uDistMax;
+uniform int uMinTileX;
+uniform int uMinTileY;
 
 float snapToPow2(float t)
 {
@@ -51,11 +55,40 @@ float VertexHeight(int gx, int gy) {
     return (cellData[idx] + cellData[idx + 1]) * 0.5;
 }
 
+uint GetCurvature(int tileX, int tileY, int cx, int cy) {
+    if (tileX < 0 || tileX > 6 || tileY < 0 || tileY > 6) return 0u;
+    int tileIdx = tileY * 7 + tileX;
+    int cellIdx = cy * 16 + cx;
+    uint packedBit = curvData[tileIdx * 64 + cellIdx / 4];
+    return (packedBit >> uint((cellIdx % 4) * 8)) & 0xFFu;
+}
+
+uint CurvAtGlobalCell(int gcx, int gcy) {
+    gcx = clamp(gcx, 0, TILES * CELLS - 1);
+    gcy = clamp(gcy, 0, TILES * CELLS - 1);
+    int tx = gcx / CELLS;  // 로컬 0~6 그대로
+    int ty = gcy / CELLS;
+    return GetCurvature(tx, ty, gcx % CELLS, gcy % CELLS);
+}
+
 void main() {
     ivec2 g = ivec2(gl_GlobalInvocationID.xy);
     if (g.x >= GRID || g.y >= GRID) return;
 
-    vec3 p = vec3(uGridOrigin + vec2(g) * uCellSize, VertexHeight(g.x, g.y));
-    float d = length((camera.view * vec4(p, 1.0)).xyz);
-    vertLod[g.y * GRID + g.x] = distToOuterTess(d);
+    vec3  p   = vec3(uGridOrigin + vec2(g) * uCellSize, VertexHeight(g.x, g.y));
+    float d   = length((camera.view * vec4(p, 1.0)).xyz);
+    float lod = distToOuterTess(d);  // 거리 기반 LOD
+
+    uint c00 = CurvAtGlobalCell(g.x - 1, g.y - 1);
+    uint c10 = CurvAtGlobalCell(g.x,     g.y - 1);
+    uint c01 = CurvAtGlobalCell(g.x - 1, g.y    );
+    uint c11 = CurvAtGlobalCell(g.x,     g.y    );
+    uint anyBits = c00 | c10 | c01 | c11;
+    uint allBits = c00 & c10 & c01 & c11;
+
+    if      ((anyBits & 0x04u) != 0u) lod = clamp(lod, 8.0, 16.0);  // 절벽: 최소8 최대16
+    else if ((allBits & 0x02u) != 0u) lod = 2.0;                     // 평탄: 무조건 2
+    // 나머지: 거리 기반 그대로
+
+    vertLod[g.y * GRID + g.x] = snapToPow2(lod);
 }

@@ -8,8 +8,7 @@ using Occlusion;
 using OpenGL;
 using System;
 using Terrain.Loader2;
-using ZetaExt;
-using static Terrain.TerrainGPUCuller;
+using static Terrain.TerrainRenderShader;
 
 namespace Terrain
 {
@@ -18,7 +17,7 @@ namespace Terrain
     /// 텍스처 관리는 <see cref="TerrainTextureSet"/>,
     /// 타일 윈도우·페이드·AABB 업로드는 <see cref="TerrainTileManager"/>에 위임한다.
     /// </summary>
-    public partial class TerrainRenderer2
+    public partial class TerrainRenderer2: IDisposable
     {
         // ── 상수 ─────────────────────────────────────────────────────
         private const float TERRAIN_REGION_WIDTH = Constants.TERRAIN_REGION_SIZE;
@@ -28,7 +27,39 @@ namespace Terrain
         /// <summary>원거리 컬링 사각형을 안쪽으로 줄이는 여유 폭(미터).</summary>
         private const float NEAR_CULL_INSET = 50f;
 
+
+        // 원거리 지형 텍스처가 덮는 월드 범위 (9×9 리전, 리전 4가 월드 원점)
+        private const float FAR_REGION_SIZE = 9216f;
+        private const int FAR_REGION_COUNT = 9;
+        private const float FAR_WORLD_ORIGIN = -(FAR_REGION_COUNT / 2) * FAR_REGION_SIZE;  // -36864
+        private const float FAR_WORLD_SIZE = FAR_REGION_COUNT * FAR_REGION_SIZE;  //  82944
+
+
+        private const int HIZ_TEX_UNIT_BASE = 16;
+        private const int HIZ_TEX_UNIT_CHAIN = 16;  // MipChain 텍스처 슬롯 오프셋 (BASE+CHAIN = 32)
+
+
+        // ────────────────────────────────────────────────────────────────────
+        //  원거리 지형 페이드
+        // ────────────────────────────────────────────────────────────────────
+        private ulong _farHeightHandle;
+        private ulong _farNormalHandle;
+
+        // ────────────────────────────────────────────────────────────────────
+        //  Terrain VAO / VBO / EBO
+        // ────────────────────────────────────────────────────────────────────
+
+        private uint _quadVao, _quadVbo, _quadEbo;
+        private int _indexCount;
+        private DebugMode _debugMode = DebugMode.Normal;
+
+        private readonly TerrainCullComputeShader _terrainCullComputeShader;
+        private readonly TerrainRenderShader _terrainRenderShader;
+        /// <summary> 고해상도 존 전용 셰이더 (비-GPU Driven, 3×3 루프 드로우). </summary>
+        private readonly TerrainZoneShader _zoneShader;
+
         // ── 핵심 참조 ────────────────────────────────────────────────
+        private readonly HierarchyZBuffer _hizBuffer;          // HiZ 버퍼 (GPU 컬링용)
         private readonly TerrainStreamingManager2 _streamingManager;
         private readonly TerrainGPUCuller _gpuCuller;      // 중거리 7×7 타일
         private readonly TerrainTileWindowUploader _tileWindowUploader;
@@ -55,7 +86,7 @@ namespace Terrain
         private int _currentRegionX = int.MinValue;
         private int _currentRegionY = int.MinValue;
 
-        // AABB(및 핸들) GPU 업로드 완료 여부
+        /// <summary>AABB(및 핸들) GPU 업로드 완료 여부(저해상도 타일만)</summary>
         private bool _aabbUploaded = false;
 
         // 셀컬링 사용 유무
@@ -74,9 +105,10 @@ namespace Terrain
         public int CurrentTileX => _tileWindowUploader.CurrentTileX;
         public int CurrentTileY => _tileWindowUploader.CurrentTileY;
         public bool VisibleCellAabbs { get => _visibleCellAabbs; set => _visibleCellAabbs = value; }
-        public uint QuadVao => _gpuCuller.QuadVao;
-        public int IndexCount => _gpuCuller.IndexCount;
-
+        public uint QuadVao => _quadVao;
+        public int IndexCount => _indexCount;
+        public TerrainGPUCuller TerrainGPUCuller => _gpuCuller;
+        public TerrainCullComputeShader ComputeShader => _terrainCullComputeShader;
 
 
         // ── 생성자 ───────────────────────────────────────────────────
@@ -86,11 +118,15 @@ namespace Terrain
 
             _streamingManager = streamingManager;
             _worldMatrix = Matrix4x4f.Identity;
+            _hizBuffer = hiZBuffer;
+
+            CreateTerrainMesh();
 
             //  중거리 culler (기존)GPU 컬러 (컴퓨트 컬링 + 렌더)
-            var computeShader = new TerrainCullComputeShader(StrRes.PROJECT_PATH);
-            var renderShader = new TerrainRenderShader(StrRes.PROJECT_PATH);
-            _gpuCuller = new TerrainGPUCuller(computeShader, renderShader, hiZBuffer);
+            _terrainCullComputeShader = new TerrainCullComputeShader(StrRes.PROJECT_PATH);
+            _terrainRenderShader = new TerrainRenderShader(StrRes.PROJECT_PATH);
+            _zoneShader = new TerrainZoneShader(StrRes.PROJECT_PATH);
+            _gpuCuller = new TerrainGPUCuller(_hizBuffer, (uint)_indexCount);
 
             // 타일 윈도우 관리자
             _tileWindowUploader = new TerrainTileWindowUploader(_streamingManager, _gpuCuller);
@@ -103,7 +139,6 @@ namespace Terrain
             // 원거리 단일 메시 지형 렌더러
             _farTerrainRenderer = new FarTerrainRenderer(_textureSet);
 
-            CreateTerrainMesh();
         }
 
         // ── 공개 메서드 ──────────────────────────────────────────────
@@ -127,7 +162,11 @@ namespace Terrain
 
 
         public void SetFarTerrainTexture(uint farTexId, uint farNormalTexId)
-            => _farTerrainRenderer.SetFarTerrainTexture(farTexId, farNormalTexId);
+        {
+            _farHeightHandle = farTexId;
+            _farNormalHandle = farNormalTexId;
+            _farTerrainRenderer.SetFarTerrainTexture(farTexId, farNormalTexId);
+        }
 
         // ── 메시 생성 ────────────────────────────────────────────────
         private void CreateTerrainMesh()
@@ -137,6 +176,13 @@ namespace Terrain
             _lowVao = lowPlane.VAO;
             _lowIbo = lowPlane.IBO;
             _lowCount = lowPlane.IndexCount;
+
+            TerrainQuadMesh.QuadPatchMesh(out uint quadVao, out uint quadEbo, out int indexCount);
+            _quadVao = quadVao;
+            _quadEbo = quadEbo;
+            _indexCount = indexCount;
+
+            Console.WriteLine($"[Create TerrainMesh] quadVao={_quadVao}, quadEbo={_quadEbo}, indexCount = {_indexCount}");
         }
 
         private static float[] ReadHeightTexture(uint texId, out int width, out int height)
@@ -154,6 +200,12 @@ namespace Terrain
             return data;
         }
 
+        /// <summary>
+        /// 인접 타일 간 높이맵 경계 픽셀을 복사해 T-junction 균열을 방지한다.
+        /// <para>X 패스: 왼쪽 타일 오른쪽 끝 열 → 현재 타일 왼쪽 끝 열</para>
+        /// <para>Y 패스: 아래 타일 위쪽 끝 행 → 현재 타일 아래쪽 끝 행</para>
+        /// 7×7 윈도우 내 인접 타일의 경계 픽셀(열·행)을 glCopyImageSubData로 덮어써 T-junction 균열을 제거한다.
+        /// </summary>
         private void StitchWindowEdges()
         {
             BufferTarget TEX2D = (BufferTarget)Gl.TEXTURE_2D;
@@ -193,14 +245,14 @@ namespace Terrain
         }
 
         // ── Update ───────────────────────────────────────────────────
-        public void Update(float duration, Camera camera, Matrix4x4f vp, Matrix4x4f view,
+        public void Update(float duration, Camera camera, CameraUBO cameraUBO, Matrix4x4f vp, Matrix4x4f view,
                            Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer)
         {
+            _tileWindowUploader.Tick(duration);
+
             _vp = vp;
             _view = view;
             _frustumPlanes = viewFrustum.Planes;
-
-            _tileWindowUploader.Tick(duration);
 
             // ── 타일 윈도우 갱신 ─────────────────────────────────────
             IsChangedTile = _tileWindowUploader.UpdateTileCoords();
@@ -232,10 +284,13 @@ namespace Terrain
                 _gpuCuller.SetViewProjMatrix(_vp);
                 _gpuCuller.SetViewMatrix(_view);
                 _gpuCuller.SetPyramidSsboId(_streamingManager.PyramidSsboId);
-                _gpuCuller.SetMinTile(_tileWindowUploader.MinTileX, _tileWindowUploader.MinTileY);
+                _gpuCuller.SetCurvatureSsboId(_streamingManager.CurvatureSsboId);
                 _gpuCuller.SetUseCellCulling(_streamingManager.HasHeightmapPyramid && _enableCellCulling);
-                _gpuCuller.Dispatch();
+                _gpuCuller.Dispatch(_terrainCullComputeShader);
             }
+
+            // ── 공유 엣지 테셀레이션 LOD 선계산 ─────────────────────────────
+            _gpuCuller.PrecomputeSharedEdgeTess(cameraUBO.UboHandle);
 
             // ── 원거리 지형 갱신 ─────────────────────────────────────
             _currentRegionX = (int)(camera.Position.x / TERRAIN_REGION_WIDTH) + TERRAIN_REGION_COORD_OFFSET;
@@ -243,167 +298,236 @@ namespace Terrain
             _farTerrainRenderer.Update(camera, viewFrustum, _currentRegionX, _currentRegionY);
         }
 
-        // ── Render ───────────────────────────────────────────────────
+
+        // 스텐실 비트 할당
+        private const uint STENCIL_HIGH = 0x01;
+        private const uint STENCIL_LOW = 0x02;
+
         public void Render(Camera camera, CameraUBO cameraUBO, Matrix4x4f vp, uint cameraUbo,
                            bool isRenderFarTerrain = true)
         {
             float prevNear = camera.NEAR;
             float prevFar = camera.FAR;
-
             _gpuCuller.SetCamera(camera);
 
-            // ── 패스 1: 중거리 메시 렌더링 + 스텐실 쓰기 ───────────
             Gl.Enable(EnableCap.StencilTest);
-            Gl.StencilMask(0xFF);
-            Gl.StencilFunc(StencilFunction.Always, 1, 0xFF);
-            Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Replace);
 
-            if (_aabbUploaded)
+            // ── 패스 1: 고해상도 존 → HIGH 비트 쓰기 ───────────────
+            Gl.StencilMask(STENCIL_HIGH);
+            Gl.StencilFunc(StencilFunction.Always, (int)STENCIL_HIGH, 0xFF);
+            Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Replace);
+            RenderHighTerrain(cameraUBO);
+
+            // ── 패스 2: 중거리 → HIGH 비트만 검사, LOW 비트만 쓰기 ─
+            // 테스트: (ref & 0x01) == (stencil & 0x01) → (2 & 1) = 0 이므로 "HIGH 비트가 0"일 때 통과
+            // LOW 비트는 검사하지 않으므로 중거리끼리는 깊이 테스트가 앞뒤를 결정
+            Gl.StencilMask(STENCIL_LOW);
+            Gl.StencilFunc(StencilFunction.Equal, (int)STENCIL_LOW, STENCIL_HIGH);
+            Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Replace); // ref(2) & mask(2) = 2 기록
+            RenderLowTerrain(cameraUBO);
+
+            if (isRenderFarTerrain)
+            {
+                // ── 패스 3: HIGH·LOW 둘 다 0인 곳만, 읽기 전용 ─────
+                Gl.StencilMask(0x00);
+                Gl.StencilFunc(StencilFunction.Equal, 0, STENCIL_HIGH | STENCIL_LOW);
+                Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Keep);
+
+                if (_aabbUploaded &&
+                    _tileWindowUploader.TryGetLargestLoadedRect(
+                        out int rMinX, out int rMinY, out int rMaxX, out int rMaxY))
+                {
+                    _farTerrainRenderer.SetNearCullRect(
+                        rMinX * TILE_LOW_SIZE + NEAR_CULL_INSET,
+                        rMinY * TILE_LOW_SIZE + NEAR_CULL_INSET,
+                        rMaxX * TILE_LOW_SIZE - NEAR_CULL_INSET,
+                        rMaxY * TILE_LOW_SIZE - NEAR_CULL_INSET);
+                }
+                else
+                {
+                    _farTerrainRenderer.DisableNearCull();
+                }
+
+                _textureSet.BindUBO();
+                _farTerrainRenderer.Render(camera, cameraUBO, prevNear, prevFar);
+                _textureSet.UnbindUBO();
+            }
+
+            // ── 정리: 다음 프레임 glClear가 스텐실을 지울 수 있게 복구 ──
+            Gl.StencilMask(0xFF);
+            Gl.Disable(EnableCap.StencilTest);
+        }
+
+        // ── Render ───────────────────────────────────────────────────
+        /// <summary>
+        /// 고해상도 존(3×3, 총 9존)을 하나씩 루프하며 렌더링한다.
+        /// <para>
+        /// HiZBufferRenderer의 <c>RenderDepthPass</c>와 동일한 패턴으로,
+        /// SSBO 인스턴싱 없이 드로우콜마다 유니폼을 직접 업로드한다.
+        /// </para>
+        /// <list type="bullet">
+        ///   <item><description>법선맵 핸들 없는 존 → <c>uNormalHandle = 0</c> (셰이더에서 평면 법선 대체)</description></item>
+        ///   <item><description>높이맵 핸들 없는 존 → 드로우 스킵</description></item>
+        /// </list>
+        /// </summary>
+        public void RenderHighTerrain(CameraUBO cameraUBO)
+        {
+            // ── 사전 조건 ────────────────────────────────────────────────
+            // 스트리밍이 아직 고해상도 존 데이터를 준비하지 못한 경우 스킵.
+            // (ZoneReady가 없으면 IsLowReady처럼 적절한 플래그로 교체)
+            if (!_streamingManager.IsLowReady) return;
+
+            int cx = _streamingManager.CurrentZoneX;
+            int cy = _streamingManager.CurrentZoneY;
+
+            // ── 셰이더 & 공통 상태 설정 (루프 밖에서 1회) ───────────────
+            _textureSet.BindUBO();
+            _zoneShader.Bind();
+
+            // 테셀레이션 파라미터 — 존은 고해상도이므로 TESS_MAX를 높게 유지
+            _zoneShader.LoadTessParams(
+                tessMin: 1.0f,    // 멀리 있는 패치 최소 분할 (너무 낮으면 실루엣 깨짐)
+                tessMax: 16.0f,   // 발 아래 근접 패치 최대 분할
+                distMin: 20.0f,    // 이 거리 이하 → tessMax 고정 (카메라 높이 고려)
+                distMax: 250.0f   // 이 거리 이상 → tessMin 고정 (존 반경 768/2 기준)
+            );
+
+            // 프래그먼트 공통 파라미터
+            _zoneShader.LoadDebugMode(_debugMode);
+            _zoneShader.LoadColorTexcoordScaling(800.0f);
+            _zoneShader.LoadSlopeBlendEdges(0.35f, 0.60f);
+            _zoneShader.LoadFaultParams(_faultScale, _displacement, _zoneWidth, _intensity);
+            _zoneShader.LoadRiverEdgeDist(14);
+            _zoneShader.LoadIsDetailMap(true);
+            _zoneShader.LoadHeightThresholds(100f, 300f, 500f, 800f, 1200f);
+
+            // 카메라 UBO 바인딩 (binding 0)
+            _gpuCuller.BindCameraUbo(cameraUBO.UboHandle);
+
+            // ── 3×3 존 루프 드로우 ───────────────────────────────────────
+            Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
+            Gl.BindVertexArray(_quadVao);
+
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int zx = cx + dx;
+                    int zy = cy + dy;
+
+                    // 높이맵 핸들 — 없으면 GPU 가 높이를 wMin.z 로 대체하므로
+                    // 아예 드로우를 스킵하는 것이 더 안전하다.
+                    ulong elevHandle = _streamingManager.GetZoneElevHandle(zx, zy);
+                    if (elevHandle == 0) continue;
+
+                    // 법선맵 핸들 — 없어도 셰이더가 평면 법선(0,0,1)으로 폴백하므로 허용
+                    ulong normalHandle = _streamingManager.GetZoneNormalHandle(zx, zy);
+                    ulong featureHandle = _streamingManager.GetZoneFeatureHandle(zx, zy);
+
+                    // 존 AABB
+                    AABB3f aabb = _streamingManager.GetZoneAABB(zx, zy);
+
+                    // ── 드로우콜별 유니폼 업로드 ──────────────────────────
+                    _zoneShader.LoadWorldBounds(
+                        aabb.Min.x, aabb.Min.y, aabb.Min.z,
+                        aabb.Max.x, aabb.Max.y, aabb.Max.z);
+
+                    _zoneShader.LoadHeightHandle(elevHandle);
+                    _zoneShader.LoadNormalHandle(normalHandle);   // 0이면 셰이더에서 평면 법선 사용
+                    _zoneShader.LoadFeatureHandle(featureHandle);   // 고해상도 존은 feature 미사용
+
+                    // ── 드로우 ────────────────────────────────────────────
+                    // _quadVao: 16×16 셀(256 패치) 공유 — CreateTerrainMesh() 에서 생성됨
+                    Gl.DrawElements(PrimitiveType.Patches, _indexCount, DrawElementsType.UnsignedInt, IntPtr.Zero);
+                }
+            }
+
+            // ── 정리 ─────────────────────────────────────────────────────
+            Gl.BindVertexArray(0);
+            _zoneShader.Unbind();
+            _textureSet.UnbindUBO();
+        }
+
+        public void RenderLowTerrain(CameraUBO cameraUBO)
+        {
+            bool useHiZ = _hizBuffer != null && _hizBuffer.MipChain != 0;
+
+            if (_aabbUploaded && _gpuCuller.ActiveCount != 0)
             {
                 // 타일 윈도우 업데이트
                 ulong farHandle = _textureSet.GetOrCreateHandle(_farTerrainRenderer.FarTerrainTexId);
                 ulong farNormalHandle = _textureSet.GetOrCreateHandle(_farTerrainRenderer.FarTerrainNormalTexId);
-                _tileWindowUploader.ApplyFadeParams(farHandle, farNormalHandle);
 
                 _textureSet.BindUBO();
-                _gpuCuller.Draw(cameraUbo);
+                _terrainRenderShader.Bind();
+
+                // 페이드 유니폼
+                _terrainRenderShader.LoadCurrentTime(_tileWindowUploader.Time);
+                _terrainRenderShader.LoadFadeStartTime(_tileWindowUploader.FadeStartTime);
+                _terrainRenderShader.LoadFadeDuration(_tileWindowUploader.FadeDuration);
+                _terrainRenderShader.LoadFarWorldParam(FAR_WORLD_ORIGIN, FAR_WORLD_ORIGIN, FAR_WORLD_SIZE, FAR_WORLD_SIZE);
+                _terrainRenderShader.LoadFarHeightHandle(farHandle);
+                _terrainRenderShader.LoadFarNormalHandle(farNormalHandle);
+
+                // HiZ 밉 체인 (HIZ_TEX_UNIT_BASE + HIZ_TEX_UNIT_CHAIN = 32)
+                if (useHiZ)
+                {
+                    Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEX_UNIT_BASE + HIZ_TEX_UNIT_CHAIN);
+                    Gl.BindTexture(TextureTarget.Texture2d, _hizBuffer.MipChain);
+                    _terrainRenderShader.LoadHiZNew(HIZ_TEX_UNIT_BASE + HIZ_TEX_UNIT_CHAIN);
+                    int activeMipCount = Math.Min(_hizBuffer.Levels, 16);
+                    _terrainRenderShader.LoadHiZMipCount(activeMipCount);
+                }
+
+                // 렌더 파라미터
+                _terrainRenderShader.LoadTessParams(
+                    TerrainGPUCuller.TESS_MIN,
+                    TerrainGPUCuller.TESS_MAX,
+                    TerrainGPUCuller.DIST_MIN,
+                    TerrainGPUCuller.DIST_MAX);
+
+                _terrainRenderShader.LoadDebugMode(_debugMode);
+                _terrainRenderShader.LoadColorTexcoordScaling(800.0f);
+                _terrainRenderShader.LoadSlopeBlendEdges(0.35f, 0.60f);
+                _terrainRenderShader.LoadFaultParams(0.0001f, 80.0f, 0.05f, 0.7f);
+                _terrainRenderShader.LoadRiverEdgeDist(14);
+                _terrainRenderShader.LoadIsDetailMap(true);
+                _terrainRenderShader.LoadHeightThresholds(100f, 300f, 500f, 800f, 1200f);
+                _terrainRenderShader.LoadUseCellCulling(false);
+                _terrainRenderShader.LoadUseCellHiZCulling(false);
+                _terrainRenderShader.LoadMinTile(_tileWindowUploader.MinTileX, _tileWindowUploader.MinTileY);
+                _terrainRenderShader.LoadOuterBlendStart(0.8f);
+                _terrainRenderShader.LoadDepthRange(100_000f);
+
+                _gpuCuller.BindSsboBuffers();
+                _gpuCuller.BindCameraUbo(cameraUBO.UboHandle);
+
+                // 간접 드로우
+                Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
+                Gl.BindVertexArray(_quadVao);
+                Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _gpuCuller.DrawCmdBuffer);
+                Gl.DrawElementsIndirect(PrimitiveType.Patches, DrawElementsType.UnsignedInt, IntPtr.Zero);
+                Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
+                Gl.BindVertexArray(0);
+
+                // 정리
+                if (useHiZ)
+                {
+                    Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEX_UNIT_BASE + HIZ_TEX_UNIT_CHAIN);
+                    Gl.BindTexture(TextureTarget.Texture2d, 0);
+                }
+                Gl.ActiveTexture(TextureUnit.Texture0);
+
+                _gpuCuller.UnbindSsboBuffers();
+                _terrainRenderShader.Unbind();
                 _textureSet.UnbindUBO();
 
-                if (_visibleCellAabbs) _gpuCuller._zDEBUG_Draw_AABB(cameraUbo);
+                // 여기는 디버그 코드
+                if (_visibleCellAabbs) _gpuCuller._zDEBUG_Draw_AABB(cameraUBO.UboHandle, _quadVao);
             }
 
-            // ── 패스 2: 원거리 메시 렌더링 + 스텐실 읽기 ───────────
-            if (!isRenderFarTerrain) return;
-
-            Gl.StencilFunc(StencilFunction.Equal, 0, 0xFF);
-            Gl.StencilMask(0x00);
-            Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Keep);
-
-            // 업로드된 49개 타일 중 높이맵이 정상 로드된 타일들로 이루어진
-            // 가장 큰 축-정렬 사각형을 원거리 컬링 영역으로 사용한다.
-            if (_aabbUploaded &&
-                _tileWindowUploader.TryGetLargestLoadedRect(
-                    out int rMinX, out int rMinY, out int rMaxX, out int rMaxY))
-            {
-                _farTerrainRenderer.SetNearCullRect(
-                    rMinX * TILE_LOW_SIZE + NEAR_CULL_INSET,
-                    rMinY * TILE_LOW_SIZE + NEAR_CULL_INSET,
-                    rMaxX * TILE_LOW_SIZE - NEAR_CULL_INSET,
-                    rMaxY * TILE_LOW_SIZE - NEAR_CULL_INSET);
-            }
-            else
-            {
-                _farTerrainRenderer.DisableNearCull();
-            }
-
-            _farTerrainRenderer.Render(camera, cameraUBO, prevNear, prevFar);
         }
 
-        public void RenderNear(Camera camera, CameraUBO cameraUBO, Matrix4x4f vp, uint cameraUbo,
-                       bool isRenderFarTerrain = true)
-        {
-            // ── Zone 좌표 및 고해상도 높이맵 확인 (반드시 1개) ──────────────
-            _streamingManager.GetZoneCoord(camera.Position.x, camera.Position.y, out int zx, out int zy);
-
-            uint zoneElevTexId = _streamingManager.GetZoneElevTexture(zx, zy);
-            if (zoneElevTexId == 0) return;
-
-            ulong zoneElevHandle = _streamingManager.GetZoneElevHandle(zx, zy);
-            ulong zoneNormalHandle = _streamingManager.GetZoneNormalHandle(zx, zy);
-            ulong zoneFeatureHandle = _streamingManager.GetZoneFeatureHandle(zx, zy);
-            AABB3f aabb = _streamingManager.GetZoneAABB(zx, zy);
-
-            // ── SSBO에 Zone 1개 데이터 업로드 ───────────────────────────────
-            // binding=0 AABBBuffer: AABB 1개 (Min, Max, heightMapIndex, tileX, tileY, padding)
-            // binding=1 VisibleIndexBuffer: [0] — 인덱스 0만
-            // binding=4 HeightMapHandles: [0] = zoneElevHandle
-            // binding=5 NormalMapHandles: [0] = zoneNormalHandle
-            // binding=6 FeatureMapHandles:[0] = zoneFeatureHandle
-            // binding=10 TileStateBuffer: [0] = TILE_STABLE(0)
-            UploadZoneSSBOs(
-                aabb, zx, zy,
-                zoneElevHandle, zoneNormalHandle, zoneFeatureHandle);
-
-            // ── 셰이더 설정 ─────────────────────────────────────────────────
-            var shader = _gpuCuller.RenderShader;
-            shader.Bind();
-            shader.LoadMinTile(zx, zy);          // uMinTileX/Y → Zone 자신의 좌표
-            //shader.LoadUseCellCulling(false);    // Zone은 셀 SSBO 없으므로 off
-            shader.LoadUseCellHiZCulling(true);
-            shader.LoadTessParams(tessMin: 2f, tessMax: 32f, distMin: 50f, distMax: 500f);
-            shader.LoadDebugMode(TerrainRenderShader.DebugMode.Normal);
-            shader.LoadCurrentTime(0f);
-            shader.LoadFadeStartTime(0f);
-            shader.LoadFadeDuration(1f);
-            // 원거리 핸들은 Zone 렌더에서 불필요 — 0으로 비워둠
-            shader.LoadFarHeightHandle(0UL);
-            shader.LoadFarNormalHandle(0UL);
-
-            _textureSet.BindUBO();
-
-            Gl.BindVertexArray(_lowVao);
-            // instanced 1개 — vert의 gl_InstanceID=0 → visibleIndices[0]=0 → aabbs[0]
-            Gl.DrawElementsInstanced(
-                PrimitiveType.Patches,
-                _lowCount,
-                DrawElementsType.UnsignedInt,
-                IntPtr.Zero,
-                1);  // instanceCount → 이름 없이 4번째 위치 인수
-            Gl.BindVertexArray(0);
-
-            _textureSet.UnbindUBO();
-            shader.Unbind();
-        }
-
-        // ── SSBO 업로드 헬퍼 ────────────────────────────────────────────────────
-        private uint _nearAabbSsbo;
-        private uint _nearVisibleSsbo;
-        private uint _nearHeightHandleSsbo;
-        private uint _nearNormalHandleSsbo;
-        private uint _nearFeatureSsbo;
-        private uint _nearTileStateSsbo;
-        private bool _nearSsbosCreated = false;
-
-        private unsafe void UploadZoneSSBOs(
-            AABB3f aabb, int zx, int zy,
-            ulong elevHandle, ulong normalHandle, ulong featureHandle)
-        {
-            if (!_nearSsbosCreated)
-            {
-                _nearAabbSsbo = Gl.GenBuffer();
-                _nearVisibleSsbo = Gl.GenBuffer();
-                _nearHeightHandleSsbo = Gl.GenBuffer();
-                _nearNormalHandleSsbo = Gl.GenBuffer();
-                _nearFeatureSsbo = Gl.GenBuffer();
-                _nearTileStateSsbo = Gl.GenBuffer();
-                _nearSsbosCreated = true;
-            }
-
-            // AABBBuffer (binding=0): Min(vec4) + Max(vec4) + heightMapIndex(int) + tileX + tileY + padding
-            float[] aabbData =
-            {
-        aabb.Min.x, aabb.Min.y, aabb.Min.z, 0f,   // Min (vec4)
-        aabb.Max.x, aabb.Max.y, aabb.Max.z, 0f,   // Max (vec4)
-        0f, (float)zx, (float)zy, 0f               // heightMapIndex=0, tileX, tileY, padding
-    };
-            UploadSsbo(_nearAabbSsbo, 0, aabbData);
-
-            // VisibleIndexBuffer (binding=1): 인덱스 0만
-            uint[] visIdx = { 0u };
-            UploadSsbo(_nearVisibleSsbo, 1, visIdx);
-
-            // HeightMapHandles (binding=4): uvec2 = (lo, hi)
-            ulong[] elevHandles = { elevHandle };
-            ulong[] normHandles = { normalHandle };
-            ulong[] featHandles = { featureHandle };
-            UploadSsbo(_nearHeightHandleSsbo, 4, elevHandles);
-            UploadSsbo(_nearNormalHandleSsbo, 5, normHandles);
-            UploadSsbo(_nearFeatureSsbo, 6, featHandles);
-
-            // TileStateBuffer (binding=10): TILE_STABLE = 0
-            int[] tileStates = { 0 };
-            UploadSsbo(_nearTileStateSsbo, 10, tileStates);
-        }
 
         private static void UploadSsbo<T>(uint ssbo, int binding, T[] data) where T : unmanaged
         {
@@ -413,6 +537,14 @@ namespace Terrain
                 data, BufferUsage.DynamicDraw);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, (uint)binding, ssbo);
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+        }
+
+        public void Dispose()
+        {
+            if (_quadVao != 0) Gl.DeleteVertexArrays(_quadVao);
+            if (_quadVbo != 0) Gl.DeleteBuffers(_quadVbo);
+            if (_quadEbo != 0) Gl.DeleteBuffers(_quadEbo);
+            _zoneShader?.Dispose();
         }
     }
 }

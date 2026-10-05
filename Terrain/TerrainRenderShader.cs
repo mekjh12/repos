@@ -55,7 +55,7 @@ namespace Terrain
         private int _locFarWorldOrigin;
         private int _locFarWorldSize;
         private int _locFarNormalHandle;
-
+        private int _locOuterBlendStart;
 
         // uHiZMaps[16] 유니폼 로케이션 배열
         private int[] _locHiZMaps = new int[16];
@@ -95,6 +95,7 @@ namespace Terrain
             _locFarWorldOrigin = GetUniformLocation("uFarWorldOrigin");
             _locFarWorldSize = GetUniformLocation("uFarWorldSize");
             _locFarNormalHandle = GetUniformLocation("uFarNormalHandle");
+            _locOuterBlendStart = GetUniformLocation("uOuterBlendStart");
 
             // uHiZMaps 샘플러 배열 유니폼 로케이션 캐싱
             for (int i = 0; i < 16; i++)
@@ -131,6 +132,13 @@ namespace Terrain
         {
             Gl.Uniform2ui(_locFarHeightHandle, 1, handle);
         }
+
+        /// <summary>
+        /// 외곽 링 블렌딩 시작 비율.
+        /// 0.6 = 타일 엣지 안쪽 40% 지점부터 Far와 블렌딩 시작.
+        /// </summary>
+        public void LoadOuterBlendStart(float blendStart)
+            => LoadUniform1f(_locOuterBlendStart, blendStart);
 
         public void LoadFarWorldParam(float originX, float originY, float sizeX, float sizeY)
         {

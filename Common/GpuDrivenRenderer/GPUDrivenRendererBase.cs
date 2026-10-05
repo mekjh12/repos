@@ -21,17 +21,10 @@ namespace Common
     ///   <item>Dispose()     — GL 버퍼만 해제 (셰이더는 외부 소유)</item>
     /// </list>
     /// </remarks>
-    public abstract class GPUDrivenRendererBase<T, TCompute, TRender> : IGPUDrivenRenderer
+    public abstract class GPUDrivenRendererBase<T, TCompute>
         where T : unmanaged
         where TCompute : class, IComputeShader
-        where TRender : class, IRenderShader
     {
-        /// <summary>Compute Shader 인스턴스 (외부 소유 — Dispose 대상 아님)</summary>
-        protected readonly TCompute ComputeShader;
-
-        /// <summary>Render Shader 인스턴스 (외부 소유 — Dispose 대상 아님)</summary>
-        public readonly TRender RenderShader;
-
         /// <summary>SSBO에 업로드할 데이터 배열</summary>
         protected T[] _data;
 
@@ -42,14 +35,14 @@ namespace Common
 
         /// <param name="computeShader">컬링용 Compute Shader</param>
         /// <param name="renderShader">렌더링용 Render Shader</param>
-        protected GPUDrivenRendererBase(TCompute computeShader, TRender renderShader)
+        protected GPUDrivenRendererBase()
         {
-            ComputeShader = computeShader ?? throw new ArgumentNullException(nameof(computeShader));
-            RenderShader = renderShader ?? throw new ArgumentNullException(nameof(renderShader));
+            //ComputeShader = computeShader ?? throw new ArgumentNullException(nameof(computeShader));
+            //RenderShader = renderShader ?? throw new ArgumentNullException(nameof(renderShader));
         }
 
         /// <summary>SSBO 및 DrawCommand 버퍼를 생성하고 초기화합니다. 생성자에서 호출하세요.</summary>
-        protected abstract unsafe void InitBuffers();
+        protected abstract unsafe void InitBuffers(uint indexCount);
 
         /// <summary>SSBO에 데이터를 업로드합니다. Upload() 내부에서 ResetPerFrameBuffers()를 호출하세요.</summary>
         public abstract void Upload();
@@ -58,10 +51,7 @@ namespace Common
         public abstract void ResetPerFrameBuffers();
 
         /// <summary>Compute Shader로 컬링을 실행합니다.</summary>
-        public abstract void Dispatch();
-
-        /// <summary>Indirect Draw를 실행합니다.</summary>
-        public abstract void Draw(uint cameraUbo);
+        public abstract void Dispatch(TCompute computeShader);
 
         /// <summary>GPU 리소스를 해제합니다. 셰이더는 외부 소유이므로 해제하지 않습니다.</summary>
         public abstract void Dispose();
@@ -71,7 +61,7 @@ namespace Common
         /// DrawIndirectBuffer와 ShaderStorageBuffer 양쪽으로 사용됩니다.
         /// </summary>
         /// <param name="bufferId">생성된 버퍼 핸들 (출력)</param>
-        protected abstract unsafe void CreateDrawCmdBuffer(ref uint bufferId);
+        protected abstract unsafe void CreateDrawCmdBuffer(ref uint bufferId, uint indexCount);
         /// <summary>
         /// SSBO에 업로드할 데이터를 설정합니다.
         /// Upload() 호출 전에 반드시 실행하세요.

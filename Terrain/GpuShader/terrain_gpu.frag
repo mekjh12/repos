@@ -57,6 +57,8 @@ in TES_OUT {
     vec2      tileWorldSize;
     flat int  isNewTile;
     float     fadeT;
+    float     outerBlendT;
+    vec3 debugvalue;
 } frag_in;
 
 // ── 타일별 바인드리스 핸들 ────────────────────────────────────
@@ -688,6 +690,17 @@ void main()
     bool hasNormalMap;
     vec3 normalWorld = SampleNormal(uv, hasNormalMap);
 
+    // ── 외곽 링 법선 블렌딩 ──────────────────────────────────
+    // TES에서 이미 높이는 블렌딩됨. FS에서는 법선만 처리.
+    // FadeOut 제외는 TES에서 이미 outerBlendT=0으로 처리됨.
+    if (frag_in.outerBlendT > 0.0 && IsValid(uFarNormalHandle))
+    {
+        vec2 farUV   = (worldPos.xy - uFarWorldOrigin) / uFarWorldSize;
+        vec3 farNorm = normalize(
+            texture(sampler2D(uFarNormalHandle), farUV).rgb * 2.0 - 1.0);
+        normalWorld  = normalize(mix(normalWorld, farNorm, frag_in.outerBlendT));
+    }
+
     vec3 albedo;
     vec3 outNormal;
 
@@ -726,6 +739,7 @@ void main()
     gNormal    = vec4(outNormal, 1.0);
     gDepth     = frag_in.viewDepth / DEPTH_SCALE;
     gStructure = CalculateStructureOutput(frag_in.viewPosOut.z);
+	
+	//gAlbedo = vec4(frag_in.debugvalue, 1.0f); 
 
-    
 }

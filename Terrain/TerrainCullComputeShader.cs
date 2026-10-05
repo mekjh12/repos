@@ -16,6 +16,7 @@ namespace Terrain
         private int _locHiZMipCount = -1;
         private int _locHiZScreenSize = -1;
         private int _locDepthRange = -1;
+        private int _locHizCullMode = -1;
 
         // uHiZMaps[16] 유니폼 로케이션 배열
         private int[] _locHiZMaps = new int[16];
@@ -40,6 +41,8 @@ namespace Terrain
             _locUseHiZ = GetUniformLocation("uUseHiZ");
             _locDepthRange = GetUniformLocation("uDepthRange");
 
+            _locHizCullMode = GetUniformLocation("uHizCullMode");
+
             for (int i = 0; i < 6; i++)
                 _locFrustumPlanes[i] = GetUniformLocation($"uFrustumPlanes[{i}]");
 
@@ -47,6 +50,8 @@ namespace Terrain
             for (int i = 0; i < 16; i++)
                 _locHiZMaps[i] = GetUniformLocation($"uHiZMaps[{i}]");
         }
+
+        public void LoadHizCullMode(int mode) => Gl.Uniform1(_locHizCullMode, mode);
 
         public void LoadDepthRange(float range) => Gl.Uniform1(_locDepthRange, range);
 

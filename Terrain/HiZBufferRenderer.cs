@@ -130,8 +130,8 @@ namespace Terrain
         {
             if (!_isCacheReady) return;
 
-            RenderDepthPass(_lowLayer);   // 1) 저해상도 베이스
-            // RenderDepthPass(_highLayer);  // 2) 고해상도 덮어쓰기 (필요 시 활성화)
+            //RenderDepthPass(_lowLayer);   // 1) 저해상도 베이스
+            RenderDepthPass(_highLayer);  // 2) 고해상도 덮어쓰기 (필요 시 활성화)
         }
 
         // ===================================================================
@@ -170,6 +170,7 @@ namespace Terrain
             _highLayer.Count = 0;
 
             for (int dx = -HALF; dx <= HALF; dx++)
+            {
                 for (int dy = -HALF; dy <= HALF; dy++)
                 {
                     int zx = _streamingManager.CurrentZoneX + dx;
@@ -182,6 +183,7 @@ namespace Terrain
                     d.MinX = aabb.Min.x; d.MinY = aabb.Min.y; d.MinZ = aabb.Min.z;
                     d.MaxX = aabb.Max.x; d.MaxY = aabb.Max.y; d.MaxZ = aabb.Max.z;
                 }
+            }
         }
 
         // ===================================================================

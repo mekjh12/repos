@@ -17,6 +17,7 @@ layout(std430, binding = 10) readonly buffer TileStateBuffer { int tileStates[];
 // ── per-vertex 입력 ───────────────────────────────────────────────────────
 in TCS_OUT {
     vec2 uv;
+    vec3 debugvalue;
 } tes_in[];
 
 // ── per-patch 입력 (TCS patch out 과 이름·타입 일치) ─────────────────────
@@ -26,6 +27,7 @@ patch in uvec2 pHandle;
 patch in uint  pTileIdx;
 patch in float pDebugValue;
 patch in float pTessLevel;
+patch in vec4  pOuterBlendDir;
 
 out TES_OUT {
     vec2        uv;
@@ -38,6 +40,8 @@ out TES_OUT {
     vec2        tileWorldSize;
     flat int    isNewTile;      // 타일 페이드 상태 (0/1/2)
     float       fadeT;          // 근거리 가중치 (0=원거리 표면, 1=근거리 표면)
+    float       outerBlendT;
+    vec3 debugvalue;
 } tes_out;
 
 // ── 타일 페이드 ───────────────────────────────────────────────────────────
@@ -47,6 +51,7 @@ uniform float  uFadeDuration;
 uniform uvec2  uFarHeightHandle;
 uniform vec2   uFarWorldOrigin;
 uniform vec2   uFarWorldSize;
+uniform float  uOuterBlendStart = 0.6;
 
 const int TILE_STABLE   = 0;
 const int TILE_FADE_IN  = 1;
@@ -76,6 +81,8 @@ void main()
 {
     float u = gl_TessCoord.x;
     float v = gl_TessCoord.y;
+
+    
 
     // ── 패치 꼭지점 이중선형 보간 (서브패치 로컬 좌표) ──────────────────────
     vec4 LB = gl_in[0].gl_Position;
@@ -128,6 +135,28 @@ void main()
         worldZ = mix(farZ, nearZ, smoothstep(0.0, 1.0, fadeT));
     }
 
+    // ── 외곽 링 높이 블렌딩 ──────────────────────────────────
+    // FadeOut(2) 타일은 이미 윈도우를 벗어난 타일이므로 제외
+    float outerBlendT = 0.0;
+    if (state != TILE_FADE_OUT && hasFar)
+    {
+        float outerT = 0.0;
+        if (pOuterBlendDir.x > 0.0) outerT = max(outerT, 1.0 - heightmapUV.x);  // Left
+        if (pOuterBlendDir.y > 0.0) outerT = max(outerT, heightmapUV.x);         // Right
+        if (pOuterBlendDir.z > 0.0) outerT = max(outerT, 1.0 - heightmapUV.y);  // Bottom
+        if (pOuterBlendDir.w > 0.0) outerT = max(outerT, heightmapUV.y);         // Top
+
+        outerBlendT = smoothstep(uOuterBlendStart, 1.0, outerT);
+
+        if (outerBlendT > 0.0)
+        {
+            vec2  farUV = (vec2(worldX, worldY) - uFarWorldOrigin) / uFarWorldSize;
+            float farZ  = textureLod(sampler2D(uFarHeightHandle), farUV, 0.0).r;
+            worldZ = mix(worldZ, farZ, outerBlendT);
+        }
+    }
+
+
     // ── 최종 위치 ────────────────────────────────────────────────────────────
     vec4 fragPos = vec4(worldX, worldY, worldZ, 1.0);
     vec4 viewPos = camera.view * fragPos;
@@ -142,9 +171,10 @@ void main()
     tes_out.tileWorldSize = vec2(pWMax.x - pWMin.x, pWMax.y - pWMin.y);
     tes_out.isNewTile     = state;
     tes_out.fadeT         = fadeT;
+    tes_out.outerBlendT   = outerBlendT;
 
     gl_Position = camera.vp * fragPos;
 
-
+    tes_out.debugvalue = tes_in[0].debugvalue;  // ← 이 한 줄 추가
 
 }

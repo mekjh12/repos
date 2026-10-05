@@ -1,5 +1,4 @@
 ﻿using Common;
-using Geometry;
 using System;
 using System.Collections.Generic;
 using Terrain.Loader2;
@@ -21,7 +20,7 @@ namespace Terrain
         private const int TILE_RADIUS = Constants.TILE_RADIUS;
         private const float FADE_DURATION = Constants.FADE_DURATION;
 
-        private const int WINDOW_SIZE = TILE_RADIUS * 2 + 1;        // 7
+        private const int WINDOW_SIZE = TILE_RADIUS * 2 + 1;       // 7
         private const int TILE_COUNT = WINDOW_SIZE * WINDOW_SIZE;  // 49
 
         private const int TILE_STATE_STABLE = 0;
@@ -57,10 +56,10 @@ namespace Terrain
 
         public int CurrentTileX { get; private set; } = int.MinValue;
         public int CurrentTileY { get; private set; } = int.MinValue;
-
+        /// <summary>7×7 윈도우 X축 최솟값 타일 좌표 — GPU SSBO 인덱스 기준점(MinTileX)으로 사용된다.</summary>
         public int MinTileX => CurrentTileX - TILE_RADIUS;
+        /// <summary>7×7 윈도우 Y축 최솟값 타일 좌표 — GPU SSBO 인덱스 기준점(MinTileY)으로 사용된다.</summary>
         public int MinTileY => CurrentTileY - TILE_RADIUS;
-
         public float Time => _time;
         public float FadeStartTime => _fadeStartTime;
         public float FadeDuration => FADE_DURATION;
@@ -83,7 +82,7 @@ namespace Terrain
         // ────────────────────────────────────────────────────────────────────
 
         /// <summary>매 프레임 경과 시간을 누적한다.</summary>
-        public void Tick(float duration) => _time += duration;
+        public float Tick(float duration) => _time += duration;
 
         /// <summary>
         /// 스트리밍 매니저의 현재 타일 좌표를 읽어 갱신한다.
@@ -103,10 +102,6 @@ namespace Terrain
         /// <summary>페이드아웃 타일이 존재하고 지속 시간이 끝났으면 true.</summary>
         public bool IsFadeOutFinished()
             => _fadeOutTiles.Count > 0 && _time - _fadeStartTime >= FADE_DURATION;
-
-        /// <summary>렌더 직전 컬러 셰이더에 페이드 타이밍과 원거리 텍스처 핸들을 전달한다.</summary>
-        public void ApplyFadeParams(ulong farHandle, ulong farNormalHandle)
-            => _gpuCuller.SetFadeParams(_time, _fadeStartTime, FADE_DURATION, farHandle, farNormalHandle);
 
         /// <summary>
         /// 현재 윈도우의 AABB와 텍스처 핸들을 GPU에 업로드한다.
@@ -166,7 +161,7 @@ namespace Terrain
             if (_isFirstLoad) _isFirstLoad = false;
             else _fadeStartTime = _time;
 
-            // ── 로컬 헬퍼 ───────────────────────────────────────────
+            // ── 로컬 헬퍼 ────────────────────────────────────────────────────
             void WriteTile(int tileX, int tileY, int state, int i)
             {
                 ulong elevHandle = _streamingManager.GetElevHandle(tileX, tileY);
@@ -175,7 +170,8 @@ namespace Terrain
                 aabbs[i] = new TerrainGPUCuller.AABB(
                     aabb.Min, aabb.Max,
                     heightMapIndex: elevHandle != 0 ? i : -1,
-                    tileX: tileX, tileY: tileY);
+                    tileX: tileX,
+                    tileY: tileY);
 
                 elevHandles[i] = elevHandle;
                 normHandles[i] = _streamingManager.GetNormalHandle(tileX, tileY);
@@ -220,7 +216,8 @@ namespace Terrain
                 for (int col = 0; col < D; col++)
                     heights[col] = grid[row * D + col] == 1 ? heights[col] + 1 : 0;
 
-                LargestRectInHistogram(heights, D, row,
+                LargestRectInHistogram(
+                    heights, D, row,
                     ref bestArea,
                     ref bestMinX, ref bestMinY,
                     ref bestMaxX, ref bestMaxY);

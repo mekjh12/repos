@@ -3,15 +3,16 @@ using OpenGL;
 
 namespace Terrain
 {
-    public class TerrainSharedEdgeTessCompute : ShaderProgramBase
+    public class TerrainSharedEdgeTessCompShader : ShaderProgramBase
     {
         private const string COMP = @"\Terrain\GpuShader\terrain_shared_edge_tess.comp";
 
         private int _locGridOrigin;
         private int _locCellSize;
         private int _locTessMin, _locTessMax, _locDistMin, _locDistMax;
+        private int _locMinTileX, _locMinTileY;
 
-        public TerrainSharedEdgeTessCompute(string projectPath) : base()
+        public TerrainSharedEdgeTessCompShader(string projectPath) : base()
         {
             _name = GetType().Name;
             ComputeFileName = projectPath + COMP;
@@ -28,6 +29,14 @@ namespace Terrain
             _locTessMax = GetUniformLocation("uTessMax");
             _locDistMin = GetUniformLocation("uDistMin");
             _locDistMax = GetUniformLocation("uDistMax");
+            _locMinTileX = GetUniformLocation("uMinTileX");
+            _locMinTileY = GetUniformLocation("uMinTileY");
+        }
+
+        public void LoadMinTile(int minTileX, int minTileY)
+        {
+            LoadUniform1i(_locMinTileX, minTileX);
+            LoadUniform1i(_locMinTileY, minTileY);
         }
 
         public void LoadGrid(float originX, float originY, float cellSize)

@@ -42,7 +42,7 @@ namespace csgl3d
         HierarchyZBuffer _hiZBuffer;                        // 계층적 Z 버퍼
         HiZBufferRenderer _hiZBufferRenderer;               // HiZ 버퍼 렌더러
         private HzmDepthShader _hzmDepthShader;             // HZM 깊이 셰이더
-        const int DOWN_LEVEL = 3;                           // 다운샘플링 레벨
+        const int DOWN_LEVEL = 0;                           // 다운샘플링 레벨
         int _hiZLevel = 0;                                  // 현재 Z 버퍼 레벨
 
         // 디버깅 관련 변수들
@@ -158,7 +158,7 @@ namespace csgl3d
             int h = height;
             _hudGroup = new HudTextGroup();
             _hudGroup.AddBackgroundText("fps", "FPS: 0", w / 2 - 10, 50, w, h, Color.Magenta, heightInPixels: 35);
-            _hudGroup.AddBackgroundText("camPos", "Cam: 0", width - 650, height, w, h, Color.Yellow, heightInPixels: 20);
+            _hudGroup.AddBackgroundText("camPos", "Cam: 0", width - 700, height, w, h, Color.Yellow, heightInPixels: 20);
             _hudGroup.AddText("title", "Title", 10, 50, w, h, Color.Yellow);
             _hudGroup.AddBackgroundText("culled", "Culled", 10, height, w, h, Color.Yellow);
             _hudGroup.AddBackgroundText("info", "Info", 10, 140, w, h, Color.Yellow);
@@ -300,7 +300,7 @@ namespace csgl3d
 
             _vp = camera.VPMatrix;
             _view = camera.ViewMatrix;
-            _terrainRenderer.Update(duration, camera, _vp, _view, _viewFrustum, _hiZBuffer);
+            _terrainRenderer.Update(duration, camera, _glControl3.CameraUBO, _vp, _view, _viewFrustum, _hiZBuffer);
 
             float fps = FramePerSecond.FPS;
             if (Math.Abs(fps - _lastFps) > 0.5f)
@@ -311,6 +311,7 @@ namespace csgl3d
 
             _hudGroup.UpdateText("camPos",
                 $"Tile({_terrainStreamer.CurrentTileX}, {_terrainStreamer.CurrentTileY}) " +
+                $"Zone({_terrainStreamer.CurrentZoneX}, {_terrainStreamer.CurrentZoneY}) " +
                 $"카메라 피봇 위치 " +
                 $"({camera.PivotPosition.x:F1}, " +
                 $"{camera.PivotPosition.y:F1}, " +
@@ -533,13 +534,26 @@ namespace csgl3d
                     break;
                 case Keys.OemQuestion:
                     _isVisibleWorldAxis = !_isVisibleWorldAxis;
-                    _hudGroup.UpdateText("info", $"월드축 {(_isVisibleWorldAxis ? "ON" : "OFF")}");
+                    _hudGroup.UpdateText("culled", $"월드축 {(_isVisibleWorldAxis ? "ON" : "OFF")}");
+                    break;
+                case Keys.M:
+                    _terrainRenderer.ComputeShader.LoadHizCullMode(0);
+                    _hudGroup.UpdateText("culled", $"HizCullMode 0");
+                    break;
+                case Keys.N:
+                    _terrainRenderer.ComputeShader.LoadHizCullMode(1);
+                    _hudGroup.UpdateText("culled", $"HizCullMode 1");
                     break;
                 case Keys.G:
                     _glControl3.IsVisibleGrid = !_glControl3.IsVisibleGrid;
                     break;
                 case Keys.Space:
-                    Constants.CAMERA_MOVE_DELTA = Constants.CAMERA_MOVE_DELTA == 10.0f ? 1.0f : 10.0f;
+                    switch (Constants.CAMERA_MOVE_DELTA)
+                    {
+                        case 10.0f: Constants.CAMERA_MOVE_DELTA = 0.1f; break;
+                        case 0.1f: Constants.CAMERA_MOVE_DELTA = 1.0f; break;
+                        default: Constants.CAMERA_MOVE_DELTA = 10.0f; break;
+                    }
                     break;
 
 

@@ -3,7 +3,6 @@ using OpenGL;
 using System;
 using System.Buffers;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using ZetaExt;
@@ -19,59 +18,52 @@ namespace Terrain.Loader2
     public class ZoneStreamer : IDisposable
     {
         // ── 상수 ──────────────────────────────────────────────────────
-        private const int ZONE_RADIUS = 1;    // 중심 ±1 → 3×3
-        private const float RETIRE_TTL = 2f;   // 은퇴 Zone GPU 유지 시간 (초)
+        private const int ZONE_RADIUS = 1;
+        private const int ACTIVE_COUNT = (2 * ZONE_RADIUS + 1) * (2 * ZONE_RADIUS + 1); // 9
+        private const float RETIRE_TTL = 0.5f;   // 은퇴 Zone GPU 유지 시간 (초)
+        private const float RETIRE_MIN_AGE = 0.25f;  // 상한 정리 대상에서 제외할 최소 은퇴 경과 시간
 
-        // ── 텍스처 풀 ─────────────────────────────────────────────
-        private const int TEX_POOL_SIZE = 20;
+        // ── 텍스처 풀 ─────────────────────────────────────────────────
+        private const int TEX_POOL_SIZE = 49;
+        private const int MAX_RETIRED = TEX_POOL_SIZE - ACTIVE_COUNT; // 40
         private readonly Queue<uint> _elevTexPool = new Queue<uint>(TEX_POOL_SIZE);
         private readonly Queue<uint> _normalTexPool = new Queue<uint>(TEX_POOL_SIZE);
         private readonly Queue<uint> _featureTexPool = new Queue<uint>(TEX_POOL_SIZE);
 
-        // ── 포맷 (클래스 공유) ────────────────────────────────────────
+        // ── 포맷 ──────────────────────────────────────────────────────
         private static readonly ZoneFormat _elevFormat = ZoneFormat.HeightmapZoneFloat();
         private static readonly ZoneFormat _normalFormat = ZoneFormat.NormalMapZone();
         private static readonly ZoneFormat _featureFormat = ZoneFormat.FeatureMapZone();
 
         // ── 경로 / 파일 인덱스 ────────────────────────────────────────
         private readonly string _basePath;
-        private readonly HashSet<string> _existingFiles; // null 이면 File.Exists 폴백
+        private readonly HashSet<string> _existingFiles;
+        private readonly int _worldZoneSize;
 
         // ── Zone 캐시 ─────────────────────────────────────────────────
-        /// <summary>현재 뷰 범위 안의 Zone</summary>
         private readonly Dictionary<(int, int), ZoneCachedTile> _cache = new Dictionary<(int, int), ZoneCachedTile>();
-        /// <summary>뷰 범위를 벗어났지만 TTL 만료 전까지 GPU 리소스를 유지하는 Zone</summary>
         private readonly Dictionary<(int, int), ZoneRetiredEntry> _retiring = new Dictionary<(int, int), ZoneRetiredEntry>();
 
-        // ── 현재 Zone 좌표 ────────────────────────────────────────────
-        private int _currentZoneX;
-        private int _currentZoneY;
-        private bool _isReady;
+        // ── GC 절약용 임시 리스트 ─────────────────────────────────────
+        private readonly List<(int, int)> _tmpKeys = new List<(int, int)>(16);
 
-        // ── 월드 단위 Zone 크기 ───────────────────────────────────────
-        private readonly int _worldZoneSize; // 단위: m (예: 256)
+        // ── 현재 Zone 좌표 ────────────────────────────────────────────
+        private int _currentZoneX = int.MinValue;
+        private int _currentZoneY = int.MinValue;
+        private bool _isReady;
 
         // ── 속성 ──────────────────────────────────────────────────────
         public int CurrentZoneX => _currentZoneX;
         public int CurrentZoneY => _currentZoneY;
-
-        /// <summary>
-        /// 현재 3×3 범위 내 존재하는 파일이 모두 캐시에 올라왔으면 true.
-        /// 파일이 없는 Zone 좌표는 로드 대상에서 제외된다.
-        /// </summary>
         public bool IsReady => _isReady;
 
         // ── 생성자 ────────────────────────────────────────────────────
-        /// <param name="basePath">Zone raw 파일이 들어있는 폴더 경로</param>
-        /// <param name="worldZoneSize">Zone 하나의 월드 크기 (m 단위, 예: 256)</param>
-        /// <param name="existingFiles">미리 인덱싱된 파일 전체 경로 집합. null 이면 File.Exists 로 대체</param>
         public ZoneStreamer(string basePath, int worldZoneSize, HashSet<string> existingFiles = null)
         {
             _basePath = basePath;
             _worldZoneSize = worldZoneSize;
             _existingFiles = existingFiles;
 
-            // 생성자 마지막에 추가
             for (int i = 0; i < TEX_POOL_SIZE; i++)
             {
                 _elevTexPool.Enqueue(CreateTexture(_elevFormat));
@@ -81,9 +73,10 @@ namespace Terrain.Loader2
         }
 
         // ── 매 프레임 ─────────────────────────────────────────────────
-        /// <param name="currentTime">경과 시간 (초). TTL 계산에 사용</param>
         public void Update(float currentTime, float worldX, float worldY)
         {
+            ReleaseExpiredRetired(currentTime);
+
             GetZoneCoord(worldX, worldY, out int zx, out int zy);
             if (zx == _currentZoneX && zy == _currentZoneY) return;
 
@@ -91,148 +84,155 @@ namespace Terrain.Loader2
             _currentZoneY = zy;
             _isReady = false;
 
-            RefreshVisibleZones();
             RetireOutOfRange(currentTime);
+            TrimRetired(currentTime);
+            RefreshVisibleZones();
 
             _isReady = true;
+
+            Console.WriteLine(
+                $"[ZoneStreamer] zone=({zx},{zy})" +
+                $"  cache={_cache.Count}  retiring={_retiring.Count}" +
+                $"  pool(e/n/f)={_elevTexPool.Count}/{_normalTexPool.Count}/{_featureTexPool.Count}");
         }
 
-        /// <summary>3×3 범위를 순회하며 미로드 Zone 을 동기 로드한다.</summary>
-        private void RefreshVisibleZones()
-        {
-            int newLoad = 0;
-            int oldLoad = 0;
-            int retiredLoad = 0;
+        // ── 내부: 범위 판정 ───────────────────────────────────────────
+        private bool IsInRange((int x, int y) key)
+            => Math.Abs(key.x - _currentZoneX) <= ZONE_RADIUS &&
+               Math.Abs(key.y - _currentZoneY) <= ZONE_RADIUS;
 
-            for (int dy = -ZONE_RADIUS; dy <= ZONE_RADIUS; dy++)
-            {
-                for (int dx = -ZONE_RADIUS; dx <= ZONE_RADIUS; dx++)
-                {
-                    var key = (_currentZoneX + dx, _currentZoneY + dy);
-
-                    // 이미 캐시에 있으면 스킵
-                    if (_cache.ContainsKey(key))
-                    {
-                        oldLoad++;
-                        continue;
-                    }
-
-                    // 은퇴 중이던 Zone 이 범위 안으로 복귀하면 재로드 없이 캐시로 이동
-                    if (_retiring.TryGetValue(key, out var revived))
-                    {
-                        retiredLoad++;
-                        _retiring.Remove(key);
-                        _cache[key] = revived.Tile;
-                        continue;
-                    }
-
-                    LoadZoneSync(key.Item1, key.Item2);
-                    newLoad++;
-                }
-            }
-            int total = newLoad + oldLoad + retiredLoad;
-            //Console.WriteLine($"고해상도 존 업로드현황: {newLoad}/{total} | retired={retiredLoad}, old={oldLoad}");
-        }
-
-        /// <summary>3×3 범위를 벗어난 Zone 을 은퇴 목록으로 이동한다.</summary>
+        // ── 내부: 범위 밖 → 은퇴 ─────────────────────────────────────
         private void RetireOutOfRange(float currentTime)
         {
-            var toRetire = new List<(int, int)>();
-
+            _tmpKeys.Clear();
             foreach (var key in _cache.Keys)
-            {
-                if (Math.Abs(key.Item1 - _currentZoneX) > ZONE_RADIUS ||
-                    Math.Abs(key.Item2 - _currentZoneY) > ZONE_RADIUS)
-                    toRetire.Add(key);
-            }
+                if (!IsInRange(key)) _tmpKeys.Add(key);
 
-            foreach (var key in toRetire)
+            foreach (var key in _tmpKeys)
             {
-                _retiring[key] = new ZoneRetiredEntry
-                {
-                    Tile = _cache[key],
-                    RetiredAt = currentTime,
-                };
+                _retiring[key] = new ZoneRetiredEntry { Tile = _cache[key], RetiredAt = currentTime };
                 _cache.Remove(key);
             }
         }
 
-        // ── TTL 만료 Zone GPU 해제 ────────────────────────────────────
-        /// <summary>
-        /// TTL 이 만료된 은퇴 Zone 의 GPU 리소스를 해제한다.
-        /// 렌더러가 매 프레임 또는 적절한 주기로 호출한다.
-        /// </summary>
-        public void ReleaseRetiredZones(float currentTime)
+        // ── 내부: 은퇴 상한 초과 시 오래된 것 1개 해제 ───────────────
+        private void TrimRetired(float currentTime)
         {
-            var toRelease = new List<(int, int)>();
+            if (_retiring.Count <= MAX_RETIRED) return;
 
-            foreach (var kvp in _retiring)
+            (int, int) oldest = default;
+            float oldestTime = float.MaxValue;
+            bool found = false;
+
+            foreach (var kv in _retiring)
             {
-                if (currentTime - kvp.Value.RetiredAt >= RETIRE_TTL)
-                    toRelease.Add(kvp.Key);
+                if (IsInRange(kv.Key)) continue;
+                if (currentTime - kv.Value.RetiredAt < RETIRE_MIN_AGE) continue;
+                if (kv.Value.RetiredAt < oldestTime)
+                {
+                    oldestTime = kv.Value.RetiredAt;
+                    oldest = kv.Key;
+                    found = true;
+                }
             }
 
-            foreach (var key in toRelease)
+            if (!found) return;
+            ReleaseGpu(_retiring[oldest].Tile);
+            _retiring.Remove(oldest);
+        }
+
+        // ── 내부: TTL 만료 은퇴 Zone 해제 ────────────────────────────
+        private void ReleaseExpiredRetired(float currentTime)
+        {
+            if (_retiring.Count == 0) return;
+
+            _tmpKeys.Clear();
+            foreach (var kv in _retiring)
+            {
+                if (IsInRange(kv.Key)) continue;
+                if (currentTime - kv.Value.RetiredAt >= RETIRE_TTL)
+                    _tmpKeys.Add(kv.Key);
+            }
+
+            foreach (var key in _tmpKeys)
             {
                 ReleaseGpu(_retiring[key].Tile);
                 _retiring.Remove(key);
             }
         }
 
+        // 외부 호출용 (TerrainStreamingManager2 호환)
+        public void ReleaseRetiredZones(float currentTime) => ReleaseExpiredRetired(currentTime);
+
+        // ── 내부: 3×3 순회 로드/부활 ─────────────────────────────────
+        private void RefreshVisibleZones()
+        {
+            for (int dy = -ZONE_RADIUS; dy <= ZONE_RADIUS; dy++)
+            {
+                for (int dx = -ZONE_RADIUS; dx <= ZONE_RADIUS; dx++)
+                {
+                    var key = (_currentZoneX + dx, _currentZoneY + dy);
+
+                    // 캐시에 있어도 elev 핸들이 없으면 불량 → 재로드
+                    if (_cache.TryGetValue(key, out var cached))
+                    {
+                        if (cached.ElevHandle != 0) continue;
+                        Console.WriteLine($"[ZoneStreamer] 불량 엔트리 재로드: zone={key}");
+                        ReleaseGpu(cached);
+                        _cache.Remove(key);
+                    }
+
+                    // 은퇴 중이던 Zone 복귀 — elev 핸들이 유효할 때만
+                    if (_retiring.TryGetValue(key, out var revived))
+                    {
+                        _retiring.Remove(key);
+                        if (revived.Tile.ElevHandle != 0)
+                        {
+                            _cache[key] = revived.Tile;
+                            continue;
+                        }
+                        Console.WriteLine($"[ZoneStreamer] 불량 은퇴 엔트리 폐기 후 재로드: zone={key}");
+                        ReleaseGpu(revived.Tile);
+                    }
+
+                    LoadZoneSync(key.Item1, key.Item2);
+                }
+            }
+        }
+
+        // ── 동기 로드 ─────────────────────────────────────────────────
         private void LoadZoneSync(int zx, int zy)
         {
-            uint elevTexId = 0;
-            uint normalTexId = 0;
-            uint featureTexId = 0;
-            float[] elevCpuData = null;
+            string elevPath = GetElevPath(zx, zy);
+            if (!FileExists(elevPath)) return;
 
-            // ── elev (R32f) ───────────────────────────────────────────────
+            int elevSize = _elevFormat.GetExpectedFileSize();
+            byte[] elevBuf = ReadRaw(elevPath, elevSize);
+            if (elevBuf == null)
             {
-                int size = _elevFormat.GetExpectedFileSize();
-                byte[] buf = ReadRaw(GetElevPath(zx, zy), size,
-                                     out double openMs, out double readMs, out double closeMs);
-                if (buf != null)
-                {
-                    elevTexId = _elevTexPool.Count > 0 ? _elevTexPool.Dequeue() : CreateTexture(_elevFormat);
-                    UploadToGpu(elevTexId, buf, size, _elevFormat);
-                    elevCpuData = new float[size / 4];
-                    System.Buffer.BlockCopy(buf, 0, elevCpuData, 0, size);
-                    ArrayPool<byte>.Shared.Return(buf);
-                }
+                Console.WriteLine($"[ZoneStreamer] elev 읽기 실패: zone=({zx},{zy})");
+                return;
             }
 
-            // ── normal (Rgba8) ────────────────────────────────────────────
+            uint elevTexId = _elevTexPool.Count > 0 ? _elevTexPool.Dequeue() : CreateTexture(_elevFormat);
+            UploadToGpu(elevTexId, elevBuf, elevSize, _elevFormat);
+
+            var elevCpuData = new float[elevSize / 4];
+            System.Buffer.BlockCopy(elevBuf, 0, elevCpuData, 0, elevSize);
+            ArrayPool<byte>.Shared.Return(elevBuf);
+
+            ulong elevHandle = MakeResident(elevTexId);
+            if (elevHandle == 0)
             {
-                int size = _normalFormat.GetExpectedFileSize();
-                byte[] buf = ReadRaw(GetNormalPath(zx, zy), size,
-                                     out double openMs, out double readMs, out double closeMs);
-                if (buf != null)
-                {
-                    normalTexId = _normalTexPool.Count > 0 ? _normalTexPool.Dequeue() : CreateTexture(_normalFormat);
-                    UploadToGpu(normalTexId, buf, size, _normalFormat);
-                    ArrayPool<byte>.Shared.Return(buf);
-                }
+                Console.WriteLine($"[ZoneStreamer] elev 핸들 생성 실패: zone=({zx},{zy})");
+                _elevTexPool.Enqueue(elevTexId);
+                return;
             }
 
-            // ── feature (R8ui) ────────────────────────────────────────────
-            {
-                int size = _featureFormat.GetExpectedFileSize();
-                byte[] buf = ReadRaw(GetFeaturePath(zx, zy), size,
-                                     out double openMs, out double readMs, out double closeMs);
-                if (buf != null)
-                {
-                    featureTexId = _featureTexPool.Count > 0 ? _featureTexPool.Dequeue() : CreateTexture(_featureFormat);
-                    UploadToGpu(featureTexId, buf, size, _featureFormat);
-                    ArrayPool<byte>.Shared.Return(buf);
-                }
-            }
-
-            // 텍스처가 하나도 없으면 등록하지 않는다
-            if (elevTexId == 0 && normalTexId == 0 && featureTexId == 0) return;
-
-            // ── Bindless 핸들 등록 ────────────────────────────────────────
-            ulong elevHandle = elevTexId != 0 ? MakeResident(elevTexId) : 0UL;
+            uint normalTexId = LoadOptionalTex(GetNormalPath(zx, zy), _normalFormat, _normalTexPool);
             ulong normalHandle = normalTexId != 0 ? MakeResident(normalTexId) : 0UL;
+
+            uint featureTexId = LoadOptionalTex(GetFeaturePath(zx, zy), _featureFormat, _featureTexPool);
             ulong featureHandle = featureTexId != 0 ? MakeResident(featureTexId) : 0UL;
 
             _cache[(zx, zy)] = new ZoneCachedTile
@@ -244,8 +244,20 @@ namespace Terrain.Loader2
                 FeatureTexId = featureTexId,
                 FeatureHandle = featureHandle,
                 ElevCpuData = elevCpuData,
-                AABB = LoadAABB(GetElevPath(zx, zy), zx, zy),
+                AABB = LoadAABB(elevPath, zx, zy),
             };
+        }
+
+        private uint LoadOptionalTex(string path, ZoneFormat fmt, Queue<uint> pool)
+        {
+            if (!FileExists(path)) return 0;
+            int size = fmt.GetExpectedFileSize();
+            byte[] buf = ReadRaw(path, size);
+            if (buf == null) return 0;
+            uint texId = pool.Count > 0 ? pool.Dequeue() : CreateTexture(fmt);
+            UploadToGpu(texId, buf, size, fmt);
+            ArrayPool<byte>.Shared.Return(buf);
+            return texId;
         }
 
         // ── GPU 헬퍼 ──────────────────────────────────────────────────
@@ -253,93 +265,93 @@ namespace Terrain.Loader2
         {
             uint texId = Gl.GenTexture();
             int tileSize = (int)fmt.TileSize;
+            bool isInt = fmt.InternalFormat == InternalFormat.R8ui;
+            int filter = isInt ? Gl.NEAREST : Gl.LINEAR;
 
             Gl.BindTexture(TextureTarget.Texture2d, texId);
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS, Gl.CLAMP_TO_EDGE);
             Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, Gl.CLAMP_TO_EDGE);
-            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, Gl.LINEAR);
-            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, Gl.LINEAR);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, filter);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, filter);
             Gl.TexStorage2D(TextureTarget.Texture2d, 1, fmt.InternalFormat, tileSize, tileSize);
             Gl.BindTexture(TextureTarget.Texture2d, 0);
-
             return texId;
         }
 
-        /// <summary>
-        /// R32f 는 float 배열로 변환 후 업로드.
-        /// Rgba8 / R8ui 는 byte 배열 그대로 업로드.
-        /// </summary>
         private void UploadToGpu(uint texId, byte[] buf, int validLength, ZoneFormat fmt)
         {
             int tileSize = (int)fmt.TileSize;
+
+            // 언팩 상태를 명시적으로 고정 (다른 코드가 남긴 상태 오염 방지)
+            Gl.BindBuffer(BufferTarget.PixelUnpackBuffer, 0);
+            Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_ROW_LENGTH, 0);
+            Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_SKIP_ROWS, 0);
+            Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_SKIP_PIXELS, 0);
+            Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_ALIGNMENT, 1);
+
+            PixelType type = fmt.InternalFormat == InternalFormat.R32f
+                ? PixelType.Float
+                : PixelType.UnsignedByte;
+
             Gl.BindTexture(TextureTarget.Texture2d, texId);
-
-            if (fmt.InternalFormat == InternalFormat.R32f)
-            {
-                float[] f32 = new float[validLength / 4];
-                System.Buffer.BlockCopy(buf, 0, f32, 0, validLength);
-                var h = GCHandle.Alloc(f32, GCHandleType.Pinned);
-                try
-                {
-                    Gl.TexSubImage2D(TextureTarget.Texture2d, 0,
-                        0, 0, tileSize, tileSize,
-                        fmt.PixelFormat, PixelType.Float,
-                        h.AddrOfPinnedObject());
-                }
-                finally { h.Free(); }
-            }
-            else
-            {
-                Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
-                var h = GCHandle.Alloc(buf, GCHandleType.Pinned);
-                try
-                {
-                    Gl.TexSubImage2D(TextureTarget.Texture2d, 0,
-                        0, 0, tileSize, tileSize,
-                        fmt.PixelFormat, PixelType.UnsignedByte,
-                        h.AddrOfPinnedObject());
-                }
-                finally { h.Free(); }
-                Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 4);
-            }
-
-            Gl.BindTexture(TextureTarget.Texture2d, 0);
-        }
-
-        private byte[] ReadRaw(string path, int size, out double openMs, out double readMs, out double closeMs)
-        {
-            openMs = readMs = closeMs = 0;
-            if (!FileExists(path)) return null;
-
-            byte[] buf = ArrayPool<byte>.Shared.Rent(size);
-            int read = 0;
-
-            long t0 = Stopwatch.GetTimestamp();
-            var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-                                    size, FileOptions.SequentialScan);
-            long t1 = Stopwatch.GetTimestamp();
+            var h = GCHandle.Alloc(buf, GCHandleType.Pinned);
             try
             {
-                if (fs.Length == size)
+                Gl.TexSubImage2D(TextureTarget.Texture2d, 0,
+                    0, 0, tileSize, tileSize,
+                    fmt.PixelFormat, type,
+                    h.AddrOfPinnedObject());
+            }
+            finally { h.Free(); }
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+
+            Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_ALIGNMENT, 4);
+        }
+
+        /// <returns>성공 시 ArrayPool 버퍼, 실패 시 null</returns>
+        private byte[] ReadRaw(string path, int size)
+        {
+            byte[] buf = ArrayPool<byte>.Shared.Rent(size);
+            try
+            {
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read,
+                                               FileShare.Read, 4096, FileOptions.SequentialScan))
+                {
+                    if (fs.Length != size)
+                    {
+                        Console.WriteLine(
+                            $"[ZoneStreamer] 파일 크기 불일치: {Path.GetFileName(path)}" +
+                            $"  expected={size}  actual={fs.Length}");
+                        ArrayPool<byte>.Shared.Return(buf);
+                        return null;
+                    }
+
+                    int read = 0;
                     while (read < size)
                     {
                         int n = fs.Read(buf, read, size - read);
                         if (n <= 0) break;
                         read += n;
                     }
-            }
-            finally
-            {
-                long t2 = Stopwatch.GetTimestamp();
-                fs.Dispose();
-                long t3 = Stopwatch.GetTimestamp();
-                openMs = (t1 - t0) * 1000.0 / Stopwatch.Frequency;
-                readMs = (t2 - t1) * 1000.0 / Stopwatch.Frequency;
-                closeMs = (t3 - t2) * 1000.0 / Stopwatch.Frequency;
-            }
 
-            if (read != size) { ArrayPool<byte>.Shared.Return(buf); return null; }
-            return buf;
+                    if (read != size)
+                    {
+                        Console.WriteLine(
+                            $"[ZoneStreamer] 부분 읽기: {Path.GetFileName(path)}" +
+                            $"  read={read}/{size}");
+                        ArrayPool<byte>.Shared.Return(buf);
+                        return null;
+                    }
+                }
+                return buf;
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine(
+                    $"[ZoneStreamer] IO 예외: {Path.GetFileName(path)}  {ex.Message}");
+                ArrayPool<byte>.Shared.Return(buf);
+                return null;
+            }
         }
 
         private static ulong MakeResident(uint texId)
@@ -355,10 +367,20 @@ namespace Terrain.Loader2
             if (tile.NormalHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.NormalHandle);
             if (tile.FeatureHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.FeatureHandle);
 
-            // DeleteTextures 대신 풀에 반납
-            if (tile.ElevTexId != 0) _elevTexPool.Enqueue(tile.ElevTexId);
-            if (tile.NormalTexId != 0) _normalTexPool.Enqueue(tile.NormalTexId);
-            if (tile.FeatureTexId != 0) _featureTexPool.Enqueue(tile.FeatureTexId);
+            ReturnOrDelete(_elevTexPool, tile.ElevTexId);
+            ReturnOrDelete(_normalTexPool, tile.NormalTexId);
+            ReturnOrDelete(_featureTexPool, tile.FeatureTexId);
+
+            tile.ElevTexId = tile.NormalTexId = tile.FeatureTexId = 0;
+            tile.ElevHandle = tile.NormalHandle = tile.FeatureHandle = 0UL;
+            tile.ElevCpuData = null;
+        }
+
+        private static void ReturnOrDelete(Queue<uint> pool, uint texId)
+        {
+            if (texId == 0) return;
+            if (pool.Count < TEX_POOL_SIZE) pool.Enqueue(texId);
+            else Gl.DeleteTextures(texId);
         }
 
         // ── AABB ──────────────────────────────────────────────────────
@@ -373,9 +395,13 @@ namespace Terrain.Loader2
                 foreach (var line in File.ReadAllLines(meta))
                 {
                     if (line.StartsWith("minHeight="))
-                        float.TryParse(line.Substring(10), out minH);
+                        float.TryParse(line.Substring(10),
+                            System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out minH);
                     else if (line.StartsWith("maxHeight="))
-                        float.TryParse(line.Substring(10), out maxH);
+                        float.TryParse(line.Substring(10),
+                            System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out maxH);
                 }
             }
 
@@ -387,7 +413,6 @@ namespace Terrain.Loader2
         }
 
         // ── 공개 API ──────────────────────────────────────────────────
-        /// <summary>_cache 와 _retiring 을 모두 조회한다.</summary>
         private bool TryGetZone((int, int) key, out ZoneCachedTile tile)
             => _cache.TryGetValue(key, out tile) ||
                (_retiring.TryGetValue(key, out var r) && (tile = r.Tile) != null);
@@ -401,22 +426,18 @@ namespace Terrain.Loader2
         public AABB3f GetZoneAABB(int zx, int zy) => TryGetZone((zx, zy), out var t) ? t.AABB
             : new AABB3f(new Vertex3f(0, 0, 0), new Vertex3f(1, 1, 1));
 
-        /// <summary>월드 좌표로 고도를 바이리니어 샘플링한다.</summary>
         public float? SampleHeight(float worldX, float worldY)
         {
             GetZoneCoord(worldX, worldY, out int zx, out int zy);
+            if (!TryGetZone((zx, zy), out var tile) || tile.ElevCpuData == null) return null;
 
-            if (!TryGetZone((zx, zy), out var tile) || tile.ElevCpuData == null)
-                return null;
-
-            int size = (int)_elevFormat.TileSize; // 257
+            int size = (int)_elevFormat.TileSize;
             float localX = (worldX - zx * _worldZoneSize) / _worldZoneSize * size;
             float localY = (worldY - zy * _worldZoneSize) / _worldZoneSize * size;
 
             float texelX = localX - 0.5f;
             float texelY = localY - 0.5f;
-            if (texelX < 0 || texelY < 0 || texelX >= size - 1 || texelY >= size - 1)
-                return null;
+            if (texelX < 0 || texelY < 0 || texelX >= size - 1 || texelY >= size - 1) return null;
 
             int ix = (int)Math.Floor(texelX);
             int iy = (int)Math.Floor(texelY);
@@ -432,14 +453,13 @@ namespace Terrain.Loader2
                  + (h01 * (1 - s) + h11 * s) * t;
         }
 
-        /// <summary>월드 좌표 → Zone 좌표 변환</summary>
         public void GetZoneCoord(float worldX, float worldY, out int zoneX, out int zoneY)
         {
             zoneX = (int)Math.Floor(worldX / _worldZoneSize);
             zoneY = (int)Math.Floor(worldY / _worldZoneSize);
         }
 
-        // ── 파일 경로 헬퍼 ────────────────────────────────────────────
+        // ── 파일 경로 ─────────────────────────────────────────────────
         private string GetElevPath(int zx, int zy) => Path.Combine(_basePath, $"tile_{zx}_{zy}_elev.raw");
         private string GetNormalPath(int zx, int zy) => Path.Combine(_basePath, $"tile_{zx}_{zy}_normal.raw");
         private string GetFeaturePath(int zx, int zy) => Path.Combine(_basePath, $"tile_{zx}_{zy}_feature.raw");
@@ -447,21 +467,17 @@ namespace Terrain.Loader2
         private bool FileExists(string path)
         {
             string full = Path.GetFullPath(path);
-            return _existingFiles != null
-                ? _existingFiles.Contains(full)
-                : File.Exists(path);
+            return _existingFiles != null ? _existingFiles.Contains(full) : File.Exists(path);
         }
 
         // ── Dispose ───────────────────────────────────────────────────
         public void Dispose()
         {
             foreach (var tile in _cache.Values) ReleaseGpu(tile);
-            _cache.Clear();
-
             foreach (var entry in _retiring.Values) ReleaseGpu(entry.Tile);
+            _cache.Clear();
             _retiring.Clear();
 
-            // 풀 텍스처 해제
             while (_elevTexPool.Count > 0) Gl.DeleteTextures(_elevTexPool.Dequeue());
             while (_normalTexPool.Count > 0) Gl.DeleteTextures(_normalTexPool.Dequeue());
             while (_featureTexPool.Count > 0) Gl.DeleteTextures(_featureTexPool.Dequeue());
