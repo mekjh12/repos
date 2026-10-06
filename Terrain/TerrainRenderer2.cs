@@ -359,7 +359,7 @@ namespace Terrain
 
 
             // 디버깅용
-            _streamingManager.ZoneStreamer.RenderDebug(_quadVao, 200, 200);
+            _streamingManager.ZoneStreamer.RenderDebug(_debugQuadVao, 10, 30);
 
         }
 

@@ -80,6 +80,9 @@ namespace Terrain.Loader2
         public int CurrentZoneX => _currentZoneX;
         public int CurrentZoneY => _currentZoneY;
         public bool IsReady => _isReady;
+        public int RetiringCount => _retiring.Count;
+        public int CacheCount => _cache.Count;
+        public int PendingLoadsCount => _pendingLoads.Count;
 
         // ── 생성자 ────────────────────────────────────────────────────
         public ZoneStreamer(string basePath, int worldZoneSize, HashSet<string> existingFiles = null)

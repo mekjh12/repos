@@ -1,22 +1,21 @@
 ﻿#version 430 core
 
-uniform vec2  uOrigin;        // 위젯 좌하단 픽셀 좌표
-uniform vec2  uBarSize;       // 막대 하나 크기 (width, height)
-uniform float uBarGap;        // 막대 간 간격
-uniform int   uMaxValue;      // 최대 기준값
+uniform vec2  uOrigin;
+uniform vec2  uBarSize;
+uniform float uBarGap;
+uniform int   uMaxValue;
 
-#define MAX_BARS 4
-uniform int uValues[MAX_BARS]; // 0=ReqHigh 1=ReqNormal 2=UpHigh 3=UpNormal
-uniform int uColors[MAX_BARS]; // 막대별 색상 인덱스
+#define MAX_BARS 3
+uniform int uValues[MAX_BARS]; // 0=ReqHigh 1=UpHigh 2=Retiring
+uniform int uColors[MAX_BARS];
 
 out vec4 fragColor;
 
 vec4 indexToColor(int idx)
 {
     if (idx == 1) return vec4(0.95, 0.55, 0.15, 1.0); // 주황 ReqHigh
-    if (idx == 2) return vec4(0.95, 0.88, 0.20, 1.0); // 노랑 ReqNormal
-    if (idx == 3) return vec4(0.25, 0.85, 0.45, 1.0); // 초록 UpHigh
-    if (idx == 4) return vec4(0.45, 0.90, 0.55, 1.0); // 연두 UpNormal
+    if (idx == 2) return vec4(0.25, 0.85, 0.45, 1.0); // 초록 UpHigh
+    if (idx == 3) return vec4(0.90, 0.25, 0.25, 1.0); // 빨강 Retiring
     return vec4(0.20, 0.20, 0.20, 1.0);
 }
 
@@ -37,7 +36,6 @@ void main()
     if (barIdx < 0 || barIdx >= MAX_BARS || localY > uBarSize.y)
         discard;
 
-    // 테두리
     bool onBorder = rel.x < 1.0 || rel.x > uBarSize.x - 1.0
                  || localY < 1.0 || localY > uBarSize.y - 1.0;
     if (onBorder)

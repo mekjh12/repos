@@ -62,6 +62,7 @@ namespace Terrain.Loader2
         public int RequestQueueNormalCount => _requestQueueNormal.Count;
         public int UploadQueueHighCount => _uploadQueueHigh.Count;
         public int UploadQueueNormalCount => _uploadQueueNormal.Count;
+        public int UploadQueueCount => _uploadQueueHigh.Count + _uploadQueueNormal.Count;
 
         public void RenderDebug(uint quadVao, float x = 10f, float y = 10f)
         {

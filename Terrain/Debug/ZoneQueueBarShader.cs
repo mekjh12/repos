@@ -1,5 +1,6 @@
 ﻿using Common;
 using OpenGL;
+using System;
 
 namespace Terrain.Loader2
 {
@@ -14,17 +15,16 @@ namespace Terrain.Loader2
 
         // ── 색상 인덱스 ───────────────────────────────────────────
         private const int COLOR_REQUEST_HIGH = 1; // 주황
-        private const int COLOR_REQUEST_NORM = 2; // 노랑
-        private const int COLOR_UPLOAD_HIGH = 3; // 초록
-        private const int COLOR_UPLOAD_NORM = 4; // 연두
+        private const int COLOR_UPLOAD_HIGH = 2; // 초록
+        private const int COLOR_RETIRING = 3; // 빨강
 
         // ── 유니폼 로케이션 ───────────────────────────────────────
         private int loc_origin;
         private int loc_barSize;
         private int loc_barGap;
         private int loc_maxValue;
-        private int[] loc_values = new int[4];
-        private int[] loc_colors = new int[4];
+        private int[] loc_values = new int[3];
+        private int[] loc_colors = new int[3];
 
         public ZoneQueueBarShader(string projectPath) : base()
         {
@@ -47,16 +47,13 @@ namespace Terrain.Loader2
             loc_barGap = GetUniformLocation("uBarGap");
             loc_maxValue = GetUniformLocation("uMaxValue");
 
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 3; i++)
             {
                 loc_values[i] = GetUniformLocation($"uValues[{i}]");
                 loc_colors[i] = GetUniformLocation($"uColors[{i}]");
             }
         }
 
-        /// <summary>
-        /// 큐 현황을 GPU 에 올리고 풀스크린 쿼드로 렌더링한다.
-        /// </summary>
         public void Render(
             ZoneStreamer streamer,
             uint quadVao,
@@ -64,7 +61,7 @@ namespace Terrain.Loader2
             float barW = 160f,
             float barH = 14f,
             float gap = 5f,
-            int maxValue = 40)
+            int maxValue = 49)
         {
             Bind();
 
@@ -73,21 +70,24 @@ namespace Terrain.Loader2
             Gl.Uniform1(loc_barGap, gap);
             Gl.Uniform1(loc_maxValue, maxValue);
 
-            // 값
-            Gl.Uniform1(loc_values[0], streamer.RequestQueueHighCount);
-            Gl.Uniform1(loc_values[1], streamer.RequestQueueNormalCount);
-            Gl.Uniform1(loc_values[2], streamer.UploadQueueHighCount);
-            Gl.Uniform1(loc_values[3], streamer.UploadQueueNormalCount);
+            Gl.Uniform1(loc_values[0], streamer.RetiringCount);
+            Gl.Uniform1(loc_values[1], streamer.UploadQueueCount);
+            Gl.Uniform1(loc_values[2], streamer.PendingLoadsCount);
 
-            // 색상
-            Gl.Uniform1(loc_colors[0], COLOR_REQUEST_HIGH);
-            Gl.Uniform1(loc_colors[1], COLOR_REQUEST_NORM);
-            Gl.Uniform1(loc_colors[2], COLOR_UPLOAD_HIGH);
-            Gl.Uniform1(loc_colors[3], COLOR_UPLOAD_NORM);
+            Gl.Uniform1(loc_colors[0], COLOR_RETIRING);     // 빨강  Retiring
+            Gl.Uniform1(loc_colors[1], COLOR_REQUEST_HIGH); // 주황  UploadQueue
+            Gl.Uniform1(loc_colors[2], COLOR_UPLOAD_HIGH);  // 초록  PendingLoads
+
+            Gl.Disable(EnableCap.DepthTest);
+            Gl.Enable(EnableCap.Blend);
+            Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
 
             Gl.BindVertexArray(quadVao);
-            Gl.DrawArrays(PrimitiveType.Triangles, 0, 6);
+            Gl.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, IntPtr.Zero);
             Gl.BindVertexArray(0);
+
+            Gl.Disable(EnableCap.Blend);
+            Gl.Enable(EnableCap.DepthTest);
 
             Unbind();
         }
