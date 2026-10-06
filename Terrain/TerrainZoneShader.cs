@@ -57,6 +57,22 @@ namespace Terrain
         private int _locIsDetailMap;
         private int _locHeight0, _locHeight1, _locHeight2, _locHeight3, _locHeight4;
 
+        private int loc_blendFactor;    // float : 저해상도 ↔ 고해상도 블렌딩 계수
+        private int loc_lowElevHandle;  // ulong : 저해상도 고도맵 핸들
+        private int loc_lowWorldMin;
+        private int loc_lowWorldSize;
+        private int loc_outerBlendStart;  // float : 엣지 블렌딩 시작 비율
+        private int loc_isOuterZone;      // int   : 1=최외곽존, 0=나머지
+
+        private int loc_lowNormalHandle;
+        private int loc_lowElevHandleFrag;
+        private int loc_lowWorldMinFrag;
+        private int loc_lowWorldSizeFrag;
+
+        private int loc_windowMin;
+        private int loc_windowMax;
+        private int loc_outerBlendWidth;
+
         // ── 생성자 ───────────────────────────────────────────────
         public TerrainZoneShader(string projectPath) : base()
         {
@@ -107,9 +123,82 @@ namespace Terrain
             _locHeight2 = GetUniformLocation("gHeight2");
             _locHeight3 = GetUniformLocation("gHeight3");
             _locHeight4 = GetUniformLocation("gHeight4");
+
+            // FRAG — 저해상도 ↔ 고해상도 블렌딩
+            loc_blendFactor = GetUniformLocation("uBlendFactor");
+            loc_lowElevHandle = GetUniformLocation("uLowElevHandle");
+            loc_lowWorldMin = GetUniformLocation("uLowWorldMin");
+            loc_lowWorldSize = GetUniformLocation("uLowWorldSize");
+            loc_outerBlendStart = GetUniformLocation("uOuterBlendStart");
+            loc_isOuterZone = GetUniformLocation("uIsOuterZone");
+
+            // FRAG — 저해상도 핸들 (저해상도 렌더링 시 사용)
+            loc_lowNormalHandle = GetUniformLocation("uLowNormalHandle");
+            loc_lowElevHandleFrag = GetUniformLocation("uLowElevHandleFrag");
+            loc_lowWorldMinFrag = GetUniformLocation("uLowWorldMinFrag");
+            loc_lowWorldSizeFrag = GetUniformLocation("uLowWorldSizeFrag");
+
+            loc_windowMin = GetUniformLocation("uWindowMin");
+            loc_windowMax = GetUniformLocation("uWindowMax");
+            loc_outerBlendWidth = GetUniformLocation("uOuterBlendWidth");
         }
 
         // ── 공개 Load 메서드 ──────────────────────────────────────
+
+        public void LoadWindowBounds(float minX, float minY, float maxX, float maxY)
+        {
+            Gl.Uniform2f(loc_windowMin, 1, new Vertex2f(minX, minY));
+            Gl.Uniform2f(loc_windowMax, 1, new Vertex2f(maxX, maxY));
+        }
+
+        public void LoadOuterBlendWidth(float meters)
+            => Gl.Uniform1(loc_outerBlendWidth, meters);
+
+        /// <summary>저해상도 법선맵 bindless 핸들 (최외곽존 엣지 블렌딩용)</summary>
+        public void LoadLowNormalHandle(ulong handle)
+        {
+            if (loc_lowNormalHandle >= 0)
+                Gl.Uniform2ui(loc_lowNormalHandle, 1, handle);
+        }
+
+        /// <summary>frag 용 저해상도 고도/월드 범위 (최외곽존 알베도 블렌딩용)</summary>
+        public void LoadLowFragBounds(ulong elevHandle,
+            float minX, float minY, float sizeX, float sizeY)
+        {
+            if (loc_lowElevHandleFrag >= 0)
+                Gl.Uniform2ui(loc_lowElevHandleFrag, 1, elevHandle);
+            Gl.Uniform2f(loc_lowWorldMinFrag, 1, new Vertex2f(minX, minY));
+            Gl.Uniform2f(loc_lowWorldSizeFrag, 1, new Vertex2f(sizeX, sizeY));
+        }
+
+        /// <summary>
+        /// 최외곽존 엣지 블렌딩 시작 비율.
+        /// 0.6 = 존 안쪽 40% 지점부터 FarTerrain 과 블렌딩 시작.
+        /// 내곽존은 0.0 전달.
+        /// </summary>
+        public void LoadOuterBlendStart(float blendStart)
+            => Gl.Uniform1(loc_outerBlendStart, blendStart);
+
+        /// <summary>최외곽존 여부. 1 = Normal 링, 0 = Critical/High.</summary>
+        public void LoadIsOuterZone(int isOuter)
+            => Gl.Uniform1(loc_isOuterZone, isOuter);
+
+        public void LoadLowWorldBounds(float minX, float minY, float sizeX, float sizeY)
+        {
+            Gl.Uniform2f(loc_lowWorldMin, 1, new Vertex2f(minX, minY));
+            Gl.Uniform2f(loc_lowWorldSize, 1, new Vertex2f(sizeX, sizeY));
+        }
+
+        /// <summary>저해상도 ↔ 고해상도 블렌딩 계수 (0=저해상도, 1=고해상도)</summary>
+        public void LoadBlendFactor(float blendFactor)
+            => Gl.Uniform1(loc_blendFactor, blendFactor);
+
+        /// <summary>저해상도 고도맵 bindless 핸들</summary>
+        public void LoadLowElevHandle(ulong handle)
+        {
+            if (loc_lowElevHandle >= 0)
+                Gl.Uniform2ui(loc_lowElevHandle, 1, handle);
+        }
 
         /// <summary>테셀레이션 파라미터 (TCS 공통, 매 드로우콜 전 1회만 호출).</summary>
         public void LoadTessParams(float tessMin, float tessMax, float distMin, float distMax)

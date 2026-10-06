@@ -25,13 +25,33 @@ patch in vec3  pWMin;
 patch in vec3  pWMax;
 patch in uvec2 pHandle;
 
+uniform float  uBlendFactor;        // 0=저해상도, 1=고해상도
+uniform uvec2  uLowElevHandle;      // 저해상도 고도맵 bindless 핸들
+uniform vec2   uLowWorldMin;        // 저해상도 타일 월드 좌하단
+uniform vec2   uLowWorldSize;       // 저해상도 타일 월드 크기
+uniform vec2  uWindowMin;        // 7×7 존 윈도우 월드 좌하단
+uniform vec2  uWindowMax;        // 7×7 존 윈도우 월드 우상단
+uniform float uOuterBlendWidth;  // 바깥 경계 블렌딩 폭 (미터)
+
+
 // ── 출력 ──────────────────────────────────────────────────────
 out TES_OUT {
     vec2  uv;
     vec4  fragPos;
     float viewDepth;
     vec3  viewPosOut;
+    float hiWeight;
 } tes_out;
+
+float SampleLowHeight(vec2 worldXY, float fallback)
+{
+    if ((uLowElevHandle.x | uLowElevHandle.y) == 0u) return fallback;
+    sampler2D lo = sampler2D(uLowElevHandle);
+    vec2 size    = vec2(textureSize(lo, 0));
+    vec2 uv      = clamp((worldXY - uLowWorldMin) / uLowWorldSize, 0.0, 1.0);
+    vec2 st      = (uv * (size - 1.0) + 0.5) / size;   // 하프텍셀 보정
+    return textureLod(lo, st, 0.0).r;
+}
 
 void main()
 {
@@ -55,14 +75,26 @@ void main()
         (worldY - pWMin.y) / (pWMax.y - pWMin.y)
     );
 
-    // ── 높이 샘플링 ───────────────────────────────────────────
-    float worldZ = pWMin.z;
+        // ── 높이 샘플링 ───────────────────────────────────────────
+    float worldZ   = pWMin.z;
+    float hiWeight = 1.0;
     if (pHandle.x != 0u || pHandle.y != 0u)
     {
         sampler2D hm  = sampler2D(pHandle);
         vec2 texSize  = vec2(textureSize(hm, 0));
         vec2 sampleUV = (heightmapUV * (texSize - 1.0) + 0.5) / texSize;
-        worldZ = textureLod(hm, sampleUV, 0.0).r;
+        float hiRes   = textureLod(hm, sampleUV, 0.0).r;
+        float loRes   = SampleLowHeight(vec2(worldX, worldY), hiRes);
+
+        // 7×7 윈도우 바깥 경계까지의 월드 거리
+        float edgeDist = min(min(worldX - uWindowMin.x, uWindowMax.x - worldX),
+                             min(worldY - uWindowMin.y, uWindowMax.y - worldY));
+        float outerT = uOuterBlendWidth > 0.0
+                     ? 1.0 - smoothstep(0.0, uOuterBlendWidth, edgeDist)
+                     : 0.0;
+
+        hiWeight = uBlendFactor * (1.0 - outerT);
+        worldZ   = mix(loRes, hiRes, hiWeight);
     }
 
     // ── 최종 위치 ────────────────────────────────────────────
@@ -73,6 +105,7 @@ void main()
     tes_out.fragPos    = fragPos;
     tes_out.viewDepth  = viewPos.z;
     tes_out.viewPosOut = viewPos.xyz;
+    tes_out.hiWeight   = hiWeight;
 
     gl_Position = camera.vp * fragPos;
 }

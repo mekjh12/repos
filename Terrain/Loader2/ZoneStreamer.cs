@@ -83,6 +83,7 @@ namespace Terrain.Loader2
         public int RetiringCount => _retiring.Count;
         public int CacheCount => _cache.Count;
         public int PendingLoadsCount => _pendingLoads.Count;
+        public bool IsPending(int zx, int zy) => _pendingLoads.Contains((zx, zy));
 
         // ── 생성자 ────────────────────────────────────────────────────
         public ZoneStreamer(string basePath, int worldZoneSize, HashSet<string> existingFiles = null)
@@ -107,9 +108,35 @@ namespace Terrain.Loader2
         }
 
         // ── 매 프레임 ─────────────────────────────────────────────────
-        public void Update(float currentTime, float worldX, float worldY)
+        public void Update(float currentTime, float deltaTime, float worldX, float worldY)
         {
             DrainUploadQueue();
+
+            // ── 페이드인 (_cache) ─────────────────────────────────────
+            foreach (var tile in _cache.Values)
+            {
+                if (tile.BlendFactor >= 1.0f) continue;
+                tile.BlendFactor = Math.Min(
+                    tile.BlendFactor + tile.FadeSpeed * deltaTime, 1.0f);
+            }
+
+            // ── 페이드아웃 (_retiring) ────────────────────────────────
+            _tmpKeys.Clear();
+            foreach (var kv in _retiring)
+            {
+                var tile = kv.Value.Tile;
+                tile.BlendFactor = Math.Max(
+                    tile.BlendFactor - tile.FadeSpeed * deltaTime, 0.0f);
+                if (tile.BlendFactor <= 0.0f)
+                    _tmpKeys.Add(kv.Key);
+            }
+            foreach (var key in _tmpKeys)
+            {
+                ReleaseGpu(_retiring[key].Tile);
+                _retiring.Remove(key);
+            }
+
+            // ── 기존 로직 ─────────────────────────────────────────────
 
             ReleaseExpiredRetired(currentTime);
 
@@ -134,6 +161,13 @@ namespace Terrain.Loader2
         }
 
         // ── 내부: 우선순위 판정 ───────────────────────────────────────
+
+        /// <summary>
+        /// 존의 BlendFactor 를 반환한다.
+        /// _cache + _retiring 모두 확인. 없으면 0f.
+        /// </summary>
+        public float GetBlendFactor(int zx, int zy)
+            => TryGetZone((zx, zy), out var t) ? t.BlendFactor : 0f;
 
         /// <summary>
         /// 해당 키의 Zone 우선순위를 반환한다.
@@ -333,6 +367,8 @@ namespace Terrain.Loader2
                 FeatureHandle = featureHandle,
                 ElevCpuData = elevCpuData,
                 AABB = LoadAABB(elevPath, zx, zy),
+                BlendFactor = 1.0f,  // Critical 동기 로드 → 즉시 완전표시
+                FadeSpeed = 0f,    // 페이드 불필요
             };
         }
 

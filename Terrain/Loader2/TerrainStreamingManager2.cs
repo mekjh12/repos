@@ -164,7 +164,7 @@ namespace Terrain.Loader2
             }
 
             // 고해상도 존스트리머 업데이트 
-            _zoneStreamer.Update(_currentTime, x, y);
+            _zoneStreamer.Update(_currentTime, duration, x, y);
         }
 
         // ── Tile (저해상도) API ────────────────────────────────────────
@@ -205,6 +205,7 @@ namespace Terrain.Loader2
         public uint GetZoneFeatureTexture(int zx, int zy) => _zoneStreamer.GetFeatureTexture(zx, zy);
         public ulong GetZoneFeatureHandle(int zx, int zy) => _zoneStreamer.GetFeatureHandle(zx, zy);
         public AABB3f GetZoneAABB(int zx, int zy) => _zoneStreamer.GetZoneAABB(zx, zy);
+        public float GetZoneBlendFactor(int zx, int zy) => _zoneStreamer.GetBlendFactor(zx, zy);
 
         /// <summary>월드 좌표로 고해상도 고도를 바이리니어 샘플링한다.</summary>
         public float? SampleZoneHeight(float worldX, float worldY) => _zoneStreamer.SampleHeight(worldX, worldY);

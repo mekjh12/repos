@@ -23,6 +23,67 @@ namespace Terrain
             _boxShader = new AABBBoxShader(StrRes.PROJECT_PATH);
         }
 
+        private void zDEBUG_DrawZoneGrid(int w, int h, int x, int y)
+        {
+            int cx = _streamingManager.CurrentZoneX;
+            int cy = _streamingManager.CurrentZoneY;
+            var streamer = _streamingManager.ZoneStreamer;
+
+            const int N = 7;
+            int[] cellColors = new int[N * N];
+
+            for (int dy = -3; dy <= 3; dy++)
+            {
+                for (int dx = -3; dx <= 3; dx++)
+                {
+                    int col = dx + 3;
+                    int row = dy + 3;
+                    int flatIdx = row * N + col;
+
+                    int zx = cx + dx;
+                    int zy = cy + dy;
+
+                    ulong elevHandle = _streamingManager.GetZoneElevHandle(zx, zy);
+
+                    if (elevHandle == 0)
+                    {
+                        cellColors[flatIdx] = streamer.IsPending(zx, zy)
+                            ? 2   // 주황 — 로드 중
+                            : 0;  // 투명 — 없음
+                    }
+                    else
+                    {
+                        AABB3f aabb = _streamingManager.GetZoneAABB(zx, zy);
+                        bool inFrustum = aabb.IsVisibleInFrustum(_frustumPlanes);
+                        int maxDist = System.Math.Max(
+                                               System.Math.Abs(dx),
+                                               System.Math.Abs(dy));
+
+                        if (maxDist <= 1)
+                            cellColors[flatIdx] = 1;   // 파랑 — Critical
+                        else if (inFrustum)
+                            cellColors[flatIdx] = 13;  // 노랑 — 로드 완료 + 가시
+                        else
+                            cellColors[flatIdx] = 15;  // 어둠 — 로드 완료 + 비가시
+                    }
+                }
+            }
+
+            // w, h, x, y 를 직접 사용
+            // x, y = 좌하단 픽셀 좌표
+            // w, h = 그리드 전체 픽셀 크기
+            _tileGridDebugShader.Bind();
+            _tileGridDebugShader.LoadGrid(x, y, w, h, N);
+            _tileGridDebugShader.LoadCellColors(cellColors, N * N);
+
+            Gl.BindVertexArray(_debugQuadVao);
+            Gl.DrawElements(PrimitiveType.Triangles, _indexCount,
+                DrawElementsType.UnsignedInt, IntPtr.Zero);
+            Gl.BindVertexArray(0);
+
+            _tileGridDebugShader.Unbind();
+        }
+
         /// <summary>
         ///   0 = 체커보드        : 테셀레이션 UV 확인<br/>
         ///   1 = 패치 거칠기     : TCS subPatchCurvature<br/>

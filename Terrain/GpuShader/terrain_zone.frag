@@ -1,11 +1,5 @@
 ﻿// terrain_zone.frag
 // 고해상도 존 렌더링 전용 프래그먼트 셰이더.
-// terrain_gpu.frag 에서 아래 항목을 제거/교체:
-//   - NormalMapHandles SSBO  → uNormalHandle 유니폼
-//   - FeatureMapHandles SSBO → uFeatureHandle 유니폼 (없으면 0)
-//   - fadeT / isNewTile 페이드 로직
-//   - tileIdx flat 입력
-// 나머지 텍스처 블렌딩(높이·경사·단층·도로·강·디테일)은 동일하게 유지.
 #version 450 core
 #extension GL_ARB_bindless_texture : require
 
@@ -43,14 +37,18 @@ in TES_OUT {
     vec4  fragPos;
     float viewDepth;
     vec3  viewPosOut;
+    float hiWeight;
 } frag_in;
 
 // ── 존별 바인드리스 핸들 유니폼 ──────────────────────────────
-// GPU Driven 과 달리 SSBO 없이 드로우콜마다 C# 에서 직접 업로드
 uniform uvec2 uNormalHandle;   // 법선맵 핸들 (없으면 0)
 uniform uvec2 uFeatureHandle;  // 피처맵 핸들 (없으면 0)
+uniform vec2  uTileWorldSize;  // 타일 월드 크기 (미터 단위)
 
-uniform vec2  uTileWorldSize;   // 타일 월드 크기 (미터 단위)
+// ── 저해상도 블렌딩용 ─────────────────────────────────────────
+uniform uvec2 uLowNormalHandle; // 저해상도 법선맵 핸들
+uniform vec2  uLowWorldMin;     // TES 와 같은 이름 → 값 공유
+uniform vec2  uLowWorldSize;
 
 // ── 공통 uniform ──────────────────────────────────────────────
 uniform float gColorTexcoordScaling   = 800.0;
@@ -67,11 +65,10 @@ uniform float gHeight1 = 300.0;
 uniform float gHeight2 = 500.0;
 uniform float gHeight3 = 800.0;
 uniform float gHeight4 = 1200.0;
-
 uniform int   uDebugMode = 7;
 
-const int MODE_LIT    = 6;
-const int MODE_NORMAL = 7;
+const int   MODE_LIT    = 6;
+const int   MODE_NORMAL = 7;
 const float DEPTH_SCALE = 100000.0;
 const vec4  MISSING_TEX = vec4(1.0, 0.0, 1.0, 1.0);
 
@@ -82,7 +79,6 @@ const uint WATER_BIT       = 0x08u;
 const uint WATER_DIST_MASK = 0xF0u;
 
 // ── 헬퍼 ─────────────────────────────────────────────────────
-
 bool IsValid(uvec2 h) { return (h.x | h.y) != 0u; }
 
 vec4 SafeTexture(uvec2 h, vec2 uv)
@@ -92,15 +88,12 @@ vec4 SafeTexture(uvec2 h, vec2 uv)
 }
 
 // ── 경계 블렌딩 공용 헬퍼 ────────────────────────────────────
-
 bool HasFeature(vec2 uv, uint bit)
 {
     if (!IsValid(uFeatureHandle)) return false;
     return (texture(usampler2D(uFeatureHandle), uv).r & bit) != 0u;
 }
 
-/// 인접 4방향(+X,-X,+Y,-Y) 중 지정 비트가 세팅된 방향의 마스크+개수 반환
-/// mask: bit0=+X, bit1=-X, bit2=+Y, bit3=-Y
 uint SampleAdjacentFeature(uint bit, vec2 texelSize, out int count)
 {
     const vec2 dirs4[4] = vec2[](vec2(1,0), vec2(-1,0), vec2(0,1), vec2(0,-1));
@@ -115,22 +108,20 @@ uint SampleAdjacentFeature(uint bit, vec2 texelSize, out int count)
     return mask;
 }
 
-/// 4방향에 feature가 없을 때 대각선 방향으로 블렌드 가중치 계산
 float CalcDiagonalBlendFeature(uint bit, vec2 texelSize, float fx, float fy)
 {
     const vec2 diagDirs[4] = vec2[](vec2(1,1), vec2(-1,1), vec2(-1,-1), vec2(1,-1));
     for (int i = 0; i < 4; i++) {
         if (HasFeature(frag_in.uv + diagDirs[i] * texelSize, bit)) {
-            if      (i == 0) return  fx + fy - 1.0;   // +X+Y
-            else if (i == 1) return -fx + fy;          // -X+Y
-            else if (i == 2) return -fx - fy + 1.0;   // -X-Y
-            else             return  fx - fy;          // +X-Y
+            if      (i == 0) return  fx + fy - 1.0;
+            else if (i == 1) return -fx + fy;
+            else if (i == 2) return -fx - fy + 1.0;
+            else             return  fx - fy;
         }
     }
     return 0.0;
 }
 
-/// 인접 feature 개수/방향에 따른 블렌드 가중치 계산
 float CalcFeatureBlendWeight(uint mask, int count, float fx, float fy)
 {
     if (count >= 3) return 1.0;
@@ -153,7 +144,7 @@ float CalcFeatureBlendWeight(uint mask, int count, float fx, float fy)
     return 0.0;
 }
 
-// ── 법선 샘플링 (유니폼 핸들 사용) ──────────────────────────
+// ── 법선 샘플링 ──────────────────────────────────────────────
 vec3 SampleNormal(vec2 uv, out bool hasMap)
 {
     hasMap = IsValid(uNormalHandle);
@@ -161,7 +152,18 @@ vec3 SampleNormal(vec2 uv, out bool hasMap)
     return normalize(texture(sampler2D(uNormalHandle), uv).rgb * 2.0 - 1.0);
 }
 
-// ── 피처맵 샘플링 (유니폼 핸들 사용) ────────────────────────
+// ── 저해상도 법선 샘플링 ─────────────────────────────────────
+vec3 SampleLowNormal(vec2 worldXY)
+{
+    if (!IsValid(uLowNormalHandle)) return vec3(0.0, 0.0, 1.0);
+    sampler2D lo = sampler2D(uLowNormalHandle);
+    vec2 size    = vec2(textureSize(lo, 0));
+    vec2 uv      = clamp((worldXY - uLowWorldMin) / uLowWorldSize, 0.0, 1.0);
+    vec2 st      = (uv * (size - 1.0) + 0.5) / size;  // 하프텍셀 보정
+    return normalize(texture(lo, st).rgb * 2.0 - 1.0);
+}
+
+// ── 피처맵 샘플링 ────────────────────────────────────────────
 uint SampleFeature(vec2 uv)
 {
     if (!IsValid(uFeatureHandle)) return 0u;
@@ -186,7 +188,7 @@ vec4 CalculateStructureOutput(float z)
     return vec4(dzdx, dzdy, h, z - h);
 }
 
-// ── 트리플라나 텍스처 (마이크로/매크로 거리 블렌딩) ──────────
+// ── 트리플라나 텍스처 ─────────────────────────────────────────
 const float TRIPLANAR_FADE_DISTANCE = 2500.0;
 
 vec4 GetTriplanarTextureAdvanced(uvec2 handle, vec3 worldPos, vec3 normal, float scale)
@@ -196,49 +198,45 @@ vec4 GetTriplanarTextureAdvanced(uvec2 handle, vec3 worldPos, vec3 normal, float
     float microScale = scale;
     float macroScale = scale * 0.1;
 
-    // 법선 방향에 따른 혼합 가중치 (지수 4 → 경계 날카롭게)
     vec3 blendWeights = pow(abs(normal), vec3(4.0));
     blendWeights /= (blendWeights.x + blendWeights.y + blendWeights.z);
 
     sampler2D tex = sampler2D(handle);
 
-    // 마이크로 스케일 (근거리 디테일)
     vec4 microColor = texture(tex, worldPos.zy * microScale) * blendWeights.x
                     + texture(tex, worldPos.xz * microScale) * blendWeights.y
                     + texture(tex, worldPos.xy * microScale) * blendWeights.z;
 
-    // 매크로 스케일 (원거리 큰 패턴)
     vec4 macroColor = texture(tex, worldPos.zy * macroScale) * blendWeights.x
                     + texture(tex, worldPos.xz * macroScale) * blendWeights.y
                     + texture(tex, worldPos.xy * macroScale) * blendWeights.z;
 
-    // 카메라 거리에 따라 마이크로 → 매크로 전환
     float camDist = length(camera.cameraPos.xyz - worldPos);
     float fade    = clamp(camDist / TRIPLANAR_FADE_DISTANCE, 0.0, 1.0);
     return mix(microColor, macroColor, fade);
 }
 
-// ── 단층 시스템 ──────────────────────────────────────────────
+// ── 단층 시스템 — terrain_gpu.frag 와 동일 ───────────────────
 vec3 ApplyFaultSystem(vec3 worldPos, out float faultZoneMask)
 {
-    uvec2 faultH = terrainHandles[H_FAULT];
     faultZoneMask = 0.0;
-    if (!IsValid(faultH)) return worldPos;
 
-    vec2  faultUV   = worldPos.xy * gFaultMapScale;
-    vec4  faultSamp = texture(sampler2D(faultH), faultUV);
-    float faultVal  = faultSamp.r * 2.0 - 1.0;
+    uvec2 h = terrainHandles[H_FAULT];
+    if (!IsValid(h)) return worldPos;
 
-    faultZoneMask = 1.0 - smoothstep(0.0, gFaultZoneWidth, abs(faultVal));
+    vec2  faultUV      = worldPos.xy * gFaultMapScale;
+    vec3  faultData    = texture(sampler2D(h), faultUV).rgb;
+    float displacement = (faultData.r * 2.0 - 1.0) * gFaultDisplacementScale;
+    float edgeDistance = faultData.g;
+
+    faultZoneMask = 1.0 - smoothstep(0.0, gFaultZoneWidth, edgeDistance);
 
     vec3 displaced = worldPos;
-    displaced.z += faultVal * gFaultDisplacementScale;
-    displaced.x += faultVal * gFaultDisplacementScale * 0.3;
+    displaced.z += displacement;
     return displaced;
 }
 
-// ── 피처 텍스처 블렌딩 (도로) ────────────────────────────────
-// ── 도로 텍스처 블렌딩 (인접 텍셀 경계 블렌딩) ──────────────
+// ── 도로 텍스처 블렌딩 ───────────────────────────────────────
 vec4 ApplyFeatureTexturing(vec3 pos, vec3 normal, uint featureBit,
                            uvec2 texHandle, float uvScale, vec4 baseColor,
                            float slopeFade)
@@ -247,16 +245,13 @@ vec4 ApplyFeatureTexturing(vec3 pos, vec3 normal, uint featureBit,
 
     vec4 featureColor = GetTriplanarTextureAdvanced(texHandle, pos, normal, uvScale);
 
-    // 현재 픽셀이 도로면 바로 반환
     if (HasFeature(frag_in.uv, featureBit))
         return featureColor;
 
-    // 인접 4방향 탐색
     vec2 texelSize = 1.0 / vec2(textureSize(usampler2D(uFeatureHandle), 0));
     int  count;
     uint mask = SampleAdjacentFeature(featureBit, texelSize, count);
 
-    // 텍셀 내 서브픽셀 위치 계산 (0~1)
     vec2  texelIndexF    = frag_in.uv / texelSize;
     vec2  texelCenter    = (floor(texelIndexF) + 0.5) * texelSize;
     vec2  worldOffset    = (frag_in.uv - texelCenter) * uTileWorldSize;
@@ -264,7 +259,6 @@ vec4 ApplyFeatureTexturing(vec3 pos, vec3 normal, uint featureBit,
     float fx = worldOffset.x / texelWorldSize.x + 0.5;
     float fy = worldOffset.y / texelWorldSize.y + 0.5;
 
-    // 블렌드 가중치 계산
     float blendWeight = (mask == 0u)
         ? CalcDiagonalBlendFeature(featureBit, texelSize, fx, fy)
         : CalcFeatureBlendWeight(mask, count, fx, fy);
@@ -273,13 +267,12 @@ vec4 ApplyFeatureTexturing(vec3 pos, vec3 normal, uint featureBit,
     return mix(baseColor, featureColor, smoothWeight);
 }
 
-// ── 강변/강내부 텍스처 ───────────────────────────────────────
-// ── 강변/강내부 텍스처 블렌딩 (원거리 단순버전) ──────────────
+// ── 강변/강내부 블렌딩 (원거리 단순버전) ─────────────────────
 vec4 ApplySimpleRiverEdgeTexturing(vec3 pos, vec3 normal, vec4 baseColor)
 {
     if (!IsValid(uFeatureHandle)) return baseColor;
 
-    uint feat    = SampleFeature(frag_in.uv);
+    uint feat = SampleFeature(frag_in.uv);
     if ((feat & WATER_BIT) == 0u) return baseColor;
 
     float uvScale    = gColorTexcoordScaling * 0.0002;
@@ -288,40 +281,31 @@ vec4 ApplySimpleRiverEdgeTexturing(vec3 pos, vec3 normal, vec4 baseColor)
 
     int  dist = int((feat & WATER_DIST_MASK) >> 4u);
 
-    // 텍셀 1개의 월드 크기 계산
     vec2  texelSize      = 1.0 / vec2(textureSize(usampler2D(uFeatureHandle), 0));
     vec2  texelWorldSize = uTileWorldSize * texelSize;
     float texelWorldM    = max(texelWorldSize.x, texelWorldSize.y);
 
-    // dist를 월드 미터로 환산
-    float distWorld  = float(dist) * texelWorldM;
-    float edgeWidth  = float(gRiverEdgeDist) * texelWorldM;
+    float distWorld = float(dist) * texelWorldM;
+    float edgeWidth = float(gRiverEdgeDist) * texelWorldM;
 
     if (distWorld < edgeWidth)
     {
-        // 경계 바깥 → edgeColor 로 전환
         float t = smoothstep(0.0, texelWorldM * 2.0, distWorld);
         return mix(baseColor, edgeColor, t);
     }
     else
     {
-        // 강변 끝 → riverColor 로 전환
         float t = smoothstep(edgeWidth, edgeWidth + texelWorldM * 2.0, distWorld);
         return mix(edgeColor, riverColor, t);
     }
 }
 
-// ── 강변/강내부 텍스처 블렌딩 (근거리 세밀버전) ──────────────
-// dist=0       : 강 경계 — edgeColor ↔ baseColor 1픽셀 블렌딩
-// dist=1~N-1   : 강변(edgeColor) 고정
-// dist=N       : 강변 ↔ 강안쪽 1픽셀 블렌딩
-// dist>N       : 강안쪽(riverColor) 고정
-// (N = gRiverEdgeDist)
+// ── 강변/강내부 블렌딩 (근거리 세밀버전) ─────────────────────
 vec4 ApplyRiverEdgeTexturing(vec3 pos, vec3 normal, vec4 baseColor)
 {
     if (!IsValid(uFeatureHandle)) return baseColor;
 
-    uint feat    = SampleFeature(frag_in.uv);
+    uint feat = SampleFeature(frag_in.uv);
     if ((feat & WATER_BIT) == 0u) return baseColor;
 
     float uvScale    = gColorTexcoordScaling * 0.0002;
@@ -330,7 +314,6 @@ vec4 ApplyRiverEdgeTexturing(vec3 pos, vec3 normal, vec4 baseColor)
 
     vec2  texelSize  = 1.0 / vec2(textureSize(usampler2D(uFeatureHandle), 0));
 
-    // 텍셀 내 서브픽셀 위치 계산 (0~1)
     vec2  texelIndexF    = frag_in.uv / texelSize;
     vec2  texelCenter    = (floor(texelIndexF) + 0.5) * texelSize;
     vec2  worldOffset    = (frag_in.uv - texelCenter) * uTileWorldSize;
@@ -345,22 +328,17 @@ vec4 ApplyRiverEdgeTexturing(vec3 pos, vec3 normal, vec4 baseColor)
 
     if (dist == 0)
     {
-        // ── 강 경계(dist=0): edgeColor ↔ baseColor ───────────
         int  count = 0;
         uint mask  = 0u;
         for (int i = 0; i < 4; i++) {
             uint nb = SampleFeature(frag_in.uv + dirs4[i] * texelSize);
-            if ((nb & WATER_BIT) == 0u) {
-                mask |= (1u << i);
-                count++;
-            }
+            if ((nb & WATER_BIT) == 0u) { mask |= (1u << i); count++; }
         }
 
         if (mask == 0u) return edgeColor;
 
         float blendWeight = CalcFeatureBlendWeight(mask, count, fx, fy);
 
-        // 대각선 보완
         if (blendWeight < 0.01) {
             for (int i = 0; i < 4; i++) {
                 uint nb = SampleFeature(frag_in.uv + diag4[i] * texelSize);
@@ -378,29 +356,23 @@ vec4 ApplyRiverEdgeTexturing(vec3 pos, vec3 normal, vec4 baseColor)
     }
     else if (dist < gRiverEdgeDist)
     {
-        // ── 강변 고정 ─────────────────────────────────────────
         return edgeColor;
     }
     else if (dist == gRiverEdgeDist)
     {
-        // ── 강변 ↔ 강안쪽 블렌딩 ─────────────────────────────
         int  count = 0;
         uint mask  = 0u;
         for (int i = 0; i < 4; i++) {
             uint nb      = SampleFeature(frag_in.uv + dirs4[i] * texelSize);
             bool nbWater = (nb & WATER_BIT) != 0u;
             int  nbDist  = int((nb & WATER_DIST_MASK) >> 4u);
-            if (nbWater && nbDist > gRiverEdgeDist) {
-                mask |= (1u << i);
-                count++;
-            }
+            if (nbWater && nbDist > gRiverEdgeDist) { mask |= (1u << i); count++; }
         }
 
         if (mask == 0u) return edgeColor;
 
         float blendWeight = CalcFeatureBlendWeight(mask, count, fx, fy);
 
-        // 대각선 보완
         if (blendWeight < 0.01) {
             for (int i = 0; i < 4; i++) {
                 uint nb      = SampleFeature(frag_in.uv + diag4[i] * texelSize);
@@ -420,7 +392,6 @@ vec4 ApplyRiverEdgeTexturing(vec3 pos, vec3 normal, vec4 baseColor)
     }
     else
     {
-        // ── 강 안쪽 고정(dist > gRiverEdgeDist) ──────────────
         return riverColor;
     }
 }
@@ -455,9 +426,9 @@ vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld)
     }
 
     // 2. 경사도 기반 바위 블렌딩
-    float slope     = 1.0 - clamp(normalWorld.z, 0.0, 1.0);
+    float slope      = 1.0 - clamp(normalWorld.z, 0.0, 1.0);
     float slopeBlend = smoothstep(gSlopeBlendEdge0, gSlopeBlendEdge1, slope);
-    vec4  rockColor = GetTriplanarTextureAdvanced(
+    vec4  rockColor  = GetTriplanarTextureAdvanced(
         terrainHandles[H_ROCK], worldPos, normalWorld, worldTexScale);
 
     // 3. 단층 시스템
@@ -519,13 +490,11 @@ vec3 DebugAlbedo(vec2 uv)
         uint feat = SampleFeatureDbg(uv, hasMap);
         if (!hasMap) return MISSING_TEX.rgb;
 
-        if ((feat & WATER_BIT) != 0u)
-        {
+        if ((feat & WATER_BIT) != 0u) {
             float d = float((feat & WATER_DIST_MASK) >> 4u) / 15.0;
             return vec3(0.0, 0.3 + d * 0.5, 1.0);
         }
-        if ((feat & ROAD_BIT) != 0u)
-        {
+        if ((feat & ROAD_BIT) != 0u) {
             uint t = (feat & ROAD_TYPE_MASK) >> 1u;
             return t == 0u ? vec3(0.6, 0.4, 0.2)
                  : t == 1u ? vec3(0.8, 0.8, 0.8)
@@ -534,7 +503,6 @@ vec3 DebugAlbedo(vec2 uv)
         return vec3(0.15, 0.25, 0.15);
     }
 
-    // 기타 디버그 모드: 체커보드
     float cx = fract(uv.x * 8.0) > 0.5 ? 1.0 : 0.0;
     float cy = fract(uv.y * 8.0) > 0.5 ? 1.0 : 0.0;
     return vec3(abs(cx - cy));
@@ -554,6 +522,12 @@ void main()
 
     if (uDebugMode == MODE_NORMAL)
     {
+        // 법선만 섞고 칠하기는 1회 (높이는 TES 에서 이미 블렌딩됨)
+        if (frag_in.hiWeight < 1.0)
+        {
+            vec3 lowN   = SampleLowNormal(worldPos.xy);
+            normalWorld = normalize(mix(lowN, normalWorld, frag_in.hiWeight));
+        }
         albedo    = BlendTerrainTexturesAdvanced(worldPos, normalWorld).rgb;
         outNormal = normalWorld;
     }

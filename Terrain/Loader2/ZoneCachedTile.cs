@@ -20,18 +20,29 @@ namespace Terrain.Loader2
         public ulong FeatureHandle;
 
         // ── CPU 데이터 (SampleHeight 용) ──────────────────────────────
-        /// <summary>
-        /// 고도맵 float 배열 (257×257 = 66,049 요소).
-        /// keepCpuData = true 일 때만 채워진다.
-        /// </summary>
         public float[] ElevCpuData;
 
         // ── 공간 정보 ─────────────────────────────────────────────────
         public AABB3f AABB;
+
+        // ── 블렌딩 (팝핑 방지) ────────────────────────────────────────
+        /// <summary>
+        /// 저해상도 ↔ 고해상도 블렌딩 계수.
+        /// 0 = 저해상도만, 1 = 고해상도만.
+        /// DrainUploadQueue() 등록 시 0 으로 시작, Update() 에서 서서히 올라간다.
+        /// 은퇴 중(_retiring) 에는 서서히 내려가며 0 도달 시 GPU 해제.
+        /// </summary>
+        public float BlendFactor = 0f;
+
+        /// <summary>
+        /// 프레임당 BlendFactor 변화량 (단위: 초).
+        /// Critical = 즉시 1.0 / High = 2.0f (0.5초) / Normal = 1.0f (1.0초)
+        /// </summary>
+        public float FadeSpeed = 1.0f;
     }
 
     /// <summary>
-    /// 뷰 범위를 벗어난 Zone 을 TTL 만료까지 GPU 리소스와 함께 보관한다.
+    /// 뷰 범위를 벗어난 Zone 을 BlendFactor 가 0 이 될 때까지 GPU 리소스와 함께 보관한다.
     /// </summary>
     internal class ZoneRetiredEntry
     {

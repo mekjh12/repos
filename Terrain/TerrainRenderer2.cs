@@ -316,7 +316,7 @@ namespace Terrain
             Gl.StencilMask(STENCIL_HIGH);
             Gl.StencilFunc(StencilFunction.Always, (int)STENCIL_HIGH, 0xFF);
             Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Replace);
-            RenderHighTerrain(cameraUBO);
+            RenderHighTerrain(camera, cameraUBO);
 
             // ── 패스 2: 중거리 → HIGH 비트만 검사, LOW 비트만 쓰기 ─
             // 테스트: (ref & 0x01) == (stencil & 0x01) → (2 & 1) = 0 이므로 "HIGH 비트가 0"일 때 통과
@@ -360,98 +360,93 @@ namespace Terrain
 
             // 디버깅용
             _streamingManager.ZoneStreamer.RenderDebug(_debugQuadVao, 10, 30);
+            zDEBUG_DrawZoneGrid(70, 70, camera.Width - 80, camera.Height - 160);
 
         }
 
-        // ── Render ───────────────────────────────────────────────────
-        /// <summary>
-        /// 고해상도 존(3×3, 총 9존)을 하나씩 루프하며 렌더링한다.
-        /// <para>
-        /// HiZBufferRenderer의 <c>RenderDepthPass</c>와 동일한 패턴으로,
-        /// SSBO 인스턴싱 없이 드로우콜마다 유니폼을 직접 업로드한다.
-        /// </para>
-        /// <list type="bullet">
-        ///   <item><description>법선맵 핸들 없는 존 → <c>uNormalHandle = 0</c> (셰이더에서 평면 법선 대체)</description></item>
-        ///   <item><description>높이맵 핸들 없는 존 → 드로우 스킵</description></item>
-        /// </list>
-        /// </summary>
-        public void RenderHighTerrain(CameraUBO cameraUBO)
+        public void RenderHighTerrain(Camera camera, CameraUBO cameraUBO)
         {
-            // ── 사전 조건 ────────────────────────────────────────────────
-            // 스트리밍이 아직 고해상도 존 데이터를 준비하지 못한 경우 스킵.
-            // (ZoneReady가 없으면 IsLowReady처럼 적절한 플래그로 교체)
             if (!_streamingManager.IsLowReady) return;
 
             int cx = _streamingManager.CurrentZoneX;
             int cy = _streamingManager.CurrentZoneY;
 
-            // ── 셰이더 & 공통 상태 설정 (루프 밖에서 1회) ───────────────
             _textureSet.BindUBO();
             _zoneShader.Bind();
 
-            // 테셀레이션 파라미터 — 존은 고해상도이므로 TESS_MAX를 높게 유지
             _zoneShader.LoadTessParams(
-                tessMin: 1.0f,    // 멀리 있는 패치 최소 분할 (너무 낮으면 실루엣 깨짐)
-                tessMax: 16.0f,   // 발 아래 근접 패치 최대 분할
-                distMin: 20.0f,    // 이 거리 이하 → tessMax 고정 (카메라 높이 고려)
-                distMax: 250.0f   // 이 거리 이상 → tessMin 고정 (존 반경 768/2 기준)
-            );
+                tessMin: 1.0f,
+                tessMax: 16.0f,
+                distMin: 20.0f,
+                distMax: 250.0f);
 
-            // 프래그먼트 공통 파라미터
+            // ── 루프 밖 공통 파라미터 ────────────────────────────────
+            _zoneShader.LoadFaultParams(0.0001f, 80.0f, 0.05f, 0.7f); // RenderLowTerrain 과 동일
             _zoneShader.LoadDebugMode(_debugMode);
             _zoneShader.LoadColorTexcoordScaling(800.0f);
             _zoneShader.LoadSlopeBlendEdges(0.35f, 0.60f);
-            _zoneShader.LoadFaultParams(_faultScale, _displacement, _zoneWidth, _intensity);
             _zoneShader.LoadRiverEdgeDist(14);
             _zoneShader.LoadIsDetailMap(true);
             _zoneShader.LoadHeightThresholds(100f, 300f, 500f, 800f, 1200f);
 
-            // 카메라 UBO 바인딩 (binding 0)
+            // 7×7 윈도우 경계 (루프 밖에서 1회)
+            float zs = Constants.TERRAIN_ZONE_SIZE;
+            _zoneShader.LoadWindowBounds(
+                (cx - 3) * zs, (cy - 3) * zs,
+                (cx + 4) * zs, (cy + 4) * zs);
+            _zoneShader.LoadOuterBlendWidth(160f);
+
             _gpuCuller.BindCameraUbo(cameraUBO.UboHandle);
 
-            // ── 3×3 존 루프 드로우 ───────────────────────────────────────
             Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
             Gl.BindVertexArray(_quadVao);
 
-            for (int dy = -1; dy <= 1; dy++)
+            for (int dy = -3; dy <= 3; dy++)
             {
-                for (int dx = -1; dx <= 1; dx++)
+                for (int dx = -3; dx <= 3; dx++)
                 {
                     int zx = cx + dx;
                     int zy = cy + dy;
 
-                    // 높이맵 핸들 — 없으면 GPU 가 높이를 wMin.z 로 대체하므로
-                    // 아예 드로우를 스킵하는 것이 더 안전하다.
                     ulong elevHandle = _streamingManager.GetZoneElevHandle(zx, zy);
                     if (elevHandle == 0) continue;
 
-                    // 법선맵 핸들 — 없어도 셰이더가 평면 법선(0,0,1)으로 폴백하므로 허용
+                    AABB3f aabb = _streamingManager.GetZoneAABB(zx, zy);
+                    if (!aabb.IsVisibleInFrustum(_frustumPlanes)) continue;
+
                     ulong normalHandle = _streamingManager.GetZoneNormalHandle(zx, zy);
                     ulong featureHandle = _streamingManager.GetZoneFeatureHandle(zx, zy);
+                    float blendFactor = _streamingManager.GetZoneBlendFactor(zx, zy);
 
-                    // 존 AABB
-                    AABB3f aabb = _streamingManager.GetZoneAABB(zx, zy);
+                    // 존 좌표 → 타일 좌표
+                    int tileX = (int)Math.Floor((float)zx / 4);
+                    int tileY = (int)Math.Floor((float)zy / 4);
+                    ulong lowElevHandle = _streamingManager.GetElevHandle(tileX, tileY);
+                    ulong lowNormalHandle = _streamingManager.GetNormalHandle(tileX, tileY);
+                    AABB3f lowAabb = _streamingManager.GetTileAABB(tileX, tileY);
+                    float lowSizeX = lowAabb.Max.x - lowAabb.Min.x;
+                    float lowSizeY = lowAabb.Max.y - lowAabb.Min.y;
 
-                    // ── 드로우콜별 유니폼 업로드 ──────────────────────────
                     _zoneShader.LoadWorldBounds(
                         aabb.Min.x, aabb.Min.y, aabb.Min.z,
                         aabb.Max.x, aabb.Max.y, aabb.Max.z);
-
                     _zoneShader.LoadTileWorldSize(
                         aabb.Max.x - aabb.Min.x,
                         aabb.Max.y - aabb.Min.y);
-
                     _zoneShader.LoadHeightHandle(elevHandle);
-                    _zoneShader.LoadNormalHandle(normalHandle);   // 0이면 셰이더에서 평면 법선 사용
-                    _zoneShader.LoadFeatureHandle(featureHandle);   // 고해상도 존은 feature 미사용
+                    _zoneShader.LoadNormalHandle(normalHandle);
+                    _zoneShader.LoadFeatureHandle(featureHandle);
+                    _zoneShader.LoadBlendFactor(blendFactor);
+                    _zoneShader.LoadLowElevHandle(lowElevHandle);
+                    _zoneShader.LoadLowWorldBounds(
+                        lowAabb.Min.x, lowAabb.Min.y, lowSizeX, lowSizeY);
+                    _zoneShader.LoadLowNormalHandle(lowNormalHandle);
 
-                    // ── 드로우 ────────────────────────────────────────────
-                    // _quadVao: 16×16 셀(256 패치) 공유 — CreateTerrainMesh() 에서 생성됨
-                    Gl.DrawElements(PrimitiveType.Patches, _indexCount, DrawElementsType.UnsignedInt, IntPtr.Zero);
+                    Gl.DrawElements(PrimitiveType.Patches, _indexCount,
+                        DrawElementsType.UnsignedInt, IntPtr.Zero);
                 }
             }
 
-            // ── 정리 ─────────────────────────────────────────────────────
             Gl.BindVertexArray(0);
             _zoneShader.Unbind();
             _textureSet.UnbindUBO();

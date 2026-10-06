@@ -234,6 +234,8 @@ namespace Terrain.Loader2
                 FeatureHandle = featureHandle,
                 ElevCpuData = payload.ElevCpuData,
                 AABB = payload.AABB,
+                BlendFactor = 0f,    // 저해상도에서 시작
+                FadeSpeed = payload.Priority == ZonePriority.High ? 2.0f : 1.0f,
             };
 
             _pendingLoads.Remove(key);
