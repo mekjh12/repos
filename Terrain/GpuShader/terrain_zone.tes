@@ -32,7 +32,9 @@ uniform vec2   uLowWorldSize;       // 저해상도 타일 월드 크기
 uniform vec2  uWindowMin;        // 7×7 존 윈도우 월드 좌하단
 uniform vec2  uWindowMax;        // 7×7 존 윈도우 월드 우상단
 uniform float uOuterBlendWidth;  // 바깥 경계 블렌딩 폭 (미터)
-
+uniform vec2  uPrevWindowMin;    // 이전 7×7 윈도우 (전환 중)
+uniform vec2  uPrevWindowMax;
+uniform float uWindowLerp;       // 0 = 이전 윈도우, 1 = 현재 윈도우
 
 // ── 출력 ──────────────────────────────────────────────────────
 out TES_OUT {
@@ -51,6 +53,17 @@ float SampleLowHeight(vec2 worldXY, float fallback)
     vec2 uv      = clamp((worldXY - uLowWorldMin) / uLowWorldSize, 0.0, 1.0);
     vec2 st      = (uv * (size - 1.0) + 0.5) / size;   // 하프텍셀 보정
     return textureLod(lo, st, 0.0).r;
+}
+
+
+// 윈도우 안쪽 가중치: 경계에서 0, 안쪽 uOuterBlendWidth 이상에서 1
+float WindowWeight(vec2 p, vec2 wMin, vec2 wMax)
+{
+    float edgeDist = min(min(p.x - wMin.x, wMax.x - p.x),
+                         min(p.y - wMin.y, wMax.y - p.y));
+    return uOuterBlendWidth > 0.0
+         ? smoothstep(0.0, uOuterBlendWidth, edgeDist)
+         : step(0.0, edgeDist);
 }
 
 void main()
@@ -86,14 +99,11 @@ void main()
         float hiRes   = textureLod(hm, sampleUV, 0.0).r;
         float loRes   = SampleLowHeight(vec2(worldX, worldY), hiRes);
 
-        // 7×7 윈도우 바깥 경계까지의 월드 거리
-        float edgeDist = min(min(worldX - uWindowMin.x, uWindowMax.x - worldX),
-                             min(worldY - uWindowMin.y, uWindowMax.y - worldY));
-        float outerT = uOuterBlendWidth > 0.0
-                     ? 1.0 - smoothstep(0.0, uOuterBlendWidth, edgeDist)
-                     : 0.0;
+        vec2  wp    = vec2(worldX, worldY);
+        float wCur  = WindowWeight(wp, uWindowMin,     uWindowMax);
+        float wPrev = WindowWeight(wp, uPrevWindowMin, uPrevWindowMax);
 
-        hiWeight = uBlendFactor * (1.0 - outerT);
+        hiWeight = uBlendFactor * mix(wPrev, wCur, uWindowLerp);
         worldZ   = mix(loRes, hiRes, hiWeight);
     }
 

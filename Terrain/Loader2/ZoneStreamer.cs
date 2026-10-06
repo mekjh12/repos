@@ -44,7 +44,6 @@ namespace Terrain.Loader2
         private const int ACTIVE_COUNT = COUNT_NORMAL;                                           // 49
 
         private const float RETIRE_TTL = 3.0f;
-        private const float RETIRE_MIN_AGE = 0.25f;
 
         // ── 텍스처 풀 ─────────────────────────────────────────────────
         private const int TEX_POOL_SIZE = ACTIVE_COUNT + COUNT_HIGH; // 74
@@ -76,6 +75,18 @@ namespace Terrain.Loader2
         private int _currentZoneY = int.MinValue;
         private bool _isReady;
 
+        // ── 윈도우 전환 ───────────────────────────────────────────────
+        private const float WINDOW_FADE_TIME = 0.5f;  // 윈도우 이동 시 전환 시간(초)
+        private const float RETIRE_MIN_AGE = 0.5f;  // 기존 0.25f → WINDOW_FADE_TIME 이상이어야 전환 중 해제 안 됨
+
+        private int _prevZoneX = int.MinValue;
+        private int _prevZoneY = int.MinValue;
+        private float _windowLerp = 1.0f;
+
+        public int PrevZoneX => _prevZoneX;
+        public int PrevZoneY => _prevZoneY;
+        public float WindowLerp => _windowLerp;
+
         // ── 속성 ──────────────────────────────────────────────────────
         public int CurrentZoneX => _currentZoneX;
         public int CurrentZoneY => _currentZoneY;
@@ -84,6 +95,7 @@ namespace Terrain.Loader2
         public int CacheCount => _cache.Count;
         public int PendingLoadsCount => _pendingLoads.Count;
         public bool IsPending(int zx, int zy) => _pendingLoads.Contains((zx, zy));
+
 
         // ── 생성자 ────────────────────────────────────────────────────
         public ZoneStreamer(string basePath, int worldZoneSize, HashSet<string> existingFiles = null)
@@ -112,37 +124,41 @@ namespace Terrain.Loader2
         {
             DrainUploadQueue();
 
-            // ── 페이드인 (_cache) ─────────────────────────────────────
+            // ── 페이드인 (_cache) — 기존 그대로 ──────────────────────
             foreach (var tile in _cache.Values)
             {
                 if (tile.BlendFactor >= 1.0f) continue;
-                tile.BlendFactor = Math.Min(
-                    tile.BlendFactor + tile.FadeSpeed * deltaTime, 1.0f);
+                tile.BlendFactor = Math.Min(tile.BlendFactor + tile.FadeSpeed * deltaTime, 1.0f);
             }
 
-            // ── 페이드아웃 (_retiring) ────────────────────────────────
-            _tmpKeys.Clear();
-            foreach (var kv in _retiring)
-            {
-                var tile = kv.Value.Tile;
-                tile.BlendFactor = Math.Max(
-                    tile.BlendFactor - tile.FadeSpeed * deltaTime, 0.0f);
-                if (tile.BlendFactor <= 0.0f)
-                    _tmpKeys.Add(kv.Key);
-            }
-            foreach (var key in _tmpKeys)
-            {
-                ReleaseGpu(_retiring[key].Tile);
-                _retiring.Remove(key);
-            }
-
-            // ── 기존 로직 ─────────────────────────────────────────────
+            // ── 윈도우 전환 진행 ─────────────────────────────────────
+            // (삭제) _retiring BlendFactor 감소 + 0 도달 시 해제 루프
+            if (_windowLerp < 1.0f)
+                _windowLerp = Math.Min(_windowLerp + deltaTime / WINDOW_FADE_TIME, 1.0f);
 
             ReleaseExpiredRetired(currentTime);
 
             GetZoneCoord(worldX, worldY, out int zx, out int zy);
-
             if (zx == _currentZoneX && zy == _currentZoneY) return;
+
+            // ── 윈도우 전환 시작 ─────────────────────────────────────
+            bool isFirst = _currentZoneX == int.MinValue;
+            bool isTeleport = !isFirst &&
+                Math.Max(Math.Abs(zx - _currentZoneX), Math.Abs(zy - _currentZoneY)) > RADIUS_NORMAL;
+
+            if (isFirst || isTeleport)
+            {
+                // 겹치는 영역이 없으면 보간 의미 없음 → 즉시 전환
+                _prevZoneX = zx;
+                _prevZoneY = zy;
+                _windowLerp = 1.0f;
+            }
+            else
+            {
+                _prevZoneX = _currentZoneX;
+                _prevZoneY = _currentZoneY;
+                _windowLerp = 0.0f;
+            }
 
             _currentZoneX = zx;
             _currentZoneY = zy;

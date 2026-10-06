@@ -73,6 +73,10 @@ namespace Terrain
         private int loc_windowMax;
         private int loc_outerBlendWidth;
 
+        private int loc_prevWindowMin;
+        private int loc_prevWindowMax;
+        private int loc_windowLerp;
+
         // ── 생성자 ───────────────────────────────────────────────
         public TerrainZoneShader(string projectPath) : base()
         {
@@ -141,9 +145,23 @@ namespace Terrain
             loc_windowMin = GetUniformLocation("uWindowMin");
             loc_windowMax = GetUniformLocation("uWindowMax");
             loc_outerBlendWidth = GetUniformLocation("uOuterBlendWidth");
+
+            loc_prevWindowMin = GetUniformLocation("uPrevWindowMin");
+            loc_prevWindowMax = GetUniformLocation("uPrevWindowMax");
+            loc_windowLerp = GetUniformLocation("uWindowLerp");
         }
 
         // ── 공개 Load 메서드 ──────────────────────────────────────
+
+        public void LoadPrevWindowBounds(float minX, float minY, float maxX, float maxY)
+        {
+            Gl.Uniform2f(loc_prevWindowMin, 1, new Vertex2f(minX, minY));
+            Gl.Uniform2f(loc_prevWindowMax, 1, new Vertex2f(maxX, maxY));
+        }
+
+        /// <summary>윈도우 전환 보간 계수 (0 = 이전 윈도우, 1 = 현재 윈도우)</summary>
+        public void LoadWindowLerp(float t)
+            => Gl.Uniform1(loc_windowLerp, t);
 
         public void LoadWindowBounds(float minX, float minY, float maxX, float maxY)
         {

@@ -363,13 +363,18 @@ namespace Terrain
             zDEBUG_DrawZoneGrid(70, 70, camera.Width - 80, camera.Height - 160);
 
         }
-
         public void RenderHighTerrain(Camera camera, CameraUBO cameraUBO)
         {
             if (!_streamingManager.IsLowReady) return;
 
             int cx = _streamingManager.CurrentZoneX;
             int cy = _streamingManager.CurrentZoneY;
+
+            var streamer = _streamingManager.ZoneStreamer;
+            int px = streamer.PrevZoneX;
+            int py = streamer.PrevZoneY;
+            float rawT = streamer.WindowLerp;
+            float t = rawT * rawT * (3f - 2f * rawT);  // smoothstep 이징
 
             _textureSet.BindUBO();
             _zoneShader.Bind();
@@ -381,7 +386,7 @@ namespace Terrain
                 distMax: 250.0f);
 
             // ── 루프 밖 공통 파라미터 ────────────────────────────────
-            _zoneShader.LoadFaultParams(0.0001f, 80.0f, 0.05f, 0.7f); // RenderLowTerrain 과 동일
+            _zoneShader.LoadFaultParams(0.0001f, 80.0f, 0.05f, 0.7f);
             _zoneShader.LoadDebugMode(_debugMode);
             _zoneShader.LoadColorTexcoordScaling(800.0f);
             _zoneShader.LoadSlopeBlendEdges(0.35f, 0.60f);
@@ -389,11 +394,16 @@ namespace Terrain
             _zoneShader.LoadIsDetailMap(true);
             _zoneShader.LoadHeightThresholds(100f, 300f, 500f, 800f, 1200f);
 
-            // 7×7 윈도우 경계 (루프 밖에서 1회)
             float zs = Constants.TERRAIN_ZONE_SIZE;
+            const int R = 3;
+
             _zoneShader.LoadWindowBounds(
-                (cx - 3) * zs, (cy - 3) * zs,
-                (cx + 4) * zs, (cy + 4) * zs);
+                (cx - R) * zs, (cy - R) * zs,
+                (cx + R + 1) * zs, (cy + R + 1) * zs);
+            _zoneShader.LoadPrevWindowBounds(
+                (px - R) * zs, (py - R) * zs,
+                (px + R + 1) * zs, (py + R + 1) * zs);
+            _zoneShader.LoadWindowLerp(t);
             _zoneShader.LoadOuterBlendWidth(160f);
 
             _gpuCuller.BindCameraUbo(cameraUBO.UboHandle);
@@ -401,55 +411,68 @@ namespace Terrain
             Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
             Gl.BindVertexArray(_quadVao);
 
-            for (int dy = -3; dy <= 3; dy++)
+            // ── 현재 윈도우 ──────────────────────────────────────────
+            for (int dy = -R; dy <= R; dy++)
+                for (int dx = -R; dx <= R; dx++)
+                    RenderZone(cx + dx, cy + dy);
+
+            // ── 이전 윈도우에만 속한 존 (전환 중에만) ────────────────
+            if (rawT < 1f)
             {
-                for (int dx = -3; dx <= 3; dx++)
-                {
-                    int zx = cx + dx;
-                    int zy = cy + dy;
-
-                    ulong elevHandle = _streamingManager.GetZoneElevHandle(zx, zy);
-                    if (elevHandle == 0) continue;
-
-                    AABB3f aabb = _streamingManager.GetZoneAABB(zx, zy);
-                    if (!aabb.IsVisibleInFrustum(_frustumPlanes)) continue;
-
-                    ulong normalHandle = _streamingManager.GetZoneNormalHandle(zx, zy);
-                    ulong featureHandle = _streamingManager.GetZoneFeatureHandle(zx, zy);
-                    float blendFactor = _streamingManager.GetZoneBlendFactor(zx, zy);
-
-                    // 존 좌표 → 타일 좌표
-                    int tileX = (int)Math.Floor((float)zx / 4);
-                    int tileY = (int)Math.Floor((float)zy / 4);
-                    ulong lowElevHandle = _streamingManager.GetElevHandle(tileX, tileY);
-                    ulong lowNormalHandle = _streamingManager.GetNormalHandle(tileX, tileY);
-                    AABB3f lowAabb = _streamingManager.GetTileAABB(tileX, tileY);
-                    float lowSizeX = lowAabb.Max.x - lowAabb.Min.x;
-                    float lowSizeY = lowAabb.Max.y - lowAabb.Min.y;
-
-                    _zoneShader.LoadWorldBounds(
-                        aabb.Min.x, aabb.Min.y, aabb.Min.z,
-                        aabb.Max.x, aabb.Max.y, aabb.Max.z);
-                    _zoneShader.LoadTileWorldSize(
-                        aabb.Max.x - aabb.Min.x,
-                        aabb.Max.y - aabb.Min.y);
-                    _zoneShader.LoadHeightHandle(elevHandle);
-                    _zoneShader.LoadNormalHandle(normalHandle);
-                    _zoneShader.LoadFeatureHandle(featureHandle);
-                    _zoneShader.LoadBlendFactor(blendFactor);
-                    _zoneShader.LoadLowElevHandle(lowElevHandle);
-                    _zoneShader.LoadLowWorldBounds(
-                        lowAabb.Min.x, lowAabb.Min.y, lowSizeX, lowSizeY);
-                    _zoneShader.LoadLowNormalHandle(lowNormalHandle);
-
-                    Gl.DrawElements(PrimitiveType.Patches, _indexCount,
-                        DrawElementsType.UnsignedInt, IntPtr.Zero);
-                }
+                for (int dy = -R; dy <= R; dy++)
+                    for (int dx = -R; dx <= R; dx++)
+                    {
+                        int zx = px + dx;
+                        int zy = py + dy;
+                        if (Math.Max(Math.Abs(zx - cx), Math.Abs(zy - cy)) <= R) continue;
+                        RenderZone(zx, zy);
+                    }
             }
 
             Gl.BindVertexArray(0);
             _zoneShader.Unbind();
             _textureSet.UnbindUBO();
+        }
+
+        private void RenderZone(int zx, int zy)
+        {
+            ulong elevHandle = _streamingManager.GetZoneElevHandle(zx, zy);
+            if (elevHandle == 0) return;
+
+            AABB3f aabb = _streamingManager.GetZoneAABB(zx, zy);
+            if (!aabb.IsVisibleInFrustum(_frustumPlanes)) return;
+
+            float blendFactor = _streamingManager.GetZoneBlendFactor(zx, zy);
+            if (blendFactor <= 0f) return;
+
+            ulong normalHandle = _streamingManager.GetZoneNormalHandle(zx, zy);
+            ulong featureHandle = _streamingManager.GetZoneFeatureHandle(zx, zy);
+
+            int tileX = (int)Math.Floor((float)zx / 4);
+            int tileY = (int)Math.Floor((float)zy / 4);
+            ulong lowElevHandle = _streamingManager.GetElevHandle(tileX, tileY);
+            ulong lowNormalHandle = _streamingManager.GetNormalHandle(tileX, tileY);
+            AABB3f lowAabb = _streamingManager.GetTileAABB(tileX, tileY);
+            float lowSizeX = lowAabb.Max.x - lowAabb.Min.x;
+            float lowSizeY = lowAabb.Max.y - lowAabb.Min.y;
+
+            _zoneShader.LoadWorldBounds(
+                aabb.Min.x, aabb.Min.y, aabb.Min.z,
+                aabb.Max.x, aabb.Max.y, aabb.Max.z);
+            _zoneShader.LoadTileWorldSize(
+                aabb.Max.x - aabb.Min.x,
+                aabb.Max.y - aabb.Min.y);
+            _zoneShader.LoadHeightHandle(elevHandle);
+            _zoneShader.LoadNormalHandle(normalHandle);
+            _zoneShader.LoadFeatureHandle(featureHandle);
+            _zoneShader.LoadBlendFactor(blendFactor);
+            _zoneShader.LoadLowElevHandle(lowElevHandle);
+            _zoneShader.LoadLowWorldBounds(
+                lowAabb.Min.x, lowAabb.Min.y, lowSizeX, lowSizeY);
+            _zoneShader.LoadLowNormalHandle(lowNormalHandle);
+
+            Gl.DrawElements(PrimitiveType.Patches, _indexCount,
+                DrawElementsType.UnsignedInt, IntPtr.Zero);
         }
 
         public void RenderLowTerrain(CameraUBO cameraUBO)
