@@ -204,7 +204,8 @@ namespace Terrain.Loader2
                 ? _elevTexPool.Dequeue()
                 : CreateTexture(_elevFormat);
 
-            UploadToGpu(elevTexId, payload.ElevBuf, payload.ElevBuf.Length, _elevFormat);
+            UploadToGpu(elevTexId, payload.ElevBuf, _elevFormat);
+
             ArrayPool<byte>.Shared.Return(payload.ElevBuf);
 
             ulong elevHandle = MakeResident(elevTexId);
@@ -249,7 +250,7 @@ namespace Terrain.Loader2
         {
             if (buf == null) return 0;
             uint texId = pool.Count > 0 ? pool.Dequeue() : CreateTexture(fmt);
-            UploadToGpu(texId, buf, buf.Length, fmt);
+            UploadToGpu(texId, buf, fmt);
             ArrayPool<byte>.Shared.Return(buf);
             return texId;
         }

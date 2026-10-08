@@ -24,7 +24,7 @@ uniform vec3  cameraPivot;
 uniform float centerMapRadius = 3584.0;
 uniform float fadeZoneWidth   = 1500.0;
 
-out vec2  vUv;
+out vec2  vUv;          // 전체 맵 기준 UV → FRAG에서 피처맵 샘플링에 그대로 사용
 out vec4  fragPos;
 out float viewDepth;
 out vec3  viewPosOut;
@@ -36,6 +36,7 @@ void main()
     precise vec2 worldXY = pMin + gl_TessCoord.xy * pSize;
 
     vec2  mapUV  = (worldXY - FAR_WORLD_ORIGIN) / FAR_WORLD_SIZE;
+
     float height = textureLod(uHeightMap, mapUV, 0.0).r;
 
     // 근거리 영역 depression (체비셰프 거리)
@@ -46,14 +47,15 @@ void main()
     // 지구 곡률
     float curvatureDrop = dot(offset, offset) / (2.0 * EARTH_RADIUS);
 
+    //vec4 p = vec4(worldXY, height - NEAR_ZONE_DEPRESSION * (1.0 - blend), 1.0);
     vec4 p = vec4(worldXY, height - NEAR_ZONE_DEPRESSION * (1.0 - blend) - curvatureDrop, 1.0);
 
-    fragPos    = model * p;
+    fragPos      = model * p;
     vec4 viewPos = camera.view * fragPos;
-    viewDepth  = viewPos.z;
-    viewPosOut = viewPos.xyz;
-    vUv        = mapUV;
-    vHRatio    = height;
+    viewDepth    = viewPos.z;
+    viewPosOut   = viewPos.xyz;
+    vUv          = mapUV;
+    vHRatio      = height;
 
     gl_Position = camera.vp * fragPos;
 }

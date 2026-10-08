@@ -28,26 +28,24 @@ namespace Terrain.Loader2
     ///   우선존   (High)     : 반경 2 링 → 5×5-3×3  = 16 개  (GPU 텍스처만)
     ///   일반존   (Normal)   : 반경 3 링 → 7×7-5×5  = 24 개  (GPU 텍스처만)
     ///
-    /// IO → GPU 업로드를 메인스레드에서 즉시 처리한다.
-    /// 비동기 없음, 큐 없음, 취소 없음.
+    /// Critical 존은 메인스레드 동기 로드, High/Normal 존은 백그라운드 스레드 + 큐로 처리한다.
+    /// 취소 없음. DrainUploadQueue()로 완성된 타일을 매 프레임 메인스레드에서 GPU에 올린다.
     /// </summary>
     public partial class ZoneStreamer : IDisposable
     {
         // ── 반경 상수 ─────────────────────────────────────────────────
-        private const int RADIUS_CRITICAL = 1;   // 최우선존 반경
-        private const int RADIUS_HIGH = 2;   // 우선존   반경
-        private const int RADIUS_NORMAL = 3;   // 일반존   반경
+        private const int RADIUS_CRITICAL = 1;          // 최우선존 반경
+        private const int RADIUS_HIGH = 2;              // 우선존   반경
+        private const int RADIUS_NORMAL = 3;            // 일반존   반경
 
-        private const int COUNT_CRITICAL = (2 * RADIUS_CRITICAL + 1) * (2 * RADIUS_CRITICAL + 1); //  9
-        private const int COUNT_HIGH = (2 * RADIUS_HIGH + 1) * (2 * RADIUS_HIGH + 1); // 25
-        private const int COUNT_NORMAL = (2 * RADIUS_NORMAL + 1) * (2 * RADIUS_NORMAL + 1); // 49
-        private const int ACTIVE_COUNT = COUNT_NORMAL;                                           // 49
-
-        private const float RETIRE_TTL = 3.0f;
+        private const int COUNT_CRITICAL = (2 * RADIUS_CRITICAL + 1) * (2 * RADIUS_CRITICAL + 1);   //  9
+        private const int COUNT_HIGH = (2 * RADIUS_HIGH + 1) * (2 * RADIUS_HIGH + 1);               // 25
+        private const int COUNT_NORMAL = (2 * RADIUS_NORMAL + 1) * (2 * RADIUS_NORMAL + 1);         // 49
+        private const int ACTIVE_COUNT = COUNT_NORMAL;                                              // 49
 
         // ── 텍스처 풀 ─────────────────────────────────────────────────
-        private const int TEX_POOL_SIZE = ACTIVE_COUNT + COUNT_HIGH; // 74
-        private const int MAX_RETIRED = TEX_POOL_SIZE - ACTIVE_COUNT; // 25
+        private const int TEX_POOL_SIZE = ACTIVE_COUNT + COUNT_HIGH;        // 74
+        private const int MAX_RETIRED = TEX_POOL_SIZE - ACTIVE_COUNT;       // 25
 
         private readonly Queue<uint> _elevTexPool = new Queue<uint>(TEX_POOL_SIZE);
         private readonly Queue<uint> _normalTexPool = new Queue<uint>(TEX_POOL_SIZE);
@@ -75,27 +73,26 @@ namespace Terrain.Loader2
         private int _currentZoneY = int.MinValue;
         private bool _isReady;
 
-        // ── 윈도우 전환 ───────────────────────────────────────────────
-        private const float WINDOW_FADE_TIME = 0.5f;  // 윈도우 이동 시 전환 시간(초)
-        private const float RETIRE_MIN_AGE = 0.5f;  // 기존 0.25f → WINDOW_FADE_TIME 이상이어야 전환 중 해제 안 됨
+        // ── 타이밍 상수 ───────────────────────────────────────────────
+        private const float RETIRE_TTL = 3.0f;                  // 은퇴 Zone 자동 GPU 해제까지 대기 시간(초)
+        private const float WINDOW_FADE_TIME = 0.5f;            // Zone 이동 시 윈도우 블렌드 전환 시간(초)
+        private const float RETIRE_MIN_AGE = 0.5f;              // 페이드 중 조기 해제 방지 최소 나이 (≥ WINDOW_FADE_TIME)
 
         private int _prevZoneX = int.MinValue;
         private int _prevZoneY = int.MinValue;
         private float _windowLerp = 1.0f;
 
-        public int PrevZoneX => _prevZoneX;
-        public int PrevZoneY => _prevZoneY;
-        public float WindowLerp => _windowLerp;
-
         // ── 속성 ──────────────────────────────────────────────────────
         public int CurrentZoneX => _currentZoneX;
         public int CurrentZoneY => _currentZoneY;
+        public int PrevZoneX => _prevZoneX;
+        public int PrevZoneY => _prevZoneY;
+        public float WindowLerp => _windowLerp;
         public bool IsReady => _isReady;
-        public int RetiringCount => _retiring.Count;
         public int CacheCount => _cache.Count;
+        public int RetiringCount => _retiring.Count;
         public int PendingLoadsCount => _pendingLoads.Count;
         public bool IsPending(int zx, int zy) => _pendingLoads.Contains((zx, zy));
-
 
         // ── 생성자 ────────────────────────────────────────────────────
         public ZoneStreamer(string basePath, int worldZoneSize, HashSet<string> existingFiles = null)
@@ -116,7 +113,6 @@ namespace Terrain.Loader2
 
             // 디버깅용
             _queueBarShader = new ZoneQueueBarShader(StrRes.PROJECT_PATH);
-
         }
 
         // ── 매 프레임 ─────────────────────────────────────────────────
@@ -132,7 +128,6 @@ namespace Terrain.Loader2
             }
 
             // ── 윈도우 전환 진행 ─────────────────────────────────────
-            // (삭제) _retiring BlendFactor 감소 + 0 도달 시 해제 루프
             if (_windowLerp < 1.0f)
                 _windowLerp = Math.Min(_windowLerp + deltaTime / WINDOW_FADE_TIME, 1.0f);
 
@@ -143,8 +138,8 @@ namespace Terrain.Loader2
 
             // ── 윈도우 전환 시작 ─────────────────────────────────────
             bool isFirst = _currentZoneX == int.MinValue;
-            bool isTeleport = !isFirst &&
-                Math.Max(Math.Abs(zx - _currentZoneX), Math.Abs(zy - _currentZoneY)) > RADIUS_NORMAL;
+            bool isTeleport = !isFirst
+                && Math.Max(Math.Abs(zx - _currentZoneX), Math.Abs(zy - _currentZoneY)) > RADIUS_NORMAL;
 
             if (isFirst || isTeleport)
             {
@@ -170,20 +165,20 @@ namespace Terrain.Loader2
 
             _isReady = true;
 
+            /*
             Console.WriteLine(
                 $"[ZoneStreamer] zone=({zx},{zy})" +
                 $"  cache={_cache.Count}  retiring={_retiring.Count}" +
                 $"  pool(e/n/f)={_elevTexPool.Count}/{_normalTexPool.Count}/{_featureTexPool.Count}");
+            */
         }
 
-        // ── 내부: 우선순위 판정 ───────────────────────────────────────
-
         /// <summary>
-        /// 존의 BlendFactor 를 반환한다.
-        /// _cache + _retiring 모두 확인. 없으면 0f.
+        /// 존의 BlendFactor를 반환한다. _cache + _retiring 모두 확인. 없으면 0f.
         /// </summary>
-        public float GetBlendFactor(int zx, int zy)
-            => TryGetZone((zx, zy), out var t) ? t.BlendFactor : 0f;
+        public float GetBlendFactor(int zx, int zy) => TryGetZone((zx, zy), out var t) ? t.BlendFactor : 0f;
+
+        // ── 내부: 우선순위 판정 ───────────────────────────────────────
 
         /// <summary>
         /// 해당 키의 Zone 우선순위를 반환한다.
@@ -262,6 +257,7 @@ namespace Terrain.Loader2
                 _retiring.Remove(key);
             }
         }
+
         private void RefreshVisibleZones()
         {
             for (int dy = -RADIUS_NORMAL; dy <= RADIUS_NORMAL; dy++)
@@ -348,7 +344,7 @@ namespace Terrain.Loader2
             }
 
             uint elevTexId = _elevTexPool.Count > 0 ? _elevTexPool.Dequeue() : CreateTexture(_elevFormat);
-            UploadToGpu(elevTexId, elevBuf, elevSize, _elevFormat);
+            UploadToGpu(elevTexId, elevBuf, _elevFormat);
 
             // Critical 만 CPU 고도 데이터를 메모리에 유지한다
             float[] elevCpuData = null;
@@ -383,7 +379,7 @@ namespace Terrain.Loader2
                 FeatureHandle = featureHandle,
                 ElevCpuData = elevCpuData,
                 AABB = LoadAABB(elevPath, zx, zy),
-                BlendFactor = 1.0f,  // Critical 동기 로드 → 즉시 완전표시
+                BlendFactor = 1.0f,  // Critical 동기 로드 → 즉시 완전 표시
                 FadeSpeed = 0f,    // 페이드 불필요
             };
         }
@@ -413,7 +409,7 @@ namespace Terrain.Loader2
             byte[] buf = ReadRaw(path, size);
             if (buf == null) return 0;
             uint texId = pool.Count > 0 ? pool.Dequeue() : CreateTexture(fmt);
-            UploadToGpu(texId, buf, size, fmt);
+            UploadToGpu(texId, buf, fmt);
             ArrayPool<byte>.Shared.Return(buf);
             return texId;
         }
@@ -436,7 +432,7 @@ namespace Terrain.Loader2
             return texId;
         }
 
-        private void UploadToGpu(uint texId, byte[] buf, int validLength, ZoneFormat fmt)
+        private void UploadToGpu(uint texId, byte[] buf, ZoneFormat fmt)
         {
             int tileSize = (int)fmt.TileSize;
 
@@ -569,8 +565,16 @@ namespace Terrain.Loader2
 
         // ── 공개 API ──────────────────────────────────────────────────
         private bool TryGetZone((int, int) key, out ZoneCachedTile tile)
-            => _cache.TryGetValue(key, out tile) ||
-               (_retiring.TryGetValue(key, out var r) && (tile = r.Tile) != null);
+        {
+            if (_cache.TryGetValue(key, out tile)) return true;
+            if (_retiring.TryGetValue(key, out var r) && r.Tile != null)
+            {
+                tile = r.Tile;
+                return true;
+            }
+            tile = null;
+            return false;
+        }
 
         public uint GetElevTexture(int zx, int zy) => TryGetZone((zx, zy), out var t) ? t.ElevTexId : 0;
         public ulong GetElevHandle(int zx, int zy) => TryGetZone((zx, zy), out var t) ? t.ElevHandle : 0UL;

@@ -166,6 +166,7 @@ namespace Terrain
             _farHeightHandle = farTexId;
             _farNormalHandle = farNormalTexId;
             _farTerrainRenderer.SetFarTerrainTexture(farTexId, farNormalTexId);
+            _farTerrainRenderer.SetFeatureTexture(_farTerrainRenderer.FarTerrainFeatureTexId);
         }
 
         // ── 메시 생성 ────────────────────────────────────────────────

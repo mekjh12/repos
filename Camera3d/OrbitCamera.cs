@@ -36,7 +36,7 @@ namespace Camera3d
 
         public static float Epsilon = 0.5f;
         private const float MIN_FARAWAY_DISTANCE = 0.1f;
-        private const float MAX_FARAWAY_DISTANCE = 20_000.0f;
+        private const float MAX_FARAWAY_DISTANCE = 200_000.0f;
         private Vertex3f _orbitPosition;
         private float _prevCameraDistance;                   // 이전 카메라 피봇 거리
         private int _deltaTime = 0;  // 필드 추가

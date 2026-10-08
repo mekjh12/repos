@@ -4,6 +4,7 @@ using Common.Abstractions;
 using Geometry;
 using OpenGL;
 using System;
+using System.Diagnostics;
 using Terrain.Loader2;
 using ZetaExt;
 
@@ -24,6 +25,13 @@ namespace Terrain
         private readonly FarTerrainShader _farTerrainShader;
         private readonly TerrainTextureSet _textureSet;
 
+        private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
+
+        private uint _featureTexId;
+        public uint FarTerrainFeatureTexId => _featureTexId;
+
+
+
         // 근거리 창 컬링 영역 (xy=min, zw=max). min > max 이면 비활성
         private Vertex4f _nearRect = new Vertex4f(0, 0, -1, -1);
 
@@ -39,6 +47,16 @@ namespace Terrain
             _farTerrainMesh = new FarTerrainMesh();
             _farTerrainMesh.Initialize();
             _farTerrainShader = new FarTerrainShader(StrRes.PROJECT_PATH);
+
+            // 원거리 높이맵·노말맵 로드하는 곳 근처에 추가
+            _featureTexId = FarTerrainLoader.LoadSdfMapRAW(
+                @"C:\csgl3d\csgl3d\bin\Debug\Res\Terrain\yangshuo\Tiles\region_feature_sdf.raw");
+            Console.WriteLine(_featureTexId);
+        }
+
+        public void SetFeatureTexture(uint featureTexId)
+        {
+            if (featureTexId != 0) _featureTexId = featureTexId;
         }
 
         /// <summary>근거리 창 영역을 설정한다. 이 영역에 완전히 포함된 원거리 패치는 TCS에서 컬링된다.</summary>
@@ -85,12 +103,14 @@ namespace Terrain
                 _farTerrainShader.Bind();
                 {
                     // ── 텍스처 ──────────────────────────────────────────
+                    _farTerrainShader.LoadTime((float)_stopwatch.Elapsed.TotalSeconds);
                     _farTerrainShader.LoadDetailMap(
                         _textureSet.Detail?.TextureID ?? 0);
                     _farTerrainShader.LoadHeightMap(_farTerrainTexId);
                     _farTerrainShader.LoadRockTexture(
                         _textureSet.Rock?.TextureID ?? 0);
                     _farTerrainShader.LoadNormalMap(_farTerrainNormalTexId);
+                    _farTerrainShader.LoadSdfMap(_featureTexId);
                     _farTerrainShader.LoadTerrainTextures(
                         _textureSet.GroundTextures[0]?.TextureID ?? 0,
                         _textureSet.GroundTextures[1]?.TextureID ?? 0,
