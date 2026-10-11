@@ -40,7 +40,7 @@ namespace Renderer
         private int _cloudW, _cloudH;
 
         // ── 해상도 상수 ──────────────────────────────────────────
-        private const int DIVIDE_FACTOR = 4;           // 렌더 타겟 해상도 분할 비율 (1/4 해상도로 대기 계산)
+        private const int DIVIDE_FACTOR = 32;           // 렌더 타겟 해상도 분할 비율 (1/4 해상도로 대기 계산)
         private const float OVERSAMPLE_FACTOR = 1.3f;  // 언더샘플링 보정용 오버샘플 배율
 
         // ── 대기 산란 상수 (O'Neil) ──────────────────────────────

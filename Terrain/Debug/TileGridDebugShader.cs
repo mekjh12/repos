@@ -19,7 +19,7 @@ namespace Terrain
         private int loc_gridDivision; // int   : 분할 수 n  (n×n 격자)
         private int loc_cellColors;   // int[] : 셀별 색상 인덱스 (최대 MAX_CELLS)
 
-        private const int MAX_CELLS = 256; // n 최대값² — 셰이더 배열 크기와 맞춤
+        private const int MAX_CELLS = 1024; // n 최대값² — 셰이더 배열 크기와 맞춤
 
         // 셀 색상 스크래치 버퍼 (Zero-allocation)
         private readonly int[] _cellColorScratch = new int[MAX_CELLS];

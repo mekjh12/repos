@@ -34,17 +34,17 @@ namespace Terrain.Loader2
     public partial class ZoneStreamer : IDisposable
     {
         // ── 반경 상수 ─────────────────────────────────────────────────
-        private const int RADIUS_CRITICAL = 1;          // 최우선존 반경
-        private const int RADIUS_HIGH = 2;              // 우선존   반경
-        private const int RADIUS_NORMAL = 3;            // 일반존   반경
+        public const int RADIUS_CRITICAL = 1;                                           // 최우선존 반경
+        public const int RADIUS_HIGH = 2;                                               // 우선존   반경
+        public const int RADIUS_NORMAL = 4;                                             // 일반존   반경
 
         private const int COUNT_CRITICAL = (2 * RADIUS_CRITICAL + 1) * (2 * RADIUS_CRITICAL + 1);   //  9
         private const int COUNT_HIGH = (2 * RADIUS_HIGH + 1) * (2 * RADIUS_HIGH + 1);               // 25
-        private const int COUNT_NORMAL = (2 * RADIUS_NORMAL + 1) * (2 * RADIUS_NORMAL + 1);         // 49
-        private const int ACTIVE_COUNT = COUNT_NORMAL;                                              // 49
+        private const int COUNT_NORMAL = (2 * RADIUS_NORMAL + 1) * (2 * RADIUS_NORMAL + 1);         // 81
+        private const int ACTIVE_COUNT = COUNT_NORMAL;                                              // 81
 
         // ── 텍스처 풀 ─────────────────────────────────────────────────
-        private const int TEX_POOL_SIZE = ACTIVE_COUNT + COUNT_HIGH;        // 74
+        private const int TEX_POOL_SIZE = ACTIVE_COUNT + COUNT_HIGH;        // 106
         private const int MAX_RETIRED = TEX_POOL_SIZE - ACTIVE_COUNT;       // 25
 
         private readonly Queue<uint> _elevTexPool = new Queue<uint>(TEX_POOL_SIZE);
@@ -112,7 +112,7 @@ namespace Terrain.Loader2
             StartBackgroundThread();
 
             // 디버깅용
-            _queueBarShader = new ZoneQueueBarShader(StrRes.PROJECT_PATH);
+            //_queueBarShader = new ZoneQueueBarShader(StrRes.PROJECT_PATH);
         }
 
         // ── 매 프레임 ─────────────────────────────────────────────────
@@ -134,6 +134,8 @@ namespace Terrain.Loader2
             ReleaseExpiredRetired(currentTime);
 
             GetZoneCoord(worldX, worldY, out int zx, out int zy);
+
+            // 존 좌표가 바뀌지 않았다면 아무것도 하지 않는다.
             if (zx == _currentZoneX && zy == _currentZoneY) return;
 
             // ── 윈도우 전환 시작 ─────────────────────────────────────

@@ -547,4 +547,7 @@ void main()
     gNormal    = vec4(outNormal, 1.0);
     gDepth     = frag_in.viewDepth / DEPTH_SCALE;
     gStructure = CalculateStructureOutput(frag_in.viewPosOut.z);
+
+    //if (uv.x<0.005f || uv.x>0.995f || uv.y<0.005f || uv.y>0.995f ) gAlbedo = vec4(0,1,0,1);
+
 }

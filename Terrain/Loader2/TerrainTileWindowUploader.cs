@@ -130,6 +130,7 @@ namespace Terrain
             var aabbs = new TerrainGPUCuller.AABB[total];
             var elevHandles = new ulong[total];
             var normHandles = new ulong[total];
+            var featureHandles = new ulong[total];
             var tileStates = new int[total];
 
             // 4. 현재 윈도우 타일 기록 (Stable=0 / FadeIn=1)
@@ -151,6 +152,7 @@ namespace Terrain
             _gpuCuller.Upload();
             _gpuCuller.UploadHeightMapHandles(elevHandles, idx);
             _gpuCuller.UploadNormalMapHandles(normHandles, idx);
+            _gpuCuller.UploadFeatureMapHandles(featureHandles, idx);
             _gpuCuller.UploadTileStates(tileStates, idx);
 
             if (!isWindowChange) return;
@@ -175,6 +177,7 @@ namespace Terrain
 
                 elevHandles[i] = elevHandle;
                 normHandles[i] = _streamingManager.GetNormalHandle(tileX, tileY);
+                featureHandles[i] = _streamingManager.GetFeatureHandle(tileX, tileY);  // ← 추가
                 tileStates[i] = state;
             }
         }

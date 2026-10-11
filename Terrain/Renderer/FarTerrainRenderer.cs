@@ -22,7 +22,7 @@ namespace Terrain
         private uint _farTerrainTexId;
         private uint _farTerrainNormalTexId;
         private readonly FarTerrainMesh _farTerrainMesh;
-        private readonly FarTerrainShader _farTerrainShader;
+        private readonly TerrainFarShader _farTerrainShader;
         private readonly TerrainTextureSet _textureSet;
 
         private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
@@ -46,12 +46,13 @@ namespace Terrain
             _textureSet = textureSet;
             _farTerrainMesh = new FarTerrainMesh();
             _farTerrainMesh.Initialize();
-            _farTerrainShader = new FarTerrainShader(StrRes.PROJECT_PATH);
+            _farTerrainShader = new TerrainFarShader(StrRes.PROJECT_PATH);
 
             // 원거리 높이맵·노말맵 로드하는 곳 근처에 추가
             _featureTexId = FarTerrainLoader.LoadSdfMapRAW(
                 @"C:\csgl3d\csgl3d\bin\Debug\Res\Terrain\yangshuo\Tiles\region_feature_sdf.raw");
             Console.WriteLine(_featureTexId);
+            Console.WriteLine("여기 _featureTexId를 TerrainStreamingManager2으로 옮겨야함.");
         }
 
         public void SetFeatureTexture(uint featureTexId)

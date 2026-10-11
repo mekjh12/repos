@@ -221,6 +221,10 @@
       <Project>{4691d006-9299-444a-850d-26f0a775056c}</Project>
       <Name>Ui3d</Name>
     </ProjectReference>
+    <ProjectReference Include="..\UiText2\UiText2.csproj">
+      <Project>{a4b036b0-3511-4a6c-a9ad-df2ed57b7044}</Project>
+      <Name>UiText2</Name>
+    </ProjectReference>
     <ProjectReference Include="..\ZetaExt\ZetaExt.csproj">
       <Project>{21d594fb-f58e-49d5-803a-3e18f7fe3d3b}</Project>
       <Name>ZetaExt</Name>

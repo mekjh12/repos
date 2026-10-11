@@ -59,6 +59,7 @@ namespace GlWindow
         private bool _isVisibleUi2d = true;
         private bool _isVisibleDebug = false;
         private bool _isFullscreen = false;
+        private bool _enableUi2dScreen = false;
 
         // ==================================================================================
         //                              멤버 변수 - 렌더링 설정
@@ -174,13 +175,6 @@ namespace GlWindow
         /// <summary>
         /// GlControl3 생성자
         /// </summary>
-        /// <param name="name">컨트롤 이름</param>
-        /// <param name="rootPath">실행 파일의 경로</param>
-        /// <param name="fontResourceFileName">폰트 리소스 상대 경로</param>
-        /// <param name="ui2dResourcePath">UI2D 리소스 상대 경로</param>
-        /// <param name="winMouseUsed">윈도우 마우스 사용 여부 (기본값: false)</param>
-        /// <param name="isEnableMouse">마우스 활성화 여부 (기본값: true)</param>
-        /// <param name="useGBuffer">
         /// GBuffer(오프스크린 렌더 타겟) 사용 여부 (기본값: true).<br/>
         /// <c>true</c>면 깊이/알베도/노멀을 텍스처로 FBO에 attach하여 셰이더에서 샘플링 가능.
         /// SSAO, 그림자, 포그, 아웃라인 등 포스트 프로세싱이 필요한 경우 사용.<br/>
@@ -188,7 +182,11 @@ namespace GlWindow
         /// </param>
         /// <param name="autoBlitToScreen">렌더링 완료 후 자동으로 화면에 복사 여부 (기본값: false)</param>
         public GlControl3(string name, string rootPath, string fontResourceFileName, string ui2dResourcePath,
-            bool winMouseUsed = false, bool isEnableMouse = true, bool useGBuffer = true, bool autoBlitToScreen = false)
+            bool winMouseUsed = false, 
+            bool isEnableMouse = true, 
+            bool useUi2dScreen = true,
+            bool useGBuffer = true, 
+            bool autoBlitToScreen = false)
         {
             // GL 컨트롤 기본설정
             Location = new Point(0, 0);
@@ -236,7 +234,7 @@ namespace GlWindow
             // 메모리 사용량 확인 (144개 * 평균 8글자 * 2byte = 약 2.3KB)
             Console.WriteLine($"FPS 캐시 메모리: {_fpsCache.EstimatedMemoryUsage} bytes");
 
-            PrintSystemInfo();
+            //PrintSystemInfo();
         }
 
         // ==================================================================================
@@ -248,8 +246,6 @@ namespace GlWindow
         /// </summary>
         private void PrintSystemInfo()
         {
-            return;
-
             Console.WriteLine("=======================================================");
             Console.WriteLine("  OpenGL3D 시스템 정보");
             Console.WriteLine("=======================================================");

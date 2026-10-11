@@ -6,7 +6,7 @@ namespace Terrain
 {
     public class TerrainCullComputeShader : ShaderProgramBase, IComputeShader
     {
-        private const string COMP = @"\Terrain\GpuShader\terrain_cull.comp";
+        private const string COMP = @"\Terrain\GpuShader\cull_mid_terrain.comp";
 
         private int _locActiveCount = -1;
         private int _locViewProj = -1;

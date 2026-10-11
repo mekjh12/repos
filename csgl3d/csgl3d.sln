@@ -37,6 +37,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Terrain", "..\Terrain\Terra
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Noise", "..\Noise\Noise.csproj", "{2C6A08A8-DDAA-4A61-8F6F-9FECCBFBB481}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UiText2", "..\UiText2\UiText2.csproj", "{A4B036B0-3511-4A6C-A9AD-DF2ED57B7044}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -111,6 +113,10 @@ Global
 		{2C6A08A8-DDAA-4A61-8F6F-9FECCBFBB481}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{2C6A08A8-DDAA-4A61-8F6F-9FECCBFBB481}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{2C6A08A8-DDAA-4A61-8F6F-9FECCBFBB481}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A4B036B0-3511-4A6C-A9AD-DF2ED57B7044}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A4B036B0-3511-4A6C-A9AD-DF2ED57B7044}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A4B036B0-3511-4A6C-A9AD-DF2ED57B7044}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A4B036B0-3511-4A6C-A9AD-DF2ED57B7044}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

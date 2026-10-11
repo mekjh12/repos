@@ -48,6 +48,8 @@ namespace Terrain
         private int _locHiZMipCount;
         private int _locHiZNew;
 
+        private int _locFeatureHandle;
+
         private int _locCurrentTime;
         private int _locFadeStartTime;
         private int _locFadeDuration;
@@ -88,6 +90,8 @@ namespace Terrain
             _locHiZMipCount = GetUniformLocation("uHiZMipCount");
             _locHiZNew = GetUniformLocation("uHiZ");
 
+            _locFeatureHandle = GetUniformLocation("uFeatureHandle");
+
             _locCurrentTime = GetUniformLocation("uCurrentTime");
             _locFadeStartTime = GetUniformLocation("uFadeStartTime");
             _locFadeDuration = GetUniformLocation("uFadeDuration");
@@ -100,8 +104,8 @@ namespace Terrain
             // uHiZMaps 샘플러 배열 유니폼 로케이션 캐싱
             for (int i = 0; i < 16; i++)
                 _locHiZMaps[i] = GetUniformLocation($"uHiZMaps[{i}]");
-        }
 
+        }
 
         /// <summary>
         /// 시작 TextureUnit 기반 연속 바인딩 헬퍼 (예: Texture0부터 count개)
@@ -115,6 +119,9 @@ namespace Terrain
                 Gl.Uniform1(_locHiZMaps[i], baseSlot + i);
             }
         }
+
+        public void LoadFeatureHandle(ulong handle)
+            => Gl.Uniform2ui(_locFeatureHandle, 1, handle);
 
         public void LoadFarNormalHandle(ulong handle)
             => Gl.Uniform2ui(_locFarNormalHandle, 1, handle);

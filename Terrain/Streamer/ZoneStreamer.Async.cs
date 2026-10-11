@@ -54,7 +54,7 @@ namespace Terrain.Loader2
         // ── 중복 요청 방지 (메인스레드 전용) ─────────────────────────
         private readonly HashSet<(int, int)> _pendingLoads = new HashSet<(int, int)>();
 
-        private ZoneQueueBarShader _queueBarShader;
+        //private ZoneQueueBarShader _queueBarShader;
 
 
         // ── 속성 ─────────────────────────
@@ -63,11 +63,6 @@ namespace Terrain.Loader2
         public int UploadQueueHighCount => _uploadQueueHigh.Count;
         public int UploadQueueNormalCount => _uploadQueueNormal.Count;
         public int UploadQueueCount => _uploadQueueHigh.Count + _uploadQueueNormal.Count;
-
-        public void RenderDebug(uint quadVao, float x = 10f, float y = 10f)
-        {
-            _queueBarShader.Render(this, quadVao, x, y);
-        }
 
         private void StartBackgroundThread()
         {
@@ -139,8 +134,7 @@ namespace Terrain.Loader2
             else
                 _uploadQueueNormal.Enqueue(payload);
 
-            Console.WriteLine(
-                $"[백그라운드] 읽기 완료: zone=({zx},{zy}) priority={priority}");
+            //Console.WriteLine($"[백그라운드] 읽기 완료: zone=({zx},{zy}) priority={priority}");
         }
 
         /// <summary>
@@ -241,8 +235,7 @@ namespace Terrain.Loader2
 
             _pendingLoads.Remove(key);
 
-            Console.WriteLine(
-                $"[DrainUploadQueue] GPU 업로드 완료: zone={key} priority={payload.Priority}");
+            //Console.WriteLine($"[DrainUploadQueue] GPU 업로드 완료: zone={key} priority={payload.Priority}");
         }
 
         /// <summary>optional 버퍼를 GPU 에 올리고 텍스처 ID 반환. 버퍼 없으면 0.</summary>

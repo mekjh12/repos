@@ -3,6 +3,7 @@ using Common.Abstractions;
 using OpenGL;
 using Shader;
 using System;
+using static Terrain.Loader2.RegionFeatureStreamer;
 
 namespace Terrain
 {
@@ -23,21 +24,80 @@ namespace Terrain
             _boxShader = new AABBBoxShader(StrRes.PROJECT_PATH);
         }
 
-        private void zDEBUG_DrawZoneGrid(int w, int h, int x, int y)
+        private void zDEBUG_DrawRegionFeatureGrid(int x, int y, int w, int h, float px, float py)
+        {
+            var streamer = _streamingManager.RegionFeatureStreamer;
+            if (streamer == null || _tileGridDebugShader == null) return;
+
+            const int N = 9;
+            const int HALF = N / 2;  // 4
+
+            // 현재 플레이어가 속한 리전 좌표
+            _streamingManager.GetRegionCoord(px, py, out int crx, out int cry);
+
+            int[] cellColors = new int[N * N];
+
+            for (int dy = -HALF; dy <= HALF; dy++)
+            {
+                for (int dx = -HALF; dx <= HALF; dx++)
+                {
+                    int col = dx + HALF;
+                    int row = dy + HALF;
+                    int flat = row * N + col;
+
+                    int rx = crx + dx;
+                    int ry = cry + dy;
+
+                    // 현재 플레이어 리전 — 강조
+                    if (dx == 0 && dy == 0)
+                    {
+                        cellColors[flat] = 1;   // 파랑 — 현재 위치
+                        continue;
+                    }
+
+                    switch (streamer.GetState(rx, ry))
+                    {
+                        case RegionLoadState.Cached: cellColors[flat] = 14; break;  // 초록 — 캐시됨
+                        case RegionLoadState.Pending: cellColors[flat] = 2; break;  // 주황 — 로드 중
+                        case RegionLoadState.Retired: cellColors[flat] = 13; break;  // 노랑 — Retired
+                        default: cellColors[flat] = 8; break;  // 회색 — 없음
+                    }
+                }
+            }
+
+            _tileGridDebugShader.Bind();
+            _tileGridDebugShader.LoadGrid(x, y, w, h, N);
+            _tileGridDebugShader.LoadCellColors(cellColors, N * N);
+
+            Gl.Disable(EnableCap.DepthTest);
+            Gl.Enable(EnableCap.Blend);
+            Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+
+            Gl.BindVertexArray(_debugQuadVao);
+            Gl.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, IntPtr.Zero);
+            Gl.BindVertexArray(0);
+
+            Gl.Disable(EnableCap.Blend);
+            Gl.Enable(EnableCap.DepthTest);
+            _tileGridDebugShader.Unbind();
+        }
+
+        private void zDEBUG_DrawZoneGrid( int x, int y, int w, int h)
         {
             int cx = _streamingManager.CurrentZoneX;
             int cy = _streamingManager.CurrentZoneY;
             var streamer = _streamingManager.ZoneStreamer;
 
-            const int N = 7;
+            const int N = 15;
             int[] cellColors = new int[N * N];
 
-            for (int dy = -3; dy <= 3; dy++)
+            int Radius = N / 2; // 5
+            for (int dy = -Radius; dy <= Radius; dy++)
             {
-                for (int dx = -3; dx <= 3; dx++)
+                for (int dx = -Radius; dx <= Radius; dx++)
                 {
-                    int col = dx + 3;
-                    int row = dy + 3;
+                    int col = dx + Radius;
+                    int row = dy + Radius;
                     int flatIdx = row * N + col;
 
                     int zx = cx + dx;
@@ -49,7 +109,7 @@ namespace Terrain
                     {
                         cellColors[flatIdx] = streamer.IsPending(zx, zy)
                             ? 2   // 주황 — 로드 중
-                            : 0;  // 투명 — 없음
+                            : 15;  // 투명 — 없음
                     }
                     else
                     {
@@ -64,7 +124,7 @@ namespace Terrain
                         else if (inFrustum)
                             cellColors[flatIdx] = 13;  // 노랑 — 로드 완료 + 가시
                         else
-                            cellColors[flatIdx] = 15;  // 어둠 — 로드 완료 + 비가시
+                            cellColors[flatIdx] = 12;  // 어둠 — 로드 완료 + 비가시
                     }
                 }
             }
@@ -72,7 +132,7 @@ namespace Terrain
             // w, h, x, y 를 직접 사용
             // x, y = 좌하단 픽셀 좌표
             // w, h = 그리드 전체 픽셀 크기
-            _tileGridDebugShader.Bind();
+             _tileGridDebugShader.Bind();
             _tileGridDebugShader.LoadGrid(x, y, w, h, N);
             _tileGridDebugShader.LoadCellColors(cellColors, N * N);
 

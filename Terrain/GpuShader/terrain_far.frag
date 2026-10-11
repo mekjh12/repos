@@ -83,8 +83,9 @@ const float DEPTH_SCALE             = 100000.0;
 
 const vec3 WATERWAY_COLOR  = vec3(0.15, 0.35, 0.65);
 const vec3 WATER_COLOR     = vec3(0.20, 0.45, 0.75);
-const vec3 ROAD_HIGH_COLOR = vec3(0.10);
-const vec3 ROAD_MID_COLOR  = vec3(0.20);
+const vec3 ROAD_HIGH_COLOR = vec3(0.3);
+const vec3 ROAD_MID_COLOR  = vec3(0.5);
+
 
 // ═══════════════════════════════════════════════════════════════
 //  SDF UV 변환

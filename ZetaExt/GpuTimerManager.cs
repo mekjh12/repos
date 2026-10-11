@@ -44,6 +44,7 @@ namespace ZetaExt
 
         public static void PrintAll()
         {
+
             Console.WriteLine("[GpuTimerManager 결과]");
             Console.WriteLine(string.Format("{0,-30}\t{1,8}", "Label", "GPU Avg"));
             Console.WriteLine(new string('-', 55));

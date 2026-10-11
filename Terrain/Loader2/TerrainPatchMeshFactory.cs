@@ -5,7 +5,7 @@ using System;
 
 namespace Terrain
 {
-    public static class TerrainQuadMesh
+    public static class TerrainPatchMeshFactory
     {
         private static RawModel3d _zoneMesh = null;
         private static RawModel3d _tileMesh = null;

@@ -5,6 +5,7 @@ using OpenGL;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Runtime.Remoting.Messaging;
 using System.Windows.Forms;
 using Ui2d;
 using ZetaExt;
@@ -16,6 +17,8 @@ namespace GlWindow
         // ==================================================================================
         //                              초기화 및 시작/정지
         // ==================================================================================
+        // 예: 5초마다 출력 (60 FPS 기준 300프레임)
+        public const int PRINT_INTERVAL_FRAMES = 30000;
 
         /// <summary>
         /// 엔진 시작
@@ -98,6 +101,8 @@ namespace GlWindow
         /// </summary>
         public void ShowUi2dDialog(bool isUi2d)
         {
+            if (!_enableUi2dScreen) return;
+
             _isUi2dMode = isUi2d;
             SetVisibleMouse(isUi2d);
             _isEnableCameraMove = !_isUi2dMode;
@@ -249,7 +254,7 @@ namespace GlWindow
             MemoryProfiler.CheckFrameGC();
 
             // 300프레임마다 CPU/GPU 비교 출력
-            if (_tick % 300 == 0)
+            if (_tick % PRINT_INTERVAL_FRAMES == 0)
             {
                 PerfTimer.PrintAll();
                 GpuTimerManager.PrintAll();
@@ -309,12 +314,9 @@ namespace GlWindow
 
                 if (_isUi2dMode) return;
 
-                if (UIEngine.GetUIEngine("sysInfo").CurrentOverControl == null)
+                if (camera is OrbitCamera)
                 {
-                    if (camera is OrbitCamera)
-                    {
-                        camera?.FarAway(-(float)(0.001f * camera.Distance * e.Delta));
-                    }
+                    camera?.FarAway(-(float)(0.001f * camera.Distance * e.Delta));
                 }
             };
 
@@ -429,39 +431,44 @@ namespace GlWindow
             int w = Width;
             int h = Height;
 
-            Console.WriteLine("========== UI2d Engine ==========");
-            FontFamilySet.AddFonts(_FontResourceFileName);
-            UIEngine.REOURCES_PATH = _Ui2dResourcePath;
-            UITextureLoader.LoadTexture2d(UIEngine.REOURCES_PATH);
-
-            UIEngine.Add(new UIEngine("sysInfo", w, h, path) { AlwaysRender = true }, w, h);
-
-            UIEngine.DesignInit += (w1, h1) =>
+            if (_enableUi2dScreen)
             {
-                /*
-                UIEngine.AddControl("sysInfo", new Ui2d.Label("debug", FontFamilySet.연성체)
+                Console.WriteLine("========== UI2d Engine ==========");
+                FontFamilySet.AddFonts(_FontResourceFileName);
+                UIEngine.REOURCES_PATH = _Ui2dResourcePath;
+                UITextureLoader.LoadTexture2d(UIEngine.REOURCES_PATH);
+
+                UIEngine.Add(new UIEngine("sysInfo", w, h, path) { AlwaysRender = true }, w, h);
+
+                UIEngine.DesignInit += (w1, h1) =>
                 {
-                    Align = Ui2d.Control.CONTROL_ALIGN.NONE,
-                    Location = new Vertex2f(0.75f, 0.0f),
-                    Size = new Vertex2f(0.23f, 0.875f),
-                    LineWidthMax = 0.2f,
-                    FontSize = 1.0f,
-                    IsCenter = false,
-                    Margin = 0.0f,
-                    Alpha = 0.3f,
-                    ForeColor = new Vertex3f(1, 1, 1),
-                    BackColor = new Vertex3f(1, 0, 0),
-                    BorderColor = new Vertex3f(0, 0, 0),
-                    BorderWidth = 1.0f,
-                    IsBorder = true,
-                    Padding = 0.01f,
-                    MaxNumOfLine = 45,
-                    AutoSize = false,
-                });
-                */
-            };
-            UIEngine.InitFrame(Width, Height);
-            UIEngine.StartFrame();
+                    /*
+                    UIEngine.AddControl("sysInfo", new Ui2d.Label("debug", FontFamilySet.연성체)
+                    {
+                        Align = Ui2d.Control.CONTROL_ALIGN.NONE,
+                        Location = new Vertex2f(0.75f, 0.0f),
+                        Size = new Vertex2f(0.23f, 0.875f),
+                        LineWidthMax = 0.2f,
+                        FontSize = 1.0f,
+                        IsCenter = false,
+                        Margin = 0.0f,
+                        Alpha = 0.3f,
+                        ForeColor = new Vertex3f(1, 1, 1),
+                        BackColor = new Vertex3f(1, 0, 0),
+                        BorderColor = new Vertex3f(0, 0, 0),
+                        BorderWidth = 1.0f,
+                        IsBorder = true,
+                        Padding = 0.01f,
+                        MaxNumOfLine = 45,
+                        AutoSize = false,
+                    });
+                    */
+                };
+
+                UIEngine.InitFrame(Width, Height);
+                UIEngine.StartFrame();
+            }
+            
         }
     }
 }

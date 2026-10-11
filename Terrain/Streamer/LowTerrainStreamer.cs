@@ -83,9 +83,12 @@ namespace Terrain.Loader2
 
             if (tx == _currentTileX && ty == _currentTileY) return;
 
+            // 중심 좌표가 바뀌었으므로 타일을 갱신한다.
             _currentTileX = tx;
             _currentTileY = ty;
             _isAllTilesReady = false;
+
+
 
             // 현재 중심에서 주변 타일을 cache에 로드한다.[동기]
             RefreshVisibleTiles();

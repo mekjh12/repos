@@ -38,6 +38,7 @@ namespace Terrain
         private const int HIZ_TEX_UNIT_BASE = 16;
         private const int HIZ_TEX_UNIT_CHAIN = 16;  // MipChain 텍스처 슬롯 오프셋 (BASE+CHAIN = 32)
 
+        private float _currentTime = 0f;
 
         // ────────────────────────────────────────────────────────────────────
         //  원거리 지형 페이드
@@ -211,6 +212,7 @@ namespace Terrain
         {
             BufferTarget TEX2D = (BufferTarget)Gl.TEXTURE_2D;
 
+            // 7*7
             const int R = 3;
             const int N = 33;   // 높이맵 한 변 샘플 수
             int bx = _streamingManager.CurrentTileX;
@@ -249,6 +251,7 @@ namespace Terrain
         public void Update(float duration, Camera camera, CameraUBO cameraUBO, Matrix4x4f vp, Matrix4x4f view,
                            Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer)
         {
+            _currentTime += duration;
             _tileWindowUploader.Tick(duration);
 
             _vp = vp;
@@ -309,7 +312,9 @@ namespace Terrain
         {
             float prevNear = camera.NEAR;
             float prevFar = camera.FAR;
-            _gpuCuller.SetCamera(camera);
+            int width = camera.Width;
+            int height = camera.Height;
+
 
             Gl.Enable(EnableCap.StencilTest);
 
@@ -322,14 +327,18 @@ namespace Terrain
             // ── 패스 2: 중거리 → HIGH 비트만 검사, LOW 비트만 쓰기 ─
             // 테스트: (ref & 0x01) == (stencil & 0x01) → (2 & 1) = 0 이므로 "HIGH 비트가 0"일 때 통과
             // LOW 비트는 검사하지 않으므로 중거리끼리는 깊이 테스트가 앞뒤를 결정
+            _gpuCuller.SetCamera(camera);
+            _gpuCuller.BindCameraUbo(cameraUBO.UboHandle);
+
             Gl.StencilMask(STENCIL_LOW);
             Gl.StencilFunc(StencilFunction.Equal, (int)STENCIL_LOW, STENCIL_HIGH);
             Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Replace); // ref(2) & mask(2) = 2 기록
             RenderLowTerrain(cameraUBO);
 
+
+            // ── 패스 3: HIGH·LOW 둘 다 0인 곳만, 읽기 전용 ─────
             if (isRenderFarTerrain)
             {
-                // ── 패스 3: HIGH·LOW 둘 다 0인 곳만, 읽기 전용 ─────
                 Gl.StencilMask(0x00);
                 Gl.StencilFunc(StencilFunction.Equal, 0, STENCIL_HIGH | STENCIL_LOW);
                 Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Keep);
@@ -361,9 +370,13 @@ namespace Terrain
 
             // 디버깅용
             _streamingManager.ZoneStreamer.RenderDebug(_debugQuadVao, 10, 30);
-            zDEBUG_DrawZoneGrid(70, 70, camera.Width - 80, camera.Height - 160);
+
+            int halfWidth = width / 2;
+            zDEBUG_DrawZoneGrid(halfWidth - 260, height - 110, 100, 100);
+            zDEBUG_DrawRegionFeatureGrid(halfWidth - 150, height - 110, 100 , 100 , camera.PivotPosition.x, camera.PivotPosition.y);
 
         }
+
         public void RenderHighTerrain(Camera camera, CameraUBO cameraUBO)
         {
             if (!_streamingManager.IsLowReady) return;
@@ -396,7 +409,7 @@ namespace Terrain
             _zoneShader.LoadHeightThresholds(100f, 300f, 500f, 800f, 1200f);
 
             float zs = Constants.TERRAIN_ZONE_SIZE;
-            const int R = 3;
+            const int R = ZoneStreamer.RADIUS_NORMAL;
 
             _zoneShader.LoadWindowBounds(
                 (cx - R) * zs, (cy - R) * zs,
@@ -406,8 +419,6 @@ namespace Terrain
                 (px + R + 1) * zs, (py + R + 1) * zs);
             _zoneShader.LoadWindowLerp(t);
             _zoneShader.LoadOuterBlendWidth(160f);
-
-            _gpuCuller.BindCameraUbo(cameraUBO.UboHandle);
 
             Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
             Gl.BindVertexArray(_quadVao);
@@ -489,6 +500,18 @@ namespace Terrain
                 _textureSet.BindUBO();
                 _terrainRenderShader.Bind();
 
+                // 리전 SDF 핸들
+                var regionStreamer = _streamingManager.RegionFeatureStreamer;
+                regionStreamer.GetCurrent2x2Origin(out int rx0, out int ry0);
+                float regionSize = 9f * Constants.TERRAIN_TILE_SIZE_LOW;
+
+                // rx0에 +4가 포함돼 있으므로 -4 해서 실제 월드 좌표로 변환
+                _terrainRenderShader.LoadRegionSdfOrigin(
+                    (rx0 - 4) * regionSize,
+                    (ry0 - 4) * regionSize);
+                for (int i = 0; i < 4; i++)
+                    _terrainRenderShader.LoadRegionSdfHandle(i, regionStreamer.GetHandleByIndex(i));
+
                 // 페이드 유니폼
                 _terrainRenderShader.LoadCurrentTime(_tileWindowUploader.Time);
                 _terrainRenderShader.LoadFadeStartTime(_tileWindowUploader.FadeStartTime);
@@ -514,6 +537,7 @@ namespace Terrain
                     TerrainGPUCuller.DIST_MIN,
                     TerrainGPUCuller.DIST_MAX);
 
+                _terrainRenderShader.LoadCurrentTime(_currentTime);
                 _terrainRenderShader.LoadDebugMode(_debugMode);
                 _terrainRenderShader.LoadColorTexcoordScaling(800.0f);
                 _terrainRenderShader.LoadSlopeBlendEdges(0.35f, 0.60f);
@@ -553,7 +577,6 @@ namespace Terrain
                 // 여기는 디버그 코드
                 if (_visibleCellAabbs) _gpuCuller._zDEBUG_Draw_AABB(cameraUBO.UboHandle, _quadVao);
             }
-
         }
 
 

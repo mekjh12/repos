@@ -33,5 +33,8 @@
         public const float HIZ_BUFFER_TESS_MAX = 16.0f;
         public const float HIZ_BUFFER_DIST_MIN = 0.0f;
         public const float HIZ_BUFFER_DIST_MAX = 3000.0f;
+
+        public const int ZONESTREAMER_NOMARL_ZONE_RADIUS = 4;
+        public const int ZONESTREAMER_HIGH_ZONE_RADIUS = 2;
     }
 }

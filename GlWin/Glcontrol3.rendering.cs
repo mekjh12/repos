@@ -106,14 +106,86 @@ namespace GlWindow
             }
         }
 
-        public void BlitDebugView(RenderDepthBufferShader shader)
+        public enum GBufferDebugMode
         {
-            if (_useGBuffer && _gbuffer != null)
+            Split4,   // 4분할
+            Albedo,   // 알베도 전체
+            Position, // 위치 전체
+            Normal,   // 법선 전체
+            Depth     // 깊이 전체
+        }
+
+        public void BlitDebugView(int screenWidth, int screenHeight, RenderDepthBufferShader depthShader, GBufferDebugMode mode = GBufferDebugMode.Split4)
+        {
+            int halfW = screenWidth / 2;
+            int halfH = screenHeight / 2;
+
+            // ── 깊이: 셰이더로 전체 화면 ──
+            if (mode == GBufferDebugMode.Depth)
             {
-                Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
-                Gl.Viewport(0, 0, Width, Height);
-                _gbuffer.BlitDebugView(Width, Height, shader);
+                Gl.Viewport(0, 0, screenWidth, screenHeight);
+                depthShader.Bind();
+                depthShader.LoadIsPerspective(true);
+                depthShader.LoadCameraNear(0.1f);
+                depthShader.LoadCameraFar(100000.0f);
+                depthShader.LoadDepthTexture(TextureUnit.Texture0, DepthTextureId);
+                Gl.DrawArrays(PrimitiveType.Points, 0, 1);
+                depthShader.Unbind();
+                return;
             }
+
+            // ── 단일 버퍼 전체 화면 ──
+            if (mode != GBufferDebugMode.Split4)
+            {
+                ReadBufferMode readBuf;
+                switch (mode)
+                {
+                    case GBufferDebugMode.Albedo: readBuf = ReadBufferMode.ColorAttachment0; break;
+                    case GBufferDebugMode.Position: readBuf = ReadBufferMode.ColorAttachment1; break;
+                    case GBufferDebugMode.Normal: readBuf = ReadBufferMode.ColorAttachment2; break;
+                    default: return;
+                }
+
+                Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _gbuffer.FramebufferId);
+                Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
+                Gl.ReadBuffer(readBuf);
+                Gl.BlitFramebuffer(
+                    0, 0, _width, _height,
+                    0, 0, screenWidth, screenHeight,
+                    ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest
+                );
+                Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, 0);
+                return;
+            }
+
+            // ── Split4: 4분할 ──
+            Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _gbuffer.FramebufferId);
+            Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
+
+            Gl.ReadBuffer(ReadBufferMode.ColorAttachment0);
+            Gl.BlitFramebuffer(0, 0, _width, _height, 0, halfH, halfW, screenHeight,
+                ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+
+            Gl.ReadBuffer(ReadBufferMode.ColorAttachment1);
+            Gl.BlitFramebuffer(0, 0, _width, _height, halfW, halfH, screenWidth, screenHeight,
+                ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+
+            Gl.ReadBuffer(ReadBufferMode.ColorAttachment2);
+            Gl.BlitFramebuffer(0, 0, _width, _height, 0, 0, halfW, halfH,
+                ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+
+            Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, 0);
+
+            Gl.Viewport(halfW, 0, halfW, halfH);
+            depthShader.Bind();
+            depthShader.LoadIsPerspective(true);
+            depthShader.LoadCameraNear(0.1f);
+            depthShader.LoadCameraFar(100000.0f);
+            depthShader.LoadDepthTexture(TextureUnit.Texture0, DepthTextureId);
+            Gl.DrawArrays(PrimitiveType.Points, 0, 1);
+            depthShader.Unbind();
+
+            Gl.Viewport(0, 0, screenWidth, screenHeight);
         }
 
         /// <summary>

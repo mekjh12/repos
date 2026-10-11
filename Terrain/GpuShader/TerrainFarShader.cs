@@ -13,12 +13,12 @@ namespace Terrain
     //  9  : gFaultTexture        단층맵
     //  10 : uFeatureSDF          SDF 피처맵 (수계/도로)
     // ─────────────────────────────────────────────────────────────
-    public class FarTerrainShader : ShaderProgramBase
+    public class TerrainFarShader : ShaderProgramBase
     {
-        const string VERT = @"\Terrain\Shader\far_terrain.vert";
-        const string FRAG = @"\Terrain\Shader\far_terrain.frag";
-        const string TCS = @"\Terrain\Shader\far_terrain.tcs";
-        const string TES = @"\Terrain\Shader\far_terrain.tes";
+        const string VERT = @"\Terrain\GpuShader\terrain_far.vert";
+        const string FRAG = @"\Terrain\GpuShader\terrain_far.frag";
+        const string TCS = @"\Terrain\GpuShader\terrain_far.tcs";
+        const string TES = @"\Terrain\GpuShader\terrain_far.tes";
 
         // ── 텍스처 유닛 상수 ──────────────────────────────────────
         private const int HEIGHT_MAP_UNIT = 0;
@@ -78,7 +78,7 @@ namespace Terrain
 
         // ─────────────────────────────────────────────────────────
 
-        public FarTerrainShader(string projectPath) : base()
+        public TerrainFarShader(string projectPath) : base()
         {
             _name = this.GetType().Name;
             VertFileName = projectPath + VERT;

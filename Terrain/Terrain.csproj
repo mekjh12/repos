@@ -63,53 +63,44 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="Debug\TileGridDebugShader.cs" />
-    <Compile Include="Debug\ZoneQueueBarShader.cs" />
-    <Compile Include="FarTerrainRenderer.cs" />
-    <Compile Include="HiZBufferRenderer.cs" />
-    <Compile Include="HiZCullComputeShader.cs" />
+    <Compile Include="Renderer\FarTerrainRenderer.cs" />
+    <Compile Include="Renderer\HiZBufferRenderer.cs" />
     <Compile Include="Loader2\CurvatureSSBO.cs" />
     <Compile Include="Loader2\HeightmapPyramidBuilder2.cs" />
     <Compile Include="Loader2\IHeightmapLoader.cs" />
-    <Compile Include="Loader2\LowTerrainStreamer.cs" />
-    <Compile Include="Loader2\TerrainStreamingManager2.cs" />
+    <Compile Include="Streamer\FeatureStreamer.cs" />
+    <Compile Include="Streamer\LowTerrainStreamer.cs" />
+    <Compile Include="Streamer\RegionFeatureStreamer.cs" />
+    <Compile Include="Streamer\TerrainStreamingManager2.cs" />
     <Compile Include="Loader2\TerrainTextureSet.cs" />
     <Compile Include="Loader2\TerrainTileWindowUploader.cs" />
     <Compile Include="Loader2\TileFormat.cs" />
     <Compile Include="Loader2\ZoneCachedTile.cs" />
     <Compile Include="Loader2\ZoneFormat.cs" />
-    <Compile Include="Loader2\ZoneStreamer.Async.cs" />
-    <Compile Include="Loader2\ZoneStreamer.cs" />
-    <Compile Include="Loader\AdjacentHeightMapArray.cs" />
-    <Compile Include="Loader\AsyncHeightmapLoader.cs" />
-    <Compile Include="FarTerrainLoader.cs" />
-    <Compile Include="FarTerrainMesh.cs" />
-    <Compile Include="Loader\CurvatureSSBO.cs" />
-    <Compile Include="Loader\HeightmapPyramidBuilder.cs" />
-    <Compile Include="Loader\WaterMeshStreamer.cs" />
+    <Compile Include="Streamer\ZoneStreamer.Async.cs" />
+    <Compile Include="Streamer\ZoneStreamer.cs" />
+    <Compile Include="Loader2\FarTerrainLoader.cs" />
+    <Compile Include="Loader2\FarTerrainMesh.cs" />
+    <Compile Include="Renderer\MidTerrainRenderer.cs" />
+    <Compile Include="Renderer\NearTerrainRenderer.cs" />
+    <Compile Include="Renderer\TerrainRenderer3.Debug.cs" />
+    <Compile Include="Renderer\TerrainRenderer3.cs" />
     <Compile Include="Shader\FarTerrainNormalShader.cs" />
-    <Compile Include="Shader\FarTerrainShader.cs" />
+    <Compile Include="GpuShader\TerrainFarShader.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Shader\TerrainDepthShader.cs" />
     <Compile Include="Shader\TerrainGpuDrivenShader.cs" />
     <Compile Include="Shader\TerrainNormalLineShader.cs" />
     <Compile Include="Shader\TerrainTessellationShader.cs" />
     <Compile Include="Shader\WaterSurfaceShader.cs" />
-    <Compile Include="TerrainCellShader.cs" />
-    <Compile Include="TerrainCullComputeShader.cs" />
+    <Compile Include="GpuShader\TerrainCellShader.cs" />
+    <Compile Include="GpuShader\TerrainCullComputeShader.cs" />
     <Compile Include="TerrainDepthRenderData.cs" />
-    <Compile Include="TerrainQuadMesh.cs" />
-    <Compile Include="TerrainRenderer2.Debug.cs" />
-    <Compile Include="TerrainRenderer2.cs" />
-    <Compile Include="Loader\TerrainStreamer.cs" />
-    <Compile Include="Loader\TerrainStreamingManager.cs" />
-    <Compile Include="Loader\TiledImageUpscaler.cs" />
-    <Compile Include="Loader\TileFormat.cs" />
-    <Compile Include="Loader\TileStreamer.cs" />
+    <Compile Include="Loader2\TerrainPatchMeshFactory.cs" />
     <Compile Include="TerrainGPUCuller.cs" />
-    <Compile Include="TerrainRenderShader.cs" />
-    <Compile Include="TerrainSharedEdgeTessCompShader.cs" />
-    <Compile Include="TerrainZoneShader.cs" />
+    <Compile Include="GpuShader\TerrainRenderShader.cs" />
+    <Compile Include="GpuShader\TerrainSharedEdgeTessCompShader.cs" />
+    <Compile Include="GpuShader\TerrainZoneShader.cs" />
     <Compile Include="WaterSim\DisplayShader.cs" />
     <Compile Include="WaterSim\RiverMaskPass1ComputeShader.cs" />
     <Compile Include="WaterSim\RiverMaskPass2ComputeShader.cs" />
@@ -119,10 +110,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
-    <None Include="Debug\queue_bar.frag" />
-    <None Include="Debug\queue_bar.vert" />
-    <None Include="Debug\tile_grid.frag" />
-    <None Include="Debug\tile_grid.vert" />
     <None Include="GpuShader\hiz_terrain.frag" />
     <None Include="GpuShader\hiz_terrain.tes" />
     <None Include="GpuShader\hiz_terrain.tcs" />
@@ -131,15 +118,14 @@
     <None Include="GpuShader\terrain_cell.tcs" />
     <None Include="GpuShader\terrain_cell.tes" />
     <None Include="GpuShader\terrain_cell.frag" />
-    <None Include="GpuShader\terrain_shared_edge_tess.comp" />
+    <None Include="GpuShader\shared_edge_mid_tess.comp" />
     <None Include="GpuShader\terrain_zone.frag" />
     <None Include="GpuShader\terrain_zone.tcs" />
     <None Include="GpuShader\terrain_zone.tes" />
     <None Include="GpuShader\terrain_zone.vert" />
-    <None Include="hiz_cull.comp" />
     <None Include="packages.config" />
-    <None Include="Shader\far_terrain.tes" />
-    <None Include="Shader\far_terrain.tcs" />
+    <None Include="GpuShader\terrain_far.tes" />
+    <None Include="GpuShader\terrain_far.tcs" />
     <None Include="Shader\gpu_terrain.frag" />
     <None Include="Shader\gpu_terrain.tcs" />
     <None Include="Shader\gpu_terrain.tes" />
@@ -147,8 +133,8 @@
     <None Include="Shader\water_surface.geom" />
     <None Include="Shader\water_surface.frag" />
     <None Include="Shader\water_surface.vert" />
-    <None Include="Shader\far_terrain.frag" />
-    <None Include="Shader\far_terrain.vert" />
+    <None Include="GpuShader\terrain_far.frag" />
+    <None Include="GpuShader\terrain_far.vert" />
     <None Include="Shader\far_terrain_normal.geom" />
     <None Include="Shader\lib_terrain_height_sampling_v2.glsl" />
     <None Include="Shader\near_terrain.frag" />
@@ -165,7 +151,7 @@
     <None Include="GpuShader\terrain_gpu.frag" />
     <None Include="GpuShader\terrain_gpu.vert" />
     <Compile Include="TerrainGPUCuller.Debug.cs" />
-    <None Include="GpuShader\terrain_cull.comp" />
+    <None Include="GpuShader\cull_mid_terrain.comp" />
     <None Include="WaterSim\display.frag" />
     <None Include="WaterSim\display.vert" />
     <None Include="WaterSim\river_mask_pass1.comp" />
@@ -202,6 +188,10 @@
       <Project>{9d6c6623-1355-4293-8f30-0f45490cbe5b}</Project>
       <Name>Shader</Name>
     </ProjectReference>
+    <ProjectReference Include="..\UiText2\UiText2.csproj">
+      <Project>{a4b036b0-3511-4a6c-a9ad-df2ed57b7044}</Project>
+      <Name>UiText2</Name>
+    </ProjectReference>
     <ProjectReference Include="..\ZetaExt\ZetaExt.csproj">
       <Project>{21d594fb-f58e-49d5-803a-3e18f7fe3d3b}</Project>
       <Name>ZetaExt</Name>
@@ -210,5 +200,6 @@
   <ItemGroup>
     <WCFMetadata Include="Connected Services\" />
   </ItemGroup>
+  <ItemGroup />
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

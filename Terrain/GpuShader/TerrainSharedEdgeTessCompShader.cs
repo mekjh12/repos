@@ -5,7 +5,7 @@ namespace Terrain
 {
     public class TerrainSharedEdgeTessCompShader : ShaderProgramBase
     {
-        private const string COMP = @"\Terrain\GpuShader\terrain_shared_edge_tess.comp";
+        private const string COMP = @"\Terrain\GpuShader\shared_edge_mid_tess.comp";
 
         private int _locGridOrigin;
         private int _locCellSize;

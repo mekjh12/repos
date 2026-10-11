@@ -8,19 +8,23 @@ namespace Terrain.Loader2
 {
     public class TerrainStreamingManager2 : IDisposable
     {
+        // ──────────────────────────────────────────────────────────────
         private readonly string _terrainFolder;                     // Tiles 폴더 절대 경로
         private readonly HashSet<string> _existingFiles;            // 폴더 내 .raw 파일 인덱스
         private float _currentTime;                                 // 누적 경과 시간 (TTL 계산용)
 
+        // ── 근거리 지형 ─────────────────────────────────────────────
+        private readonly ZoneStreamer _zoneStreamer;                // 고해상도 존 스트리머
+        private readonly HeightmapPyramidBuilder2 _heightmapBuilder;// 피라미드식 AABB Max,Min 빌더
+        private bool _isPyramidSsboReady = false;                   // SSBO 업로드 완료 상태임을 명시
+
+        // ── 중거리 지형 ─────────────────────────────────────────────
         private readonly LowTerrainStreamer _elevStreamer;          // 저해상도 고도맵 스트리머
         private readonly LowTerrainStreamer _normalStreamer;        // 저해상도 법선맵 스트리머                                                            // 기존 필드들 아래에 추가
         private readonly LowTerrainStreamer _curvatureStreamer;     // 곡률맵 스트리머
+        private readonly FeatureStreamer _featureStreamer;          // 지역별 Feature 스트리머
         private CurvatureSSBO _curvatureSSBO;                       // 곡률 SSBO
         private bool _curvatureUploaded = false;                    // SSBO 업로드 완료 여부
-
-        private readonly ZoneStreamer _zoneStreamer;                // 고해상도 존 스트리머
-        private readonly HeightmapPyramidBuilder2 _heightmapBuilder;// 피라미드식 AABB Max,Min 빌더
-        private bool _isPyramidSsboReady = false;   // SSBO 업로드 완료 상태임을 명시
 
         // ── 원거리 지형 ───────────────────────────────────────────────
         private readonly string _farTerrainTextureFileName = "";            // 원거리 고도맵 PNG 경로
@@ -32,6 +36,7 @@ namespace Terrain.Loader2
         public int CurrentTileX => _elevStreamer.CurrentTileX;              // 현재 저해상도 타일 X
         public int CurrentTileY => _elevStreamer.CurrentTileY;              // 현재 저해상도 타일 Y
         public bool IsLowReady => _elevStreamer.IsAllTilesReady;            // 저해상도 7×7 로드 완료 여부
+        public bool IsHighReady => _zoneStreamer.IsReady;                   // 고해상도 5×5 로드 완료 여부
         public bool IsReady => _elevStreamer.IsAllTilesReady && _zoneStreamer.IsReady; // 고해상도 3×3 로드 완료 여부
         public int LowTileRadius => _elevStreamer.TileRadius;               // 저해상도 타일 반경
         public uint FarTerrainTextureId => _farTerrainTexId;                // 원거리 고도맵 텍스처 ID
@@ -39,11 +44,15 @@ namespace Terrain.Loader2
         public bool IsZoneReady => _zoneStreamer.IsReady;                   // 고해상도 3×3 로드 완료 여부
         public int CurrentZoneX => _zoneStreamer.CurrentZoneX;              // 현재 Zone X
         public int CurrentZoneY => _zoneStreamer.CurrentZoneY;              // 현재 Zone Y
-        public bool IsPyramidSsboReady => _isPyramidSsboReady;            // 피라미드 빌더 유무
-        public uint PyramidSsboId => _heightmapBuilder.SsboId;
-        public uint CurvatureSsboId => _curvatureSSBO.SsboId;
+        public bool IsPyramidSsboReady => _isPyramidSsboReady;              // 피라미드 빌더 유무
+        public uint PyramidSsboId => _heightmapBuilder.SsboId;              // 피라미드 빌더 SSBO ID
+        public uint CurvatureSsboId => _curvatureSSBO.SsboId;               // 곡률 SSBO ID
         public bool IsCurvatureSSBOReady => _curvatureUploaded;
         public ZoneStreamer ZoneStreamer => _zoneStreamer;
+        public FeatureStreamer FeatureStreamer => _featureStreamer;
+        public ulong GetFeatureHandle(int zx, int zy) => _featureStreamer.GetHandle(zx, zy);
+        public uint GetFeatureTexture(int zx, int zy) => _featureStreamer.GetTexture(zx, zy);
+        public float GetFeatureBlendFactor(int zx, int zy) => _featureStreamer.GetBlendFactor(zx, zy);
 
         public TerrainStreamingManager2(string folder, string mapName)
         {
@@ -87,6 +96,10 @@ namespace Terrain.Loader2
             _curvatureSSBO.Initialize();
 
             _heightmapBuilder = new HeightmapPyramidBuilder2(33);
+
+            _featureStreamer = new FeatureStreamer(
+                basePath: _terrainFolder,
+                existingFiles: _existingFiles);
 
             // 원거리 지형 텍스처 — 한 번만 로드
             _farTerrainTextureFileName = _terrainFolder + "\\overview_rgb3u8_elev.png";
@@ -165,6 +178,9 @@ namespace Terrain.Loader2
 
             // 고해상도 존스트리머 업데이트 
             _zoneStreamer.Update(_currentTime, duration, x, y);
+
+            // 지역별 Feature 스트리머 업데이트
+            _featureStreamer.Update(_currentTime, duration, x, y);
         }
 
         // ── Tile (저해상도) API ────────────────────────────────────────
@@ -229,6 +245,7 @@ namespace Terrain.Loader2
             _zoneStreamer?.Dispose();
             _curvatureStreamer?.Dispose();
             _curvatureSSBO?.Dispose();
+            _featureStreamer?.Dispose();
         }
     }
 }
