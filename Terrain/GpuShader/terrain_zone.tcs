@@ -22,6 +22,7 @@ in VS_OUT {
     vec3  wMax;
     vec2  uv;
     uvec2 handle;
+    uvec2 curvHandle;
 } tcs_in[];
 
 out TCS_OUT {
@@ -31,6 +32,7 @@ out TCS_OUT {
 patch out vec3  pWMin;
 patch out vec3  pWMax;
 patch out uvec2 pHandle;
+patch out uvec2 pCurvHandle;
 
 // ── 유니폼 ────────────────────────────────────────────────────
 uniform float uTessMin;
@@ -126,6 +128,7 @@ void main()
     pWMin   = wMin;
     pWMax   = wMax;
     pHandle = tcs_in[0].handle;
+    pCurvHandle = tcs_in[0].curvHandle;
 
     // ── 셀 단위 AABB (16×16 분할) ───────────────────────────
     int cellId = gl_PrimitiveID % 256;
@@ -161,6 +164,17 @@ void main()
     gl_TessLevelOuter[3] = max(l2, l3);  // 위
 
     float innerVal = max(max(l0, l1), max(l2, l3));
+    if (tcs_in[0].curvHandle != uvec2(0))
+    {
+        sampler2D curvTex = sampler2D(tcs_in[0].curvHandle);
+        vec2 curvUV = vec2((cx + 0.5) / 16.0, (cy + 0.5) / 16.0);
+        float curv  = texture(curvTex, curvUV).r;
+
+        if (curv > 0.3)
+            innerVal = clamp(innerVal, min(8.0, innerVal), 16.0);  // 절벽: 거리 기반값 존중, 최대 16
+        else if (curv < 0.05)
+            innerVal = min(innerVal, 2.0);                          // 평탄: 거리 기반값보다 더 줄이기만
+    }
     gl_TessLevelInner[0] = innerVal;
     gl_TessLevelInner[1] = innerVal;
 }

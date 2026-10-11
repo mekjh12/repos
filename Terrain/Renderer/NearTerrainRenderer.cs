@@ -136,6 +136,7 @@ namespace Terrain
 
             ulong normalHandle = _streamingManager.GetZoneNormalHandle(zx, zy);
             ulong featureHandle = _streamingManager.GetZoneFeatureHandle(zx, zy);
+            ulong curvHandle = _streamingManager.ZoneStreamer.GetCurvatureHandle(zx, zy);
 
             int tileX = (int)System.Math.Floor((float)zx / 4);
             int tileY = (int)System.Math.Floor((float)zy / 4);
@@ -154,6 +155,7 @@ namespace Terrain
             _zoneShader.LoadHeightHandle(elevHandle);
             _zoneShader.LoadNormalHandle(normalHandle);
             _zoneShader.LoadFeatureHandle(featureHandle);
+            _zoneShader.LoadCurvHandle(curvHandle);
             _zoneShader.LoadBlendFactor(blendFactor);
             _zoneShader.LoadLowElevHandle(lowElevHandle);
             _zoneShader.LoadLowWorldBounds(

@@ -60,6 +60,13 @@ namespace Terrain.Loader2
             _existingFiles = BuildFileSet(_terrainFolder);
             Console.WriteLine($"[TerrainStreamer] 타일 파일 {_existingFiles.Count}개\r\n * 인덱싱 완료: {_terrainFolder}");
 
+            // 고해상도 존 스트리머 초기화 — Elev, Normal, Feature
+            _zoneStreamer = new ZoneStreamer(
+                basePath: _terrainFolder,
+                worldZoneSize: Constants.TERRAIN_ZONE_SIZE,
+                existingFiles: _existingFiles);
+
+            // 중거리 지형 스트리머 초기화 — Elev, Normal, Curvature
             _elevStreamer = new LowTerrainStreamer(
                 basePath: _terrainFolder,
                 tileFileSuffix: "_elev_low",
@@ -76,11 +83,6 @@ namespace Terrain.Loader2
                 tileRadius: 3,
                 worldTileSize: Constants.TERRAIN_TILE_SIZE_LOW,
                 keepCpuData: false,
-                existingFiles: _existingFiles);
-
-            _zoneStreamer = new ZoneStreamer(
-                basePath: _terrainFolder,
-                worldZoneSize: Constants.TERRAIN_ZONE_SIZE,
                 existingFiles: _existingFiles);
 
             _curvatureStreamer = new LowTerrainStreamer(

@@ -19,6 +19,10 @@ namespace Terrain.Loader2
         public uint FeatureTexId;
         public ulong FeatureHandle;
 
+        // ── 곡률맵 (R32f) ─────────────────────────────────────────────
+        public uint CurvatureTexId;
+        public ulong CurvatureHandle;
+
         // ── CPU 데이터 (SampleHeight 용) ──────────────────────────────
         public float[] ElevCpuData;
 

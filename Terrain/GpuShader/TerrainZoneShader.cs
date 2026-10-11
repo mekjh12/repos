@@ -42,6 +42,7 @@ namespace Terrain
         // FRAG — 존별 핸들
         private int _locNormalHandle;
         private int _locFeatureHandle;
+        private int _locCurvHandle;
         private int _locTileWorldSize;
 
         // FRAG — 공통 파라미터 (TerrainRenderShader와 동일한 이름)
@@ -77,6 +78,9 @@ namespace Terrain
         private int loc_prevWindowMax;
         private int loc_windowLerp;
 
+        private int _locTime;
+        private int _locWaterNormalStrength;
+
         // ── 생성자 ───────────────────────────────────────────────
         public TerrainZoneShader(string projectPath) : base()
         {
@@ -109,6 +113,7 @@ namespace Terrain
             // FRAG — 존별 핸들
             _locNormalHandle = GetUniformLocation("uNormalHandle");
             _locFeatureHandle = GetUniformLocation("uFeatureHandle");
+            _locCurvHandle = GetUniformLocation("uCurvHandle");
             _locTileWorldSize = GetUniformLocation("uTileWorldSize");
 
             // FRAG — 공통
@@ -149,9 +154,20 @@ namespace Terrain
             loc_prevWindowMin = GetUniformLocation("uPrevWindowMin");
             loc_prevWindowMax = GetUniformLocation("uPrevWindowMax");
             loc_windowLerp = GetUniformLocation("uWindowLerp");
+
+            _locTime = GetUniformLocation("gTime");
+            _locWaterNormalStrength = GetUniformLocation("gWaterNormalStrength");
         }
 
         // ── 공개 Load 메서드 ──────────────────────────────────────
+
+        /// <summary>물 애니메이션 시간 (초) — 프레임마다 호출.</summary>
+        public void LoadTime(float time)
+            => LoadUniform1f(_locTime, time);
+
+        /// <summary>물결 법선 노이즈 진폭 (기본 0.04).</summary>
+        public void LoadWaterNormalStrength(float strength)
+            => LoadUniform1f(_locWaterNormalStrength, strength);
 
         public void LoadPrevWindowBounds(float minX, float minY, float maxX, float maxY)
         {
@@ -162,6 +178,9 @@ namespace Terrain
         /// <summary>윈도우 전환 보간 계수 (0 = 이전 윈도우, 1 = 현재 윈도우)</summary>
         public void LoadWindowLerp(float t)
             => Gl.Uniform1(loc_windowLerp, t);
+
+        public void LoadCurvHandle(ulong handle)
+            => Gl.Uniform2ui(_locCurvHandle, 1, handle);
 
         public void LoadWindowBounds(float minX, float minY, float maxX, float maxY)
         {

@@ -15,10 +15,11 @@
 //   1. 높이 기반 기본 색상 (ground0~4)
 //   2. 경사도 기반 바위 블렌딩 (rock)
 //   3. 단층 시스템 (fault)
-//   4. SDF 도로 블렌딩  (R=waterway  G=motorway  B=road)
-//   5. SDF 수면 블렌딩  (A=water signed-distance)
-//   6. Feature map 도로 텍스처 (ROAD_BIT)
-//   7. 디테일 맵 곱셈
+//   4. Feature map 소로·대로 텍스처 (ROAD_LOW_BIT, ROAD_MID_BIT)
+//   5. 강변·강내부 블렌딩 (WATER_BIT | WATERWAY_BIT)
+//   6. 강 안쪽 물 색 덮어씌움
+//   7. 고속도로 텍스처 (ROAD_HIGH_BIT)
+//   8. 디테일 맵 곱셈
 // ============================================================
 
 // ── G-Buffer 출력 ─────────────────────────────────────────────
@@ -83,6 +84,9 @@ uniform float gFaultZoneIntensity       = 0.7;
 uniform int   gRiverEdgeDist            = 14;
 uniform bool  gIsDetailMap              = true;
 
+uniform float gTime               = 0.0;   // 애니메이션 시간 (초)
+uniform float gWaterNormalStrength = 0.04; // 물결 진폭
+
 // 높이 구간 임계값 (m)
 uniform float gHeight0 = 100.0;
 uniform float gHeight1 = 300.0;
@@ -97,23 +101,30 @@ uniform vec2  uFarWorldOrigin;
 uniform vec2  uFarWorldSize;
 uniform float uFarNormalStrength = 2.0;
 
+uniform float gWaterTerrainBlend    = 0.1;
+uniform float gWaterwayTerrainBlend = 0.2;
+
 // 도로·수계 기본 색상
 const vec3 WATERWAY_COLOR  = vec3(0.15, 0.35, 0.65);
 const vec3 WATER_COLOR     = vec3(0.20, 0.45, 0.75);
 const vec3 ROAD_HIGH_COLOR = vec3(0.60);
 const vec3 ROAD_MID_COLOR  = vec3(0.80);
-const vec3 MOTORWAY_COLOR = vec3(0.30, 0.30, 0.35);  // 짙은 아스팔트
+const vec3 MOTORWAY_COLOR  = vec3(0.30, 0.30, 0.35);  // 짙은 아스팔트
 
 // ── Feature map 비트 레이아웃 ─────────────────────────────────
-//   bit0    : 도로 여부
-//   bit1~2  : 도로 종류 (00=흙길 01=콘크리트 10=아스팔트 11=예약)
-//   bit3    : 강 여부
-//   bit4~7  : 강 경계 BFS 거리 (0=경계, 15=중앙)
-const uint ROAD_BIT        = 0x01u;
-const uint ROAD_TYPE_MASK  = 0x06u;
-const uint WATER_BIT       = 0x08u;
-const uint WATER_DIST_MASK = 0xF0u;
-const uint ROAD_TYPE_MOTORWAY = 2u;
+//   bit0  0x01  도로 여부 (bit1|bit2|bit3 의 OR)
+//   bit1  0x02  고속도로  (motorway / trunk)
+//   bit2  0x04  대로      (primary / secondary)
+//   bit3  0x08  소로      (tertiary / residential / service …)
+//   bit4  0x10  수면      (water polygon)
+//   bit5  0x20  강줄기    (waterway line)
+//   bit6~7      예비
+const uint ROAD_BIT      = 0x01u;
+const uint ROAD_HIGH_BIT = 0x02u;
+const uint ROAD_MID_BIT  = 0x04u;
+const uint ROAD_LOW_BIT  = 0x08u;
+const uint WATER_BIT     = 0x10u;
+const uint WATERWAY_BIT  = 0x20u;
 
 // ── 렌더링 디버그 모드 ────────────────────────────────────────
 //   0 = 체커보드       : 테셀레이션 UV 확인
@@ -191,14 +202,17 @@ uint SampleFeatureDbg(vec2 uv, out bool hasMap)
 
 bool HasMotorway(vec2 uv)
 {
-    uint feat = SampleFeature(uv);
-    if ((feat & ROAD_BIT) == 0u) return false;
-    return ((feat & ROAD_TYPE_MASK) >> 1u) == ROAD_TYPE_MOTORWAY;
+    return (SampleFeature(uv) & ROAD_HIGH_BIT) != 0u;
 }
 
 bool HasFeature(vec2 uv, uint bit)
 {
     return (SampleFeature(uv) & bit) != 0u;
+}
+
+bool IsWater(uint feat)
+{
+    return (feat & (WATER_BIT | WATERWAY_BIT)) != 0u;
 }
 
 // ═════════════════════════════════════════════════════════════
@@ -215,7 +229,7 @@ float noise2d(vec2 p)
     vec2 i = floor(p);
     vec2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash21(i),               hash21(i + vec2(1.0, 0.0)), f.x),
+    return mix(mix(hash21(i),                    hash21(i + vec2(1.0, 0.0)), f.x),
                mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
@@ -331,7 +345,7 @@ vec3 ApplyFaultSystem(vec3 worldPos, out float faultZoneMask)
 
 // ═════════════════════════════════════════════════════════════
 // §8. Feature map 도로 텍스처 블렌딩
-//     현재 픽셀이 ROAD_BIT면 featureColor, 아니면 인접 탐색으로 경계 블렌딩
+//     현재 픽셀이 featureBit 이면 featureColor, 아니면 인접 탐색으로 경계 블렌딩
 // ═════════════════════════════════════════════════════════════
 
 vec4 ApplyFeatureTexturing(vec3 pos, vec3 normal, uint featureBit,
@@ -366,8 +380,8 @@ vec4 ApplyFeatureTexturing(vec3 pos, vec3 normal, uint featureBit,
 }
 
 // ═══════════════════════════════════════════════════════════
-// §8b. Feature map 대로 텍스처 블렌딩
-//      ROAD_TYPE == MOTORWAY(2) 픽셀만 별도 처리
+// §8b. Feature map 고속도로 텍스처 블렌딩
+//      ROAD_HIGH_BIT 픽셀만 별도 처리
 //      도로 텍스처를 더 어둡게 + 선명하게 스케일 달리 적용
 // ═══════════════════════════════════════════════════════════
 
@@ -376,20 +390,20 @@ vec4 ApplyMotorwayTexturing(vec3 pos, vec3 normal, vec4 baseColor, float slopeFa
     uvec2 fh = featureHandles[frag_in.tileIdx];
     if (!IsValid(fh)) return baseColor;
 
-    // 대로 전용 UV 스케일 — 일반 도로보다 넓게
+    // 고속도로 전용 UV 스케일 — 일반 도로보다 넓게
     float uvScale     = gColorTexcoordScaling * 0.000008;
     vec4  motorwayTex = GetTriplanarTextureAdvanced(terrainHandles[H_ROAD], pos, normal, uvScale);
 
     // 아스팔트 색조 적용
     motorwayTex.rgb = mix(motorwayTex.rgb, MOTORWAY_COLOR, 0.55);
 
-    // 현재 픽셀이 대로이면 바로 반환
+    // 현재 픽셀이 고속도로이면 바로 반환
     if (HasMotorway(frag_in.uv))
         return mix(baseColor, motorwayTex, slopeFade);
 
     // 아니면 인접 픽셀 탐색으로 경계 블렌딩
     vec2  texelSize = 1.0 / vec2(textureSize(usampler2D(fh), 0));
-    int   count;
+    int   count     = 0;
     uint  mask      = 0u;
 
     const vec2 dirs4[4] = vec2[](vec2(1,0), vec2(-1,0), vec2(0,1), vec2(0,-1));
@@ -415,15 +429,13 @@ vec4 ApplyMotorwayTexturing(vec3 pos, vec3 normal, vec4 baseColor, float slopeFa
 
 // ═════════════════════════════════════════════════════════════
 // §9. 강변·강내부 텍스처 블렌딩
-//     dist=0       : 강 경계 — edgeColor ↔ baseColor 1픽셀 블렌딩
-//     dist=1~N-1   : 강변 (edgeColor 고정)
-//     dist=N       : 강변 ↔ 강안쪽 1픽셀 블렌딩
-//     dist>N       : 강 안쪽 (riverColor 고정)
-//     N = gRiverEdgeDist
 //
 //  §9a. 원거리 단순버전 (distBlendFactor 낮을 때)
 //  §9b. 근거리 세밀버전 (distBlendFactor 높을 때)
 //  main 에서 두 버전을 distBlendFactor 로 lerp
+//
+//  ※ WATER_DIST_MASK 제거 — WATER_BIT | WATERWAY_BIT 로 수면 판별
+//     강변(edge) / 강안쪽(river) 구분은 인접 픽셀 탐색으로 대체
 // ═════════════════════════════════════════════════════════════
 
 // §9a. 원거리 단순버전
@@ -433,31 +445,25 @@ vec4 ApplySimpleRiverEdgeTexturing(vec3 pos, vec3 normal, vec4 baseColor)
     if (!IsValid(fh)) return baseColor;
 
     uint feat = SampleFeature(frag_in.uv);
-    if ((feat & WATER_BIT) == 0u) return baseColor;
+    if (!IsWater(feat)) return baseColor;
 
     float uvScale    = gColorTexcoordScaling * 0.0002;
     vec4  riverColor = GetTriplanarTextureAdvanced(terrainHandles[H_GROUND1], pos, normal, uvScale);
     vec4  edgeColor  = GetTriplanarTextureAdvanced(terrainHandles[H_RIVER],   pos, normal, uvScale);
 
-    int  dist = int((feat & WATER_DIST_MASK) >> 4u);
+    // 인접 4방향 중 비-수면 픽셀 존재 여부로 경계/내부 구분
+    vec2 texelSize = 1.0 / vec2(textureSize(usampler2D(fh), 0));
+    const vec2 dirs4[4] = vec2[](vec2(1,0), vec2(-1,0), vec2(0,1), vec2(0,-1));
 
-    vec2  texelSize      = 1.0 / vec2(textureSize(usampler2D(fh), 0));
-    vec2  texelWorldSize = frag_in.tileWorldSize * texelSize;
-    float texelWorldM    = max(texelWorldSize.x, texelWorldSize.y);
-
-    float distWorld = float(dist) * texelWorldM;
-    float edgeWidth = float(gRiverEdgeDist) * texelWorldM;
-
-    if (distWorld < edgeWidth)
-    {
-        float t = smoothstep(0.0, texelWorldM * 2.0, distWorld);
-        return mix(baseColor, edgeColor, t);
+    bool isEdge = false;
+    for (int i = 0; i < 4; i++) {
+        if (!IsWater(SampleFeature(frag_in.uv + dirs4[i] * texelSize))) {
+            isEdge = true;
+            break;
+        }
     }
-    else
-    {
-        float t = smoothstep(edgeWidth, edgeWidth + texelWorldM * 2.0, distWorld);
-        return mix(edgeColor, riverColor, t);
-    }
+
+    return isEdge ? edgeColor : riverColor;
 }
 
 // §9b. 근거리 세밀버전
@@ -466,10 +472,9 @@ vec4 ApplyRiverEdgeTexturing(vec3 pos, vec3 normal, vec4 baseColor, float slopeF
     uvec2 fh = featureHandles[frag_in.tileIdx];
     if (!IsValid(fh)) return baseColor;
 
-    uint feat    = SampleFeature(frag_in.uv);
-    bool isWater = (feat & WATER_BIT) != 0u;
-    if (!isWater)          return baseColor;
-    if (slopeFade < 0.01)  return baseColor;  // 급경사 억제
+    uint feat = SampleFeature(frag_in.uv);
+    if (!IsWater(feat))        return baseColor;
+    if (slopeFade < 0.01)      return baseColor;  // 급경사 억제
 
     float uvScale    = gColorTexcoordScaling * 0.0002;
     vec4  riverColor = GetTriplanarTextureAdvanced(terrainHandles[H_GROUND1], pos, normal, uvScale);
@@ -486,26 +491,37 @@ vec4 ApplyRiverEdgeTexturing(vec3 pos, vec3 normal, vec4 baseColor, float slopeF
     const vec2 dirs4[4] = vec2[](vec2(1,0), vec2(-1,0), vec2(0,1), vec2(0,-1));
     const vec2 diag4[4] = vec2[](vec2(1,1), vec2(-1,1), vec2(-1,-1), vec2(1,-1));
 
-    int dist = int((feat & WATER_DIST_MASK) >> 4u);
+    // 인접 4방향 중 비-수면 픽셀 탐색 → 강 경계(edge) 판별
+    int  count = 0;
+    uint mask  = 0u;
+    for (int i = 0; i < 4; i++) {
+        if (!IsWater(SampleFeature(frag_in.uv + dirs4[i] * texelSize))) {
+            mask |= (1u << i);
+            count++;
+        }
+    }
 
-    if (dist == 0)
+    if (count == 0)
+    {
+        // 강 내부 : 인접 4방향이 모두 수면 → 대각선 탐색
+        bool innerEdge = false;
+        for (int i = 0; i < 4; i++) {
+            if (!IsWater(SampleFeature(frag_in.uv + diag4[i] * texelSize))) {
+                innerEdge = true;
+                break;
+            }
+        }
+        // 대각선에도 비-수면 없으면 완전 내부
+        return innerEdge ? edgeColor : riverColor;
+    }
+    else
     {
         // 강 경계 : edgeColor ↔ baseColor 블렌딩
-        int  count = 0;
-        uint mask  = 0u;
-        for (int i = 0; i < 4; i++) {
-            uint nb = SampleFeature(frag_in.uv + dirs4[i] * texelSize);
-            if ((nb & WATER_BIT) == 0u) { mask |= (1u << i); count++; }
-        }
-
-        if (mask == 0u) return edgeColor;
-
         float blendWeight = CalcFeatureBlendWeight(mask, count, fx, fy);
 
         if (blendWeight < 0.01) {
             for (int i = 0; i < 4; i++) {
-                uint nb = SampleFeature(frag_in.uv + diag4[i] * texelSize);
-                if ((nb & WATER_BIT) == 0u) {
+                if (!IsWater(SampleFeature(frag_in.uv + diag4[i] * texelSize))) {
                     if      (i == 0) blendWeight = max(blendWeight,  fx + fy - 1.0);
                     else if (i == 1) blendWeight = max(blendWeight, -fx + fy);
                     else if (i == 2) blendWeight = max(blendWeight, -fx - fy + 1.0);
@@ -515,48 +531,6 @@ vec4 ApplyRiverEdgeTexturing(vec3 pos, vec3 normal, vec4 baseColor, float slopeF
         }
 
         return mix(edgeColor, baseColor, smoothstep(0.0, 1.0, clamp(blendWeight, 0.0, 1.0)));
-    }
-    else if (dist < gRiverEdgeDist)
-    {
-        // 강변 고정
-        return edgeColor;
-    }
-    else if (dist == gRiverEdgeDist)
-    {
-        // 강변 ↔ 강안쪽 블렌딩
-        int  count = 0;
-        uint mask  = 0u;
-        for (int i = 0; i < 4; i++) {
-            uint nb      = SampleFeature(frag_in.uv + dirs4[i] * texelSize);
-            bool nbWater = (nb & WATER_BIT) != 0u;
-            int  nbDist  = int((nb & WATER_DIST_MASK) >> 4u);
-            if (nbWater && nbDist > gRiverEdgeDist) { mask |= (1u << i); count++; }
-        }
-
-        if (mask == 0u) return edgeColor;
-
-        float blendWeight = CalcFeatureBlendWeight(mask, count, fx, fy);
-
-        if (blendWeight < 0.01) {
-            for (int i = 0; i < 4; i++) {
-                uint nb      = SampleFeature(frag_in.uv + diag4[i] * texelSize);
-                bool nbWater = (nb & WATER_BIT) != 0u;
-                int  nbDist  = int((nb & WATER_DIST_MASK) >> 4u);
-                if (nbWater && nbDist > gRiverEdgeDist) {
-                    if      (i == 0) blendWeight = max(blendWeight,  fx + fy - 1.0);
-                    else if (i == 1) blendWeight = max(blendWeight, -fx + fy);
-                    else if (i == 2) blendWeight = max(blendWeight, -fx - fy + 1.0);
-                    else             blendWeight = max(blendWeight,  fx - fy);
-                }
-            }
-        }
-
-        return mix(edgeColor, riverColor, smoothstep(0.0, 1.0, clamp(blendWeight, 0.0, 1.0)));
-    }
-    else
-    {
-        // 강 안쪽 고정
-        return riverColor;
     }
 }
 
@@ -585,19 +559,16 @@ vec3 DebugAlbedo(vec2 uv)
         uint feat = SampleFeatureDbg(uv, hasMap);
         if (!hasMap) return MISSING_TEX.rgb;
 
-        if ((feat & WATER_BIT) != 0u)
-        {
-            float d = float((feat & WATER_DIST_MASK) >> 4u) / 15.0;
-            return vec3(0.0, 0.3 + d * 0.5, 1.0);
-        }
-        if ((feat & ROAD_BIT) != 0u)
-        {
-            uint t = (feat & ROAD_TYPE_MASK) >> 1u;
-            return t == 0u ? vec3(0.6, 0.4, 0.2)     // 흙길
-                 : t == 1u ? vec3(0.8, 0.8, 0.8)     // 콘크리트
-                 :           vec3(0.25, 0.25, 0.3);  // 아스팔트
-        }
-        return vec3(0.15, 0.25, 0.15);               // 일반 지형
+        // 수면 / 강줄기
+        if ((feat & WATERWAY_BIT) != 0u) return vec3(0.0,  0.50, 1.0);   // 강줄기 — 밝은 파랑
+        if ((feat & WATER_BIT)    != 0u) return vec3(0.2,  0.45, 0.75);  // 수면   — 중간 파랑
+
+        // 도로 종류
+        if ((feat & ROAD_HIGH_BIT) != 0u) return vec3(0.25, 0.25, 0.30); // 고속도로
+        if ((feat & ROAD_MID_BIT)  != 0u) return vec3(0.50, 0.50, 0.55); // 대로
+        if ((feat & ROAD_LOW_BIT)  != 0u) return vec3(0.60, 0.45, 0.25); // 소로
+
+        return vec3(0.15, 0.25, 0.15);  // 일반 지형
     }
     else if (uDebugMode == 5)
     {
@@ -606,12 +577,12 @@ vec3 DebugAlbedo(vec2 uv)
     else if (uDebugMode == 1)
     {
         float v = frag_in.debugValue;
-        if (v < -2.5) return vec3(0.5);             // 회색   : 셀 컬링 OFF
-        if (v < -1.5) return vec3(1.0, 0.0, 1.0);   // 마젠타 : HiZ 미바인딩
-        if (v < -0.5) return vec3(1.0, 0.0, 0.0);   // 빨강   : invalid
-        if (v >  1.5) return vec3(1.0, 1.0, 0.0);   // 노랑   : HiZ 플래그 OFF
-        if (v >  0.5) return vec3(0.0, 1.0, 0.0);   // 초록   : HiZ 통과
-        return vec3(0.0, v, 1.0 - v);               // 그 외  : 곡률 표시
+        if (v < -2.5) return vec3(0.5);              // 회색   : 셀 컬링 OFF
+        if (v < -1.5) return vec3(1.0, 0.0, 1.0);    // 마젠타 : HiZ 미바인딩
+        if (v < -0.5) return vec3(1.0, 0.0, 0.0);    // 빨강   : invalid
+        if (v >  1.5) return vec3(1.0, 1.0, 0.0);    // 노랑   : HiZ 플래그 OFF
+        if (v >  0.5) return vec3(0.0, 1.0, 0.0);    // 초록   : HiZ 통과
+        return vec3(0.0, v, 1.0 - v);                // 그 외  : 곡률 표시
     }
 
     // 0 = 체커보드
@@ -676,12 +647,24 @@ vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld, float pixelM,
     vec4  finalColor = mix(heightColor, rockColor, slopeBlend);
     float slopeFade  = smoothstep(0.766, 0.966, normalWorld.z);
 
-    // 7. Feature map 도로 텍스처 블렌딩 (ROAD_BIT → H_ROAD)
-    finalColor = ApplyFeatureTexturing(worldPos, normalWorld, ROAD_BIT,
+    // 6. Feature map 소로·대로 텍스처 블렌딩
+    finalColor = ApplyFeatureTexturing(worldPos, normalWorld, ROAD_LOW_BIT,
+                                       terrainHandles[H_ROAD], worldTexScale,
+                                       finalColor, slopeFade);
+    finalColor = ApplyFeatureTexturing(worldPos, normalWorld, ROAD_MID_BIT,
                                        terrainHandles[H_ROAD], worldTexScale,
                                        finalColor, slopeFade);
 
-    // 강 블렌딩 — 근거리(세밀) ↔ 원거리(단순) distBlendFactor 로 lerp
+                                       
+    // 9. 고속도로 블렌딩 (ROAD_HIGH_BIT → 위에 덮어씌움)
+    finalColor = ApplyMotorwayTexturing(worldPos, normalWorld, finalColor, slopeFade);
+
+    // 10. 디테일 맵 곱셈
+    uvec2 detailHandle = terrainHandles[H_DETAIL];
+    if (gIsDetailMap && IsValid(detailHandle))
+        finalColor *= texture(sampler2D(detailHandle), topDownUV * 15.0);
+
+    // 7. 강 블렌딩 — 근거리(세밀) ↔ 원거리(단순) distBlendFactor 로 lerp
     if (slopeFade > 0.0)
     {
         vec4 riverFine   = ApplyRiverEdgeTexturing(worldPos, normalWorld, finalColor, waterFade);
@@ -689,13 +672,25 @@ vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld, float pixelM,
         finalColor = riverCoarse * (1.0 - distBlendFactor) + riverFine * distBlendFactor;
     }
 
-    // 7b. 대로 블렌딩 (ROAD_TYPE == MOTORWAY → 위에 덮어씌움)
-    finalColor = ApplyMotorwayTexturing(worldPos, normalWorld, finalColor, slopeFade);
+    // 8. 강줄기 먼저
+    {
+        uint feat = SampleFeature(frag_in.uv);
+        if ((feat & WATERWAY_BIT) != 0u)
+        {
+            vec3 blended = mix(WATERWAY_COLOR, finalColor.rgb, gWaterwayTerrainBlend);
+            finalColor   = vec4(mix(finalColor.rgb, blended, waterFade), 1.0);
+        }
+    }
 
-    // 8. 디테일 맵 곱셈
-    uvec2 detailHandle = terrainHandles[H_DETAIL];
-    if (gIsDetailMap && IsValid(detailHandle))
-        finalColor *= texture(sampler2D(detailHandle), topDownUV * 15.0);
+    // 9. 수면 덮어씌움 (강줄기 위에)
+    {
+        uint feat = SampleFeature(frag_in.uv);
+        if ((feat & WATER_BIT) != 0u)
+        {
+            vec3 blended = mix(WATER_COLOR, finalColor.rgb, gWaterTerrainBlend);
+            finalColor   = vec4(mix(finalColor.rgb, blended, waterFade), 1.0);
+        }
+    }
 
     return finalColor;
 }
@@ -777,6 +772,35 @@ void main()
         float waterFade = 1.0 - smoothstep(0.1, 0.3, 1.0 - normalWorld.z);
 
         albedo    = BlendTerrainTexturesAdvanced(worldPos, normalWorld, pixelM, waterFade).rgb;
+                
+        // ── 수면 법선 애니메이션 ──────────────────────────────────
+        uint waterFeat = SampleFeature(frag_in.uv);
+        if (IsWater(waterFeat))
+        {
+            float combinedWaterMask = ((waterFeat & WATERWAY_BIT) != 0u) ? 0.7 : 1.0;
+
+            // UV 스크롤
+            vec2 waterScrollUV = frag_in.uv
+                + vec2(gTime * 0.0015, gTime * 0.0008) * combinedWaterMask;
+            vec2 normalUV = mix(frag_in.uv, waterScrollUV, combinedWaterMask);
+
+            // 법선 재샘플
+            bool hasMap;
+            normalWorld = SampleNormal(normalUV, hasMap);
+
+            // 해시 기반 물결 노이즈
+            vec2 p  = frag_in.fragPos.xy * 0.002 + gTime * 0.15;   // 주 방향
+            vec2 p2 = frag_in.fragPos.xy * 0.005 - gTime * 0.22;   // 반대 방향 잔물결
+
+            float wave = (noise2d(p)  - 0.5) * 0.7
+                       + (noise2d(p2) - 0.5) * 0.3;
+            wave *= gWaterNormalStrength;
+
+            normalWorld.x += wave * combinedWaterMask;
+            normalWorld.y += wave * 0.8 * combinedWaterMask;
+            normalWorld    = normalize(normalWorld);
+        }
+
         outNormal = normalWorld;
 
         // 신규 타일 페이드 (원거리 ↔ 근거리 크로스페이드)
@@ -804,14 +828,13 @@ void main()
         outNormal = vec3(0.0, 0.0, 1.0);
     }
 
+
     gAlbedo    = vec4(albedo, 1.0);
     gPosition  = vec4(worldPos, 1.0);
     gNormal    = vec4(outNormal, 1.0);
     gDepth     = frag_in.viewDepth / DEPTH_SCALE;
     gStructure = CalculateStructureOutput(frag_in.viewPosOut.z);
 
-
     //if (uv.x<0.001f || uv.x>0.999f || uv.y<0.001f || uv.y>0.999f ) gAlbedo = vec4(1,0,1,1);
-
     //gAlbedo = vec4(frag_in.debugvalue, 1.0f);
 }

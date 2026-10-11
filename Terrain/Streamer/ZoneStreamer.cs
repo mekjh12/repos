@@ -50,11 +50,13 @@ namespace Terrain.Loader2
         private readonly Queue<uint> _elevTexPool = new Queue<uint>(TEX_POOL_SIZE);
         private readonly Queue<uint> _normalTexPool = new Queue<uint>(TEX_POOL_SIZE);
         private readonly Queue<uint> _featureTexPool = new Queue<uint>(TEX_POOL_SIZE);
+        private readonly Queue<uint> _curvatureTexPool = new Queue<uint>(TEX_POOL_SIZE);
 
         // ── 포맷 ──────────────────────────────────────────────────────
         private static readonly ZoneFormat _elevFormat = ZoneFormat.HeightmapZoneFloat();
         private static readonly ZoneFormat _normalFormat = ZoneFormat.NormalMapZone();
         private static readonly ZoneFormat _featureFormat = ZoneFormat.FeatureMapZone();
+        private static readonly ZoneFormat _curvatureFormat = ZoneFormat.CurvatureMapZone();
 
         // ── 경로 / 파일 인덱스 ────────────────────────────────────────
         private readonly string _basePath;
@@ -94,6 +96,12 @@ namespace Terrain.Loader2
         public int PendingLoadsCount => _pendingLoads.Count;
         public bool IsPending(int zx, int zy) => _pendingLoads.Contains((zx, zy));
 
+        // ── 파일 경로 ─────────────────────────────────────────────────
+        private string GetElevPath(int zx, int zy) => Path.Combine(_basePath, $"tile_{zx}_{zy}_elev.raw");
+        private string GetNormalPath(int zx, int zy) => Path.Combine(_basePath, $"tile_{zx}_{zy}_normal.raw");
+        private string GetFeaturePath(int zx, int zy) => Path.Combine(_basePath, $"tile_{zx}_{zy}_feature.raw");
+        private string GetCurvaturePath(int zx, int zy) => Path.Combine(_basePath, $"tile_{zx}_{zy}_curvature.raw");
+
         // ── 생성자 ────────────────────────────────────────────────────
         public ZoneStreamer(string basePath, int worldZoneSize, HashSet<string> existingFiles = null)
         {
@@ -106,6 +114,7 @@ namespace Terrain.Loader2
                 _elevTexPool.Enqueue(CreateTexture(_elevFormat));
                 _normalTexPool.Enqueue(CreateTexture(_normalFormat));
                 _featureTexPool.Enqueue(CreateTexture(_featureFormat));
+                _curvatureTexPool.Enqueue(CreateTexture(_curvatureFormat));
             }
 
             // 백그라운드 IO 타일 로드 스레드 시작
@@ -371,6 +380,9 @@ namespace Terrain.Loader2
             uint featureTexId = LoadOptionalTex(GetFeaturePath(zx, zy), _featureFormat, _featureTexPool);
             ulong featureHandle = featureTexId != 0 ? MakeResident(featureTexId) : 0UL;
 
+            uint curvatureTexId = LoadOptionalTex(GetCurvaturePath(zx, zy), _curvatureFormat, _curvatureTexPool);
+            ulong curvatureHandle = curvatureTexId != 0 ? MakeResident(curvatureTexId) : 0UL;
+
             _cache[(zx, zy)] = new ZoneCachedTile
             {
                 ElevTexId = elevTexId,
@@ -379,10 +391,12 @@ namespace Terrain.Loader2
                 NormalHandle = normalHandle,
                 FeatureTexId = featureTexId,
                 FeatureHandle = featureHandle,
+                CurvatureTexId = curvatureTexId,
+                CurvatureHandle = curvatureHandle, // ← 추가
                 ElevCpuData = elevCpuData,
                 AABB = LoadAABB(elevPath, zx, zy),
-                BlendFactor = 1.0f,  // Critical 동기 로드 → 즉시 완전 표시
-                FadeSpeed = 0f,    // 페이드 불필요
+                BlendFactor = 1.0f,
+                FadeSpeed = 0f,
             };
         }
 
@@ -519,10 +533,12 @@ namespace Terrain.Loader2
             if (tile.ElevHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.ElevHandle);
             if (tile.NormalHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.NormalHandle);
             if (tile.FeatureHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.FeatureHandle);
+            if (tile.CurvatureHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.CurvatureHandle);
 
             ReturnOrDelete(_elevTexPool, tile.ElevTexId);
             ReturnOrDelete(_normalTexPool, tile.NormalTexId);
             ReturnOrDelete(_featureTexPool, tile.FeatureTexId);
+            ReturnOrDelete(_curvatureTexPool, tile.CurvatureTexId);
 
             tile.ElevTexId = tile.NormalTexId = tile.FeatureTexId = 0;
             tile.ElevHandle = tile.NormalHandle = tile.FeatureHandle = 0UL;
@@ -584,6 +600,8 @@ namespace Terrain.Loader2
         public ulong GetNormalHandle(int zx, int zy) => TryGetZone((zx, zy), out var t) ? t.NormalHandle : 0UL;
         public uint GetFeatureTexture(int zx, int zy) => TryGetZone((zx, zy), out var t) ? t.FeatureTexId : 0;
         public ulong GetFeatureHandle(int zx, int zy) => TryGetZone((zx, zy), out var t) ? t.FeatureHandle : 0UL;
+        public uint GetCurvatureTexture(int zx, int zy) => TryGetZone((zx, zy), out var t) ? t.CurvatureTexId : 0;
+        public ulong GetCurvatureHandle(int zx, int zy) => TryGetZone((zx, zy), out var t) ? t.CurvatureHandle : 0UL;
         public AABB3f GetZoneAABB(int zx, int zy) => TryGetZone((zx, zy), out var t) ? t.AABB
             : new AABB3f(new Vertex3f(0, 0, 0), new Vertex3f(1, 1, 1));
 
@@ -625,11 +643,6 @@ namespace Terrain.Loader2
             zoneY = (int)Math.Floor(worldY / _worldZoneSize);
         }
 
-        // ── 파일 경로 ─────────────────────────────────────────────────
-        private string GetElevPath(int zx, int zy) => Path.Combine(_basePath, $"tile_{zx}_{zy}_elev.raw");
-        private string GetNormalPath(int zx, int zy) => Path.Combine(_basePath, $"tile_{zx}_{zy}_normal.raw");
-        private string GetFeaturePath(int zx, int zy) => Path.Combine(_basePath, $"tile_{zx}_{zy}_feature.raw");
-
         private bool FileExists(string path)
         {
             string full = Path.GetFullPath(path);
@@ -647,6 +660,7 @@ namespace Terrain.Loader2
             while (_elevTexPool.Count > 0) Gl.DeleteTextures(_elevTexPool.Dequeue());
             while (_normalTexPool.Count > 0) Gl.DeleteTextures(_normalTexPool.Dequeue());
             while (_featureTexPool.Count > 0) Gl.DeleteTextures(_featureTexPool.Dequeue());
+            while (_curvatureTexPool.Count > 0) Gl.DeleteTextures(_curvatureTexPool.Dequeue());
         }
     }
 }

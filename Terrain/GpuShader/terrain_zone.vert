@@ -10,12 +10,14 @@ layout(location = 0) in vec3 aPos;  // 0~1 범위 (쿼드 패치 정점)
 uniform vec3  uWMin;
 uniform vec3  uWMax;
 uniform uvec2 uHeightHandle;  // Bindless 높이맵 핸들
+uniform uvec2 uCurvHandle;
 
 out VS_OUT {
     vec3  wMin;
     vec3  wMax;
     vec2  uv;
     uvec2 handle;
+    uvec2 curvHandle;
 } vs_out;
 
 void main()
@@ -24,6 +26,6 @@ void main()
     vs_out.wMax   = uWMax;
     vs_out.uv     = aPos.xy;
     vs_out.handle = uHeightHandle;
-
+    vs_out.curvHandle = uCurvHandle;
     gl_Position = vec4(aPos.xy, 0.0, 1.0);
 }
