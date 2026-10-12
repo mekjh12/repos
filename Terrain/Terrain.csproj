@@ -70,6 +70,7 @@
     <Compile Include="Loader2\IHeightmapLoader.cs" />
     <Compile Include="Streamer\FeatureStreamer.cs" />
     <Compile Include="Streamer\LowTerrainStreamer.cs" />
+    <Compile Include="Streamer\MidTerrainStreamer.cs" />
     <Compile Include="Streamer\RegionFeatureStreamer.cs" />
     <Compile Include="Streamer\TerrainStreamingManager2.cs" />
     <Compile Include="Loader2\TerrainTextureSet.cs" />

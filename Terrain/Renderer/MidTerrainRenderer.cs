@@ -128,6 +128,17 @@ namespace Terrain
                 .GetHandle(_streamingManager.CurrentTileX, _streamingManager.CurrentTileY);
             _terrainRenderShader.LoadFeatureHandle(featureHandle);
 
+            // 중거리 Mid 핸들
+            if (_streamingManager.IsMidReady)
+            {
+                int cx = _streamingManager.CurrentTileX;
+                int cy = _streamingManager.CurrentTileY;
+                ulong midElevHandle = _streamingManager.GetMidElevHandle(cx, cy);
+                ulong midNormalHandle = _streamingManager.GetMidNormalHandle(cx, cy);
+                _terrainRenderShader.LoadMidElevHandle(midElevHandle);
+                _terrainRenderShader.LoadMidNormalHandle(midNormalHandle);
+            }
+
             // HiZ 밉 체인
             if (useHiZ)
             {

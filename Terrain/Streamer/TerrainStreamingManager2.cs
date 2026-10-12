@@ -23,8 +23,10 @@ namespace Terrain.Loader2
         private readonly LowTerrainStreamer _normalStreamer;        // 저해상도 법선맵 스트리머                                                            // 기존 필드들 아래에 추가
         private readonly LowTerrainStreamer _curvatureStreamer;     // 곡률맵 스트리머
         private readonly FeatureStreamer _featureStreamer;          // 지역별 Feature 스트리머
+        private readonly MidTerrainStreamer _midStreamer;           // 중거리 지형 스트리머
         private CurvatureSSBO _curvatureSSBO;                       // 곡률 SSBO
         private bool _curvatureUploaded = false;                    // SSBO 업로드 완료 여부
+        private bool _isMidGateOpen = false;
 
         // ── 원거리 지형 ───────────────────────────────────────────────
         private readonly string _farTerrainTextureFileName = "";            // 원거리 고도맵 PNG 경로
@@ -53,6 +55,9 @@ namespace Terrain.Loader2
         public ulong GetFeatureHandle(int zx, int zy) => _featureStreamer.GetHandle(zx, zy);
         public uint GetFeatureTexture(int zx, int zy) => _featureStreamer.GetTexture(zx, zy);
         public float GetFeatureBlendFactor(int zx, int zy) => _featureStreamer.GetBlendFactor(zx, zy);
+        public bool IsMidReady => _midStreamer.IsAllReady;
+        public ulong GetMidElevHandle(int tx, int ty) => _midStreamer.GetElevHandle(tx, ty);
+        public ulong GetMidNormalHandle(int tx, int ty) => _midStreamer.GetNormalHandle(tx, ty);
 
         public TerrainStreamingManager2(string folder, string mapName)
         {
@@ -102,6 +107,8 @@ namespace Terrain.Loader2
             _featureStreamer = new FeatureStreamer(
                 basePath: _terrainFolder,
                 existingFiles: _existingFiles);
+
+            _midStreamer = new MidTerrainStreamer(_terrainFolder, _existingFiles);
 
             // 원거리 지형 텍스처 — 한 번만 로드
             _farTerrainTextureFileName = _terrainFolder + "\\overview_rgb3u8_elev.png";
@@ -156,6 +163,9 @@ namespace Terrain.Loader2
                 _heightmapBuilder.Reset();
                 _isPyramidSsboReady = false;
                 _curvatureUploaded = false;
+
+                if (_isMidGateOpen)
+                    _midStreamer.Reset(CurrentTileX, CurrentTileY);
             }
 
             // 피라미드 빌드 시작 — 저해상도 타일이 모두 준비되면 큐에 추가
@@ -183,6 +193,16 @@ namespace Terrain.Loader2
 
             // 지역별 Feature 스트리머 업데이트
             _featureStreamer.Update(_currentTime, duration, x, y);
+
+            // 중거리 지형 스트리머 업데이트 — 고해상도 존이 준비되면 시작
+            if (!_isMidGateOpen && IsZoneReady)
+            {
+                _midStreamer.Start(CurrentTileX, CurrentTileY);
+                _isMidGateOpen = true;
+            }
+            if (_isMidGateOpen)
+                _midStreamer.Update();
+
         }
 
         // ── Tile (저해상도) API ────────────────────────────────────────
@@ -248,6 +268,7 @@ namespace Terrain.Loader2
             _curvatureStreamer?.Dispose();
             _curvatureSSBO?.Dispose();
             _featureStreamer?.Dispose();
+            _midStreamer?.Dispose();
         }
     }
 }
