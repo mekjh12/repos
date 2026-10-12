@@ -100,7 +100,9 @@ uniform uvec2 uFarNormalHandle;
 uniform vec2  uFarWorldOrigin;
 uniform vec2  uFarWorldSize;
 uniform float uFarNormalStrength = 2.0;
-
+uniform uvec2 uMidNormalHandle;
+uniform vec2  uMidWorldOrigin;
+uniform vec2  uMidWorldSize;
 uniform float gWaterTerrainBlend    = 0.1;
 uniform float gWaterwayTerrainBlend = 0.2;
 
@@ -752,6 +754,19 @@ void main()
 
     bool hasNormalMap;
     vec3 normalWorld = SampleNormal(uv, hasNormalMap);
+
+    // ── 근거리 법선맵 없을 때 Mid 법선으로 보완 ──────────────────
+    if (!hasNormalMap && IsValid(uMidNormalHandle))
+    {
+        vec2 midUV = (worldPos.xy - uMidWorldOrigin) / uMidWorldSize;
+        if (midUV.x >= 0.0 && midUV.x <= 1.0 &&
+            midUV.y >= 0.0 && midUV.y <= 1.0)
+        {
+            normalWorld = normalize(
+                texture(sampler2D(uMidNormalHandle), midUV).rgb * 2.0 - 1.0);
+            hasNormalMap = true;
+        }
+    }
 
     // 외곽 링 법선 블렌딩 (높이는 TES에서 처리됨)
     if (frag_in.outerBlendT > 0.0 && IsValid(uFarNormalHandle))

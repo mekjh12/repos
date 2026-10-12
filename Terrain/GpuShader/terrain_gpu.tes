@@ -49,6 +49,9 @@ uniform float  uCurrentTime;
 uniform float  uFadeStartTime;
 uniform float  uFadeDuration;
 uniform uvec2  uFarHeightHandle;
+uniform uvec2 uMidElevHandle;
+uniform vec2  uMidWorldOrigin;   // mid 타일 월드 원점 (m)
+uniform vec2  uMidWorldSize;     // mid 타일 크기 (보통 1024.0)
 uniform vec2   uFarWorldOrigin;
 uniform vec2   uFarWorldSize;
 uniform float  uOuterBlendStart = 0.6;
@@ -132,6 +135,17 @@ void main()
     {
         vec2  farUV = (vec2(worldX, worldY) - uFarWorldOrigin) / uFarWorldSize;
         float farZ  = textureLod(sampler2D(uFarHeightHandle), farUV, 0.0).r;
+
+        // ── Mid 높이가 있으면 far 대신 사용 (해상도 개선) ──
+        bool hasMid = (uMidElevHandle.x != 0u || uMidElevHandle.y != 0u);
+        if (hasMid)
+        {
+            vec2 midUV = (vec2(worldX, worldY) - uMidWorldOrigin) / uMidWorldSize;
+            if (midUV.x >= 0.0 && midUV.x <= 1.0 &&
+                midUV.y >= 0.0 && midUV.y <= 1.0)
+                farZ = textureLod(sampler2D(uMidElevHandle), midUV, 0.0).r;
+        }
+
         worldZ = mix(farZ, nearZ, smoothstep(0.0, 1.0, fadeT));
     }
 
@@ -152,6 +166,17 @@ void main()
         {
             vec2  farUV = (vec2(worldX, worldY) - uFarWorldOrigin) / uFarWorldSize;
             float farZ  = textureLod(sampler2D(uFarHeightHandle), farUV, 0.0).r;
+
+            // Mid 우선 사용
+            bool hasMid = (uMidElevHandle.x != 0u || uMidElevHandle.y != 0u);
+            if (hasMid)
+            {
+                vec2 midUV = (vec2(worldX, worldY) - uMidWorldOrigin) / uMidWorldSize;
+                if (midUV.x >= 0.0 && midUV.x <= 1.0 &&
+                    midUV.y >= 0.0 && midUV.y <= 1.0)
+                    farZ = textureLod(sampler2D(uMidElevHandle), midUV, 0.0).r;
+            }
+
             worldZ = mix(worldZ, farZ, outerBlendT);
         }
     }

@@ -61,6 +61,8 @@ namespace Terrain
 
         private int _locMidElevHandle;
         private int _locMidNormalHandle;
+        private int _locMidWorldOrigin;
+        private int _locMidWorldSize;
 
         // uHiZMaps[16] 유니폼 로케이션 배열
         private int[] _locHiZMaps = new int[16];
@@ -96,7 +98,8 @@ namespace Terrain
             _locFeatureHandle = GetUniformLocation("uFeatureHandle");
             _locMidElevHandle = GetUniformLocation("uMidElevHandle");
             _locMidNormalHandle = GetUniformLocation("uMidNormalHandle");
-
+            _locMidWorldOrigin = GetUniformLocation("uMidWorldOrigin");
+            _locMidWorldSize = GetUniformLocation("uMidWorldSize");
             _locCurrentTime = GetUniformLocation("uCurrentTime");
             _locFadeStartTime = GetUniformLocation("uFadeStartTime");
             _locFadeDuration = GetUniformLocation("uFadeDuration");
@@ -123,6 +126,12 @@ namespace Terrain
             {
                 Gl.Uniform1(_locHiZMaps[i], baseSlot + i);
             }
+        }
+
+        public void LoadMidWorldBounds(float originX, float originY, float size)
+        {
+            Gl.Uniform2(_locMidWorldOrigin, originX, originY);
+            Gl.Uniform2(_locMidWorldSize, size, size);
         }
 
         public void LoadMidElevHandle(ulong handle)

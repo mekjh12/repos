@@ -133,10 +133,15 @@ namespace Terrain
             {
                 int cx = _streamingManager.CurrentTileX;
                 int cy = _streamingManager.CurrentTileY;
-                ulong midElevHandle = _streamingManager.GetMidElevHandle(cx, cy);
-                ulong midNormalHandle = _streamingManager.GetMidNormalHandle(cx, cy);
-                _terrainRenderShader.LoadMidElevHandle(midElevHandle);
-                _terrainRenderShader.LoadMidNormalHandle(midNormalHandle);
+
+                _terrainRenderShader.LoadMidElevHandle(
+                    _streamingManager.GetMidElevHandle(cx, cy));
+                _terrainRenderShader.LoadMidNormalHandle(
+                    _streamingManager.GetMidNormalHandle(cx, cy));
+
+                // 타일 월드 원점 (Mid 1장 = 1024m)
+                _terrainRenderShader.LoadMidWorldBounds(
+                    cx * 1024f, cy * 1024f, 1024f);
             }
 
             // HiZ 밉 체인
