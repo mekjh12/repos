@@ -7,7 +7,8 @@ namespace Terrain
 {
     /// <summary>
     /// 7×7 슬라이딩 윈도우의 이동을 감지하고 진입·이탈 타일을 Stable/FadeIn/FadeOut으로 분류한다.<br/>
-    /// 분류 결과를 바탕으로 AABB·높이맵 핸들·법선맵 핸들·TileState SSBO를 TerrainGPUCuller에 업로드하고,<br/>
+    /// 분류 결과를 바탕으로 AABB·높이맵 핸들·법선맵 핸들·SDF 핸들·TileState SSBO를
+    /// <see cref="TerrainGPUCuller"/>에 업로드하고,<br/>
     /// 페이드 타이머를 관리해 FadeOut 완료 시 이탈 타일을 자동 해제한다.<br/>
     /// 부가 기능으로 높이맵 로드 완료 타일 기준의 최대 내접 사각형(히스토그램 알고리즘)을 탐색한다.
     /// </summary>
@@ -22,6 +23,13 @@ namespace Terrain
 
         private const int WINDOW_SIZE = TILE_RADIUS * 2 + 1;       // 7
         private const int TILE_COUNT = WINDOW_SIZE * WINDOW_SIZE;  // 49
+
+        /// <summary>
+        /// 업로드 배열 용량. 현재 윈도우 49개 + 페이드아웃 타일.
+        /// 윈도우가 한 번에 크게 점프하면 이전 49개가 전부 페이드아웃이 될 수 있어
+        /// 두 배로 잡는다.
+        /// </summary>
+        private const int MAX_UPLOAD_COUNT = TILE_COUNT * 2;        // 98
 
         private const int TILE_STATE_STABLE = 0;
         private const int TILE_STATE_FADE_IN = 1;
@@ -43,9 +51,16 @@ namespace Terrain
         private bool _isFirstLoad = true;
 
         // ────────────────────────────────────────────────────────────────────
-        //  타일 집합 (GC 방지용 재사용 버퍼 — Clear()로만 초기화)
+        //  재사용 버퍼 (GC 방지 — 매 업로드마다 새로 할당하지 않는다)
         // ────────────────────────────────────────────────────────────────────
 
+        private readonly TerrainGPUCuller.AABB[] _aabbs = new TerrainGPUCuller.AABB[MAX_UPLOAD_COUNT];
+        private readonly ulong[] _elevHandles = new ulong[MAX_UPLOAD_COUNT];
+        private readonly ulong[] _normHandles = new ulong[MAX_UPLOAD_COUNT];
+        private readonly ulong[] _sdfHandles = new ulong[MAX_UPLOAD_COUNT];  // R=강 G=강줄기 B=고속도로 A=도로
+        private readonly int[] _tileStates = new int[MAX_UPLOAD_COUNT];
+
+        // 타일 집합 (Clear()로만 초기화)
         private HashSet<(int, int)> _prevTileSet = new HashSet<(int, int)>();
         private HashSet<(int, int)> _currentTileSet = new HashSet<(int, int)>();
         private readonly List<(int, int)> _fadeOutTiles = new List<(int, int)>();
@@ -56,10 +71,13 @@ namespace Terrain
 
         public int CurrentTileX { get; private set; } = int.MinValue;
         public int CurrentTileY { get; private set; } = int.MinValue;
+
         /// <summary>7×7 윈도우 X축 최솟값 타일 좌표 — GPU SSBO 인덱스 기준점(MinTileX)으로 사용된다.</summary>
         public int MinTileX => CurrentTileX - TILE_RADIUS;
+
         /// <summary>7×7 윈도우 Y축 최솟값 타일 좌표 — GPU SSBO 인덱스 기준점(MinTileY)으로 사용된다.</summary>
         public int MinTileY => CurrentTileY - TILE_RADIUS;
+
         public float Time => _time;
         public float FadeStartTime => _fadeStartTime;
         public float FadeDuration => FADE_DURATION;
@@ -105,6 +123,9 @@ namespace Terrain
 
         /// <summary>
         /// 현재 윈도우의 AABB와 텍스처 핸들을 GPU에 업로드한다.
+        ///
+        /// 핸들이 0인 타일은 아직 로드되지 않은 것이며, 셰이더가 그 값을 보고
+        /// 샘플링을 건너뛴다. 따라서 미로드 타일을 걸러낼 필요는 없다.
         /// </summary>
         /// <param name="isWindowChange">
         /// true  = 타일 윈도우가 이동한 직후 (페이드인/아웃 계산 포함)<br/>
@@ -125,61 +146,64 @@ namespace Terrain
                     if (!_currentTileSet.Contains(key))
                         _fadeOutTiles.Add(key);
 
-            // 3. GPU 업로드 배열 할당
-            int total = TILE_COUNT + _fadeOutTiles.Count;
-            var aabbs = new TerrainGPUCuller.AABB[total];
-            var elevHandles = new ulong[total];
-            var normHandles = new ulong[total];
-            var featureHandles = new ulong[total];
-            var tileStates = new int[total];
-
-            // 4. 현재 윈도우 타일 기록 (Stable=0 / FadeIn=1)
+            // 3. 현재 윈도우 타일 기록 (Stable=0 / FadeIn=1)
             int idx = 0;
             for (int dy = -TILE_RADIUS; dy <= TILE_RADIUS; dy++)
                 for (int dx = -TILE_RADIUS; dx <= TILE_RADIUS; dx++)
                 {
                     var key = (CurrentTileX + dx, CurrentTileY + dy);
                     bool isNew = isWindowChange && !_isFirstLoad && !_prevTileSet.Contains(key);
-                    WriteTile(key.Item1, key.Item2, isNew ? TILE_STATE_FADE_IN : TILE_STATE_STABLE, idx++);
+                    WriteTile(key.Item1, key.Item2,
+                              isNew ? TILE_STATE_FADE_IN : TILE_STATE_STABLE, idx++);
                 }
 
-            // 5. 페이드아웃 타일 기록 (FadeOut=2)
+            // 4. 페이드아웃 타일 기록 (FadeOut=2)
             foreach (var key in _fadeOutTiles)
+            {
+                if (idx >= MAX_UPLOAD_COUNT) break;   // 용량 초과분은 버린다
                 WriteTile(key.Item1, key.Item2, TILE_STATE_FADE_OUT, idx++);
+            }
 
-            // 6. GPU 버퍼 업로드
-            _gpuCuller.SetData(aabbs, idx);
+            // 5. GPU 버퍼 업로드
+            _gpuCuller.SetData(_aabbs, idx);
             _gpuCuller.Upload();
-            _gpuCuller.UploadHeightMapHandles(elevHandles, idx);
-            _gpuCuller.UploadNormalMapHandles(normHandles, idx);
-            _gpuCuller.UploadFeatureMapHandles(featureHandles, idx);
-            _gpuCuller.UploadTileStates(tileStates, idx);
+            _gpuCuller.UploadHeightMapHandles(_elevHandles, idx);
+            _gpuCuller.UploadNormalMapHandles(_normHandles, idx);
+            _gpuCuller.UploadSdfMapHandles(_sdfHandles, idx);    // binding=6  R=강 G=강줄기 B=고속도로 A=도로
+            _gpuCuller.UploadTileStates(_tileStates, idx);
+
+            // 디버깅 코드 지울것
+            _gpuCuller.DebugReadbackSdfHandles(idx);   // idx = 실제 업로드 개수
+
 
             if (!isWindowChange) return;
 
-            // 7. 타일 집합 스왑 및 페이드 타이머 갱신
+            // 6. 타일 집합 스왑 및 페이드 타이머 갱신
             (_prevTileSet, _currentTileSet) = (_currentTileSet, _prevTileSet);
 
             if (_isFirstLoad) _isFirstLoad = false;
             else _fadeStartTime = _time;
+        }
 
-            // ── 로컬 헬퍼 ────────────────────────────────────────────────────
-            void WriteTile(int tileX, int tileY, int state, int i)
-            {
-                ulong elevHandle = _streamingManager.GetElevHandle(tileX, tileY);
-                AABB3f aabb = _streamingManager.GetTileAABB(tileX, tileY);
+        /// <summary>
+        /// 한 타일의 AABB와 핸들들을 업로드 버퍼의 i번 슬롯에 기록한다.
+        /// 여기서 정한 슬롯 순서가 셰이더의 tileIdx 와 1:1로 대응한다.
+        /// </summary>
+        private void WriteTile(int tileX, int tileY, int state, int i)
+        {
+            ulong elevHandle = _streamingManager.GetElevHandle(tileX, tileY);
+            AABB3f aabb = _streamingManager.GetTileAABB(tileX, tileY);
 
-                aabbs[i] = new TerrainGPUCuller.AABB(
-                    aabb.Min, aabb.Max,
-                    heightMapIndex: elevHandle != 0 ? i : -1,
-                    tileX: tileX,
-                    tileY: tileY);
+            _aabbs[i] = new TerrainGPUCuller.AABB(
+                aabb.Min, aabb.Max,
+                heightMapIndex: elevHandle != 0 ? i : -1,
+                tileX: tileX,
+                tileY: tileY);
 
-                elevHandles[i] = elevHandle;
-                normHandles[i] = _streamingManager.GetNormalHandle(tileX, tileY);
-                featureHandles[i] = _streamingManager.GetFeatureHandle(tileX, tileY);  // ← 추가
-                tileStates[i] = state;
-            }
+            _elevHandles[i] = elevHandle;
+            _normHandles[i] = _streamingManager.GetNormalHandle(tileX, tileY);
+            _sdfHandles[i] = _streamingManager.GetSdfHandle(tileX, tileY);
+            _tileStates[i] = state;
         }
 
         // ────────────────────────────────────────────────────────────────────
@@ -240,8 +264,9 @@ namespace Terrain
         //  비공개 헬퍼
         // ────────────────────────────────────────────────────────────────────
 
+
         /// <summary>
-        /// 단일 행의 히스토그램에서 최대 직사각형을 스택 없이 탐색한다.
+        /// 단일 행의 히스토그램에서 최대 직사각형을 탐색한다.
         /// (GC 없음 — stackalloc 사용)
         /// </summary>
         private static void LargestRectInHistogram(

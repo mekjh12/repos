@@ -56,6 +56,7 @@ namespace Terrain
         private int _locFaultZoneIntensity;
         private int _locRiverEdgeDist;
         private int _locIsDetailMap;
+        private int _locShowGridLines;
         private int _locHeight0, _locHeight1, _locHeight2, _locHeight3, _locHeight4;
 
         private int loc_blendFactor;    // float : 저해상도 ↔ 고해상도 블렌딩 계수
@@ -127,6 +128,7 @@ namespace Terrain
             _locFaultZoneIntensity = GetUniformLocation("gFaultZoneIntensity");
             _locRiverEdgeDist = GetUniformLocation("gRiverEdgeDist");
             _locIsDetailMap = GetUniformLocation("gIsDetailMap");
+            _locShowGridLines = GetUniformLocation("gShowGridLines");
             _locHeight0 = GetUniformLocation("gHeight0");
             _locHeight1 = GetUniformLocation("gHeight1");
             _locHeight2 = GetUniformLocation("gHeight2");
@@ -160,6 +162,9 @@ namespace Terrain
         }
 
         // ── 공개 Load 메서드 ──────────────────────────────────────
+
+        public void LoadShowGridLines(bool show)
+            => LoadUniform1i(_locShowGridLines, show ? 1 : 0);
 
         /// <summary>물 애니메이션 시간 (초) — 프레임마다 호출.</summary>
         public void LoadTime(float time)

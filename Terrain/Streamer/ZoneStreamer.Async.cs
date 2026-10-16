@@ -7,8 +7,9 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Terrain.Loader2;
 
-namespace Terrain.Loader2
+namespace Terrain.Streamer
 {
     public partial class ZoneStreamer
     {
@@ -234,8 +235,16 @@ namespace Terrain.Loader2
             };
 
             _pendingLoads.Remove(key);
-
+            OnTileGpuUploaded(key);
             //Console.WriteLine($"[DrainUploadQueue] GPU 업로드 완료: zone={key} priority={payload.Priority}");
+        }
+
+        private void OnTileGpuUploaded((int, int) key)
+        {
+            if (_isGpuReady || !IsInRange(key)) return;
+            _gpuReadyCount++;
+            if (_gpuReadyCount >= _gpuReadyTarget)
+                _isGpuReady = true;
         }
 
         /// <summary>optional 버퍼를 GPU 에 올리고 텍스처 ID 반환. 버퍼 없으면 0.</summary>

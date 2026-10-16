@@ -60,6 +60,7 @@ uniform float gFaultZoneWidth         = 0.05;
 uniform float gFaultZoneIntensity     = 0.7;
 uniform int   gRiverEdgeDist          = 14;
 uniform bool  gIsDetailMap            = true;
+uniform bool  gShowGridLines          = false;
 uniform float gHeight0 = 100.0;
 uniform float gHeight1 = 300.0;
 uniform float gHeight2 = 500.0;
@@ -548,6 +549,11 @@ void main()
     gDepth     = frag_in.viewDepth / DEPTH_SCALE;
     gStructure = CalculateStructureOutput(frag_in.viewPosOut.z);
 
-    //if (uv.x<0.005f || uv.x>0.995f || uv.y<0.005f || uv.y>0.995f ) gAlbedo = vec4(0,1,0,1);
+
+    // 디버그용 그리드 라인 표시
+    if (gShowGridLines) {
+        if (uv.x<0.001f || uv.x>0.999f || uv.y<0.001f || uv.y>0.999f ) 
+            gAlbedo = vec4(0,1,0,1);
+    }
 
 }

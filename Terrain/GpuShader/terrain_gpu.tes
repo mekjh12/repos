@@ -80,12 +80,25 @@ float ComputeFadeT(int state)
     return (state == TILE_FADE_IN) ? t : 1.0 - t;
 }
 
+// ── 헬퍼: uMidElevHandle 샘플링 (규약 보정 포함) ──────────────────────────
+float SampleMidElev(vec2 midUV)
+{
+    sampler2D mh      = sampler2D(uMidElevHandle);
+    vec2 mTexSize     = vec2(textureSize(mh, 0));
+    vec2 mSampleUV    = (midUV * (mTexSize - 1.0) + 0.5) / mTexSize;
+    return textureLod(mh, mSampleUV, 0.0).r;
+}
+
+bool InMidRange(vec2 midUV)
+{
+    return midUV.x >= 0.0 && midUV.x <= 1.0 &&
+           midUV.y >= 0.0 && midUV.y <= 1.0;
+}
+
 void main()
 {
     float u = gl_TessCoord.x;
     float v = gl_TessCoord.y;
-
-    
 
     // ── 패치 꼭지점 이중선형 보간 (서브패치 로컬 좌표) ──────────────────────
     vec4 LB = gl_in[0].gl_Position;
@@ -104,27 +117,30 @@ void main()
         (worldY - pWMin.y) / (pWMax.y - pWMin.y)
     );
 
-    // ── 근거리 높이 ──────────────────────────────────────────────────────────
-    //float nearZ = pWMin.z;
-    //if (pHandle.x != 0u || pHandle.y != 0u)
-    //    nearZ = textureLod(sampler2D(pHandle), heightmapUV, 0.0).r;
+        // ── 근거리 높이 ──────────────────────────────────────────────────────────
+    float nearZ     = pWMin.z;
+    vec2  midUV     = (vec2(worldX, worldY) - uMidWorldOrigin) / uMidWorldSize;
+    bool  hasMidElev = (uMidElevHandle.x != 0u || uMidElevHandle.y != 0u)
+                     && uMidWorldSize.x > 0.0;
+    bool  midInRange = hasMidElev && InMidRange(midUV);
 
-    // nearZ 샘플링 부분 교체
-    float nearZ = pWMin.z;
-    if (pHandle.x != 0u || pHandle.y != 0u)
+    if (midInRange)
     {
-        sampler2D hm = sampler2D(pHandle);
-        vec2 texSize  = vec2(textureSize(hm, 0));           // 33, 33
+        nearZ = SampleMidElev(midUV);
+    }
+    else if (pHandle.x != 0u || pHandle.y != 0u)
+    {
+        sampler2D hm  = sampler2D(pHandle);
+        vec2 texSize  = vec2(textureSize(hm, 0));
         vec2 sampleUV = (heightmapUV * (texSize - 1.0) + 0.5) / texSize;
         nearZ = textureLod(hm, sampleUV, 0.0).r;
+        //nearZ = 0;
     }
 
-
-    // ── 페이드: 원거리 높이 ↔ 근거리 높이 ────────────────────────────────────
+    // ── 페이드: 원거리 높이 ↔ 중거리 높이 ────────────────────────────────────
     int   state = tileStates[pTileIdx];
     float fadeT = ComputeFadeT(state);
 
-    // ── 타일 경계는 페이드 없이 nearZ 고정 → 인접 타일과 Z 일치 ──
     float edgeW = EdgeWeight(heightmapUV, uFadeEdgeWidth);
     fadeT = mix(fadeT, 1.0, edgeW);
 
@@ -134,31 +150,24 @@ void main()
     if (fadeT < 1.0 && hasFar)
     {
         vec2  farUV = (vec2(worldX, worldY) - uFarWorldOrigin) / uFarWorldSize;
-        float farZ  = textureLod(sampler2D(uFarHeightHandle), farUV, 0.0).r;
-
-        // ── Mid 높이가 있으면 far 대신 사용 (해상도 개선) ──
-        bool hasMid = (uMidElevHandle.x != 0u || uMidElevHandle.y != 0u);
-        if (hasMid)
-        {
-            vec2 midUV = (vec2(worldX, worldY) - uMidWorldOrigin) / uMidWorldSize;
-            if (midUV.x >= 0.0 && midUV.x <= 1.0 &&
-                midUV.y >= 0.0 && midUV.y <= 1.0)
-                farZ = textureLod(sampler2D(uMidElevHandle), midUV, 0.0).r;
-        }
+        // Mid 범위 안이면 Mid 가 Far 역할 대체 — 보정 포함
+        float farZ  = midInRange
+            ? SampleMidElev(midUV)
+            : textureLod(sampler2D(uFarHeightHandle), farUV, 0.0).r;
 
         worldZ = mix(farZ, nearZ, smoothstep(0.0, 1.0, fadeT));
     }
 
-    // ── 외곽 링 높이 블렌딩 ──────────────────────────────────
-    // FadeOut(2) 타일은 이미 윈도우를 벗어난 타일이므로 제외
+
+    // ── 외곽 링 높이 블렌딩 ──────────────────────────────────────────────────
     float outerBlendT = 0.0;
     if (state != TILE_FADE_OUT && hasFar)
     {
         float outerT = 0.0;
-        if (pOuterBlendDir.x > 0.0) outerT = max(outerT, 1.0 - heightmapUV.x);  // Left
-        if (pOuterBlendDir.y > 0.0) outerT = max(outerT, heightmapUV.x);         // Right
-        if (pOuterBlendDir.z > 0.0) outerT = max(outerT, 1.0 - heightmapUV.y);  // Bottom
-        if (pOuterBlendDir.w > 0.0) outerT = max(outerT, heightmapUV.y);         // Top
+        if (pOuterBlendDir.x > 0.0) outerT = max(outerT, 1.0 - heightmapUV.x);
+        if (pOuterBlendDir.y > 0.0) outerT = max(outerT, heightmapUV.x);
+        if (pOuterBlendDir.z > 0.0) outerT = max(outerT, 1.0 - heightmapUV.y);
+        if (pOuterBlendDir.w > 0.0) outerT = max(outerT, heightmapUV.y);
 
         outerBlendT = smoothstep(uOuterBlendStart, 1.0, outerT);
 
@@ -166,21 +175,10 @@ void main()
         {
             vec2  farUV = (vec2(worldX, worldY) - uFarWorldOrigin) / uFarWorldSize;
             float farZ  = textureLod(sampler2D(uFarHeightHandle), farUV, 0.0).r;
-
-            // Mid 우선 사용
-            bool hasMid = (uMidElevHandle.x != 0u || uMidElevHandle.y != 0u);
-            if (hasMid)
-            {
-                vec2 midUV = (vec2(worldX, worldY) - uMidWorldOrigin) / uMidWorldSize;
-                if (midUV.x >= 0.0 && midUV.x <= 1.0 &&
-                    midUV.y >= 0.0 && midUV.y <= 1.0)
-                    farZ = textureLod(sampler2D(uMidElevHandle), midUV, 0.0).r;
-            }
-
+            // Mid 분기 제거 — 외곽 링과 근거리 footprint는 절대 겹치지 않음
             worldZ = mix(worldZ, farZ, outerBlendT);
         }
     }
-
 
     // ── 최종 위치 ────────────────────────────────────────────────────────────
     vec4 fragPos = vec4(worldX, worldY, worldZ, 1.0);
@@ -198,8 +196,10 @@ void main()
     tes_out.fadeT         = fadeT;
     tes_out.outerBlendT   = outerBlendT;
 
+    // ── 임시 디버그 ──────────────────────────────────────────────────────────
+    tes_out.debugvalue = tes_in[0].debugvalue;
+
     gl_Position = camera.vp * fragPos;
 
-    tes_out.debugvalue = tes_in[0].debugvalue;  // ← 이 한 줄 추가
 
 }

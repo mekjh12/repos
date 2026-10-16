@@ -5,9 +5,10 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using Terrain.Loader2;
 using ZetaExt;
 
-namespace Terrain.Loader2
+namespace Terrain.Streamer
 {
     /// <summary>
     /// Zone 우선순위 등급.
@@ -36,7 +37,10 @@ namespace Terrain.Loader2
         // ── 반경 상수 ─────────────────────────────────────────────────
         public const int RADIUS_CRITICAL = 1;                                           // 최우선존 반경
         public const int RADIUS_HIGH = 2;                                               // 우선존   반경
-        public const int RADIUS_NORMAL = 4;                                             // 일반존   반경
+        public const int RADIUS_NORMAL = 3;                                             // 일반존   반경
+        public bool IsRenderNormalZone = true;                                          // 일반존 렌더링 여부
+        public bool IsRenderHighZone = true;                                            // 우선존 렌더링 여부
+        public bool IsRenderCriticalZone = true;                                        // 최우선존 렌더링 여부
 
         private const int COUNT_CRITICAL = (2 * RADIUS_CRITICAL + 1) * (2 * RADIUS_CRITICAL + 1);   //  9
         private const int COUNT_HIGH = (2 * RADIUS_HIGH + 1) * (2 * RADIUS_HIGH + 1);               // 25
@@ -56,7 +60,7 @@ namespace Terrain.Loader2
         private static readonly ZoneFormat _elevFormat = ZoneFormat.HeightmapZoneFloat();
         private static readonly ZoneFormat _normalFormat = ZoneFormat.NormalMapZone();
         private static readonly ZoneFormat _featureFormat = ZoneFormat.FeatureMapZone();
-        private static readonly ZoneFormat _curvatureFormat = ZoneFormat.CurvatureMapZone();
+        private static readonly ZoneFormat _curvatureFormat = ZoneFormat.CurvatureMapZone2();
 
         // ── 경로 / 파일 인덱스 ────────────────────────────────────────
         private readonly string _basePath;
@@ -83,6 +87,13 @@ namespace Terrain.Loader2
         private int _prevZoneX = int.MinValue;
         private int _prevZoneY = int.MinValue;
         private float _windowLerp = 1.0f;
+
+        // ── GPU Ready 추적 ────────────────────────────────────────────
+        private bool _isGpuReady = false;
+        private int _gpuReadyTarget = 0;   // 파일이 존재하는 존 개수 (존 이동 시 1회 계산)
+        private int _gpuReadyCount = 0;    // 그 중 실제 GPU에 올라간 개수
+
+        public bool IsGpuReady => _isGpuReady;
 
         // ── 속성 ──────────────────────────────────────────────────────
         public int CurrentZoneX => _currentZoneX;
@@ -172,6 +183,7 @@ namespace Terrain.Loader2
 
             RetireOutOfRange(currentTime);
             TrimRetired(currentTime);
+            RecalcGpuReadyTarget();
             RefreshVisibleZones();
 
             _isReady = true;
@@ -182,6 +194,29 @@ namespace Terrain.Loader2
                 $"  cache={_cache.Count}  retiring={_retiring.Count}" +
                 $"  pool(e/n/f)={_elevTexPool.Count}/{_normalTexPool.Count}/{_featureTexPool.Count}");
             */
+        }
+
+        private void RecalcGpuReadyTarget()
+        {
+            _gpuReadyTarget = 0;
+            _gpuReadyCount = 0;
+            _isGpuReady = false;
+
+            for (int dy = -RADIUS_NORMAL; dy <= RADIUS_NORMAL; dy++)
+                for (int dx = -RADIUS_NORMAL; dx <= RADIUS_NORMAL; dx++)
+                {
+                    var key = (_currentZoneX + dx, _currentZoneY + dy);
+                    if (!FileExists(GetElevPath(key.Item1, key.Item2))) continue;
+
+                    _gpuReadyTarget++;
+
+                    // 이미 캐시에 있는 존(이전 존과 겹치는 영역) 반영
+                    if (_cache.TryGetValue(key, out var t) && t.ElevHandle != 0)
+                        _gpuReadyCount++;
+                }
+
+            if (_gpuReadyTarget == 0 || _gpuReadyCount >= _gpuReadyTarget)
+                _isGpuReady = true;
         }
 
         /// <summary>
@@ -398,6 +433,8 @@ namespace Terrain.Loader2
                 BlendFactor = 1.0f,
                 FadeSpeed = 0f,
             };
+
+            OnTileGpuUploaded((zx, zy));
         }
 
         /// <summary>

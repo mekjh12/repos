@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Terrain.Streamer;
 using ZetaExt;
 
 namespace Terrain.Loader2
@@ -9,55 +10,54 @@ namespace Terrain.Loader2
     public class TerrainStreamingManager2 : IDisposable
     {
         // ──────────────────────────────────────────────────────────────
-        private readonly string _terrainFolder;                     // Tiles 폴더 절대 경로
-        private readonly HashSet<string> _existingFiles;            // 폴더 내 .raw 파일 인덱스
-        private float _currentTime;                                 // 누적 경과 시간 (TTL 계산용)
+        private readonly string _terrainFolder;
+        private readonly HashSet<string> _existingFiles;
+        private float _currentTime;
 
         // ── 근거리 지형 ─────────────────────────────────────────────
-        private readonly ZoneStreamer _zoneStreamer;                // 고해상도 존 스트리머
-        private readonly HeightmapPyramidBuilder2 _heightmapBuilder;// 피라미드식 AABB Max,Min 빌더
-        private bool _isPyramidSsboReady = false;                   // SSBO 업로드 완료 상태임을 명시
+        private readonly ZoneStreamer _nearZoneStreamer;
 
         // ── 중거리 지형 ─────────────────────────────────────────────
-        private readonly LowTerrainStreamer _elevStreamer;          // 저해상도 고도맵 스트리머
-        private readonly LowTerrainStreamer _normalStreamer;        // 저해상도 법선맵 스트리머                                                            // 기존 필드들 아래에 추가
-        private readonly LowTerrainStreamer _curvatureStreamer;     // 곡률맵 스트리머
-        private readonly FeatureStreamer _featureStreamer;          // 지역별 Feature 스트리머
-        private readonly MidTerrainStreamer _midStreamer;           // 중거리 지형 스트리머
-        private CurvatureSSBO _curvatureSSBO;                       // 곡률 SSBO
-        private bool _curvatureUploaded = false;                    // SSBO 업로드 완료 여부
-        private bool _isMidGateOpen = false;
+        private readonly SyncTerrainStreamer _midElevStreamer;
+        private readonly SyncTerrainStreamer _midNormalStreamer;
+        private readonly CurvatureStreamer _midCurvatureStreamer;
+        private readonly FeatureSdfStreamer _midFeatureStreamer;
+        private readonly AsyncHeightmapPyramidBuilder _midPyramidMapBuilder;
 
         // ── 원거리 지형 ───────────────────────────────────────────────
-        private readonly string _farTerrainTextureFileName = "";            // 원거리 고도맵 PNG 경로
-        private readonly string _farTerrainNormalTextureFileName = "";      // 원거리 법선맵 PNG 경로
-        private readonly uint _farTerrainTexId = 0;                         // 원거리 고도맵 텍스처 ID
-        private readonly uint _farTerrainNormalTexId = 0;                   // 원거리 법선맵 텍스처 ID
+        private readonly string _farTerrainTextureFileName = "";
+        private readonly string _farTerrainNormalTextureFileName = "";
+        private readonly uint _farTerrainTexId = 0;
+        private readonly uint _farTerrainNormalTexId = 0;
+        private readonly uint _farTerrainFeatureTexId = 0;
+
+        public static bool IsVisibleGridLines { get; set; } = false;
 
         // ── 속성 ──────────────────────────────────────────────────────
-        public int CurrentTileX => _elevStreamer.CurrentTileX;              // 현재 저해상도 타일 X
-        public int CurrentTileY => _elevStreamer.CurrentTileY;              // 현재 저해상도 타일 Y
-        public bool IsLowReady => _elevStreamer.IsAllTilesReady;            // 저해상도 7×7 로드 완료 여부
-        public bool IsHighReady => _zoneStreamer.IsReady;                   // 고해상도 5×5 로드 완료 여부
-        public bool IsReady => _elevStreamer.IsAllTilesReady && _zoneStreamer.IsReady; // 고해상도 3×3 로드 완료 여부
-        public int LowTileRadius => _elevStreamer.TileRadius;               // 저해상도 타일 반경
-        public uint FarTerrainTextureId => _farTerrainTexId;                // 원거리 고도맵 텍스처 ID
-        public uint FarTerrainNormalTextureId => _farTerrainNormalTexId;    // 원거리 법선맵 텍스처 ID
-        public bool IsZoneReady => _zoneStreamer.IsReady;                   // 고해상도 3×3 로드 완료 여부
-        public int CurrentZoneX => _zoneStreamer.CurrentZoneX;              // 현재 Zone X
-        public int CurrentZoneY => _zoneStreamer.CurrentZoneY;              // 현재 Zone Y
-        public bool IsPyramidSsboReady => _isPyramidSsboReady;              // 피라미드 빌더 유무
-        public uint PyramidSsboId => _heightmapBuilder.SsboId;              // 피라미드 빌더 SSBO ID
-        public uint CurvatureSsboId => _curvatureSSBO.SsboId;               // 곡률 SSBO ID
-        public bool IsCurvatureSSBOReady => _curvatureUploaded;
-        public ZoneStreamer ZoneStreamer => _zoneStreamer;
-        public FeatureStreamer FeatureStreamer => _featureStreamer;
-        public ulong GetFeatureHandle(int zx, int zy) => _featureStreamer.GetHandle(zx, zy);
-        public uint GetFeatureTexture(int zx, int zy) => _featureStreamer.GetTexture(zx, zy);
-        public float GetFeatureBlendFactor(int zx, int zy) => _featureStreamer.GetBlendFactor(zx, zy);
-        public bool IsMidReady => _midStreamer.IsAllReady;
-        public ulong GetMidElevHandle(int tx, int ty) => _midStreamer.GetElevHandle(tx, ty);
-        public ulong GetMidNormalHandle(int tx, int ty) => _midStreamer.GetNormalHandle(tx, ty);
+        public int CurrentTileX => _midElevStreamer.CurrentTileX;
+        public int CurrentTileY => _midElevStreamer.CurrentTileY;
+        public bool IsReady => _nearZoneStreamer.IsReady;
+        public int MidTileRadius => _midElevStreamer.TileRadius;
+        public uint FarTerrainTextureId => _farTerrainTexId;
+        public uint FarTerrainNormalTextureId => _farTerrainNormalTexId;
+        public uint FarTerrainFeatureTextureId => _farTerrainFeatureTexId;
+        public bool IsPyramidSsboReady => _midPyramidMapBuilder.IsGpuReady;
+        public int CurrentZoneX => _nearZoneStreamer.CurrentZoneX;
+        public int CurrentZoneY => _nearZoneStreamer.CurrentZoneY;
+        public uint MidPyramidSsboId => _midPyramidMapBuilder.SsboId;
+        public uint CurvatureSsboId => _midCurvatureStreamer.SsboId;
+        public bool IsMidReady => _midFeatureStreamer.IsGpuReady && _midPyramidMapBuilder.IsGpuReady;
+        public ZoneStreamer NearZoneStreamer => _nearZoneStreamer;
+        public FeatureSdfStreamer FeatureSdfStreamer => _midFeatureStreamer;
+
+        public void BindCurvatureSSBO(int slot) => _midCurvatureStreamer.BindSSBO(slot);
+        public void UnbindCurvatureSSBO(int slot) => _midCurvatureStreamer.UnbindSSBO(slot);
+
+        // ── Feature SDF API ───────────────────────────────────────────
+        public float GetFeatureBlendFactor(int gx, int gy) => _midFeatureStreamer.GetBlendFactor(gx, gy);
+        public ulong GetSdfHandle(int gx, int gy) => _midFeatureStreamer.GetSdfHandle(gx, gy);
+
+        // ──────────────────────────────────────────────────────────────
 
         public TerrainStreamingManager2(string folder, string mapName)
         {
@@ -65,15 +65,14 @@ namespace Terrain.Loader2
             _existingFiles = BuildFileSet(_terrainFolder);
             Console.WriteLine($"[TerrainStreamer] 타일 파일 {_existingFiles.Count}개\r\n * 인덱싱 완료: {_terrainFolder}");
 
-            // 고해상도 존 스트리머 초기화 — Elev, Normal, Feature
-            _zoneStreamer = new ZoneStreamer(
+            _nearZoneStreamer = new ZoneStreamer(
                 basePath: _terrainFolder,
                 worldZoneSize: Constants.TERRAIN_ZONE_SIZE,
                 existingFiles: _existingFiles);
 
-            // 중거리 지형 스트리머 초기화 — Elev, Normal, Curvature
-            _elevStreamer = new LowTerrainStreamer(
+            _midElevStreamer = new SyncTerrainStreamer(
                 basePath: _terrainFolder,
+                tileName: "tile",
                 tileFileSuffix: "_elev_low",
                 format: TileFormat.HeightmapLowFloat(),
                 tileRadius: 3,
@@ -81,8 +80,9 @@ namespace Terrain.Loader2
                 keepCpuData: true,
                 existingFiles: _existingFiles);
 
-            _normalStreamer = new LowTerrainStreamer(
+            _midNormalStreamer = new SyncTerrainStreamer(
                 basePath: _terrainFolder,
+                tileName: "tile",
                 tileFileSuffix: "_normal_low",
                 format: TileFormat.MapLowRGB8f(),
                 tileRadius: 3,
@@ -90,27 +90,23 @@ namespace Terrain.Loader2
                 keepCpuData: false,
                 existingFiles: _existingFiles);
 
-            _curvatureStreamer = new LowTerrainStreamer(
+            _midCurvatureStreamer = new CurvatureStreamer(
                 basePath: _terrainFolder,
-                tileFileSuffix: "_curvature_low",
+                tileName: "tile",
+                suffix: "_curvature_low",
                 format: TileFormat.CurvatureMap(),
                 tileRadius: 3,
                 worldTileSize: Constants.TERRAIN_TILE_SIZE_LOW,
-                keepCpuData: true,
+                ssbo: new CurvatureSSBO(),
                 existingFiles: _existingFiles);
 
-            _curvatureSSBO = new CurvatureSSBO();
-            _curvatureSSBO.Initialize();
+            _midPyramidMapBuilder = new AsyncHeightmapPyramidBuilder(33,
+                tileWorldSize: Constants.TERRAIN_TILE_SIZE_LOW, _midElevStreamer);
 
-            _heightmapBuilder = new HeightmapPyramidBuilder2(33);
-
-            _featureStreamer = new FeatureStreamer(
+            _midFeatureStreamer = new FeatureSdfStreamer(
                 basePath: _terrainFolder,
                 existingFiles: _existingFiles);
 
-            _midStreamer = new MidTerrainStreamer(_terrainFolder, _existingFiles);
-
-            // 원거리 지형 텍스처 — 한 번만 로드
             _farTerrainTextureFileName = _terrainFolder + "\\overview_rgb3u8_elev.png";
             _farTerrainNormalTextureFileName = _terrainFolder + "\\overview_rgb3u8_normal.png";
 
@@ -119,6 +115,7 @@ namespace Terrain.Loader2
                 _farTerrainTexId = FarTerrainLoader.LoadFarTerrainPNG(_farTerrainTextureFileName,
                     out float minHeight, out float maxHeight);
                 _farTerrainNormalTexId = FarTerrainLoader.LoadFarTerrainNormalPNG(_farTerrainNormalTextureFileName);
+                _farTerrainFeatureTexId = FarTerrainLoader.LoadSdfMapRAW(_terrainFolder + "\\region_feature_sdf.raw");
             }
             else
             {
@@ -127,7 +124,64 @@ namespace Terrain.Loader2
             }
         }
 
-        /// <summary>Tiles 폴더의 .raw 파일을 전체 경로로 인덱싱한다.</summary>
+        public void Update(float duration, float x, float y)
+        {
+            _currentTime += duration;
+
+            // 1. Elev, Normal, Curvature 동기 업데이트
+            _midElevStreamer.Update(x, y);
+            _midNormalStreamer.Update(x, y);
+            _midCurvatureStreamer.Update(x, y);
+
+            // 2. Feature, Pyramid 비동기 업데이트
+            _midFeatureStreamer.Update(_currentTime, duration, x, y);
+            _midPyramidMapBuilder.Update(x, y);
+
+            // 3. 근거리 지형 비동기 업데이트
+            _nearZoneStreamer.Update(_currentTime, duration, x, y);
+        }
+
+        // ── Tile (저해상도) API ────────────────────────────────────────
+        public uint GetElevTexture(int tileX, int tileY) => _midElevStreamer.GetTileTexture(tileX, tileY);
+        public uint GetNormalTexture(int tileX, int tileY) => _midNormalStreamer.GetTileTexture(tileX, tileY);
+        public ulong GetElevHandle(int tileX, int tileY) => _midElevStreamer.GetTileHandle(tileX, tileY);
+        public ulong GetNormalHandle(int tileX, int tileY) => _midNormalStreamer.GetTileHandle(tileX, tileY);
+        public AABB3f GetTileAABB(int tileX, int tileY) => _midElevStreamer.GetTileAABB(tileX, tileY);
+
+        // ── Zone (고해상도) API ────────────────────────────────────────
+        public uint GetZoneElevTexture(int zx, int zy) => _nearZoneStreamer.GetElevTexture(zx, zy);
+        public ulong GetZoneElevHandle(int zx, int zy) => _nearZoneStreamer.GetElevHandle(zx, zy);
+        public uint GetZoneNormalTexture(int zx, int zy) => _nearZoneStreamer.GetNormalTexture(zx, zy);
+        public ulong GetZoneNormalHandle(int zx, int zy) => _nearZoneStreamer.GetNormalHandle(zx, zy);
+        public uint GetZoneFeatureTexture(int zx, int zy) => _nearZoneStreamer.GetFeatureTexture(zx, zy);
+        public ulong GetZoneFeatureHandle(int zx, int zy) => _nearZoneStreamer.GetFeatureHandle(zx, zy);
+        public AABB3f GetZoneAABB(int zx, int zy) => _nearZoneStreamer.GetZoneAABB(zx, zy);
+        public float GetZoneBlendFactor(int zx, int zy) => _nearZoneStreamer.GetBlendFactor(zx, zy);
+
+        // ── Height 샘플링 ─────────────────────────────────────────────
+        public float? SampleHeight(float worldX, float worldY)
+        {
+            if (_nearZoneStreamer != null)
+            {
+                float? hiRes = _nearZoneStreamer.SampleHeight(worldX, worldY);
+                if (hiRes.HasValue) return hiRes;
+            }
+
+            _midElevStreamer.GetTileCoord(worldX, worldY, out int tx, out int ty);
+            float localX = (worldX - tx * Constants.TERRAIN_TILE_SIZE_LOW)
+                         / Constants.TERRAIN_TILE_SIZE_LOW * _midElevStreamer.TileSize;
+            float localY = (worldY - ty * Constants.TERRAIN_TILE_SIZE_LOW)
+                         / Constants.TERRAIN_TILE_SIZE_LOW * _midElevStreamer.TileSize;
+            return _midElevStreamer.SampleHeight(tx, ty, localX, localY);
+        }
+
+        public float? SampleZoneHeight(float worldX, float worldY)
+            => _nearZoneStreamer.SampleHeight(worldX, worldY);
+
+        public void GetZoneCoord(float worldX, float worldY, out int zx, out int zy)
+            => _nearZoneStreamer.GetZoneCoord(worldX, worldY, out zx, out zy);
+
+        // ── 파일 인덱싱 ──────────────────────────────────────────────
         private static HashSet<string> BuildFileSet(string folder)
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -143,132 +197,26 @@ namespace Terrain.Loader2
             foreach (string path in Directory.GetFiles(folder, "*_meta.txt"))
                 set.Add(Path.GetFullPath(path));
 
+            foreach (string path in Directory.GetFiles(folder, "*.dds"))
+                set.Add(Path.GetFullPath(path));
+
             return set;
         }
 
-        public void Update(float duration, float x, float y)
-        {
-            _currentTime += duration;
-
-            int prevTileX = CurrentTileX;
-            int prevTileY = CurrentTileY;
-
-            _elevStreamer.Update(x, y);
-            _normalStreamer.Update(x, y);
-            _curvatureStreamer.LoadIo(x, y);
-
-            // 타일 이동 감지 → 상태 리셋
-            if (CurrentTileX != prevTileX || CurrentTileY != prevTileY)
-            {
-                _heightmapBuilder.Reset();
-                _isPyramidSsboReady = false;
-                _curvatureUploaded = false;
-
-                if (_isMidGateOpen)
-                    _midStreamer.Reset(CurrentTileX, CurrentTileY);
-            }
-
-            // 피라미드 빌드 시작 — 저해상도 타일이 모두 준비되면 큐에 추가
-            if (!_isPyramidSsboReady && _elevStreamer.IsAllTilesReady)
-            {
-                _isPyramidSsboReady = true;
-                _heightmapBuilder.EnqueueAll(CurrentTileX, CurrentTileY);
-            }
-
-            // 피라미드 빌드 업데이트 — 큐가 비워지면 GPU SSBO 업로드
-            _heightmapBuilder.Update(_elevStreamer);
-
-            // [_curvatureStreamer.LoadIo 뒤에 바로와도 상관없음]
-            // curvature SSBO 업로드 — curvature 스트리머 기준으로 판단
-            if (!_curvatureUploaded && _curvatureStreamer.IsAllTilesReady)
-            {
-                _curvatureSSBO.Upload(
-                    CurrentTileX, CurrentTileY,
-                    (tx, ty) => _curvatureStreamer.GetCpuDataBytes(tx, ty));
-                _curvatureUploaded = true;
-            }
-
-            // 고해상도 존스트리머 업데이트 
-            _zoneStreamer.Update(_currentTime, duration, x, y);
-
-            // 지역별 Feature 스트리머 업데이트
-            _featureStreamer.Update(_currentTime, duration, x, y);
-
-            // 중거리 지형 스트리머 업데이트 — 고해상도 존이 준비되면 시작
-            if (!_isMidGateOpen && IsZoneReady)
-            {
-                _midStreamer.Start(CurrentTileX, CurrentTileY);
-                _isMidGateOpen = true;
-            }
-            if (_isMidGateOpen)
-                _midStreamer.Update();
-
-        }
-
-        // ── Tile (저해상도) API ────────────────────────────────────────
-        public uint GetElevTexture(int tileX, int tileY) => _elevStreamer.GetTileTexture(tileX, tileY);
-        public uint GetNormalTexture(int tileX, int tileY) => _normalStreamer.GetTileTexture(tileX, tileY);
-        public ulong GetElevHandle(int tileX, int tileY) => _elevStreamer.GetTileHandle(tileX, tileY);
-        public ulong GetNormalHandle(int tileX, int tileY) => _normalStreamer.GetTileHandle(tileX, tileY);
-        public AABB3f GetTileAABB(int tileX, int tileY) => _elevStreamer.GetTileAABB(tileX, tileY);
-
-        /// <summary>
-        /// 월드 좌표로 고도를 바이리니어 샘플링한다.
-        /// 고해상도 존 데이터가 있으면 우선 사용, 없으면 저해상도로 폴백.
-        /// </summary>
-        public float? SampleHeight(float worldX, float worldY)
-        {
-            // ── 1. 고해상도 존 시도 ───────────────────────────────
-            // TODO: _zoneElevStreamer 실제 클래스/변수명으로 교체
-            if (_zoneStreamer != null)
-            {
-                float? hiRes = _zoneStreamer.SampleHeight(worldX, worldY);
-                if (hiRes.HasValue) return hiRes;
-            }
-
-            // ── 2. 저해상도 폴백 ─────────────────────────────────
-            _elevStreamer.GetTileCoord(worldX, worldY, out int tx, out int ty);
-            float localX = (worldX - tx * Constants.TERRAIN_TILE_SIZE_LOW)
-                         / Constants.TERRAIN_TILE_SIZE_LOW * _elevStreamer.TileSize;
-            float localY = (worldY - ty * Constants.TERRAIN_TILE_SIZE_LOW)
-                         / Constants.TERRAIN_TILE_SIZE_LOW * _elevStreamer.TileSize;
-            return _elevStreamer.SampleHeight(tx, ty, localX, localY);
-        }
-
-        // ── Zone (고해상도) API ────────────────────────────────────────
-        public uint GetZoneElevTexture(int zx, int zy) => _zoneStreamer.GetElevTexture(zx, zy);
-        public ulong GetZoneElevHandle(int zx, int zy) => _zoneStreamer.GetElevHandle(zx, zy);
-        public uint GetZoneNormalTexture(int zx, int zy) => _zoneStreamer.GetNormalTexture(zx, zy);
-        public ulong GetZoneNormalHandle(int zx, int zy) => _zoneStreamer.GetNormalHandle(zx, zy);
-        public uint GetZoneFeatureTexture(int zx, int zy) => _zoneStreamer.GetFeatureTexture(zx, zy);
-        public ulong GetZoneFeatureHandle(int zx, int zy) => _zoneStreamer.GetFeatureHandle(zx, zy);
-        public AABB3f GetZoneAABB(int zx, int zy) => _zoneStreamer.GetZoneAABB(zx, zy);
-        public float GetZoneBlendFactor(int zx, int zy) => _zoneStreamer.GetBlendFactor(zx, zy);
-
-        /// <summary>월드 좌표로 고해상도 고도를 바이리니어 샘플링한다.</summary>
-        public float? SampleZoneHeight(float worldX, float worldY) => _zoneStreamer.SampleHeight(worldX, worldY);
-
-        /// <summary>월드 좌표 → Zone 좌표 변환</summary>
-        public void GetZoneCoord(float worldX, float worldY, out int zx, out int zy)
-            => _zoneStreamer.GetZoneCoord(worldX, worldY, out zx, out zy);
-
-        /// <summary>TTL 만료된 은퇴 타일/존의 GPU 리소스를 해제한다. 매 프레임 호출.</summary>
         public void ReleaseRetiredTiles()
         {
-            _elevStreamer.ReleaseRetiredTiles();
-            _normalStreamer.ReleaseRetiredTiles();
-            _curvatureStreamer.ReleaseRetiredTiles();
+            _midElevStreamer.ReleaseRetiredTiles();
+            _midNormalStreamer.ReleaseRetiredTiles();
         }
 
         public void Dispose()
         {
-            _elevStreamer?.Dispose();
-            _normalStreamer?.Dispose();
-            _zoneStreamer?.Dispose();
-            _curvatureStreamer?.Dispose();
-            _curvatureSSBO?.Dispose();
-            _featureStreamer?.Dispose();
-            _midStreamer?.Dispose();
+            _midPyramidMapBuilder?.Dispose();
+            _midElevStreamer?.Dispose();
+            _midNormalStreamer?.Dispose();
+            _midCurvatureStreamer?.Dispose();
+            _midFeatureStreamer?.Dispose();
+            _nearZoneStreamer?.Dispose();
         }
     }
 }

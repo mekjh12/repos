@@ -235,6 +235,14 @@ namespace GlWindow
             Console.WriteLine($"FPS 캐시 메모리: {_fpsCache.EstimatedMemoryUsage} bytes");
 
             //PrintSystemInfo();
+
+            Console.WriteLine("");
+            Console.WriteLine("***** 주의사항 **************************************");
+            Console.WriteLine("성능: Windows Defender 실시간 보호가 .raw 파일 읽기마다 개입해 프레임 드롭을 유발할 수 있음.");
+            Console.WriteLine("타일 폴더 또는 .raw 확장자를 Defender 제외 목록에 추가할 것");
+            Console.WriteLine(" (Windows 보안 → 바이러스 및 위협 방지 → 설정 관리 → 제외)");
+            Console.WriteLine("----------------------------------------------------");
+            Console.WriteLine("");
         }
 
         // ==================================================================================

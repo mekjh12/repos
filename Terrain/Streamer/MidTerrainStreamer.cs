@@ -5,497 +5,522 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 
-namespace Terrain.Loader2
+namespace Terrain.Streamer
 {
     /// <summary>
-    /// Mid 타일(1024m 커버, 257×257px)을 비동기로 스트리밍한다.
-    /// ZoneReady 이후 Start()를 호출하고, _targetCount개 완료 시 일괄 교체한다.
+    /// Mid 타일(1024m 커버, 257×257px)을 FeatureStreamer와 동일한 패턴으로
+    /// 비동기 스트리밍한다. AsyncTileStreamerBase 를 상속하여 캐시/은퇴 생명주기와
+    /// 페이드인을 공통으로 처리한다.
+    ///
+    ///   우선  (High)   : 반경 1 →        3×3 =  9개   (페이드 빠름)
+    ///   일반  (Normal) : 반경 3 링 → 7×7-3×3 = 40개   (페이드 느림)
+    ///   합계 활성 타일 : 49개 (7×7)
+    ///
+    /// 새 타일이 GPU에 올라올 때마다 인접 4방향 타일과 즉시 엣지 스티칭을 수행한다.
+    ///
+    /// ┌ 스레드 모델 ───────────────────────────────────────────┐
+    /// │ 백그라운드 : 파일 읽기 → _uploadQueueHigh/Normal 적재 │
+    /// │ 메인스레드 : DrainUploadQueue() → GPU 업로드           │
+    /// └────────────────────────────────────────────────────────┘
     /// </summary>
-    public sealed class MidTerrainStreamer : IDisposable
+    public sealed class MidTerrainStreamer : AsyncTileStreamerBase<MidTerrainStreamer.MidTileEntry>
     {
-        // ── 상수 ─────────────────────────────────────────────────────
-        private const int TILE_PX = 257;    // 257
-        private const int RADIUS = 3;
-        private const int ELEV_BYTES = TILE_PX * TILE_PX * 4;        // Float32
-        private const int NORMAL_BYTES = TILE_PX * TILE_PX * 4;        // RGBA8
-        private const int EDGE_BYTES = TILE_PX * 4;                  // 열 1개 Float32
+        // ── 상수 ─────────────────────────────────────────────────
+        private const int TILE_PX = 257;
+        private const int RADIUS_HIGH = 1;                                            // 내부 3×3
+        private const int RADIUS_LOW = 3;                                            // 전체 7×7
 
-        // ── 필드 ─────────────────────────────────────────────────────
-        private readonly string _basePath;
-        private readonly HashSet<string> _existingFiles;
+        private const int ELEV_BYTES = TILE_PX * TILE_PX * 4;                       // R32f
+        private const int NORMAL_BYTES = TILE_PX * TILE_PX * 4;                       // RGBA8
 
-        // 캐시 (메인스레드 전용)
-        private readonly Dictionary<ValueTuple<int, int>, MidTileEntry> _cache
-            = new Dictionary<ValueTuple<int, int>, MidTileEntry>();
+        private const int COUNT_HIGH = (2 * RADIUS_HIGH + 1) * (2 * RADIUS_HIGH + 1); //  9
+        private const int COUNT_ALL = (2 * RADIUS_LOW + 1) * (2 * RADIUS_LOW + 1); // 49
+        private const int TEX_POOL_SIZE = COUNT_ALL + COUNT_HIGH;                    // 58
+        private const int MAX_RETIRED_CNT = TEX_POOL_SIZE - COUNT_ALL;                 //  9
 
-        // 큐
-        private readonly ConcurrentQueue<MidLoadJob> _normalQueue = new ConcurrentQueue<MidLoadJob>();
-        private readonly ConcurrentQueue<MidLoadJob> _lowQueue = new ConcurrentQueue<MidLoadJob>();
-        private readonly ConcurrentQueue<MidUploadJob> _uploadQueue = new ConcurrentQueue<MidUploadJob>();
-        private readonly ConcurrentQueue<ValueTuple<int, int>> _failedQueue
-            = new ConcurrentQueue<ValueTuple<int, int>>();
+        private const int UPLOAD_PER_FRAME_HIGH = 2;
+        private const int UPLOAD_PER_FRAME_NORMAL = 1;
 
-        // BgThread
-        private readonly Thread _bgThread;
-        private volatile bool _disposing = false;
+        private const float FADE_HIGH = 3.0f;
+        private const float FADE_NORMAL = 1.0f;
 
-        // 상태 (메인스레드 전용)
-        private int _targetCount = 0;
-        private int _readyCount = 0;
-        private bool _isMidAllReady = false;
-        private int _globalGen = 0;
+        // ── 기반 클래스 설정 ─────────────────────────────────────
+        protected override int MaxRadius => RADIUS_LOW;
+        protected override float RetireTtl => 3.0f;
+        protected override float RetireMinAge => 0.5f;
+        protected override int MaxRetiredCount => MAX_RETIRED_CNT;
 
-        // ── 속성 ─────────────────────────────────────────────────────
-        public bool IsAllReady { get { return _isMidAllReady; } }
+        // ── 텍스처 풀 ─────────────────────────────────────────────
+        private readonly Queue<uint> _elevTexPool = new Queue<uint>(TEX_POOL_SIZE);
+        private readonly Queue<uint> _normalTexPool = new Queue<uint>(TEX_POOL_SIZE);
 
-        // ── 생성자 ───────────────────────────────────────────────────
-        public MidTerrainStreamer(string basePath, HashSet<string> existingFiles)
+        // ── 요청 큐 (메인 → 백그라운드) ─────────────────────────
+        private readonly ConcurrentQueue<(int Tx, int Ty)> _requestQueueHigh = new ConcurrentQueue<(int Tx, int Ty)>();
+        private readonly ConcurrentQueue<(int Tx, int Ty)> _requestQueueNormal = new ConcurrentQueue<(int Tx, int Ty)>();
+
+        // ── 업로드 큐 (백그라운드 → 메인) ───────────────────────
+        private readonly ConcurrentQueue<MidLoadPayload> _uploadQueueHigh = new ConcurrentQueue<MidLoadPayload>();
+        private readonly ConcurrentQueue<MidLoadPayload> _uploadQueueNormal = new ConcurrentQueue<MidLoadPayload>();
+
+        private int _gpuReadyCount = 0;
+
+        // ── 속성 ─────────────────────────────────────────────────
+        /// <summary>
+        /// 백그라운드 IO를 시작할 준비가 됐는지 여부.
+        /// 외부(예: ZoneStreamer가 준비된 뒤)에서 true로 설정한다.
+        /// </summary>
+        public bool ReadyToLoad { get; set; } = false;
+
+        public int RequestQueueHighCount => _requestQueueHigh.Count;
+        public int RequestQueueNormalCount => _requestQueueNormal.Count;
+        public int UploadQueueHighCount => _uploadQueueHigh.Count;
+        public int UploadQueueNormalCount => _uploadQueueNormal.Count;
+        public int UploadQueueCount => _uploadQueueHigh.Count + _uploadQueueNormal.Count;
+        public bool IsInnerReady => _gpuReadyCount >= COUNT_HIGH;  // 내부 3×3 완료
+        public bool IsGpuReady => _gpuReadyCount >= COUNT_ALL;   // 전체 7×7 완료
+
+        // ── 공개 API ─────────────────────────────────────────────
+        public ulong GetElevHandle(int tx, int ty) => TryGetTile((tx, ty), out var t) ? t.ElevHandle : 0UL;
+        public ulong GetNormalHandle(int tx, int ty) => TryGetTile((tx, ty), out var t) ? t.NormalHandle : 0UL;
+        public uint GetElevTexture(int tx, int ty) => TryGetTile((tx, ty), out var t) ? t.ElevTexId : 0;
+        public uint GetNormalTexture(int tx, int ty) => TryGetTile((tx, ty), out var t) ? t.NormalTexId : 0;
+
+        // ── 생성자 ───────────────────────────────────────────────
+        public MidTerrainStreamer(string basePath, int worldMidTileSize, HashSet<string> existingFiles)
+            : base(basePath, worldMidTileSize, existingFiles)
         {
-            _basePath = Path.GetFullPath(basePath);  // ← TrimEnd 대신 이걸로
-            _existingFiles = existingFiles;
+            for (int i = 0; i < TEX_POOL_SIZE; i++)
+            {
+                _elevTexPool.Enqueue(CreateElevTexture());
+                _normalTexPool.Enqueue(CreateNormalTexture());
+            }
 
-            _bgThread = new Thread(BgLoop);
-            _bgThread.IsBackground = true;
-            _bgThread.Name = "MidTerrainIO";
-            _bgThread.Start();
+            StartBackgroundThread();
         }
 
-        // ── 공개 API ─────────────────────────────────────────────────
-
-        public void Start(int centerX, int centerY)
+        // ── FlushRequestQueues (기반 클래스 추상 구현) ───────────
+        protected override void FlushRequestQueues()
         {
-            // ★ 임시 디버그
-            string testPath = GetElevPath(centerX, centerY);
-            Console.WriteLine("[MidDBG] Start 호출: center=(" + centerX + "," + centerY + ")");
-            Console.WriteLine("[MidDBG] 테스트 경로: " + testPath);
-            Console.WriteLine("[MidDBG] 파일 존재 여부: " + _existingFiles.Contains(testPath));
-            Console.WriteLine("[MidDBG] existingFiles 총 개수: " + _existingFiles.Count);
+            while (_requestQueueHigh.TryDequeue(out _)) { }
+            while (_requestQueueNormal.TryDequeue(out _)) { }
+            _pendingLoads.Clear();
+        }
 
-            // ★ 추가: existingFiles에서 mid 포함된 것 몇 개만 출력
-            int cnt = 0;
-            foreach (var f in _existingFiles)
+        // ── RefreshVisibleTiles (기반 클래스 추상 구현) ──────────
+        /// <summary>
+        /// 현재 중심 기준, 반경 0(중심)부터 바깥 방향으로 타일을 요청 큐에 적재한다.
+        /// </summary>
+        protected override void RefreshVisibleTiles()
+        {
+            for (int radius = 0; radius <= RADIUS_LOW; radius++)
             {
-                if (f.IndexOf("mid", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    Console.WriteLine("[MidDBG] existingFiles 샘플: " + f);
-                    if (++cnt >= 3) break;
-                }
-            }
-            // ★ 끝
-
-            _targetCount = 0;
-            _readyCount = 0;
-            _isMidAllReady = false;
-
-            for (int dy = -RADIUS; dy <= RADIUS; dy++)
-            {
-                for (int dx = -RADIUS; dx <= RADIUS; dx++)
-                {
-                    int tx = centerX + dx;
-                    int ty = centerY + dy;
-                    var key = new ValueTuple<int, int>(tx, ty);
-
-                    // 이미 캐시에 업로드된 타일 → readyCount 선반영, Enqueue 생략
-                    MidTileEntry existing;
-                    if (_cache.TryGetValue(key, out existing) && existing.IsUploaded)
+                for (int dy = -radius; dy <= radius; dy++)
+                    for (int dx = -radius; dx <= radius; dx++)
                     {
-                        _targetCount++;
-                        _readyCount++;
-                        continue;
+                        // 정확히 이 반경의 링(외곽)만 처리
+                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
+
+                        var key = (_currentTileX + dx, _currentTileY + dy);
+                        bool isHigh = radius <= RADIUS_HIGH;
+
+                        // 기존 캐시 유효 → 스킵
+                        if (_cache.TryGetValue(key, out var cached))
+                        {
+                            if (cached.ElevHandle != 0) continue;
+                            Console.WriteLine($"[MidStreamer] 불량 캐시 엔트리 재로드: tile={key}");
+                            ReleaseGpu(cached);
+                            _cache.Remove(key);
+                        }
+
+                        // 은퇴 목록 복귀
+                        if (_retiring.TryGetValue(key, out var retired))
+                        {
+                            _retiring.Remove(key);
+                            if (retired.Tile.ElevHandle != 0)
+                            {
+                                _cache[key] = retired.Tile;
+                                continue;
+                            }
+                            Console.WriteLine($"[MidStreamer] 불량 은퇴 엔트리 폐기: tile={key}");
+                            ReleaseGpu(retired.Tile);
+                        }
+
+                        // 이미 요청 중
+                        if (_pendingLoads.Contains(key)) continue;
+
+                        // elev 파일이 없으면 스킵
+                        if (!FileExists(GetElevPath(key.Item1, key.Item2))) continue;
+
+                        if (isHigh) _requestQueueHigh.Enqueue((key.Item1, key.Item2));
+                        else _requestQueueNormal.Enqueue((key.Item1, key.Item2));
+
+                        _pendingLoads.Add(key);
                     }
-
-                    // 파일 유무 사전 검사
-                    string elevPath = GetElevPath(tx, ty);
-                    string normalPath = GetNormalPath(tx, ty);
-                    if (!_existingFiles.Contains(elevPath) || !_existingFiles.Contains(normalPath))
-                        continue;
-
-                    _targetCount++;
-
-                    // 캐시 entry 생성 또는 Generation 갱신
-                    if (!_cache.ContainsKey(key))
-                        _cache[key] = new MidTileEntry();
-                    _cache[key].Generation = _globalGen;
-
-                    var job = new MidLoadJob
-                    {
-                        TileX = tx,
-                        TileY = ty,
-                        Generation = _globalGen,
-                        ElevPath = elevPath,
-                        NormalPath = normalPath,
-                    };
-
-                    bool isCenter = Math.Abs(dx) <= 1 && Math.Abs(dy) <= 1;
-                    if (isCenter) _normalQueue.Enqueue(job);
-                    else _lowQueue.Enqueue(job);
-                }
             }
-
-            // 전부 재사용 타일인 경우
-            if (_targetCount > 0 && _readyCount >= _targetCount)
-                ActivateMid();
         }
 
-        public void Reset(int newCenterX, int newCenterY)
+        // ── DrainUploadQueue (기반 클래스 추상 구현) ────────────
+        protected override void DrainUploadQueue()
         {
-            _globalGen++;
-            _isMidAllReady = false;
-            _readyCount = 0;
-
-            // 큐 비우기
-            MidLoadJob lj;
-            while (_normalQueue.TryDequeue(out lj)) { }
-            while (_lowQueue.TryDequeue(out lj)) { }
-
-            MidUploadJob uj;
-            while (_uploadQueue.TryDequeue(out uj))
+            for (int i = 0; i < UPLOAD_PER_FRAME_HIGH; i++)
             {
-                ArrayPool<byte>.Shared.Return(uj.ElevBuf);
-                ArrayPool<byte>.Shared.Return(uj.NormalBuf);
-                ReturnBuf(uj.ElevEdge);
+                if (!_uploadQueueHigh.TryDequeue(out var p)) break;
+                UploadPayload(p);
             }
-
-            // 범위 밖 타일 GL 삭제 (ToList로 foreach 중 Remove 방지)
-            var toRemove = _cache.Keys
-                .Where(k => Math.Abs(k.Item1 - newCenterX) > RADIUS ||
-                            Math.Abs(k.Item2 - newCenterY) > RADIUS)
-                .ToList();
-
-            foreach (var key in toRemove)
+            for (int i = 0; i < UPLOAD_PER_FRAME_NORMAL; i++)
             {
-                MidTileEntry e = _cache[key];
-                // ★ 추가: Bindless 해제
-                if (e.ElevHandle != 0) { Gl.MakeTextureHandleNonResidentARB(e.ElevHandle); e.ElevHandle = 0; }
-                if (e.NormalHandle != 0) { Gl.MakeTextureHandleNonResidentARB(e.NormalHandle); e.NormalHandle = 0; }
-
-                if (e.ElevTexId != 0) Gl.DeleteTextures(e.ElevTexId);
-                if (e.NormalTexId != 0) Gl.DeleteTextures(e.NormalTexId);
-                ReturnBuf(e.PendingEdge);
-                e.PendingEdge = null;
-                _cache.Remove(key);
+                if (!_uploadQueueNormal.TryDequeue(out var p)) break;
+                UploadPayload(p);
             }
-
-            Start(newCenterX, newCenterY);
         }
 
-        public void Update()
+        private void UploadPayload(MidLoadPayload payload)
         {
-            // IO 실패 처리 (BgThread → 메인스레드)
-            ValueTuple<int, int> failed;
-            while (_failedQueue.TryDequeue(out failed))
+            var key = (payload.Tx, payload.Ty);
+
+            // payload가 실패(null)이거나, 범위 밖이거나, 이미 캐시에 있으면 버퍼만 반납
+            if (payload.ElevBuf == null || !IsInRange(key) || _cache.ContainsKey(key))
             {
-                _targetCount--;
-                if (_targetCount > 0 && _readyCount >= _targetCount)
-                    ActivateMid();
+                ReturnPayloadBuffers(payload);
+                _pendingLoads.Remove(key);
+                return;
             }
 
-            DrainUploadQueue();
-        }
+            // ── elev GPU 업로드 ──────────────────────────────────
+            uint elevTexId = _elevTexPool.Count > 0 ? _elevTexPool.Dequeue() : CreateElevTexture();
+            UploadElevToGpu(elevTexId, payload.ElevBuf);
+            ArrayPool<byte>.Shared.Return(payload.ElevBuf);
+            payload.ElevBuf = null;
 
-        public uint GetElevTexture(int tx, int ty)
-        {
-            MidTileEntry e;
-            if (_cache.TryGetValue(new ValueTuple<int, int>(tx, ty), out e) && e.IsUploaded)
-                return e.ElevTexId;
-            return 0;
-        }
-
-        public uint GetNormalTexture(int tx, int ty)
-        {
-            MidTileEntry e;
-            if (_cache.TryGetValue(new ValueTuple<int, int>(tx, ty), out e) && e.IsUploaded)
-                return e.NormalTexId;
-            return 0;
-        }
-
-        public ulong GetElevHandle(int tx, int ty)
-        {
-            MidTileEntry e;
-            if (_cache.TryGetValue(new ValueTuple<int, int>(tx, ty), out e) && e.IsUploaded)
-                return e.ElevHandle;
-            return 0;
-        }
-
-        public ulong GetNormalHandle(int tx, int ty)
-        {
-            MidTileEntry e;
-            if (_cache.TryGetValue(new ValueTuple<int, int>(tx, ty), out e) && e.IsUploaded)
-                return e.NormalHandle;
-            return 0;
-        }
-
-        // ── 내부 ─────────────────────────────────────────────────────
-
-        private void DrainUploadQueue()
-        {
-            MidUploadJob job;
-            while (_uploadQueue.TryDequeue(out job))
+            ulong elevHandle = MakeResident(elevTexId);
+            if (elevHandle == 0)
             {
-                var key = new ValueTuple<int, int>(job.TileX, job.TileY);
-                MidTileEntry entry;
-
-                // Generation 재검사
-                if (!_cache.TryGetValue(key, out entry) || entry.Generation != job.Generation)
-                {
-                    ArrayPool<byte>.Shared.Return(job.ElevBuf);
-                    ArrayPool<byte>.Shared.Return(job.NormalBuf);
-                    ReturnBuf(job.ElevEdge);
-                    continue;
-                }
-
-                UploadElevTexture(entry, job.ElevBuf);
-                UploadNormalTexture(entry, job.NormalBuf);
-
-                ArrayPool<byte>.Shared.Return(job.ElevBuf);
-                ArrayPool<byte>.Shared.Return(job.NormalBuf);
-
-                // ★ Bindless 핸들 생성
-                if (entry.ElevHandle == 0)
-                {
-                    entry.ElevHandle = Gl.GetTextureHandleARB(entry.ElevTexId);
-                    Gl.MakeTextureHandleResidentARB(entry.ElevHandle);
-                }
-                if (entry.NormalHandle == 0)
-                {
-                    entry.NormalHandle = Gl.GetTextureHandleARB(entry.NormalTexId);
-                    Gl.MakeTextureHandleResidentARB(entry.NormalHandle);
-                }
-
-                entry.PendingEdge = job.ElevEdge; // Stitch 후 반환
-                entry.IsUploaded = true;
-
-                _readyCount++;
-                if (_targetCount > 0 && _readyCount >= _targetCount)
-                    ActivateMid();
+                Console.WriteLine($"[MidStreamer] elev 핸들 생성 실패: tile={key}");
+                _elevTexPool.Enqueue(elevTexId);
+                ReturnPayloadBuffers(payload);
+                _pendingLoads.Remove(key);
+                return;
             }
-        }
 
-        private void ActivateMid()
-        {
-            StitchMidEdges();
-
-            foreach (var kvp in _cache)
+            // ── normal GPU 업로드 (파일이 없으면 0) ─────────────
+            uint normalTexId = 0;
+            ulong normalHandle = 0UL;
+            if (payload.NormalBuf != null)
             {
-                ReturnBuf(kvp.Value.PendingEdge);
-                kvp.Value.PendingEdge = null;
+                normalTexId = _normalTexPool.Count > 0 ? _normalTexPool.Dequeue() : CreateNormalTexture();
+                UploadNormalToGpu(normalTexId, payload.NormalBuf);
+                ArrayPool<byte>.Shared.Return(payload.NormalBuf);
+                payload.NormalBuf = null;
+                normalHandle = MakeResident(normalTexId);
             }
 
-            _isMidAllReady = true;
-            Console.WriteLine(string.Format("[MidTerrainStreamer] Mid 활성화 ({0}/{1})", _readyCount, _targetCount));
+            // ── 캐시 등록 ────────────────────────────────────────
+            var entry = new MidTileEntry
+            {
+                ElevTexId = elevTexId,
+                ElevHandle = elevHandle,
+                NormalTexId = normalTexId,
+                NormalHandle = normalHandle,
+                FadeSpeedValue = payload.IsHigh ? FADE_HIGH : FADE_NORMAL,
+            };
+
+            _cache[key] = entry;
+            _gpuReadyCount++;
+            _pendingLoads.Remove(key);
+
+            // ── 인접 타일과 즉시 엣지 스티칭 ────────────────────
+            StitchWithNeighbors(payload.Tx, payload.Ty);
         }
 
-        private void StitchMidEdges()
+        // ── ReleaseGpu (기반 클래스 추상 구현) ──────────────────
+        protected override void ReleaseGpu(MidTileEntry tile)
+        {
+            if (tile.ElevHandle != 0)
+            {
+                Gl.MakeTextureHandleNonResidentARB(tile.ElevHandle);
+                _gpuReadyCount--;
+            }
+
+            if (tile.NormalHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.NormalHandle);
+
+            ReturnOrDelete(_elevTexPool, tile.ElevTexId);
+            ReturnOrDelete(_normalTexPool, tile.NormalTexId);
+
+            tile.ElevTexId = 0;
+            tile.NormalTexId = 0;
+            tile.ElevHandle = 0UL;
+            tile.NormalHandle = 0UL;
+        }
+
+        private void ReturnOrDelete(Queue<uint> pool, uint texId)
+        {
+            if (texId == 0) return;
+            if (pool.Count < TEX_POOL_SIZE) pool.Enqueue(texId);
+            else Gl.DeleteTextures(texId);
+        }
+
+        // ── 엣지 스티칭 ──────────────────────────────────────────
+        /// <summary>
+        /// 새로 올라온 타일(tx, ty)을 인접 4방향 이웃과 스티칭한다.
+        /// 이웃이 캐시에 없으면 해당 방향 스티칭은 생략한다.
+        /// (이웃이 나중에 올라오면, 그쪽 UploadPayload에서 이 타일과 스티칭한다.)
+        /// </summary>
+        private void StitchWithNeighbors(int tx, int ty)
+        {
+            if (!_cache.TryGetValue((tx, ty), out var self)) return;
+
+            if (_cache.TryGetValue((tx - 1, ty), out var left))
+                StitchH(src: left, dst: self);   // 왼쪽 오른쪽 열 → 이 타일 왼쪽 열
+
+            if (_cache.TryGetValue((tx + 1, ty), out var right))
+                StitchH(src: self, dst: right);   // 이 타일 오른쪽 열 → 오른쪽 왼쪽 열
+
+            if (_cache.TryGetValue((tx, ty - 1), out var above))
+                StitchV(src: above, dst: self);   // 위쪽 아랫 행 → 이 타일 윗 행
+
+            if (_cache.TryGetValue((tx, ty + 1), out var below))
+                StitchV(src: self, dst: below);   // 이 타일 아랫 행 → 아래쪽 윗 행
+        }
+
+        /// <summary>src 오른쪽 열(x = N-1) → dst 왼쪽 열(x = 0)</summary>
+        private static void StitchH(MidTileEntry src, MidTileEntry dst)
         {
             const int N = TILE_PX;
             var t2d = (BufferTarget)Gl.TEXTURE_2D;
-
-            // 수평: (x-1, y) 오른쪽 열 → (x, y) 왼쪽 열
-            foreach (var kvp in _cache)
-            {
-                MidTileEntry dst = kvp.Value;
-                if (!dst.IsUploaded) continue;
-
-                var srcKey = new ValueTuple<int, int>(kvp.Key.Item1 - 1, kvp.Key.Item2);
-                MidTileEntry src;
-                if (!_cache.TryGetValue(srcKey, out src) || !src.IsUploaded) continue;
-
-                Gl.CopyImageSubData(src.ElevTexId, t2d, 0, N - 1, 0, 0,
-                                    dst.ElevTexId, t2d, 0, 0, 0, 0, 1, N, 1);
+            Gl.CopyImageSubData(src.ElevTexId, t2d, 0, N - 1, 0, 0,
+                                dst.ElevTexId, t2d, 0, 0, 0, 0, 1, N, 1);
+            if (src.NormalTexId != 0 && dst.NormalTexId != 0)
                 Gl.CopyImageSubData(src.NormalTexId, t2d, 0, N - 1, 0, 0,
                                     dst.NormalTexId, t2d, 0, 0, 0, 0, 1, N, 1);
-            }
+        }
 
-            // 수직: (x, y-1) 아랫 행 → (x, y) 윗 행
-            foreach (var kvp in _cache)
-            {
-                MidTileEntry dst = kvp.Value;
-                if (!dst.IsUploaded) continue;
-
-                var srcKey = new ValueTuple<int, int>(kvp.Key.Item1, kvp.Key.Item2 - 1);
-                MidTileEntry src;
-                if (!_cache.TryGetValue(srcKey, out src) || !src.IsUploaded) continue;
-
-                Gl.CopyImageSubData(src.ElevTexId, t2d, 0, 0, N - 1, 0,
-                                    dst.ElevTexId, t2d, 0, 0, 0, 0, N, 1, 1);
+        /// <summary>src 아랫 행(y = N-1) → dst 윗 행(y = 0)</summary>
+        private static void StitchV(MidTileEntry src, MidTileEntry dst)
+        {
+            const int N = TILE_PX;
+            var t2d = (BufferTarget)Gl.TEXTURE_2D;
+            Gl.CopyImageSubData(src.ElevTexId, t2d, 0, 0, N - 1, 0,
+                                dst.ElevTexId, t2d, 0, 0, 0, 0, N, 1, 1);
+            if (src.NormalTexId != 0 && dst.NormalTexId != 0)
                 Gl.CopyImageSubData(src.NormalTexId, t2d, 0, 0, N - 1, 0,
                                     dst.NormalTexId, t2d, 0, 0, 0, 0, N, 1, 1);
-            }
         }
 
-        // ── BgThread ─────────────────────────────────────────────────
-
-        private void BgLoop()
+        // ── 백그라운드 스레드 ────────────────────────────────────
+        private void StartBackgroundThread()
         {
-            while (!_disposing)
+            var thread = new Thread(() =>
             {
-                MidLoadJob job;
-                if (!_normalQueue.TryDequeue(out job) && !_lowQueue.TryDequeue(out job))
+                while (!_disposed)
                 {
-                    Thread.Sleep(5);
-                    continue;
-                }
-
-                byte[] elevBuf = ArrayPool<byte>.Shared.Rent(ELEV_BYTES);
-                byte[] normalBuf = ArrayPool<byte>.Shared.Rent(NORMAL_BYTES);
-                byte[] edgeBuf = ArrayPool<byte>.Shared.Rent(EDGE_BYTES);
-
-                try
-                {
-                    using (var fs = File.OpenRead(job.ElevPath))
-                        fs.Read(elevBuf, 0, ELEV_BYTES);
-
-                    using (var fs = File.OpenRead(job.NormalPath))
-                        fs.Read(normalBuf, 0, NORMAL_BYTES);
-
-                    // 왼쪽 열(열 0) Edge 추출
-                    for (int row = 0; row < TILE_PX; row++)
-                        System.Buffer.BlockCopy(elevBuf, row * TILE_PX * 4, edgeBuf, row * 4, 4);
-
-                    _uploadQueue.Enqueue(new MidUploadJob
+                    try
                     {
-                        TileX = job.TileX,
-                        TileY = job.TileY,
-                        Generation = job.Generation,
-                        ElevBuf = elevBuf,
-                        NormalBuf = normalBuf,
-                        ElevEdge = edgeBuf,
-                    });
+                        // ReadyToLoad 플래그가 false이면 대기 (ZoneStreamer 준비 전 IO 방지)
+                        if (!ReadyToLoad)
+                        {
+                            Thread.Sleep(50);
+                            continue;
+                        }
+
+                        if (_requestQueueHigh.TryDequeue(out var h))
+                        {
+                            ProcessRequest(h.Tx, h.Ty, isHigh: true);
+                            continue;
+                        }
+                        if (_requestQueueNormal.TryDequeue(out var n))
+                        {
+                            ProcessRequest(n.Tx, n.Ty, isHigh: false);
+                            continue;
+                        }
+                        Thread.Sleep(5);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[MidStreamer] 백그라운드 예외: {ex.Message}");
+                    }
                 }
-                catch (Exception ex)
+            })
+            {
+                IsBackground = true,
+                Name = "MidTerrainIO",
+            };
+            thread.Start();
+        }
+
+        private void ProcessRequest(int tx, int ty, bool isHigh)
+        {
+            string elevPath = GetElevPath(tx, ty);
+            if (!FileExists(elevPath))
+            {
+                // 파일 없음 → null 페이로드로 pending 정리
+                EnqueuePayload(new MidLoadPayload { Tx = tx, Ty = ty, IsHigh = isHigh }, isHigh);
+                return;
+            }
+
+            byte[] elevBuf = ArrayPool<byte>.Shared.Rent(ELEV_BYTES);
+            byte[] normalBuf = null;
+
+            try
+            {
+                using (var fs = new FileStream(elevPath, FileMode.Open, FileAccess.Read,
+                                               FileShare.Read, 4096, FileOptions.SequentialScan))
                 {
-                    Console.WriteLine(string.Format("[MidTerrainStreamer] IO 실패 ({0},{1}): {2}",
-                        job.TileX, job.TileY, ex.Message));
-
-                    ArrayPool<byte>.Shared.Return(elevBuf);
-                    ArrayPool<byte>.Shared.Return(normalBuf);
-                    ArrayPool<byte>.Shared.Return(edgeBuf);
-
-                    _failedQueue.Enqueue(new ValueTuple<int, int>(job.TileX, job.TileY));
+                    int read = fs.Read(elevBuf, 0, ELEV_BYTES);
+                    if (read != ELEV_BYTES)
+                    {
+                        Console.WriteLine($"[MidStreamer] elev 크기 불일치 ({tx},{ty}): {read}/{ELEV_BYTES}");
+                        ArrayPool<byte>.Shared.Return(elevBuf);
+                        EnqueuePayload(new MidLoadPayload { Tx = tx, Ty = ty, IsHigh = isHigh }, isHigh);
+                        return;
+                    }
                 }
+
+                string normalPath = GetNormalPath(tx, ty);
+                if (FileExists(normalPath))
+                {
+                    normalBuf = ArrayPool<byte>.Shared.Rent(NORMAL_BYTES);
+                    using (var fs = new FileStream(normalPath, FileMode.Open, FileAccess.Read,
+                                                   FileShare.Read, 4096, FileOptions.SequentialScan))
+                        fs.Read(normalBuf, 0, NORMAL_BYTES);
+                }
+
+                EnqueuePayload(new MidLoadPayload
+                {
+                    Tx = tx,
+                    Ty = ty,
+                    IsHigh = isHigh,
+                    ElevBuf = elevBuf,
+                    NormalBuf = normalBuf,
+                }, isHigh);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[MidStreamer] IO 실패 ({tx},{ty}): {ex.Message}");
+                ArrayPool<byte>.Shared.Return(elevBuf);
+                if (normalBuf != null) ArrayPool<byte>.Shared.Return(normalBuf);
+                EnqueuePayload(new MidLoadPayload { Tx = tx, Ty = ty, IsHigh = isHigh }, isHigh);
             }
         }
 
-        // ── GL 업로드 ─────────────────────────────────────────────────
-
-        private static void UploadElevTexture(MidTileEntry entry, byte[] buf)
+        private void EnqueuePayload(MidLoadPayload p, bool isHigh)
         {
-            if (entry.ElevTexId == 0)
+            if (isHigh) _uploadQueueHigh.Enqueue(p);
+            else _uploadQueueNormal.Enqueue(p);
+        }
+
+        private static void ReturnPayloadBuffers(MidLoadPayload p)
+        {
+            if (p.ElevBuf != null) { ArrayPool<byte>.Shared.Return(p.ElevBuf); p.ElevBuf = null; }
+            if (p.NormalBuf != null) { ArrayPool<byte>.Shared.Return(p.NormalBuf); p.NormalBuf = null; }
+        }
+
+        // ── GPU 헬퍼 ─────────────────────────────────────────────
+        private static uint CreateElevTexture()
+        {
+            uint texId = Gl.GenTexture();
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+            SetLinearParams();
+            Gl.TexStorage2D(TextureTarget.Texture2d, 1, InternalFormat.R32f, TILE_PX, TILE_PX);
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+            return texId;
+        }
+
+        private static uint CreateNormalTexture()
+        {
+            uint texId = Gl.GenTexture();
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+            SetLinearParams();
+            Gl.TexStorage2D(TextureTarget.Texture2d, 1, InternalFormat.Rgba8, TILE_PX, TILE_PX);
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+            return texId;
+        }
+
+        private static void SetLinearParams()
+        {
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, Gl.LINEAR);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, Gl.LINEAR);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS, Gl.CLAMP_TO_EDGE);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, Gl.CLAMP_TO_EDGE);
+        }
+
+        private static void UploadElevToGpu(uint texId, byte[] buf)
+        {
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+            var h = GCHandle.Alloc(buf, GCHandleType.Pinned);
+            try
             {
-                entry.ElevTexId = Gl.GenTexture();
-                Gl.BindTexture(TextureTarget.Texture2d, entry.ElevTexId);
-                SetTexParams();
-                Gl.TexImage2D(TextureTarget.Texture2d, 0, InternalFormat.R32f,
-                    TILE_PX, TILE_PX, 0, PixelFormat.Red, PixelType.Float, buf);
-            }
-            else
-            {
-                Gl.BindTexture(TextureTarget.Texture2d, entry.ElevTexId);
                 Gl.TexSubImage2D(TextureTarget.Texture2d, 0, 0, 0, TILE_PX, TILE_PX,
-                    PixelFormat.Red, PixelType.Float, buf);
+                    PixelFormat.Red, PixelType.Float, h.AddrOfPinnedObject());
             }
+            finally { h.Free(); }
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
         }
 
-        private static void UploadNormalTexture(MidTileEntry entry, byte[] buf)
+        private static void UploadNormalToGpu(uint texId, byte[] buf)
         {
-            if (entry.NormalTexId == 0)
+            Gl.BindTexture(TextureTarget.Texture2d, texId);
+            var h = GCHandle.Alloc(buf, GCHandleType.Pinned);
+            try
             {
-                entry.NormalTexId = Gl.GenTexture();
-                Gl.BindTexture(TextureTarget.Texture2d, entry.NormalTexId);
-                SetTexParams();
-                Gl.TexImage2D(TextureTarget.Texture2d, 0, InternalFormat.Rgba8,
-                    TILE_PX, TILE_PX, 0, PixelFormat.Rgba, PixelType.UnsignedByte, buf);
-            }
-            else
-            {
-                Gl.BindTexture(TextureTarget.Texture2d, entry.NormalTexId);
                 Gl.TexSubImage2D(TextureTarget.Texture2d, 0, 0, 0, TILE_PX, TILE_PX,
-                    PixelFormat.Rgba, PixelType.UnsignedByte, buf);
+                    PixelFormat.Rgba, PixelType.UnsignedByte, h.AddrOfPinnedObject());
             }
+            finally { h.Free(); }
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
         }
 
-        private static void SetTexParams()
+        private static ulong MakeResident(uint texId)
         {
-            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter,
-                (int)TextureMinFilter.Linear);
-            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter,
-                (int)TextureMagFilter.Linear);
-            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS,
-                (int)TextureWrapMode.ClampToEdge);
-            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapT,
-                (int)TextureWrapMode.ClampToEdge);
+            ulong handle = Gl.GetTextureHandleARB(texId);
+            Gl.MakeTextureHandleResidentARB(handle);
+            return handle;
         }
 
-        // ── 유틸 ─────────────────────────────────────────────────────
-
+        // ── 경로 ─────────────────────────────────────────────────
         private string GetElevPath(int tx, int ty)
-            => Path.Combine(_basePath, string.Format("tile_{0}_{1}_elev_mid.raw", tx, ty));
+            => Path.Combine(_basePath, $"tile_{tx}_{ty}_elev_mid.raw");
 
         private string GetNormalPath(int tx, int ty)
-            => Path.Combine(_basePath, string.Format("tile_{0}_{1}_normal_mid.raw", tx, ty));
+            => Path.Combine(_basePath, $"tile_{tx}_{ty}_normal_mid.raw");
 
-        private static void ReturnBuf(byte[] buf)
+        // ── Dispose ──────────────────────────────────────────────
+        public override void Dispose()
         {
-            if (buf != null)
-                ArrayPool<byte>.Shared.Return(buf);
+            base.Dispose();   // _cache, _retiring의 ReleaseGpu + Clear
+
+            // 업로드 큐에 남은 버퍼 반납
+            while (_uploadQueueHigh.TryDequeue(out var p)) ReturnPayloadBuffers(p);
+            while (_uploadQueueNormal.TryDequeue(out var p)) ReturnPayloadBuffers(p);
+
+            // 텍스처 풀 삭제
+            while (_elevTexPool.Count > 0) Gl.DeleteTextures(_elevTexPool.Dequeue());
+            while (_normalTexPool.Count > 0) Gl.DeleteTextures(_normalTexPool.Dequeue());
         }
 
-        // ── 해제 ─────────────────────────────────────────────────────
-
-        public void Dispose()
-        {
-            _disposing = true;
-            if (_bgThread != null) _bgThread.Join(500);
-
-            MidUploadJob uj;
-            while (_uploadQueue.TryDequeue(out uj))
-            {
-                ArrayPool<byte>.Shared.Return(uj.ElevBuf);
-                ArrayPool<byte>.Shared.Return(uj.NormalBuf);
-                ReturnBuf(uj.ElevEdge);
-            }
-
-            foreach (var kvp in _cache)
-            {
-                MidTileEntry e = kvp.Value;
-                // ★ 추가
-                if (e.ElevHandle != 0) Gl.MakeTextureHandleNonResidentARB(e.ElevHandle);
-                if (e.NormalHandle != 0) Gl.MakeTextureHandleNonResidentARB(e.NormalHandle);
-
-                if (e.ElevTexId != 0) Gl.DeleteTextures(e.ElevTexId);
-                if (e.NormalTexId != 0) Gl.DeleteTextures(e.NormalTexId);
-                ReturnBuf(e.PendingEdge);
-            }
-            _cache.Clear();
-        }
-
-        // ── 내부 타입 ─────────────────────────────────────────────────
-        private sealed class MidTileEntry
+        // ── 내부 타입 ─────────────────────────────────────────────
+        /// <summary>캐시/은퇴 딕셔너리에 보관되는 Mid 타일 엔트리.</summary>
+        public class MidTileEntry : IFadableTile
         {
             public uint ElevTexId;
             public uint NormalTexId;
-            public ulong ElevHandle;      // ★ 추가
-            public ulong NormalHandle;    // ★ 추가
-            public bool IsUploaded;
-            public int Generation;
-            public byte[] PendingEdge;
+            public ulong ElevHandle;
+            public ulong NormalHandle;
+
+            // IFadableTile
+            public float BlendFactor { get; set; } = 0f;
+            public float FadeSpeed => FadeSpeedValue;
+            internal float FadeSpeedValue;
         }
 
-        private struct MidLoadJob
+        private class MidLoadPayload
         {
-            public int TileX, TileY, Generation;
-            public string ElevPath, NormalPath;
+            public int Tx, Ty;
+            public bool IsHigh;
+            public byte[] ElevBuf;    // null = 실패 (pending 정리용 더미)
+            public byte[] NormalBuf;  // null = normal 파일 없음 (정상)
         }
-
-        private struct MidUploadJob
-        {
-            public int TileX, TileY, Generation;
-            public byte[] ElevBuf, NormalBuf, ElevEdge;
-        }
-
-
     }
 }

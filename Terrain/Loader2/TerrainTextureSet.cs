@@ -229,10 +229,15 @@ namespace Terrain.Loader2
         {
             if (string.IsNullOrEmpty(file)) return null;
 
-            // 절대 경로이거나 root가 없으면 file 그대로 사용, 아니면 root와 결합
             string fullPath = Path.IsPathRooted(file) || string.IsNullOrEmpty(root)
                 ? file
                 : Path.Combine(root, file);
+
+            if (!File.Exists(fullPath))
+            {
+                Console.WriteLine($"[TerrainTextureSet] 텍스처 파일 없음: {fullPath}");
+                return null;   // 핸들 0 → 셰이더가 안전하게 건너뜀
+            }
 
             return new Texture(fullPath);
         }
@@ -275,7 +280,12 @@ namespace Terrain.Loader2
             if (_handleCache.TryGetValue(texId, out ulong cached)) return cached;
 
             ulong handle = Gl.GetTextureHandleARB(texId);
-            Gl.MakeTextureHandleResidentARB(handle); // GPU 상주 설정 (비용 있음 → 캐시 필수)
+            if (handle == 0 || Gl.GetError() != ErrorCode.NoError)
+            {
+                Console.WriteLine($"[TerrainTextureSet] 핸들 생성 실패: texId={texId}");
+                return 0;
+            }
+            Gl.MakeTextureHandleResidentARB(handle);
             _handleCache[texId] = handle;
             return handle;
         }

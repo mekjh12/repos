@@ -2,8 +2,9 @@
 using OpenGL;
 using System;
 using Terrain.Loader2;
+using Terrain.Streamer;
 using UiText2;
-using static Terrain.Loader2.RegionFeatureStreamer;
+using static Terrain.Streamer.RegionFeatureStreamer;
 
 namespace Terrain
 {
@@ -142,20 +143,19 @@ namespace Terrain
             _featureGrid.SetLabelColor(0, new Vertex4f(0.4f, 0.8f, 1f, 1f));
             _featureGrid.SetLabel(0, "중거리피처");
         }
-
-        private int zDEBUG_GetFeatureCellColor(FeatureStreamer streamer, int zx, int zy, int dx, int dy)
+        private int zDEBUG_GetFeatureCellColor(FeatureSdfStreamer streamer, int gx, int gy, int dx, int dy)
         {
             int dist = Math.Max(Math.Abs(dx), Math.Abs(dy));
 
-            ulong handle = streamer.GetHandle(zx, zy);
+            ulong handle = streamer.GetSdfHandle(gx, gy);
             if (handle == 0)
-                return streamer.IsPending(zx, zy)
+                return streamer.IsPending(gx, gy)
                     ? TileGridColor.Pending
                     : TileGridColor.Unloaded;
 
-            float blend = streamer.GetBlendFactor(zx, zy);
+            float blend = streamer.GetBlendFactor(gx, gy);
 
-            if (dist <= FeatureStreamer.RADIUS_HIGH)
+            if (dist <= FeatureSdfStreamer.RADIUS_HIGH)
                 return blend >= 1.0f ? TileGridColor.HighRes : TileGridColor.Cached;
             else
                 return blend >= 1.0f ? TileGridColor.Cached : TileGridColor.Pending;
@@ -188,7 +188,7 @@ namespace Terrain
 
         private void zDEBUG_UpdateBars()
         {
-            var zs = _streamingManager.ZoneStreamer;
+            var zs = _streamingManager.NearZoneStreamer;
             if (zs == null) return;
 
             _debugPanel.Get<ProgressBar>("Retiring").SetValue(zs.RetiringCount);
@@ -199,7 +199,7 @@ namespace Terrain
 
         private void zDEBUG_UpdateFeatureGrid()
         {
-            var streamer = _streamingManager.FeatureStreamer;
+            var streamer = _streamingManager.FeatureSdfStreamer;
             if (streamer == null) return;
 
             int cx = streamer.CurrentTileX;
@@ -217,7 +217,7 @@ namespace Terrain
 
         private void zDEBUG_UpdateZoneGrid()
         {
-            var streamer = _streamingManager.ZoneStreamer;
+            var streamer = _streamingManager.NearZoneStreamer;
             if (streamer == null) return;
 
             int cx = _streamingManager.CurrentZoneX;
@@ -258,7 +258,7 @@ namespace Terrain
 
             int originX = _streamingManager.CurrentTileX;
             int originY = _streamingManager.CurrentTileY;
-            int n = _streamingManager.LowTileRadius * 2 + 1;
+            int n = _streamingManager.MidTileRadius * 2 + 1;
 
             _tileMidGrid.Division = Math.Min(n, TileGridControl.MaxDivision);
             _tileMidGrid.Clear();

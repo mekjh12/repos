@@ -8,7 +8,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Terrain.Loader2
+namespace Terrain.Streamer
 {
     /// <summary>
     /// 중거리 지형용 SDF 피처맵 스트리머.

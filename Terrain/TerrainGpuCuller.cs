@@ -22,17 +22,16 @@ namespace Terrain
         private const int BINDING_COUNTER = 3;
         private const int BINDING_HEIGHT_MAP_HANDLE = 4;
         private const int BINDING_NORMAL_MAP_HANDLE = 5;
-        private const int BINDING_FEATURE_MAP_HANDLE = 6;
+        private const int BINDING_SDF_MAP_HANDLE = 6;   // R=강 G=강줄기 B=고속도로 A=도로
         private const int BINDING_PYRAMID = 7;
         private const int BINDING_CURVATURE = 8;
-        private const int BINDING_DEBUG = 9;
         private const int BINDING_TILE_STATE = 10;
-        private const int BINDING_VERTEX_LOD = 11;  // 구 VERTEX_LOD_BINDING
+        private const int BINDING_VERTEX_LOD = 11;
+        private const int BINDING_DEBUG = 12;  // ReadbackDebug 전용, 렌더링 미사용
 
-        public const int GRID = 7 * 16 + 1;   // 113
+        public const int GRID = 7 * 16 + 1;          // 113
         public const float TESS_MIN = 1f, TESS_MAX = 16f;
         public const float DIST_MIN = 20f, DIST_MAX = 1500f;
-
 
         // UBO 바인딩 슬롯
         private const int UBO_CAMERA = 0;
@@ -77,23 +76,22 @@ namespace Terrain
             public uint BaseInstance;   // gl_BaseInstance 오프셋
         }
 
-
         // ────────────────────────────────────────────────────────────────────
         //  SSBO 핸들
         // ────────────────────────────────────────────────────────────────────
 
-        private uint _aabbSsbo;             // BINDING_AABB              : AABB 입력
-        private uint _visibleIndexSsbo;     // BINDING_VISIBLE_INDEX     : 컬링 통과 인덱스
-        private uint _drawCmdBuffer;        // BINDING_DRAW_CMD          : DrawElementsIndirectCommand
-        private uint _counterSsbo;          // BINDING_COUNTER           : 가시 카운터
-        private uint _heightMapHandleSsbo;  // BINDING_HEIGHT_MAP_HANDLE : 타일 높이맵 핸들 (TES)
-        private uint _normalMapHandleSsbo;  // BINDING_NORMAL_MAP_HANDLE : 타일 법선맵 핸들 (FS)
-        private uint _featureMapHandleSsbo; // BINDING_FEATURE_MAP_HANDLE: 타일 피처맵 핸들 (FS)
-        private uint _pyramidSsboId;        // BINDING_PYRAMID           : 피라미드 LOD 정보 (FS)
-        private uint _curvatureSsboId;      // BINDING_CURVATURE         : 곡률 분류 16×16
-        private uint _debugSsbo;            // BINDING_DEBUG             : 디버그 출력
-        private uint _tileStateSsbo;        // BINDING_TILE_STATE        : 타일 상태 (0=기존, 1=새 타일)
-        private uint _vertexLodSsbo;        // BINDING_VERTEX_LOD        : 전역 정점 LOD 113×113
+        private uint _aabbSsbo;            // BINDING_AABB             : AABB 입력
+        private uint _visibleIndexSsbo;    // BINDING_VISIBLE_INDEX    : 컬링 통과 인덱스
+        private uint _drawCmdBuffer;       // BINDING_DRAW_CMD         : DrawElementsIndirectCommand
+        private uint _counterSsbo;         // BINDING_COUNTER          : 가시 카운터
+        private uint _heightMapHandleSsbo; // BINDING_HEIGHT_MAP_HANDLE: 타일 높이맵 핸들 (TES)
+        private uint _normalMapHandleSsbo; // BINDING_NORMAL_MAP_HANDLE: 타일 법선맵 핸들 (FS)
+        private uint _sdfMapHandleSsbo;    // BINDING_SDF_MAP_HANDLE   : SDF 핸들 (FS) RGBA16
+        private uint _pyramidSsboId;       // BINDING_PYRAMID          : 피라미드 LOD 정보 (FS)
+        private uint _curvatureSsboId;     // BINDING_CURVATURE        : 곡률 분류 16×16
+        private uint _debugSsbo;           // BINDING_DEBUG            : 디버그 출력
+        private uint _tileStateSsbo;       // BINDING_TILE_STATE       : 타일 상태 (0=기존, 1=새 타일)
+        private uint _vertexLodSsbo;       // BINDING_VERTEX_LOD       : 전역 정점 LOD 113×113
 
         // ────────────────────────────────────────────────────────────────────
         //  Dispatch / Draw 파라미터
@@ -103,9 +101,9 @@ namespace Terrain
         private Matrix4x4f _viewProj;
         private Matrix4x4f _view;
         private int _minTileX, _minTileY;
-        private bool _enableHiZCulling = true;      // 컴퓨터 세이더에서 타일 단위 컬링
-        private bool _useCellCulling = false;       // 렌더링 TCS 세이더에서 셀 단위 컬링
-        private bool _useCellHiZCulling = false;     // 렌더링 TCS 세이더에서 셀 단위 컬링
+        private bool _enableHiZCulling = true;
+        private bool _useCellCulling = false;
+        private bool _useCellHiZCulling = false;
 
         // ────────────────────────────────────────────────────────────────────
         //  공유 엣지 테셀레이션 LOD
@@ -133,7 +131,7 @@ namespace Terrain
         public uint VisibleIndexSsbo => _visibleIndexSsbo;
         public uint HeightMapHandleSsbo => _heightMapHandleSsbo;
         public uint NormalMapHandleSsbo => _normalMapHandleSsbo;
-        public uint FeatureMapHandleSsbo => _featureMapHandleSsbo;
+        public uint SdfMapHandleSsbo => _sdfMapHandleSsbo;
         public uint PyramidSsboId => _pyramidSsboId;
         public uint DrawCmdBuffer => _drawCmdBuffer;
         public bool EnableHiZCulling { get => _enableHiZCulling; set => _enableHiZCulling = value; }
@@ -200,14 +198,14 @@ namespace Terrain
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
         }
 
+        public void UploadSdfMapHandles(ulong[] handles, int count)
+            => UploadHandleBuffer(_sdfMapHandleSsbo, handles, count);   // binding=6
+
         public void UploadHeightMapHandles(ulong[] handles, int count)
             => UploadHandleBuffer(_heightMapHandleSsbo, handles, count);
 
         public void UploadNormalMapHandles(ulong[] handles, int count)
             => UploadHandleBuffer(_normalMapHandleSsbo, handles, count);
-
-        public void UploadFeatureMapHandles(ulong[] handles, int count)
-            => UploadHandleBuffer(_featureMapHandleSsbo, handles, count);
 
         // ────────────────────────────────────────────────────────────────────
         //  Dispatch (Compute 컬링 패스)
@@ -282,12 +280,11 @@ namespace Terrain
 
         public void BindSsboBuffers()
         {
-            // 버퍼 바인딩
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_AABB, _aabbSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_VISIBLE_INDEX, _visibleIndexSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_HEIGHT_MAP_HANDLE, _heightMapHandleSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_NORMAL_MAP_HANDLE, _normalMapHandleSsbo);
-            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_FEATURE_MAP_HANDLE, _featureMapHandleSsbo);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_SDF_MAP_HANDLE, _sdfMapHandleSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_PYRAMID, _pyramidSsboId);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_CURVATURE, _curvatureSsboId);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_TILE_STATE, _tileStateSsbo);
@@ -305,7 +302,7 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_VISIBLE_INDEX, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_HEIGHT_MAP_HANDLE, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_NORMAL_MAP_HANDLE, 0);
-            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_FEATURE_MAP_HANDLE, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_SDF_MAP_HANDLE, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_PYRAMID, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_CURVATURE, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_TILE_STATE, 0);
@@ -371,7 +368,7 @@ namespace Terrain
 
             Gl.DeleteBuffers(
                 _aabbSsbo, _visibleIndexSsbo, _drawCmdBuffer, _counterSsbo,
-                _heightMapHandleSsbo, _normalMapHandleSsbo, _featureMapHandleSsbo,
+                _heightMapHandleSsbo, _normalMapHandleSsbo, _sdfMapHandleSsbo,
                 _debugSsbo, _tileStateSsbo, _vertexLodSsbo);
 
             _terrainCellShader?.Dispose();
@@ -380,6 +377,7 @@ namespace Terrain
         // ────────────────────────────────────────────────────────────────────
         //  비공개 헬퍼
         // ────────────────────────────────────────────────────────────────────
+
         /// <summary>
         /// 윈도우 최소 타일의 AABB에서 그리드 원점과 셀 크기를 얻는다.
         /// VS → TCS 로 넘기는 wMin과 비트 단위로 동일한 값이다.
@@ -408,7 +406,7 @@ namespace Terrain
             CreateSSBOBuffer(ref _visibleIndexSsbo, BINDING_VISIBLE_INDEX, (uint)(_allocatedCapacity * sizeof(uint)), BufferUsage.DynamicCopy);
             CreateSSBOBuffer(ref _heightMapHandleSsbo, BINDING_HEIGHT_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _normalMapHandleSsbo, BINDING_NORMAL_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
-            CreateSSBOBuffer(ref _featureMapHandleSsbo, BINDING_FEATURE_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
+            CreateSSBOBuffer(ref _sdfMapHandleSsbo, BINDING_SDF_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _tileStateSsbo, BINDING_TILE_STATE, (uint)(_allocatedCapacity * sizeof(int)), BufferUsage.DynamicDraw);
         }
 
@@ -428,13 +426,13 @@ namespace Terrain
 
         public void PrecomputeSharedEdgeTess(uint cameraUbo)
         {
-            if (!_hasGridOrigin) return;  // 그리드 원점 미준비
-            if (_curvatureSsboId == 0) return;  // 곡률 버퍼 미준비
+            if (!_hasGridOrigin) return;
+            if (_curvatureSsboId == 0) return;
 
             _vertexLodShader.Bind();
             _vertexLodShader.LoadGrid(_gridOriginX, _gridOriginY, _cellSize);
             _vertexLodShader.LoadTessParams(TESS_MIN, TESS_MAX, DIST_MIN, DIST_MAX);
-            _vertexLodShader.LoadMinTile(_minTileX, _minTileY);  // ← 추가
+            _vertexLodShader.LoadMinTile(_minTileX, _minTileY);
 
             Gl.BindBufferBase(BufferTarget.UniformBuffer, UBO_CAMERA, cameraUbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_PYRAMID, _pyramidSsboId);
@@ -460,7 +458,7 @@ namespace Terrain
             CreateSSBOBuffer(ref _counterSsbo, BINDING_COUNTER, sizeof(uint), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _heightMapHandleSsbo, BINDING_HEIGHT_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _normalMapHandleSsbo, BINDING_NORMAL_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
-            CreateSSBOBuffer(ref _featureMapHandleSsbo, BINDING_FEATURE_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
+            CreateSSBOBuffer(ref _sdfMapHandleSsbo, BINDING_SDF_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _tileStateSsbo, BINDING_TILE_STATE, (uint)(_allocatedCapacity * sizeof(int)), BufferUsage.DynamicDraw);
 
             CreateDrawCmdBuffer(ref _drawCmdBuffer, indexCount);
@@ -469,6 +467,15 @@ namespace Terrain
             _vertexLodShader = new TerrainSharedEdgeTessCompShader(StrRes.PROJECT_PATH);
             CreateSSBOBuffer(ref _vertexLodSsbo, BINDING_VERTEX_LOD,
                 (uint)(GRID * GRID * sizeof(float)), BufferUsage.DynamicCopy);
+
+            // ── 진단 ──
+            int[] sdfArr = new int[1];
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _sdfMapHandleSsbo);
+            Gl.GetBufferParameter(BufferTarget.ShaderStorageBuffer, Gl.BUFFER_SIZE, sdfArr);
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+
+            Console.WriteLine($"[SSBO] sdf={sdfArr[0]}B({sdfArr[0] / 8}개)  " +
+                              $"id={_sdfMapHandleSsbo}  capacity={_allocatedCapacity}");
         }
 
         protected sealed override void CreateDrawCmdBuffer(ref uint bufferId, uint indexCount)
@@ -503,6 +510,40 @@ namespace Terrain
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
 
             Console.WriteLine($"[CreateDrawCmd] count={verify[0]} instanceCount={verify[1]}");
+        }
+
+        /// <summary>
+        /// SDF 핸들 SSBO가 올바르게 업로드됐는지 확인한다.
+        /// 핸들 값과 유효/무효 여부를 콘솔에 출력한다.
+        /// </summary>
+        public void DebugReadbackSdfHandles(int count)
+        {
+            if (_sdfMapHandleSsbo == 0)
+            {
+                Console.WriteLine("[SDF SSBO] 버퍼 미생성");
+                return;
+            }
+
+            ulong[] readback = new ulong[count];
+
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _sdfMapHandleSsbo);
+            unsafe
+            {
+                fixed (ulong* ptr = readback)
+                    Gl.GetBufferSubData(BufferTarget.ShaderStorageBuffer,
+                        IntPtr.Zero, (uint)(count * sizeof(ulong)), new IntPtr(ptr));
+            }
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+
+            int validCount = 0;
+            for (int i = 0; i < count; i++)
+            {
+                bool valid = readback[i] != 0UL;
+                if (valid) validCount++;
+                Console.WriteLine($"  [{i:D2}] {(valid ? "OK  " : "ZERO")} 0x{readback[i]:X16}");
+            }
+
+            Console.WriteLine($"[SDF SSBO] {validCount}/{count} 유효  ssbo={_sdfMapHandleSsbo}");
         }
     }
 }

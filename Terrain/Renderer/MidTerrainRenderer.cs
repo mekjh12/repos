@@ -1,4 +1,5 @@
-﻿using Camera3d;
+﻿using System;
+using Camera3d;
 using Common;
 using Geometry;
 using Occlusion;
@@ -110,39 +111,20 @@ namespace Terrain
 
             if (_gpuCuller.ActiveCount == 0) return;
 
-            ulong farHandle = _textureSet.GetOrCreateHandle(_farTerrainRenderer.FarTerrainTexId);
-            ulong farNormalHandle = _textureSet.GetOrCreateHandle(_farTerrainRenderer.FarTerrainNormalTexId);
+            ulong farHandle = _textureSet.GetOrCreateHandle(_streamingManager.FarTerrainTextureId);
+            ulong farNormalHandle = _textureSet.GetOrCreateHandle(_streamingManager.FarTerrainNormalTextureId);
 
             _textureSet.BindUBO();
             _terrainRenderShader.Bind();
-
+            
+            _terrainRenderShader.LoadShowGridLines(TerrainStreamingManager2.IsVisibleGridLines);
 
             // 페이드 유니폼
-            _terrainRenderShader.LoadCurrentTime(_tileWindowUploader.Time);
             _terrainRenderShader.LoadFadeStartTime(_tileWindowUploader.FadeStartTime);
             _terrainRenderShader.LoadFadeDuration(_tileWindowUploader.FadeDuration);
             _terrainRenderShader.LoadFarWorldParam(FAR_WORLD_ORIGIN, FAR_WORLD_ORIGIN, FAR_WORLD_SIZE, FAR_WORLD_SIZE);
             _terrainRenderShader.LoadFarHeightHandle(farHandle);
             _terrainRenderShader.LoadFarNormalHandle(farNormalHandle);
-            ulong featureHandle = _streamingManager.FeatureStreamer
-                .GetHandle(_streamingManager.CurrentTileX, _streamingManager.CurrentTileY);
-            _terrainRenderShader.LoadFeatureHandle(featureHandle);
-
-            // 중거리 Mid 핸들
-            if (_streamingManager.IsMidReady)
-            {
-                int cx = _streamingManager.CurrentTileX;
-                int cy = _streamingManager.CurrentTileY;
-
-                _terrainRenderShader.LoadMidElevHandle(
-                    _streamingManager.GetMidElevHandle(cx, cy));
-                _terrainRenderShader.LoadMidNormalHandle(
-                    _streamingManager.GetMidNormalHandle(cx, cy));
-
-                // 타일 월드 원점 (Mid 1장 = 1024m)
-                _terrainRenderShader.LoadMidWorldBounds(
-                    cx * 1024f, cy * 1024f, 1024f);
-            }
 
             // HiZ 밉 체인
             if (useHiZ)
@@ -154,7 +136,6 @@ namespace Terrain
                 _terrainRenderShader.LoadHiZMipCount(activeMipCount);
             }
 
-
             // 렌더 파라미터
             _terrainRenderShader.LoadTessParams(
                 TerrainGPUCuller.TESS_MIN,
@@ -162,12 +143,22 @@ namespace Terrain
                 TerrainGPUCuller.DIST_MIN,
                 TerrainGPUCuller.DIST_MAX);
 
+            _terrainRenderShader.LoadSdfParams(
+                sdfRange: 160.0f,
+                featureEdge: 0.01f,   // 전이폭 축소 (좁은 피처에 맞게)
+                isoWater: 0.087f,  // 강 반너비 ~20m
+                isoMotorway: 0.091f,  // 고속도로  ~13m
+                isoRoad: 0.093f,  // 대로      ~11m
+                isoPath: 0.025f,  // 소로       ~8m
+                riverBankWidth: 0.05f    // 강변 띠 축소
+            );
+
             _terrainRenderShader.LoadCurrentTime(_currentTime);
-            _terrainRenderShader.LoadDebugMode(_debugMode);
+            _terrainRenderShader.LoadDebugMode(DebugMode.FeatureMap);
             _terrainRenderShader.LoadColorTexcoordScaling(800.0f);
             _terrainRenderShader.LoadSlopeBlendEdges(0.35f, 0.60f);
             _terrainRenderShader.LoadFaultParams(0.0001f, 80.0f, 0.05f, 0.7f);
-            _terrainRenderShader.LoadRiverEdgeDist(14);
+            //_terrainRenderShader.LoadRiverEdgeDist(14);
             _terrainRenderShader.LoadIsDetailMap(true);
             _terrainRenderShader.LoadHeightThresholds(100f, 300f, 500f, 800f, 1200f);
             _terrainRenderShader.LoadUseCellCulling(false);

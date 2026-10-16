@@ -369,7 +369,7 @@ namespace GlWindow
                         (_camera as OrbitCamera).Distance = 1.0f;
                     }
                 }
-                else if (e.KeyCode == Keys.F11)
+                else if (e.KeyCode == Keys.F12)
                 {
                     CaptureScreen();
                 }

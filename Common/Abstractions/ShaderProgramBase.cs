@@ -17,8 +17,11 @@ namespace Common
         const string ERROR_COMPILE_PATH = "쉐이더를 사용하기 위해서는 실행 위치의 \\Shader\\{PATH}\\에 소스 코드를 넣어주세요.";
         private const string SHADER_BINARY_FOLDER = "ShaderBinaries";
 
+        /// <summary>glGetUniformLocation 실패값. 이 값으로 Uniform* 호출 시 드라이버/래퍼에 따라 크래시.</summary>
+        protected const int INVALID_UNIFORM_LOCATION = -1;
+
         private bool _disposed = false;
-        
+
         protected string _name;
         protected uint _programID;
         private uint _vertexShaderID;
@@ -89,7 +92,9 @@ namespace Common
         #region Zero-allocation Uniform Helpers
 
         /// <summary>
-        /// 유니폼 위치를 가져옴 (내부 사용용)
+        /// 유니폼 위치를 가져옴 (내부 사용용).
+        /// 셰이더에 선언이 없거나 컴파일러가 제거한 유니폼은 -1을 반환한다.
+        /// 반환값을 Uniform* 에 그대로 넘기면 안 되며, 아래 Load* 헬퍼를 사용할 것.
         /// </summary>
         protected int GetUniformLocation(string uniformName)
         {
@@ -97,10 +102,17 @@ namespace Common
         }
 
         /// <summary>
+        /// 유니폼 위치가 유효한지 확인. -1이면 해당 유니폼이 프로그램에 없음.
+        /// </summary>
+        protected static bool IsValidLocation(int location)
+            => location != INVALID_UNIFORM_LOCATION;
+
+        /// <summary>
         /// int 유니폼 로드
         /// </summary>
         protected void LoadUniform1i(int location, int value)
         {
+            if (location < 0) return;
             Gl.Uniform1i<int>(location, 1, value);
         }
 
@@ -109,6 +121,7 @@ namespace Common
         /// </summary>
         protected void LoadUniform1f(int location, float value)
         {
+            if (location < 0) return;
             Gl.Uniform1f<float>(location, 1, value);
         }
 
@@ -117,7 +130,18 @@ namespace Common
         /// </summary>
         protected void LoadUniformBool(int location, bool value)
         {
+            if (location < 0) return;
             Gl.Uniform1i<bool>(location, 1, value);
+        }
+
+        /// <summary>
+        /// Bindless 텍스처 핸들(uvec2) 유니폼 로드.
+        /// ulong 핸들을 uvec2로 분해해 전달한다.
+        /// </summary>
+        protected void LoadUniformHandle(int location, ulong handle)
+        {
+            if (location < 0) return;
+            Gl.Uniform2ui(location, 1, handle);
         }
 
         /// <summary>
@@ -125,6 +149,7 @@ namespace Common
         /// </summary>
         protected void LoadUniform2f(int location, Vertex2f vec)
         {
+            if (location < 0) return;
             Gl.Uniform2f(location, 1, vec);
         }
 
@@ -133,16 +158,16 @@ namespace Common
         /// </summary>
         protected void LoadUniform2i(int location, int x, int y)
         {
+            if (location < 0) return;
             Gl.Uniform2i(location, x, y);
         }
 
         /// <summary>
         /// ivec2 유니폼 로드 (Vertex2i)
         /// </summary>
-        // ShaderProgramBase.cs (또는 해당 베이스 클래스)
         protected void LoadUniform2i(int location, Vertex2i value)
         {
-            if (location == -1) return;  // 유니폼이 없으면 스킵
+            if (location < 0) return;  // 유니폼이 없으면 스킵
 
             Gl.Uniform2i(location, value.x, value.y);
 
@@ -159,6 +184,7 @@ namespace Common
         /// </summary>
         protected void LoadUniform3f(int location, Vertex3f vec)
         {
+            if (location < 0) return;
             Gl.Uniform3f(location, 1, vec);
         }
 
@@ -167,6 +193,7 @@ namespace Common
         /// </summary>
         protected void LoadUniform4f(int location, Vertex4f vec)
         {
+            if (location < 0) return;
             Gl.Uniform4f(location, 1, vec);
         }
 
@@ -175,6 +202,8 @@ namespace Common
         /// </summary>
         protected void LoadUniformMatrix4(int location, in Matrix4x4f matrix)
         {
+            if (location < 0) return;
+
             _matrixBuffer[0] = matrix[0, 0];
             _matrixBuffer[1] = matrix[0, 1];
             _matrixBuffer[2] = matrix[0, 2];
@@ -200,6 +229,8 @@ namespace Common
         /// </summary>
         protected void LoadUniformMatrix3(int location, in Matrix3x3f matrix)
         {
+            if (location < 0) return;
+
             _matrix3Buffer[0] = matrix[0, 0];
             _matrix3Buffer[1] = matrix[0, 1];
             _matrix3Buffer[2] = matrix[0, 2];
@@ -303,7 +334,6 @@ namespace Common
             // 2. 기존 자원 정리
             if (_isInitialized) CleanUp();
 
-            // 3. 바이너리 로드 시도 (파일 수정이 없을 때만)
             if (!AnyShaderFileModified() && LoadCompiledShaderBinary(shaderName))
             {
                 FinalizeShaderSetup();
@@ -643,7 +673,7 @@ namespace Common
             if (_fragmentShaderID > 0) Gl.DeleteShader(_fragmentShaderID);
             if (_geometryShaderID > 0) Gl.DeleteShader(_geometryShaderID);
             if (_tcsShaderID > 0) Gl.DeleteShader(_tcsShaderID);
-            if (_tesShaderID > 0) Gl.DeleteShader(_tcsShaderID);
+            if (_tesShaderID > 0) Gl.DeleteShader(_tesShaderID);   // ← _tcsShaderID 오타 수정
             if (_computeShaderID > 0) Gl.DeleteShader(_computeShaderID);
 
             if (_programID > 0) Gl.DeleteProgram(_programID);

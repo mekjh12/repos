@@ -3,6 +3,7 @@ using Common;
 using Common.Abstractions;
 using OpenGL;
 using Terrain.Loader2;
+using Terrain.Streamer;
 using static Terrain.TerrainRenderShader;
 
 namespace Terrain
@@ -34,6 +35,9 @@ namespace Terrain
         private float _zoneWidth = 0.05f;
         private float _intensity = 0.7f;
 
+        /// <summary>렌더링 존 윈도우의 반지름. 3×3 존을 렌더링하므로 1이다.</summary>
+        const int R = ZoneStreamer.RADIUS_NORMAL;
+
         // ── 생성자 ───────────────────────────────────────────────────
         public NearTerrainRenderer(
             TerrainStreamingManager2 streamingManager,
@@ -47,6 +51,7 @@ namespace Terrain
             _indexCount = indexCount;
 
             _zoneShader = new TerrainZoneShader(StrRes.PROJECT_PATH);
+
         }
 
         // ── 공개 메서드 ──────────────────────────────────────────────
@@ -56,12 +61,10 @@ namespace Terrain
         // ── 렌더 ─────────────────────────────────────────────────────
         public void Render(Camera camera, CameraUBO cameraUBO)
         {
-            if (!_streamingManager.IsLowReady) return;
-
             int cx = _streamingManager.CurrentZoneX;
             int cy = _streamingManager.CurrentZoneY;
 
-            var streamer = _streamingManager.ZoneStreamer;
+            var streamer = _streamingManager.NearZoneStreamer;
             int px = streamer.PrevZoneX;
             int py = streamer.PrevZoneY;
             float rawT = streamer.WindowLerp;
@@ -70,6 +73,7 @@ namespace Terrain
             _textureSet.BindUBO();
             _zoneShader.Bind();
 
+            _zoneShader.LoadShowGridLines(TerrainStreamingManager2.IsVisibleGridLines);
             _zoneShader.LoadTessParams(
                 tessMin: 1.0f,
                 tessMax: 16.0f,
@@ -85,7 +89,6 @@ namespace Terrain
             _zoneShader.LoadHeightThresholds(100f, 300f, 500f, 800f, 1200f);
 
             float zs = Constants.TERRAIN_ZONE_SIZE;
-            const int R = ZoneStreamer.RADIUS_NORMAL;
 
             _zoneShader.LoadWindowBounds(
                 (cx - R) * zs, (cy - R) * zs,
@@ -136,7 +139,7 @@ namespace Terrain
 
             ulong normalHandle = _streamingManager.GetZoneNormalHandle(zx, zy);
             ulong featureHandle = _streamingManager.GetZoneFeatureHandle(zx, zy);
-            ulong curvHandle = _streamingManager.ZoneStreamer.GetCurvatureHandle(zx, zy);
+            ulong curvHandle = _streamingManager.NearZoneStreamer.GetCurvatureHandle(zx, zy);
 
             int tileX = (int)System.Math.Floor((float)zx / 4);
             int tileY = (int)System.Math.Floor((float)zy / 4);

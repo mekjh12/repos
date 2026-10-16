@@ -443,12 +443,14 @@ void main()
     float innerVal = max(max(l0, l1), max(l2, l3));
 
     uint curv = GetCurvature(tcs_in[0].tileX, tcs_in[0].tileY, cx, cy);
+    float dist = length((camera.view * vec4((cellMin + cellMax) * 0.5, 1.0)).xyz);
 
     if ((curv & 0x04u) != 0u) {
         innerVal = clamp(innerVal, 8.0, 16.0);                              // 절벽: 최소8 최대16
     } else if ((curv & 0x02u) != 0u) {
         innerVal = 2.0;                                                     // 평탄: 무조건 2
     } else {
+        innerVal = clamp(innerVal, 2.0, 16.0);                              // 일반: 최소2 최대16
     }
 
     gl_TessLevelInner[0] = innerVal;
@@ -458,7 +460,6 @@ void main()
     //if ((curv & 0x04u) != 0u) tcs_out[gl_InvocationID].debugvalue = vec3(1,0,0);    // 절벽
     if ((curv & 0x04u) != 0u) tcs_out[gl_InvocationID].debugvalue = vec3(1,0,1);    // 곡률
     if ((curv & 0x02u) != 0u) tcs_out[gl_InvocationID].debugvalue = vec3(1,1,0);    // 평지
-
 
     // ── 외곽 링 방향 판별 ─────────────────────────────────
     // FadeOut 여부는 TES에서 판단하므로 여기선 방향만 기록

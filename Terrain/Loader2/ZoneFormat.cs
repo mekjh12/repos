@@ -89,6 +89,21 @@ namespace Terrain.Loader2
             NormalizeValue = 1f
         };
 
+        /// <summary>
+        /// Zone 곡률맵 — Float32 1ch 257×257 (~256KB)<br/>
+        /// 고도의 라플라시안(∇²h) 또는 평균 곡률 값.<br/>
+        /// 음수 = 오목, 양수 = 볼록.
+        /// </summary>
+        public static ZoneFormat CurvatureMapZone2() => new ZoneFormat
+        {
+            TileSize = 16,
+            ChannelCount = 1,
+            PixelFormat = PixelFormat.Red,
+            InternalFormat = InternalFormat.R32f,
+            BytesPerChannel = 1,
+            NormalizeValue = 1f
+        };
+
         // ── 유틸 ─────────────────────────────────────────────────────
 
         /// <summary>파일 크기 검증용 예상 바이트 수</summary>

@@ -15,6 +15,7 @@ using System.IO;
 using System.Windows.Forms;
 using Terrain;
 using Terrain.Loader2;
+using Terrain.Streamer;
 using Ui2d;
 using Ui3d;
 using UiText2;
@@ -170,11 +171,7 @@ namespace csgl3d
             _worldAxisRenderer = new WorldAxisRenderer(StrRes.PROJECT_PATH);
 
             _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "yangshuo");
-
             _terrainRenderer = new TerrainRenderer3(_terrainStreamer, _hiZBuffer);
-            _terrainRenderer.SetFarTerrainTexture(
-                _terrainStreamer.FarTerrainTextureId,
-                _terrainStreamer.FarTerrainNormalTextureId);
 
             string toledoRoot = Path.Combine(EXE_PATH, @"Res\Terrain\blend\toledo\");
             _terrainRenderer.Textures.Load(new TerrainTexturePaths
@@ -228,6 +225,13 @@ namespace csgl3d
 
             _gbuffer = _glControl3.GBuffer;
             _deferredRenderer = new DeferredRenderer(_gbuffer, _deferredShadingShader);
+
+            _terrainRenderer.IsRenderFarTerrain 
+                = IniFile.GetPrivateProfileString("render_zone", "far", "True") == "True" ? true: false;
+            _terrainRenderer.IsRenderMidTerrain
+                = IniFile.GetPrivateProfileString("render_zone", "mid", "True") == "True" ? true : false;
+            _terrainRenderer.IsRenderNearTerrain
+                = IniFile.GetPrivateProfileString("render_zone", "near", "True") == "True" ? true : false;
 
             Constants.CAMERA_MOVE_DELTA = 10.0f;
         }
@@ -432,10 +436,6 @@ namespace csgl3d
                 case Keys.K:
                     _hudGroup.SetText("culled", $"HiZCellCulling 컬링 {_terrainRenderer.ToggleHiZCellCulling()}");
                     break;
-                case Keys.L:
-                    _terrainRenderer.VisibleCellAabbs = !_terrainRenderer.VisibleCellAabbs;
-                    _hudGroup.SetText("culled", $"VisibleCellAabbs {_terrainRenderer.VisibleCellAabbs}");
-                    break;
                 case Keys.X:
                     _hiZLevel = Math.Min(_hiZLevel--, 0);
                     Console.WriteLine("HiZ Level=" + _hiZLevel);
@@ -469,6 +469,18 @@ namespace csgl3d
                     _isVisibleGbuffer = !_isVisibleGbuffer;
                     _gBufferDebugMode = GlControl3.GBufferDebugMode.Depth;
                     break;
+                case Keys.F9:
+                    _terrainRenderer.IsRenderNearTerrain = !_terrainRenderer.IsRenderNearTerrain;
+                    IniFile.WritePrivateProfileString("render_zone", "near", _terrainRenderer.IsRenderNearTerrain.ToString());
+                    break;
+                case Keys.F10:
+                    _terrainRenderer.IsRenderMidTerrain = !_terrainRenderer.IsRenderMidTerrain;
+                    IniFile.WritePrivateProfileString("render_zone", "mid", _terrainRenderer.IsRenderMidTerrain.ToString());
+                    break;
+                case Keys.F11:
+                    _terrainRenderer.IsRenderFarTerrain = !_terrainRenderer.IsRenderFarTerrain;
+                    IniFile.WritePrivateProfileString("render_zone", "far", _terrainRenderer.IsRenderFarTerrain.ToString());
+                    break;
                 case Keys.D1:
                     _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.Normal);
                     _hudGroup.SetText("culled", "렌더링 Normal");
@@ -493,6 +505,9 @@ namespace csgl3d
                     _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.TileIndex);
                     _hudGroup.SetText("culled", "타일 인덱스 해시 색 — 타일 경계 확인");
                     break;
+                case Keys.D7:
+                    //MidTerrainStreamer..ReadyMidTerrainLoading = !MidTerrainStreamer.ReadyMidTerrainLoading;
+                    break;
                 case Keys.OemQuestion:
                     _isVisibleWorldAxis = !_isVisibleWorldAxis;
                     _hudGroup.SetText("culled", $"월드축 {(_isVisibleWorldAxis ? "ON" : "OFF")}");
@@ -508,6 +523,11 @@ namespace csgl3d
                 case Keys.G:
                     _glControl3.IsVisibleGrid = !_glControl3.IsVisibleGrid;
                     break;
+                case Keys.L:
+                    TerrainStreamingManager2.IsVisibleGridLines = !TerrainStreamingManager2.IsVisibleGridLines;
+                    break;
+                case Keys.T:
+                    break;
                 case Keys.Space:
                     switch (Constants.CAMERA_MOVE_DELTA)
                     {
@@ -518,6 +538,11 @@ namespace csgl3d
                     _hudGroup.SetText("culled", $"이동속도={Constants.CAMERA_MOVE_DELTA}m/s");
                     break;
             }
+        }
+
+        private void _tileWindowUploader_ForceReupload()
+        {
+            _terrainRenderer.ForceReuploadAabbs();
         }
 
         public void MouseDnEvent(object sender, MouseEventArgs e)

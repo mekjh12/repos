@@ -54,6 +54,17 @@ namespace Terrain
         private int _currentRegionX;
         private int _currentRegionY;
 
+        // ── 렌더링 유무 ──────────────────────────────────────────────
+        public bool IsRenderNearTerrain { get; set; } = false;
+        public bool IsRenderMidTerrain { get; set; } = true;
+        public bool IsRenderFarTerrain { get; set; } = false;
+
+        /// <summary>
+        /// 중거리 고해상도(Mid) 높이맵 사용 여부.
+        /// MidTerrainStreamer 가 보류 상태라 현재는 참조되지 않는다.
+        /// </summary>
+        public bool UseMidElev { get; set; } = true;
+
         // ── 속성 ─────────────────────────────────────────────────────
         public bool IsChangedTile { get; private set; }
         public int CurrentTileX => _tileWindowUploader.CurrentTileX;
@@ -87,8 +98,6 @@ namespace Terrain
             _gpuCuller = new TerrainGPUCuller(_hizBuffer, (uint)_indexCount);
             _tileWindowUploader = new TerrainTileWindowUploader(_streamingManager, _gpuCuller);
 
-            //InitializeDebug();
-
             // 렌더러 생성
             _farRenderer = new FarTerrainRenderer(_textureSet);
             _nearRenderer = new NearTerrainRenderer(_streamingManager, _textureSet, _quadVao, _indexCount);
@@ -102,16 +111,14 @@ namespace Terrain
         public bool ToggleHiZCellCulling() => _midRenderer.ToggleHiZCellCulling();
         public bool ToggleHiZCulling() => _midRenderer.ToggleHiZCulling();
 
-        public void SetFarTerrainTexture(uint farTexId, uint farNormalTexId)
-        {
-            _farRenderer.SetFarTerrainTexture(farTexId, farNormalTexId);
-            _farRenderer.SetFeatureTexture(_farRenderer.FarTerrainFeatureTexId);
-        }
+        /// <summary>윈도우 이동과 무관하게 현재 49개 타일을 다시 업로드한다.</summary>
+        public void ForceReuploadAabbs()
+            => _tileWindowUploader.UploadAabbs(isWindowChange: false);
 
         // ── Update ───────────────────────────────────────────────────
         public void Update(float duration, Camera camera, CameraUBO cameraUBO,
-                           Matrix4x4f vp, Matrix4x4f view,
-                           Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer)
+                   Matrix4x4f vp, Matrix4x4f view,
+                   Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer)
         {
             _midRenderer.Tick(duration);
             _tileWindowUploader.Tick(duration);
@@ -128,18 +135,14 @@ namespace Terrain
 
             _gpuCuller.SetMinTile(_tileWindowUploader.MinTileX, _tileWindowUploader.MinTileY);
 
-            if (_streamingManager.IsLowReady && !_aabbUploaded)
+            if (!_aabbUploaded)
             {
                 StitchWindowEdges();
                 _tileWindowUploader.UploadAabbs();
                 _aabbUploaded = true;
-
-                // ── 임시 디버그 ──
-                int featureCount = _streamingManager.FeatureStreamer.CacheCount;
-                Console.WriteLine($"[DBG] UploadAabbs 시점 feature cache={featureCount}");
-                // ─────────────────
             }
 
+            // 페이드아웃이 끝나면 49개만 다시 올리고 이탈 타일을 해제한다.
             if (_aabbUploaded && _tileWindowUploader.IsFadeOutFinished())
             {
                 _tileWindowUploader.UploadAabbs(isWindowChange: false);
@@ -153,9 +156,10 @@ namespace Terrain
                 _gpuCuller.SetDispatchPlanes(_frustumPlanes);
                 _gpuCuller.SetViewProjMatrix(_vp);
                 _gpuCuller.SetViewMatrix(_view);
-                _gpuCuller.SetPyramidSsboId(_streamingManager.PyramidSsboId);
+                _gpuCuller.SetPyramidSsboId(_streamingManager.MidPyramidSsboId);
                 _gpuCuller.SetCurvatureSsboId(_streamingManager.CurvatureSsboId);
-                _gpuCuller.SetUseCellCulling(_streamingManager.IsPyramidSsboReady && _midRenderer.EnableCellCulling);
+                _gpuCuller.SetUseCellCulling(
+                    _streamingManager.IsPyramidSsboReady && _midRenderer.EnableCellCulling);
                 _gpuCuller.Dispatch(_midRenderer.ComputeShader);
             }
 
@@ -168,91 +172,113 @@ namespace Terrain
         }
 
         // ── Render ───────────────────────────────────────────────────
-        public void Render(Camera camera, CameraUBO cameraUBO, Matrix4x4f vp, uint cameraUbo,
-                           bool isRenderFarTerrain = true)
+        public void Render(Camera camera, CameraUBO cameraUBO, Matrix4x4f vp, uint cameraUbo)
         {
-            int width = camera.Width;
-            int height = camera.Height;
-
             Gl.Enable(EnableCap.StencilTest);
 
             // ── 패스 1: 근거리 존 → HIGH 비트 쓰기 ─────────────────
             Gl.StencilMask(STENCIL_HIGH);
             Gl.StencilFunc(StencilFunction.Always, (int)STENCIL_HIGH, 0xFF);
             Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Replace);
-            _nearRenderer.Render(camera, cameraUBO);
+
+            if (IsRenderNearTerrain)
+                _nearRenderer.Render(camera, cameraUBO);
 
             // ── 패스 2: 중거리 → HIGH 비트 없는 곳만, LOW 비트 쓰기 ─
-            _gpuCuller.SetCamera(camera);
-            _gpuCuller.BindCameraUbo(cameraUBO.UboHandle);
-
             Gl.StencilMask(STENCIL_LOW);
             Gl.StencilFunc(StencilFunction.Equal, (int)STENCIL_LOW, STENCIL_HIGH);
             Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Replace);
-            if (_aabbUploaded) _midRenderer.Render(cameraUBO);
+
+            if (IsRenderMidTerrain && _aabbUploaded)
+            {
+                _gpuCuller.SetCamera(camera);
+                _gpuCuller.BindCameraUbo(cameraUBO.UboHandle);
+
+                // curvature 구조가 조금 이상함. 나중에 정리 필요
+                _streamingManager.BindCurvatureSSBO(8);
+                _midRenderer.Render(cameraUBO);
+                _streamingManager.UnbindCurvatureSSBO(8);
+            }
 
             // ── 패스 3: HIGH·LOW 둘 다 0인 곳만 원거리 ─────────────
-            if (isRenderFarTerrain)
-            {
-                Gl.StencilMask(0x00);
-                Gl.StencilFunc(StencilFunction.Equal, 0, STENCIL_HIGH | STENCIL_LOW);
-                Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Keep);
-
-                if (_aabbUploaded &&
-                    _tileWindowUploader.TryGetLargestLoadedRect(
-                        out int rMinX, out int rMinY, out int rMaxX, out int rMaxY))
-                {
-                    _farRenderer.SetNearCullRect(
-                        rMinX * TILE_LOW_SIZE + NEAR_CULL_INSET,
-                        rMinY * TILE_LOW_SIZE + NEAR_CULL_INSET,
-                        rMaxX * TILE_LOW_SIZE - NEAR_CULL_INSET,
-                        rMaxY * TILE_LOW_SIZE - NEAR_CULL_INSET);
-                }
-                else
-                {
-                    _farRenderer.DisableNearCull();
-                }
-
-                _textureSet.BindUBO();
-                _farRenderer.Render(camera, cameraUBO, camera.NEAR, camera.FAR);
-                _textureSet.UnbindUBO();
-            }
+            if (IsRenderFarTerrain)
+                RenderFarPass(camera, cameraUBO);
 
             // ── 정리 ─────────────────────────────────────────────────
             Gl.StencilMask(0xFF);
             Gl.Disable(EnableCap.StencilTest);
 
             // 디버그
-            int halfWidth = camera.Width / 2;
-            zDEBUG_DrawAll(halfWidth, camera.Width, camera.Height,
+            zDEBUG_DrawAll(camera.Width / 2, camera.Width, camera.Height,
                            camera.PivotPosition.x, camera.PivotPosition.y);
         }
 
         // ── 내부 ─────────────────────────────────────────────────────
+
+        /// <summary>
+        /// 원거리 패스. 근거리·중거리가 덮지 않은 픽셀만 그린다.
+        /// 로드가 끝난 타일로 이루어진 최대 사각형을 근거리 컬 영역으로 지정해
+        /// 중복 렌더를 피한다.
+        /// </summary>
+        private void RenderFarPass(Camera camera, CameraUBO cameraUBO)
+        {
+            Gl.StencilMask(0x00);
+            Gl.StencilFunc(StencilFunction.Equal, 0, STENCIL_HIGH | STENCIL_LOW);
+            Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Keep);
+
+            if (_aabbUploaded &&
+                _tileWindowUploader.TryGetLargestLoadedRect(
+                    out int rMinX, out int rMinY, out int rMaxX, out int rMaxY))
+            {
+                _farRenderer.SetNearCullRect(
+                    rMinX * TILE_LOW_SIZE + NEAR_CULL_INSET,
+                    rMinY * TILE_LOW_SIZE + NEAR_CULL_INSET,
+                    rMaxX * TILE_LOW_SIZE - NEAR_CULL_INSET,
+                    rMaxY * TILE_LOW_SIZE - NEAR_CULL_INSET);
+            }
+            else
+            {
+                _farRenderer.DisableNearCull();
+            }
+
+            _textureSet.BindUBO();
+            _farRenderer.Render(camera, cameraUBO, _streamingManager, camera.NEAR, camera.FAR);
+            _textureSet.UnbindUBO();
+        }
+
+        /// <summary>
+        /// 인접 타일 높이맵의 경계 한 줄을 복사해 이음새를 없앤다.
+        /// 타일마다 독립적으로 로드되므로 경계 텍셀이 어긋나 틈이 보이는 것을 막는다.
+        /// </summary>
         private void StitchWindowEdges()
         {
             BufferTarget TEX2D = (BufferTarget)Gl.TEXTURE_2D;
-            const int R = 3;
-            const int N = 33;
+            const int R = 3;    // 윈도우 반경
+            const int N = 33;   // 타일 높이맵 한 변의 텍셀 수
+
             int bx = _streamingManager.CurrentTileX;
             int by = _streamingManager.CurrentTileY;
 
+            // X 방향: 왼쪽 타일의 오른쪽 끝 열 → 현재 타일의 왼쪽 끝 열
             for (int y = by - R; y <= by + R; y++)
                 for (int x = bx - R + 1; x <= bx + R; x++)
                 {
                     uint src = _streamingManager.GetElevTexture(x - 1, y);
                     uint dst = _streamingManager.GetElevTexture(x, y);
                     if (src == 0 || dst == 0) continue;
-                    Gl.CopyImageSubData(src, TEX2D, 0, N - 1, 0, 0, dst, TEX2D, 0, 0, 0, 0, 1, N, 1);
+                    Gl.CopyImageSubData(src, TEX2D, 0, N - 1, 0, 0,
+                                        dst, TEX2D, 0, 0, 0, 0, 1, N, 1);
                 }
 
+            // Y 방향: 아래 타일의 위쪽 끝 행 → 현재 타일의 아래쪽 끝 행
             for (int y = by - R + 1; y <= by + R; y++)
                 for (int x = bx - R; x <= bx + R; x++)
                 {
                     uint src = _streamingManager.GetElevTexture(x, y - 1);
                     uint dst = _streamingManager.GetElevTexture(x, y);
                     if (src == 0 || dst == 0) continue;
-                    Gl.CopyImageSubData(src, TEX2D, 0, 0, N - 1, 0, dst, TEX2D, 0, 0, 0, 0, N, 1, 1);
+                    Gl.CopyImageSubData(src, TEX2D, 0, 0, N - 1, 0,
+                                        dst, TEX2D, 0, 0, 0, 0, N, 1, 1);
                 }
         }
 
@@ -261,8 +287,11 @@ namespace Terrain
         {
             if (_quadVao != 0) Gl.DeleteVertexArrays(_quadVao);
             if (_quadEbo != 0) Gl.DeleteBuffers(_quadEbo);
+
             _nearRenderer?.Dispose();
             _midRenderer?.Dispose();
+            _gpuCuller?.Dispose();
+            _textureSet?.Dispose();
         }
     }
 }

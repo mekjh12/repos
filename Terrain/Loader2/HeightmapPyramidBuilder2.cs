@@ -1,9 +1,6 @@
 ﻿using OpenGL;
 using System;
 using System.Collections.Generic;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.IO;
 using System.Runtime.InteropServices;
 using ZetaExt;
 
@@ -26,7 +23,7 @@ namespace Terrain.Loader2
     ///   [layerIndex * 17*17*2 + (cy*17+cx)*2 + 1] = maxH
     ///   layerIndex = (tileY - minTileY) * WINDOW_SIZE + (tileX - minTileX)
     /// </summary>
-    public class HeightmapPyramidBuilder2 : IDisposable
+    public partial class HeightmapPyramidBuilder2 : IDisposable
     {
         // ────────────────────────────────────────────────────────────────────
         //  상수
@@ -35,13 +32,9 @@ namespace Terrain.Loader2
         private const int TILE_RADIUS = 3;
         private const int WINDOW_SIZE = TILE_RADIUS * 2 + 1;           // 7
         private const int TILE_COUNT = WINDOW_SIZE * WINDOW_SIZE;     // 49
-        private const int BUILD_PER_FRAME = WINDOW_SIZE;                 // 7
+        private const int BUILD_PER_FRAME = WINDOW_SIZE;    // 프레임당 7개
         private const int LEVEL3_SIZE = 17;
-        private const int LAYER_FLOATS = LEVEL3_SIZE * LEVEL3_SIZE * 2; // 578
-
-        // 시각화용
-        private const int VIZ_PADDING = 1;
-        private const int VIZ_SCALE = 10;
+        private const int LAYER_FLOATS = LEVEL3_SIZE * LEVEL3_SIZE * 2; // 578, 2=min,max
 
         // ────────────────────────────────────────────────────────────────────
         //  필드
@@ -52,8 +45,10 @@ namespace Terrain.Loader2
         private readonly int _srcSize;       // 입력 높이맵 한 변의 해상도 (예: 129)
         private readonly int[] _levelSizes;    // 각 레벨의 크기 배열 ([129, 65, 33, 17] 등)
 
-        private readonly Queue<(int tileX, int tileY)> _buildQueue;
-        private readonly Dictionary<(int, int), float[]> _level3Cache;
+        private readonly Queue<(int tileX, int tileY)> _buildQueue 
+            = new Queue<(int tileX, int tileY)>();
+        private readonly Dictionary<(int, int), float[]> _level3Cache 
+            = new Dictionary<(int, int), float[]>();
 
         private int _completedCount = 0;
         private bool _gpuReady = false;
@@ -89,9 +84,6 @@ namespace Terrain.Loader2
         {
             _srcSize = sourceSize;
             _levelSizes = BuildLevelSizes(sourceSize);   // 유효성 검사 포함
-
-            _buildQueue = new Queue<(int, int)>();
-            _level3Cache = new Dictionary<(int, int), float[]>();
         }
 
         // ────────────────────────────────────────────────────────────────────
@@ -143,14 +135,10 @@ namespace Terrain.Loader2
             }
 
             if (_completedCount >= TILE_COUNT)
-            {
-                //SaveVisualizationPng(@"C:\Users\mekjh\OneDrive\바탕 화면\pyramid_all.png");
-                //SaveTilePng(_centerTileX, _centerTileY, @"C:\Users\mekjh\OneDrive\바탕 화면\pyramid_x_y.png");
                 UploadToGPU();
-            }
         }
 
-        /// <summary>셀(cx, cy)의 minH/maxH를 CPU 캐시에서 조회합니다. (GPU 업로드 전 디버깅용)</summary>
+        /// <summary>셀(cx, cy)의 minH/maxH를 CPU 캐시에서 조회합니다.</summary>
         public (float minH, float maxH) GetCellMinMax(int tileX, int tileY, int cx, int cy)
         {
             if (!_level3Cache.TryGetValue((tileX, tileY), out float[] level3))
@@ -173,122 +161,6 @@ namespace Terrain.Loader2
         }
 
         // ────────────────────────────────────────────────────────────────────
-        //  시각화
-        // ────────────────────────────────────────────────────────────────────
-
-        /// <summary>
-        /// 7×7 타일 배치의 17×17 피라미드를 PNG로 시각화합니다.
-        /// 왼쪽: minH 맵(파랑), 오른쪽: maxH 맵(빨강).
-        /// </summary>
-        public void SaveVisualizationPng(string outputPath)
-        {
-            if (_level3Cache.Count == 0)
-            {
-                Console.WriteLine("[PyramidBuilder] 시각화 실패: 데이터 없음");
-                return;
-            }
-
-            int minTileX = _centerTileX - TILE_RADIUS;
-            int minTileY = _centerTileY - TILE_RADIUS;
-
-            int cellPx = LEVEL3_SIZE;
-            int gridPx = WINDOW_SIZE * cellPx + (WINDOW_SIZE + 1) * VIZ_PADDING;
-            int totalW = gridPx * 2 + VIZ_PADDING;
-            int totalH = gridPx;
-
-            (float globalMin, float globalMax) = ComputeGlobalRange();
-            float range = Math.Max(globalMax - globalMin, 1f);
-
-            using (var bmp = new Bitmap(totalW, totalH))
-            {
-                using (var g = Graphics.FromImage(bmp))
-                    g.Clear(Color.FromArgb(40, 40, 40));
-
-                for (int ty = 0; ty < WINDOW_SIZE; ty++)
-                    for (int tx = 0; tx < WINDOW_SIZE; tx++)
-                    {
-                        var key = (minTileX + tx, minTileY + ty);
-                        int baseX = VIZ_PADDING + tx * (cellPx + VIZ_PADDING);
-                        int baseY = VIZ_PADDING + ty * (cellPx + VIZ_PADDING);
-
-                        if (!_level3Cache.TryGetValue(key, out float[] lv3))
-                        {
-                            FillRect(bmp, baseX, baseY, cellPx, cellPx, Color.DarkRed);
-                            FillRect(bmp, baseX + gridPx + VIZ_PADDING, baseY, cellPx, cellPx, Color.DarkRed);
-                            continue;
-                        }
-
-                        for (int cy = 0; cy < LEVEL3_SIZE; cy++)
-                            for (int cx = 0; cx < LEVEL3_SIZE; cx++)
-                            {
-                                int idx = (cy * LEVEL3_SIZE + cx) * 2;
-                                byte minByte = NormToByte(lv3[idx], globalMin, range);
-                                byte maxByte = NormToByte(lv3[idx + 1], globalMin, range);
-
-                                bmp.SetPixel(baseX + cx, baseY + cy,
-                                    Color.FromArgb(0, minByte, (byte)(255 - minByte)));
-                                bmp.SetPixel(baseX + gridPx + VIZ_PADDING + cx, baseY + cy,
-                                    Color.FromArgb(maxByte, (byte)(255 - maxByte), 0));
-                            }
-                    }
-
-                Console.WriteLine($"[PyramidBuilder] 시각화 범위: min={globalMin:F1}m ~ max={globalMax:F1}m");
-                Console.WriteLine($"  입력 해상도: {_srcSize}×{_srcSize}, 레벨 수: {_levelSizes.Length}");
-                Console.WriteLine("  왼쪽(파랑)=minH, 오른쪽(빨강)=maxH");
-
-                bmp.Save(outputPath, ImageFormat.Png);
-                Console.WriteLine($"[PyramidBuilder] PNG 저장: {outputPath}  ({totalW}×{totalH})");
-            }
-        }
-
-        /// <summary>단일 타일의 17×17 min/max를 10배 확대 PNG로 저장합니다. (디버깅용)</summary>
-        public void SaveTilePng(int tileX, int tileY, string outputPath)
-        {
-            if (!_level3Cache.TryGetValue((tileX, tileY), out float[] lv3))
-            {
-                Console.WriteLine($"[PyramidBuilder] 타일({tileX},{tileY}) 데이터 없음");
-                return;
-            }
-
-            float tileMin = float.MaxValue;
-            float tileMax = float.MinValue;
-            for (int i = 0; i < lv3.Length; i += 2)
-            {
-                tileMin = Math.Min(tileMin, lv3[i]);
-                tileMax = Math.Max(tileMax, lv3[i + 1]);
-            }
-            float range = Math.Max(tileMax - tileMin, 1f);
-
-            int px = LEVEL3_SIZE * VIZ_SCALE;
-            int totalW = px * 2 + 2;
-
-            using (var bmp = new Bitmap(totalW, px))
-            {
-                for (int cy = 0; cy < LEVEL3_SIZE; cy++)
-                    for (int cx = 0; cx < LEVEL3_SIZE; cx++)
-                    {
-                        int idx = (cy * LEVEL3_SIZE + cx) * 2;
-                        byte minByte = NormToByte(lv3[idx], tileMin, range);
-                        byte maxByte = NormToByte(lv3[idx + 1], tileMin, range);
-
-                        var minColor = Color.FromArgb(0, minByte, (byte)(255 - minByte));
-                        var maxColor = Color.FromArgb(maxByte, (byte)(255 - maxByte), 0);
-
-                        for (int sy = 0; sy < VIZ_SCALE; sy++)
-                            for (int sx = 0; sx < VIZ_SCALE; sx++)
-                            {
-                                bmp.SetPixel(cx * VIZ_SCALE + sx, cy * VIZ_SCALE + sy, minColor);
-                                bmp.SetPixel(px + 2 + cx * VIZ_SCALE + sx, cy * VIZ_SCALE + sy, maxColor);
-                            }
-                    }
-
-                bmp.Save(outputPath, ImageFormat.Png);
-                Console.WriteLine($"[PyramidBuilder] 타일({tileX},{tileY}) PNG 저장: {outputPath}");
-                Console.WriteLine($"  범위: {tileMin:F1}m ~ {tileMax:F1}m");
-            }
-        }
-
-        // ────────────────────────────────────────────────────────────────────
         //  Dispose
         // ────────────────────────────────────────────────────────────────────
 
@@ -307,7 +179,7 @@ namespace Terrain.Loader2
 
         /// <summary>
         /// <paramref name="sourceSize"/>에서 시작하여 17에 도달하는
-        /// 각 레벨의 크기 배열을 계산합니다.
+        /// 각 레벨의 크기 배열을 계산합니다. 반환값은 순서대로 [sourceSize, ..., 33, 17]입니다.
         /// 다운샘플 공식: next = (cur - 1) / 2 + 1  (엣지를 공유하며 절반으로 축소)
         /// </summary>
         private static int[] BuildLevelSizes(int sourceSize)
@@ -461,11 +333,6 @@ namespace Terrain.Loader2
             }
 
             _gpuReady = true;
-
-            Console.WriteLine(
-                $"[PyramidBuilder] SSBO 업로드 완료: " +
-                $"{ssboData.Length * sizeof(float) / 1024}KB, 타일 {_level3Cache.Count}개, " +
-                $"입력 해상도 {_srcSize}×{_srcSize} ({_levelSizes.Length}레벨)");
         }
 
         // ────────────────────────────────────────────────────────────────────
@@ -497,12 +364,5 @@ namespace Terrain.Loader2
 
         private static byte NormToByte(float value, float min, float range)
             => (byte)((value - min) / range * 255f);
-
-        private static void FillRect(Bitmap bmp, int x, int y, int w, int h, Color color)
-        {
-            for (int py = y; py < y + h && py < bmp.Height; py++)
-                for (int px = x; px < x + w && px < bmp.Width; px++)
-                    bmp.SetPixel(px, py, color);
-        }
     }
 }

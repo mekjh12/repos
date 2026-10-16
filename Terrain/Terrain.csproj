@@ -63,15 +63,22 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Loader2\HeightmapPyramidBuilder2.Debug.cs" />
     <Compile Include="Renderer\FarTerrainRenderer.cs" />
     <Compile Include="Renderer\HiZBufferRenderer.cs" />
     <Compile Include="Loader2\CurvatureSSBO.cs" />
     <Compile Include="Loader2\HeightmapPyramidBuilder2.cs" />
     <Compile Include="Loader2\IHeightmapLoader.cs" />
+    <Compile Include="Streamer\AsyncHeightmapPyramidBuilder.cs" />
+    <Compile Include="Streamer\AsyncHeightmapPyramidBuilder.Debug.cs" />
+    <Compile Include="Streamer\AsyncTileStreamerBase.cs" />
+    <Compile Include="Streamer\CurvatureStreamer.cs" />
+    <Compile Include="Streamer\BaseStreamer.cs" />
+    <Compile Include="Streamer\FeatureSdfStreamer.cs" />
     <Compile Include="Streamer\FeatureStreamer.cs" />
-    <Compile Include="Streamer\LowTerrainStreamer.cs" />
     <Compile Include="Streamer\MidTerrainStreamer.cs" />
     <Compile Include="Streamer\RegionFeatureStreamer.cs" />
+    <Compile Include="Streamer\SyncTerrainStreamer.cs" />
     <Compile Include="Streamer\TerrainStreamingManager2.cs" />
     <Compile Include="Loader2\TerrainTextureSet.cs" />
     <Compile Include="Loader2\TerrainTileWindowUploader.cs" />

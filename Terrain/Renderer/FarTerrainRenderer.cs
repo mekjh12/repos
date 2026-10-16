@@ -19,18 +19,11 @@ namespace Terrain
         private const float TESS_DIST_MAX = 30000f;    // 이 거리 이상은 최소 레벨
 
         // ── 원거리 단일 메시 지형 ────────────────────────────────────
-        private uint _farTerrainTexId;
-        private uint _farTerrainNormalTexId;
         private readonly FarTerrainMesh _farTerrainMesh;
         private readonly TerrainFarShader _farTerrainShader;
         private readonly TerrainTextureSet _textureSet;
 
         private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
-
-        private uint _featureTexId;
-        public uint FarTerrainFeatureTexId => _featureTexId;
-
-
 
         // 근거리 창 컬링 영역 (xy=min, zw=max). min > max 이면 비활성
         private Vertex4f _nearRect = new Vertex4f(0, 0, -1, -1);
@@ -38,26 +31,12 @@ namespace Terrain
         private int _currentRegionX;
         private int _currentRegionY;
 
-        public uint FarTerrainTexId => _farTerrainTexId;
-        public uint FarTerrainNormalTexId => _farTerrainNormalTexId;
-
         public FarTerrainRenderer(TerrainTextureSet textureSet)
         {
             _textureSet = textureSet;
             _farTerrainMesh = new FarTerrainMesh();
             _farTerrainMesh.Initialize();
             _farTerrainShader = new TerrainFarShader(StrRes.PROJECT_PATH);
-
-            // 원거리 높이맵·노말맵 로드하는 곳 근처에 추가
-            _featureTexId = FarTerrainLoader.LoadSdfMapRAW(
-                @"C:\csgl3d\csgl3d\bin\Debug\Res\Terrain\yangshuo\Tiles\region_feature_sdf.raw");
-            Console.WriteLine(_featureTexId);
-            Console.WriteLine("여기 _featureTexId를 TerrainStreamingManager2으로 옮겨야함.");
-        }
-
-        public void SetFeatureTexture(uint featureTexId)
-        {
-            if (featureTexId != 0) _featureTexId = featureTexId;
         }
 
         /// <summary>근거리 창 영역을 설정한다. 이 영역에 완전히 포함된 원거리 패치는 TCS에서 컬링된다.</summary>
@@ -67,12 +46,6 @@ namespace Terrain
         /// <summary>근거리 창 컬링을 끈다. 근거리 지형이 없을 때 구멍이 생기지 않도록 한다.</summary>
         public void DisableNearCull()
             => _nearRect = new Vertex4f(0, 0, -1, -1);
-
-        public void SetFarTerrainTexture(uint farTexId, uint farNormalTexId)
-        {
-            if (farTexId != 0) _farTerrainTexId = farTexId;
-            if (farNormalTexId != 0) _farTerrainNormalTexId = farNormalTexId;
-        }
 
         public void Update(Camera camera, Polyhedron viewFrustum, int currentRegionX, int currentRegionY)
         {
@@ -86,7 +59,8 @@ namespace Terrain
             }
         }
 
-        public void Render(Camera camera, CameraUBO cameraUBO, float prevNearDistance, float prevFarDistance)
+        public void Render(Camera camera, CameraUBO cameraUBO, TerrainStreamingManager2 streamer,
+            float prevNearDistance, float prevFarDistance)
         {
             using (PerfTimer.Measure("FarTerrain Render"))
             {
@@ -107,11 +81,11 @@ namespace Terrain
                     _farTerrainShader.LoadTime((float)_stopwatch.Elapsed.TotalSeconds);
                     _farTerrainShader.LoadDetailMap(
                         _textureSet.Detail?.TextureID ?? 0);
-                    _farTerrainShader.LoadHeightMap(_farTerrainTexId);
+                    _farTerrainShader.LoadHeightMap(streamer.FarTerrainTextureId);
                     _farTerrainShader.LoadRockTexture(
                         _textureSet.Rock?.TextureID ?? 0);
-                    _farTerrainShader.LoadNormalMap(_farTerrainNormalTexId);
-                    _farTerrainShader.LoadSdfMap(_featureTexId);
+                    _farTerrainShader.LoadNormalMap(streamer.FarTerrainNormalTextureId);
+                    _farTerrainShader.LoadSdfMap(streamer.FarTerrainFeatureTextureId);
                     _farTerrainShader.LoadTerrainTextures(
                         _textureSet.GroundTextures[0]?.TextureID ?? 0,
                         _textureSet.GroundTextures[1]?.TextureID ?? 0,
