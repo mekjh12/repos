@@ -172,10 +172,6 @@ namespace Terrain
             _gpuCuller.UploadSdfMapHandles(_sdfHandles, idx);    // binding=6  R=강 G=강줄기 B=고속도로 A=도로
             _gpuCuller.UploadTileStates(_tileStates, idx);
 
-            // 디버깅 코드 지울것
-            _gpuCuller.DebugReadbackSdfHandles(idx);   // idx = 실제 업로드 개수
-
-
             if (!isWindowChange) return;
 
             // 6. 타일 집합 스왑 및 페이드 타이머 갱신

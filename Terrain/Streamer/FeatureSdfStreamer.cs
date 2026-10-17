@@ -1,4 +1,5 @@
 ﻿using Common;
+using Microsoft.SqlServer.Server;
 using OpenGL;
 using System;
 using System.Buffers;
@@ -106,10 +107,20 @@ namespace Terrain.Streamer
         public float GetBlendFactor(int gx, int gy)
             => TryGetTile((gx, gy), out var t) ? t.BlendFactor : 0f;
 
+
+        private string _tileName = "";
+        private string _suffix = "";
+
+
         // ── 생성자 ────────────────────────────────────────────────
-        public FeatureSdfStreamer(string basePath, HashSet<string> existingFiles = null)
+        public FeatureSdfStreamer(string basePath,
+                string tileName,
+                string suffix,
+                HashSet<string> existingFiles = null)
             : base(basePath, worldTileSize: TILE_WORLD_SIZE, existingFiles)
         {
+            _tileName = tileName;
+            _suffix = suffix;            
             StartBackgroundThread();
         }
 
@@ -478,7 +489,7 @@ namespace Terrain.Streamer
         }
 
         private string GetRawPath(int gx, int gy)
-            => Path.Combine(_basePath, $"lowtile_{gx}_{gy}.raw");
+            => Path.Combine(_basePath, $"{_tileName}_{gx}_{gy}{_suffix}.raw");
 
         // ── Dispose ───────────────────────────────────────────────
         public override void Dispose()

@@ -10,9 +10,9 @@ namespace Terrain.Loader2
     public class TerrainStreamingManager2 : IDisposable
     {
         // ──────────────────────────────────────────────────────────────
-        private readonly string _terrainFolder;
-        private readonly HashSet<string> _existingFiles;
-        private float _currentTime;
+        private readonly string _terrainFolder;             // 지형 폴더명
+        private readonly HashSet<string> _existingFiles;    // 파일 해시집합
+        private float _currentTime;                         // 현재시간
 
         // ── 근거리 지형 ─────────────────────────────────────────────
         private readonly ZoneStreamer _nearZoneStreamer;
@@ -56,8 +56,6 @@ namespace Terrain.Loader2
         // ── Feature SDF API ───────────────────────────────────────────
         public float GetFeatureBlendFactor(int gx, int gy) => _midFeatureStreamer.GetBlendFactor(gx, gy);
         public ulong GetSdfHandle(int gx, int gy) => _midFeatureStreamer.GetSdfHandle(gx, gy);
-
-        // ──────────────────────────────────────────────────────────────
 
         public TerrainStreamingManager2(string folder, string mapName)
         {
@@ -105,6 +103,8 @@ namespace Terrain.Loader2
 
             _midFeatureStreamer = new FeatureSdfStreamer(
                 basePath: _terrainFolder,
+                tileName: "mid",
+                suffix: "_feature",
                 existingFiles: _existingFiles);
 
             _farTerrainTextureFileName = _terrainFolder + "\\overview_rgb3u8_elev.png";
