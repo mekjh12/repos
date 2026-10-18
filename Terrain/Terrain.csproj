@@ -119,16 +119,22 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
+    <None Include="GpuShader\inc_frustum_cull.glsl" />
     <None Include="GpuShader\hiz_terrain.frag" />
     <None Include="GpuShader\hiz_terrain.tes" />
     <None Include="GpuShader\hiz_terrain.tcs" />
     <None Include="GpuShader\hiz_terrain.vert" />
+    <None Include="GpuShader\inc_noise.glsl" />
+    <None Include="GpuShader\inc_sdf_feature.glsl" />
+    <None Include="GpuShader\inc_terrain_blend.glsl" />
+    <None Include="GpuShader\inc_triplanar.glsl" />
+    <None Include="GpuShader\inc_water_normal.glsl" />
     <None Include="GpuShader\terrain_cell.geom" />
     <None Include="GpuShader\terrain_cell.tcs" />
     <None Include="GpuShader\terrain_cell.tes" />
     <None Include="GpuShader\terrain_cell.frag" />
     <None Include="GpuShader\shared_edge_mid_tess.comp" />
-    <None Include="GpuShader\terrain_params.glsl" />
+    <None Include="GpuShader\inc_terrain_params.glsl" />
     <None Include="GpuShader\terrain_zone.frag" />
     <None Include="GpuShader\terrain_zone.tcs" />
     <None Include="GpuShader\terrain_zone.tes" />

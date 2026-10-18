@@ -1,5 +1,7 @@
 ﻿#version 450 core
-#include "terrain_params.glsl"
+#include "inc_terrain_params.glsl"
+#include "inc_noise.glsl"
+#include "inc_triplanar.glsl"
 
 layout(location = 0) out vec4  gAlbedo;
 layout(location = 1) out vec4  gPosition;
@@ -37,7 +39,6 @@ uniform float uRoadTerrainBlend     = 0.3;
 uniform float uWaterwayTerrainBlend = 0.2;
 
 // SDF
-const float SDF_RANGE         = 500.0;
 uniform float uSdfTexelM          = 20.25;
 uniform float uWaterwayHalfWidthM = 10.0;
 uniform float uMotorwayHalfWidthM = 3.0;
@@ -58,15 +59,9 @@ uniform bool  uLowroadFadeEnabled  = true;
 uniform float uLowroadFadeStartM   = 3000.0;
 uniform float uLowroadFadeEndM     = 9000.0;
 
-// ── 피처 색상 상수 ────────────────────────────────────────────
-const vec3 WATERWAY_COLOR  = vec3(0.15, 0.35, 0.65);
-const vec3 ROAD_HIGH_COLOR = vec3(0.3);
-const vec3 ROAD_MID_COLOR  = vec3(0.5);
-const vec3 ROAD_LOW_COLOR  = vec3(0.65, 0.62, 0.58);
 
-// ═════════════════════════════════════════════════════════════
-// §1. 헬퍼
-// ═════════════════════════════════════════════════════════════
+// ── 인클루드 선언문 ────────────────────────────────────────────
+float ValueNoise(vec2 p);
 
 float CalcDistFade(float camDist, bool enabled, float startM, float endM)
 {
@@ -78,30 +73,6 @@ vec2 ToSdfUV(vec2 uv)
 {
     return vec2(uv.x, uv.y);
 }
-
-// ═════════════════════════════════════════════════════════════
-// §2. 노이즈
-// ═════════════════════════════════════════════════════════════
-
-float Hash21(vec2 p)
-{
-    p = fract(p * vec2(127.1, 311.7));
-    p += dot(p, p + 19.19);
-    return fract(p.x * p.y);
-}
-
-float ValueNoise(vec2 p)
-{
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(Hash21(i + vec2(0,0)), Hash21(i + vec2(1,0)), u.x),
-               mix(Hash21(i + vec2(0,1)), Hash21(i + vec2(1,1)), u.x), u.y);
-}
-
-// ═════════════════════════════════════════════════════════════
-// §3. SDF 피처 마스크
-// ═════════════════════════════════════════════════════════════
 
 float LineMask(float d, float halfWidthM, float pixelM, float inkMin)
 {
@@ -136,24 +107,6 @@ void SampleFeatureMasks(vec2 uv, float pixelM, float waterFade, float camDist,
 
     maskLowroad  = LineMask(distA, uLowroadHalfWidthM, pixelM, 1.0)
                  * CalcDistFade(camDist, uLowroadFadeEnabled, uLowroadFadeStartM, uLowroadFadeEndM);
-}
-
-// ═════════════════════════════════════════════════════════════
-// §4. 지형 텍스처 블렌딩
-// ═════════════════════════════════════════════════════════════
-
-vec4 GetTriplanar(sampler2D tex, vec3 p, vec3 n, float scale)
-{
-    vec3 w = pow(abs(n), vec3(4.0));
-    w /= (w.x + w.y + w.z);
-
-    float camDist = length(camera.cameraPos.xyz - p);
-    float fade    = clamp(camDist / TRIPLANAR_FADE_DISTANCE, 0.0, 1.0);
-    float s       = mix(scale, scale * 0.1, fade);
-
-    return texture(tex, p.zy * s) * w.x
-         + texture(tex, p.xz * s) * w.y
-         + texture(tex, p.xy * s) * w.z;
 }
 
 vec3 ApplyFaultSystem(vec3 p, out float faultZoneMask)
@@ -193,7 +146,7 @@ vec4 BlendTerrainTextures(vec3 worldPos, vec3 normalWorld, vec2 mapUV, float pix
     vec4  heightColor = GroundColor(worldPos.z, topDownUV);
     float slope       = 1.0 - clamp(normalWorld.z, 0.0, 1.0);
     float slopeBlend  = smoothstep(uSlopeBlendEdge0, uSlopeBlendEdge1, slope);
-    vec4  rockColor   = GetTriplanar(uRockTexture, worldPos, normalWorld, worldTexScale);
+    vec4 rockColor = GetTriplanar(uRockTexture, worldPos, normalWorld, worldTexScale, camera.cameraPos.xyz, TRIPLANAR_FADE_DISTANCE);
 
     // 단층·지층
     float camDist = length(camera.cameraPos.xyz - worldPos);
@@ -230,10 +183,6 @@ vec4 BlendTerrainTextures(vec3 worldPos, vec3 normalWorld, vec2 mapUV, float pix
 
     return finalColor;
 }
-
-// ═════════════════════════════════════════════════════════════
-// §5. main
-// ═════════════════════════════════════════════════════════════
 
 void main()
 {

@@ -424,6 +424,7 @@ namespace Common
 
             List<string> includedFunctions = new List<string>();
             List<string> includedStructs = new List<string>();
+            HashSet<string> processedIncludes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             StringBuilder shaderSource = new StringBuilder();
             try
@@ -432,7 +433,7 @@ namespace Common
                 while (!sr.EndOfStream)
                 {
                     string line = sr.ReadLine();
-                    line = AnalysisLine(fileName, line, out List<string> funcs, out List<string> structs);
+                    line = AnalysisLine(fileName, line, processedIncludes, out List<string> funcs, out List<string> structs);
                     shaderSource.Append(line).Append("\n");
 
                     if (funcs.Count > 0) includedFunctions.AddRange(funcs);
@@ -508,7 +509,9 @@ namespace Common
             return result;
         }
 
-        private string AnalysisLine(string fileName, string shaderSourceOneLine, out List<string> funcs, out List<string> structs)
+        private string AnalysisLine(string fileName, string shaderSourceOneLine,
+            HashSet<string> processedIncludes,
+            out List<string> funcs, out List<string> structs)
         {
             funcs = new List<string>();
             structs = new List<string>();
@@ -517,13 +520,18 @@ namespace Common
             string fileNameWithoutPath = Path.GetFileName(fileName);
             string dir = Path.GetDirectoryName(fileName);
 
-            // 인클루드 라인이면
             if (txt.StartsWith("#include"))
             {
                 txt = txt.Replace(@"#include", "").Replace("\"", "").Trim();
                 string includeFileName = dir + "\\" + txt;
 
-                // 인클루드 파일이 있으면
+                string fullPath = Path.GetFullPath(includeFileName);
+                if (processedIncludes.Contains(fullPath))
+                {
+                    return "";
+                }
+                processedIncludes.Add(fullPath);
+
                 if (File.Exists(includeFileName))
                 {
                     // 인클루드 파일을 가져온다.

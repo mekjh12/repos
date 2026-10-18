@@ -1,4 +1,6 @@
 ﻿#version 450 core
+#include "inc_frustum_cull.glsl"
+
 layout(vertices = 4) out;
 
 layout(std140, binding = 0) uniform CameraBlock {
@@ -29,6 +31,13 @@ uniform float maxHeight  = 1700.0;
 const float NEAR_ZONE_DEPRESSION = 500.0;   // far_terrain.tes 와 동일
 const float EARTH_RADIUS         = 6371000.0;
 
+void CullPatch()
+{
+    gl_TessLevelOuter[0] = gl_TessLevelOuter[1] =
+    gl_TessLevelOuter[2] = gl_TessLevelOuter[3] = 0.0;
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = 0.0;
+}
+
 // 엣지 레벨: 엣지 양 끝점만으로 계산 → 인접 패치가 같은 값을 얻음 (균열 방지)
 float EdgeLevel(vec2 a, vec2 b)
 {
@@ -36,34 +45,6 @@ float EdgeLevel(vec2 a, vec2 b)
     float t   = clamp((d - uTessDistMin) / (uTessDistMax - uTessDistMin), 0.0, 1.0);
     float lvl = mix(uTessMax, uTessMin, t);
     return exp2(floor(log2(lvl) + 0.5));   // 2의 거듭제곱으로 스냅
-}
-
-bool IsAABBVisible(vec3 bMin, vec3 bMax)
-{
-    int outCode[6] = int[](0, 0, 0, 0, 0, 0);
-    for (int i = 0; i < 8; i++)
-    {
-        vec4 p = camera.vp * vec4(
-            (i & 1) != 0 ? bMax.x : bMin.x,
-            (i & 2) != 0 ? bMax.y : bMin.y,
-            (i & 4) != 0 ? bMax.z : bMin.z, 1.0);
-        if (p.x < -p.w) outCode[0]++;
-        if (p.x >  p.w) outCode[1]++;
-        if (p.y < -p.w) outCode[2]++;
-        if (p.y >  p.w) outCode[3]++;
-        if (p.z < -p.w) outCode[4]++;
-        if (p.z >  p.w) outCode[5]++;
-    }
-    for (int i = 0; i < 6; i++)
-        if (outCode[i] == 8) return false;
-    return true;
-}
-
-void CullPatch()
-{
-    gl_TessLevelOuter[0] = gl_TessLevelOuter[1] =
-    gl_TessLevelOuter[2] = gl_TessLevelOuter[3] = 0.0;
-    gl_TessLevelInner[0] = gl_TessLevelInner[1] = 0.0;
 }
 
 void main()
@@ -90,7 +71,7 @@ void main()
     vec2  toFar = max(abs(c0 - cameraPivot.xy), abs(c2 - cameraPivot.xy));
     float L     = length(toFar);
     float zMin  = baseHeight - NEAR_ZONE_DEPRESSION - (L * L) / (2.0 * EARTH_RADIUS);
-    if (!IsAABBVisible(vec3(c0, zMin), vec3(c2, maxHeight)))
+    if (!IsAABBVisible(camera.vp, vec3(c0, zMin), vec3(c2, maxHeight)))
     { CullPatch(); return; }
 
     // ── 3. 테셀레이션 레벨 ──
