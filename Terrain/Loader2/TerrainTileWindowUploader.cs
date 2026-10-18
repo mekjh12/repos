@@ -117,6 +117,36 @@ namespace Terrain
             return changed;
         }
 
+        /// <summary>
+        /// 슬롯 배치·페이드 상태는 그대로 두고 SDF 핸들만 다시 읽어 바뀌었으면 올린다.
+        /// 슬롯 순서는 UploadAabbs와 동일(윈도우 49개 → _fadeOutTiles 순).
+        /// </summary>
+        public void RefreshSdfHandles()
+        {
+            bool changed = false;
+            int idx = 0;
+
+            for (int dy = -TILE_RADIUS; dy <= TILE_RADIUS; dy++)
+                for (int dx = -TILE_RADIUS; dx <= TILE_RADIUS; dx++)
+                    changed |= RefreshSdf(CurrentTileX + dx, CurrentTileY + dy, idx++);
+
+            foreach (var key in _fadeOutTiles)
+            {
+                if (idx >= MAX_UPLOAD_COUNT) break;
+                changed |= RefreshSdf(key.Item1, key.Item2, idx++);
+            }
+
+            if (changed) _gpuCuller.UploadSdfMapHandles(_sdfHandles, idx);
+        }
+
+        private bool RefreshSdf(int tx, int ty, int i)
+        {
+            ulong h = _streamingManager.GetSdfHandle(tx, ty);
+            if (h == _sdfHandles[i]) return false;
+            _sdfHandles[i] = h;
+            return true;
+        }
+
         /// <summary>페이드아웃 타일이 존재하고 지속 시간이 끝났으면 true.</summary>
         public bool IsFadeOutFinished()
             => _fadeOutTiles.Count > 0 && _time - _fadeStartTime >= FADE_DURATION;

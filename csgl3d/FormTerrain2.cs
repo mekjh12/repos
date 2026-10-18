@@ -481,6 +481,11 @@ namespace csgl3d
                     _terrainRenderer.IsRenderFarTerrain = !_terrainRenderer.IsRenderFarTerrain;
                     IniFile.WritePrivateProfileString("render_zone", "far", _terrainRenderer.IsRenderFarTerrain.ToString());
                     break;
+                case Keys.F12:
+                    int cx = _terrainStreamer.FeatureSdfStreamer.CurrentTileX;
+                    int cy = _terrainStreamer.FeatureSdfStreamer.CurrentTileY;
+                    _terrainStreamer.FeatureSdfStreamer.DumpDebugState(cx, cy);
+                    break;
                 case Keys.D1:
                     _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.Normal);
                     _hudGroup.SetText("culled", "렌더링 Normal");

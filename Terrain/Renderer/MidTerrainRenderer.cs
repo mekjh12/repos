@@ -154,7 +154,7 @@ namespace Terrain
             );
 
             _terrainRenderShader.LoadCurrentTime(_currentTime);
-            _terrainRenderShader.LoadDebugMode(DebugMode.FeatureMap);
+            _terrainRenderShader.LoadDebugMode(_debugMode);
             _terrainRenderShader.LoadColorTexcoordScaling(800.0f);
             _terrainRenderShader.LoadSlopeBlendEdges(0.35f, 0.60f);
             _terrainRenderShader.LoadFaultParams(0.0001f, 80.0f, 0.05f, 0.7f);

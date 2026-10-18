@@ -25,6 +25,8 @@ namespace Terrain
         private const int TILE_LOW_SIZE = Constants.TERRAIN_TILE_SIZE_LOW;
         private const float NEAR_CULL_INSET = 50f;
 
+        TerrainParamBlock _terrainParams = new TerrainParamBlock();
+
         // 스텐실 비트
         private const uint STENCIL_HIGH = 0x01;
         private const uint STENCIL_LOW = 0x02;
@@ -95,6 +97,8 @@ namespace Terrain
             _textureSet = new TerrainTextureSet();
             _textureSet.Fault = FaultTextureMapGenerator.Generate(512, 512, 45);
 
+            _terrainParams.Upload();
+
             _gpuCuller = new TerrainGPUCuller(_hizBuffer, (uint)_indexCount);
             _tileWindowUploader = new TerrainTileWindowUploader(_streamingManager, _gpuCuller);
 
@@ -116,12 +120,15 @@ namespace Terrain
             => _tileWindowUploader.UploadAabbs(isWindowChange: false);
 
         // ── Update ───────────────────────────────────────────────────
+        /// <summary>
+        /// 매 프레임 호출. 타일 윈도우 갱신 → 핸들 업로드 → GPU 컬링 디스패치 → 원거리 갱신 순으로 진행한다.
+        /// </summary>
         public void Update(float duration, Camera camera, CameraUBO cameraUBO,
                    Matrix4x4f vp, Matrix4x4f view,
                    Polyhedron viewFrustum, HierarchyZBuffer hiZBuffer)
         {
             _midRenderer.Tick(duration);
-            _tileWindowUploader.Tick(duration);
+            _tileWindowUploader.Tick(duration);   // 페이드 타이머 누적
 
             _vp = vp;
             _view = view;
@@ -130,11 +137,15 @@ namespace Terrain
             _nearRenderer.SetFrustumPlanes(_frustumPlanes);
 
             // ── 타일 윈도우 갱신 ─────────────────────────────────────
+            // 중심 타일이 바뀌면 다음 블록에서 윈도우 전체를 다시 올리도록 플래그를 내린다.
             IsChangedTile = _tileWindowUploader.UpdateTileCoords();
             if (IsChangedTile) _aabbUploaded = false;
 
+            // SSBO 인덱스 기준점(7×7 윈도우 좌하단). 셰이더의 tileIdx 계산에 쓰인다.
             _gpuCuller.SetMinTile(_tileWindowUploader.MinTileX, _tileWindowUploader.MinTileY);
 
+            // 윈도우 이동 직후 1회: 경계 이음새 보정 + AABB·핸들·타일 상태 전체 업로드.
+            // isWindowChange=true 경로라 FadeIn/FadeOut 분류와 페이드 타이머가 여기서 정해진다.
             if (!_aabbUploaded)
             {
                 StitchWindowEdges();
@@ -143,11 +154,19 @@ namespace Terrain
             }
 
             // 페이드아웃이 끝나면 49개만 다시 올리고 이탈 타일을 해제한다.
+            // 주의: UploadAabbs(false)는 페이드 상태를 초기화하므로 페이드 도중에는 호출하지 말 것.
             if (_aabbUploaded && _tileWindowUploader.IsFadeOutFinished())
             {
                 _tileWindowUploader.UploadAabbs(isWindowChange: false);
                 _streamingManager.ReleaseRetiredTiles();
             }
+
+            // Feature SDF는 비동기 스트리머라 윈도우 업로드 시점엔 핸들이 0일 수 있다.
+            // (elev/normal은 동기라 업로드 시점에 이미 유효하다)
+            // 타일 좌표가 그대로면 위 블록이 다시 돌지 않으므로, 매 프레임 SDF 핸들만 재확인해
+            // 바뀐 경우에만 binding=6 버퍼를 갱신한다. 타일 상태·페이드는 건드리지 않는다.
+            // 은퇴 타일 해제로 핸들이 0이 되는 경우도 여기서 반영된다.
+            if (_aabbUploaded) _tileWindowUploader.RefreshSdfHandles();
 
             // ── GPU 컴퓨트 컬링 디스패치 ─────────────────────────────
             if (_aabbUploaded)
@@ -158,6 +177,8 @@ namespace Terrain
                 _gpuCuller.SetViewMatrix(_view);
                 _gpuCuller.SetPyramidSsboId(_streamingManager.MidPyramidSsboId);
                 _gpuCuller.SetCurvatureSsboId(_streamingManager.CurvatureSsboId);
+
+                // 피라미드 SSBO가 준비되기 전에는 셀 단위 컬링을 끈다(타일 단위만 수행).
                 _gpuCuller.SetUseCellCulling(
                     _streamingManager.IsPyramidSsboReady && _midRenderer.EnableCellCulling);
                 _gpuCuller.Dispatch(_midRenderer.ComputeShader);
@@ -174,6 +195,9 @@ namespace Terrain
         // ── Render ───────────────────────────────────────────────────
         public void Render(Camera camera, CameraUBO cameraUBO, Matrix4x4f vp, uint cameraUbo)
         {
+            // 지형 관련 UBO 바인딩
+            _terrainParams.Rebind();
+
             Gl.Enable(EnableCap.StencilTest);
 
             // ── 패스 1: 근거리 존 → HIGH 비트 쓰기 ─────────────────
@@ -288,6 +312,7 @@ namespace Terrain
             if (_quadVao != 0) Gl.DeleteVertexArrays(_quadVao);
             if (_quadEbo != 0) Gl.DeleteBuffers(_quadEbo);
 
+            _terrainParams?.Dispose();
             _nearRenderer?.Dispose();
             _midRenderer?.Dispose();
             _gpuCuller?.Dispose();

@@ -47,6 +47,10 @@ layout(std140, binding = 0) uniform CameraBlock
 // ── UBO : 타일 공통 지형 텍스처 핸들 (binding 7) ─────────────
 layout(std140, binding = 7) uniform TerrainTexHandles { uvec2 terrainHandles[12]; };
 
+// ── SSBO : 타일별 바인드리스 핸들 ────────────────────────────
+layout(std430, binding = 5) readonly buffer NormalMapHandles { uvec2 normalHandles[]; };
+layout(std430, binding = 6) readonly buffer SdfMapHandles    { uvec2 sdfHandles[];    };  // RGBA16 SDF
+
 #define H_GROUND0      0
 #define H_GROUND1      1
 #define H_GROUND2      2
@@ -59,10 +63,6 @@ layout(std140, binding = 7) uniform TerrainTexHandles { uvec2 terrainHandles[12]
 #define H_FAULT        9
 #define H_DETAIL       10
 #define H_WATER_NORMAL 11  // 슬롯 예약 (미사용)
-
-// ── SSBO : 타일별 바인드리스 핸들 ────────────────────────────
-layout(std430, binding = 5) readonly buffer NormalMapHandles { uvec2 normalHandles[]; };
-layout(std430, binding = 6) readonly buffer SdfMapHandles    { uvec2 sdfHandles[];    };  // RGBA16 SDF
 
 // ── TES → FS 인터페이스 ───────────────────────────────────────
 in TES_OUT {
@@ -116,7 +116,6 @@ uniform float uWaterTerrainBlend = 0.1;   // 수계 색상 지형 혼합 비율
 uniform float uSdfRange       = 160.0; // 거리장 최대 거리 (m)
 uniform float uFeatureEdge    = 0.06;  // 경계 전이 폭 (정규화 SDF 기준)
 uniform float uRiverBankWidth = 0.10;  // 강변 띠 폭 — 경계 안쪽으로
-
 
 uniform float uIsoWater    = 0.90;
 uniform float uIsoMotorway = 0.93;
@@ -212,19 +211,33 @@ void InitFeatureCache()
 
     vec4 sv = gHasSdf ? texture(sampler2D(sh), frag_in.uv) : vec4(0.0);
 
-    gSdfWater    = sv.r;
+    // R: Signed SDF 디코딩 (미터)
+    //   인코딩: raw = 0.5 + dist/(2*uSdfRange)  →  128/32768 = 경계
+    //   디코딩: signedDist = (raw - 0.5) * 2.0 * uSdfRange
+    //   음수=내부, 0=경계, 양수=외부
+    float signedDistWater = (sv.r - 0.5) * 2.0 * uSdfRange;
+    gSdfWater    = signedDistWater;   // 이제 미터 단위
+
+    // G/B/A: UDF (변경 없음, ISO 기반 그대로)
     gSdfMotorway = sv.g;
     gSdfRoad     = sv.b;
     gSdfPath     = sv.a;
 
-    // 채널별 ISO로 너비 독립 제어
-    gMaskWater    = gHasSdf ? SdfMask(gSdfWater,    uIsoWater,    uFeatureEdge) : 0.0;
+    // 수계: 내부(음수)는 mask=1, 경계에서 uFeatureEdge*uSdfRange 폭으로 페이드
+    float edgeM    = uFeatureEdge * uSdfRange;   // 전이 폭 (미터)
+    float biasedDist = signedDistWater + 3;    // 양쪽에서 3m줄어듬
+    gMaskWater = gHasSdf ? (1.0 - smoothstep(-edgeM, edgeM, biasedDist)) : 0.0;
+    
+
+    // G/B/A는 기존 UDF ISO 방식 유지
     gMaskMotorway = gHasSdf ? SdfMask(gSdfMotorway, uIsoMotorway, uFeatureEdge) : 0.0;
     gMaskRoad     = gHasSdf ? SdfMask(gSdfRoad,     uIsoRoad,     uFeatureEdge) : 0.0;
     gMaskPath     = gHasSdf ? SdfMask(gSdfPath,     uIsoPath,     uFeatureEdge) : 0.0;
 
-    // 강변 띠는 수계 ISO 기준으로 내측 계산
-    float inner    = smoothstep(uIsoWater, uIsoWater + uRiverBankWidth, gSdfWater);
+    // 강변 띠: 경계 내측 uRiverBankWidth*uSdfRange 미터 구간
+    //   signedDist: -bankM(깊은 내부) ~ 0(경계)  →  inner: 1→0
+    float bankM    = uRiverBankWidth * uSdfRange;
+    float inner    = 1.0 - smoothstep(-bankM, 0.0, signedDistWater);
     gMaskRiverBank = gMaskWater * (1.0 - inner);
 }
 

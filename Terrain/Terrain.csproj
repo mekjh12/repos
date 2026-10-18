@@ -109,6 +109,7 @@
     <Compile Include="GpuShader\TerrainRenderShader.cs" />
     <Compile Include="GpuShader\TerrainSharedEdgeTessCompShader.cs" />
     <Compile Include="GpuShader\TerrainZoneShader.cs" />
+    <Compile Include="GpuShader\TerrainParamBlock.cs" />
     <Compile Include="WaterSim\DisplayShader.cs" />
     <Compile Include="WaterSim\RiverMaskPass1ComputeShader.cs" />
     <Compile Include="WaterSim\RiverMaskPass2ComputeShader.cs" />
@@ -127,6 +128,7 @@
     <None Include="GpuShader\terrain_cell.tes" />
     <None Include="GpuShader\terrain_cell.frag" />
     <None Include="GpuShader\shared_edge_mid_tess.comp" />
+    <None Include="GpuShader\terrain_params.glsl" />
     <None Include="GpuShader\terrain_zone.frag" />
     <None Include="GpuShader\terrain_zone.tcs" />
     <None Include="GpuShader\terrain_zone.tes" />

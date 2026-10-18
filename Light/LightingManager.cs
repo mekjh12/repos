@@ -1,4 +1,5 @@
-﻿using OpenGL;
+﻿using Common;
+using OpenGL;
 using System;
 using System.Runtime.InteropServices;
 
@@ -10,7 +11,7 @@ namespace Light
     public class LightingManager
     {
         private uint _uboHandle;
-        private const int BINDING_POINT = 1;  // 모든 셰이더가 binding = 1 사용
+        private const int BINDING_POINT = UboBindings.Lighting;
         private bool _isDirty = true;
         private SceneLighting _lighting;
 

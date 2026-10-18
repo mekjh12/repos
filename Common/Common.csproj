@@ -103,6 +103,7 @@
     <Compile Include="Struct\AABB3f.cs" />
     <Compile Include="Struct\DrawCommand.cs" />
     <Compile Include="Struct\Plane.cs" />
+    <Compile Include="UboBindings.cs" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="Geometry\" />

@@ -371,7 +371,7 @@ namespace GlWindow
                 }
                 else if (e.KeyCode == Keys.F12)
                 {
-                    CaptureScreen();
+                    //CaptureScreen();
                 }
                 else if (e.KeyCode == Keys.F1)
                 {

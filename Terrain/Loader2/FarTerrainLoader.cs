@@ -9,7 +9,7 @@ namespace Terrain
     public class FarTerrainLoader
     {
         /// <summary>
-        /// 2048×2048 RGBA8 RAW 파일 → GPU RGBA8 텍스처 (SDF 피처맵)
+        /// 4096×4096 RGBA8 RAW 파일 → GPU RGBA8 텍스처 (SDF 피처맵)
         ///
         /// 채널 구성:
         ///   R = waterway 중심선거리  인코딩: byte = clamp(d / SDF_RANGE, 0,1) * 255
@@ -23,8 +23,8 @@ namespace Terrain
         /// </summary>
         public static uint LoadSdfMapRAW(string filePath)
         {
-            const int WIDTH = 2048;
-            const int HEIGHT = 2048;
+            const int WIDTH = 4096;
+            const int HEIGHT = 4096;
             const int CHANNELS = 4;
             const int EXPECTED = WIDTH * HEIGHT * CHANNELS;
 
@@ -87,8 +87,8 @@ namespace Terrain
         /// </summary>
         public static uint LoadFeatureMapRAW(string filePath)
         {
-            const int WIDTH = 2048;
-            const int HEIGHT = 2048;
+            const int WIDTH = 4096;
+            const int HEIGHT = 4096;
             const int EXPECTED = WIDTH * HEIGHT;
 
             if (!File.Exists(filePath))

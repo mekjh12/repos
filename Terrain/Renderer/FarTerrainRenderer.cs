@@ -97,14 +97,7 @@ namespace Terrain
                     _farTerrainShader.LoadTerrainHeights(0, 1700);   // TCS 컬링용 높이 범위
                     _farTerrainShader.LoadModel(Matrix4x4f.Identity);
                     _farTerrainShader.LoadCameraPivot(camera.PivotPosition);
-                    _farTerrainShader.LoadHeightThresholds(100, 300, 500, 800, 1200);
-                    _farTerrainShader.LoadColorTexCoordScaling(800.0f);
-
                     _farTerrainShader.LoadFaultTexture(_textureSet.Fault?.TextureID ?? 0);
-
-                    // 근거리 프로그램이 실제로 쓰는 값과 반드시 같게
-                    _farTerrainShader.LoadFaultParams(0.0001f, 80f, 0.05f, 0.7f);
-
 
                     // ── 테셀레이션 / 컬링 ────────────────────────────────
                     _farTerrainShader.LoadTessParams(TESS_MIN, TESS_MAX, TESS_DIST_MIN, TESS_DIST_MAX);

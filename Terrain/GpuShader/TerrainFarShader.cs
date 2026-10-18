@@ -6,11 +6,11 @@ namespace Terrain
 {
     // ── 텍스처 유닛 배치 ──────────────────────────────────────────
     //  0  : uHeightMap           높이맵
-    //  1~5: gTextureHeight0~4    지형 텍스처 (높이별 5단계)
+    //  1~5: uTextureHeight0~4    지형 텍스처 (높이별 5단계)
     //  6  : uNormalMap           노말맵
-    //  7  : gDetailMap           디테일맵
-    //  8  : gRockTexture         바위 텍스처
-    //  9  : gFaultTexture        단층맵
+    //  7  : uDetailMap           디테일맵
+    //  8  : uRockTexture         바위 텍스처
+    //  9  : uFaultTexture        단층맵
     //  10 : uFeatureSDF          SDF 피처맵 (수계/도로)
     // ─────────────────────────────────────────────────────────────
     public class TerrainFarShader : ShaderProgramBase
@@ -36,41 +36,32 @@ namespace Terrain
         // ── Uniform 위치 ──────────────────────────────────────────
 
         // 테셀레이션
-        private int loc_tessMin, loc_tessMax, loc_tessDistMin, loc_tessDistMax;
-        private int loc_nearRect;
+        private int _locTessMin, _locTessMax, _locTessDistMin, _locTessDistMax;
+        private int _locNearRect;
 
         // 변환
-        private int loc_model;
-        private int loc_cameraPivot;
+        private int _locModel;
+        private int _locCameraPivot;
 
-        // 지형 높이
-        private int loc_terrainBaseHeight;
-        private int loc_terrainMaxHeight;
+        // 지형 높이 범위
+        private int _locTerrainBaseHeight;
+        private int _locTerrainMaxHeight;
 
         // 텍스처 샘플러
-        private int loc_heightMap;
-        private int loc_normalMap;
-        private int loc_detailMap;
-        private int loc_rockTexture;
-        private int loc_tex0, loc_tex1, loc_tex2, loc_tex3, loc_tex4;
-
-        // 높이 임계값 (텍스처 혼합 경계)
-        private int loc_h0, loc_h1, loc_h2, loc_h3, loc_h4;
-
-        // 지형 파라미터
-        private int loc_colorTexcoordScaling;
-        private int loc_slopeBlendEdge0;
-        private int loc_slopeBlendEdge1;
+        private int _locHeightMap;
+        private int _locNormalMap;
+        private int _locDetailMap;
+        private int _locRockTexture;
+        private int _locTex0, _locTex1, _locTex2, _locTex3, _locTex4;
 
         // 리전 오프셋
-        private int loc_regionX, loc_regionY;
-        private int loc_cameraRegionX, loc_cameraRegionY;
+        private int _locRegionX, _locRegionY;
 
         // 단층 시스템
-        private int _locFaultTex, _locHasFault;
-        private int _locFaultScale, _locFaultDisp, _locFaultWidth, _locFaultIntensity;
+        private int _locFaultTex;
+        private int _locHasFault;
 
-        // SDF 피처맵 (수계/도로)
+        // SDF 피처맵
         private int _locSdfMap;
 
         // 물 애니메이션
@@ -90,121 +81,97 @@ namespace Terrain
 
         protected override void BindAttributes()
         {
-            base.BindAttribute(0, "position");
-            base.BindAttribute(1, "texCoord");
+            BindAttribute(0, "position");
         }
 
         protected override void GetAllUniformLocations()
         {
             // 텍스처 샘플러
-            loc_heightMap = GetUniformLocation("uHeightMap");
-            loc_normalMap = GetUniformLocation("uNormalMap");
-            loc_detailMap = GetUniformLocation("gDetailMap");
-            loc_rockTexture = GetUniformLocation("gRockTexture");
-            loc_tex0 = GetUniformLocation("gTextureHeight0");
-            loc_tex1 = GetUniformLocation("gTextureHeight1");
-            loc_tex2 = GetUniformLocation("gTextureHeight2");
-            loc_tex3 = GetUniformLocation("gTextureHeight3");
-            loc_tex4 = GetUniformLocation("gTextureHeight4");
-
-            // 높이 임계값
-            loc_h0 = GetUniformLocation("gHeight0");
-            loc_h1 = GetUniformLocation("gHeight1");
-            loc_h2 = GetUniformLocation("gHeight2");
-            loc_h3 = GetUniformLocation("gHeight3");
-            loc_h4 = GetUniformLocation("gHeight4");
+            _locHeightMap = GetUniformLocation("uHeightMap");
+            _locNormalMap = GetUniformLocation("uNormalMap");
+            _locDetailMap = GetUniformLocation("uDetailMap");
+            _locRockTexture = GetUniformLocation("uRockTexture");
+            _locTex0 = GetUniformLocation("uTextureHeight0");
+            _locTex1 = GetUniformLocation("uTextureHeight1");
+            _locTex2 = GetUniformLocation("uTextureHeight2");
+            _locTex3 = GetUniformLocation("uTextureHeight3");
+            _locTex4 = GetUniformLocation("uTextureHeight4");
 
             // 지형 높이 범위
-            loc_terrainBaseHeight = GetUniformLocation("baseHeight");
-            loc_terrainMaxHeight = GetUniformLocation("maxHeight");
+            _locTerrainBaseHeight = GetUniformLocation("baseHeight");
+            _locTerrainMaxHeight = GetUniformLocation("maxHeight");
 
             // 변환
-            loc_model = GetUniformLocation("model");
-            loc_cameraPivot = GetUniformLocation("cameraPivot");
-
-            // 지형 파라미터
-            loc_colorTexcoordScaling = GetUniformLocation("gColorTexcoordScaling");
-            loc_slopeBlendEdge0 = GetUniformLocation("gSlopeBlendEdge0");
-            loc_slopeBlendEdge1 = GetUniformLocation("gSlopeBlendEdge1");
+            _locModel = GetUniformLocation("model");
+            _locCameraPivot = GetUniformLocation("cameraPivot");
 
             // 리전 오프셋
-            loc_regionX = GetUniformLocation("regionX");
-            loc_regionY = GetUniformLocation("regionY");
-            loc_cameraRegionX = GetUniformLocation("cameraRegionX");
-            loc_cameraRegionY = GetUniformLocation("cameraRegionY");
+            _locRegionX = GetUniformLocation("regionX");
+            _locRegionY = GetUniformLocation("regionY");
 
             // 테셀레이션
-            loc_tessMin = GetUniformLocation("uTessMin");
-            loc_tessMax = GetUniformLocation("uTessMax");
-            loc_tessDistMin = GetUniformLocation("uTessDistMin");
-            loc_tessDistMax = GetUniformLocation("uTessDistMax");
-            loc_nearRect = GetUniformLocation("uNearRect");
+            _locTessMin = GetUniformLocation("uTessMin");
+            _locTessMax = GetUniformLocation("uTessMax");
+            _locTessDistMin = GetUniformLocation("uTessDistMin");
+            _locTessDistMax = GetUniformLocation("uTessDistMax");
+            _locNearRect = GetUniformLocation("uNearRect");
 
             // 단층 시스템
-            _locFaultTex = GetUniformLocation("gFaultTexture");
-            _locHasFault = GetUniformLocation("gHasFaultMap");
-            _locFaultScale = GetUniformLocation("gFaultMapScale");
-            _locFaultDisp = GetUniformLocation("gFaultDisplacementScale");
-            _locFaultWidth = GetUniformLocation("gFaultZoneWidth");
-            _locFaultIntensity = GetUniformLocation("gFaultZoneIntensity");
+            _locFaultTex = GetUniformLocation("uFaultTexture");
+            _locHasFault = GetUniformLocation("uHasFaultMap");
 
             // SDF 피처맵
             _locSdfMap = GetUniformLocation("uFeatureSDF");
 
             // 물 애니메이션
-            _locTime = GetUniformLocation("gTime");
+            _locTime = GetUniformLocation("uTime");
         }
 
         // ── Load 메서드 ───────────────────────────────────────────
 
-        /// <summary>Unit 0: 높이맵</summary>
         public void LoadHeightMap(uint texId)
         {
-            Gl.Uniform1(loc_heightMap, HEIGHT_MAP_UNIT);
+            Gl.Uniform1(_locHeightMap, HEIGHT_MAP_UNIT);
             Gl.ActiveTexture(TextureUnit.Texture0 + HEIGHT_MAP_UNIT);
             Gl.BindTexture(TextureTarget.Texture2d, texId);
         }
 
-        /// <summary>Unit 6: 노말맵</summary>
         public void LoadNormalMap(uint texId)
         {
-            Gl.Uniform1(loc_normalMap, NORMAL_MAP_UNIT);
+            Gl.Uniform1(_locNormalMap, NORMAL_MAP_UNIT);
             Gl.ActiveTexture(TextureUnit.Texture0 + NORMAL_MAP_UNIT);
             Gl.BindTexture(TextureTarget.Texture2d, texId);
         }
 
-        /// <summary>Unit 7: 디테일맵</summary>
         public void LoadDetailMap(uint texId)
         {
-            Gl.Uniform1(loc_detailMap, DETAIL_MAP_UNIT);
+            Gl.Uniform1(_locDetailMap, DETAIL_MAP_UNIT);
             Gl.ActiveTexture(TextureUnit.Texture0 + DETAIL_MAP_UNIT);
             Gl.BindTexture(TextureTarget.Texture2d, texId);
         }
 
-        /// <summary>Unit 8: 바위 텍스처</summary>
         public void LoadRockTexture(uint texId)
         {
-            Gl.Uniform1(loc_rockTexture, ROCK_TEX_UNIT);
+            Gl.Uniform1(_locRockTexture, ROCK_TEX_UNIT);
             Gl.ActiveTexture(TextureUnit.Texture0 + ROCK_TEX_UNIT);
             Gl.BindTexture(TextureTarget.Texture2d, texId);
         }
 
-        /// <summary>Unit 1~5: 높이별 지형 텍스처 5단계</summary>
         public void LoadTerrainTextures(uint t0, uint t1, uint t2, uint t3, uint t4)
         {
-            Gl.Uniform1(loc_tex0, TEX0_UNIT); Gl.ActiveTexture(TextureUnit.Texture0 + TEX0_UNIT);
+            Gl.Uniform1(_locTex0, TEX0_UNIT); Gl.ActiveTexture(TextureUnit.Texture0 + TEX0_UNIT);
             Gl.BindTexture(TextureTarget.Texture2d, t0);
 
-            Gl.Uniform1(loc_tex1, TEX1_UNIT); Gl.ActiveTexture(TextureUnit.Texture0 + TEX1_UNIT);
+            Gl.Uniform1(_locTex1, TEX1_UNIT); Gl.ActiveTexture(TextureUnit.Texture0 + TEX1_UNIT);
             Gl.BindTexture(TextureTarget.Texture2d, t1);
 
-            Gl.Uniform1(loc_tex2, TEX2_UNIT); Gl.ActiveTexture(TextureUnit.Texture0 + TEX2_UNIT);
+            Gl.Uniform1(_locTex2, TEX2_UNIT); Gl.ActiveTexture(TextureUnit.Texture0 + TEX2_UNIT);
             Gl.BindTexture(TextureTarget.Texture2d, t2);
 
-            Gl.Uniform1(loc_tex3, TEX3_UNIT); Gl.ActiveTexture(TextureUnit.Texture0 + TEX3_UNIT);
+            Gl.Uniform1(_locTex3, TEX3_UNIT); Gl.ActiveTexture(TextureUnit.Texture0 + TEX3_UNIT);
             Gl.BindTexture(TextureTarget.Texture2d, t3);
 
-            Gl.Uniform1(loc_tex4, TEX4_UNIT); Gl.ActiveTexture(TextureUnit.Texture0 + TEX4_UNIT);
+            Gl.Uniform1(_locTex4, TEX4_UNIT); Gl.ActiveTexture(TextureUnit.Texture0 + TEX4_UNIT);
             Gl.BindTexture(TextureTarget.Texture2d, t4);
         }
 
@@ -227,68 +194,30 @@ namespace Terrain
             Gl.Uniform1(_locSdfMap, SDF_MAP_UNIT);
         }
 
-        /// <summary>단층 파라미터</summary>
-        public void LoadFaultParams(float mapScale, float displacement, float zoneWidth, float intensity)
-        {
-            Gl.Uniform1(_locFaultScale, mapScale);
-            Gl.Uniform1(_locFaultDisp, displacement);
-            Gl.Uniform1(_locFaultWidth, zoneWidth);
-            Gl.Uniform1(_locFaultIntensity, intensity);
-        }
-
-        /// <summary>테셀레이션 거리 파라미터</summary>
         public void LoadTessParams(float tessMin, float tessMax, float distMin, float distMax)
         {
-            LoadUniform1f(loc_tessMin, tessMin);
-            LoadUniform1f(loc_tessMax, tessMax);
-            LoadUniform1f(loc_tessDistMin, distMin);
-            LoadUniform1f(loc_tessDistMax, distMax);
+            LoadUniform1f(_locTessMin, tessMin);
+            LoadUniform1f(_locTessMax, tessMax);
+            LoadUniform1f(_locTessDistMin, distMin);
+            LoadUniform1f(_locTessDistMax, distMax);
         }
 
-        /// <summary>근거리 창 컬링 영역. min > max 를 넘기면 비활성</summary>
         public void LoadNearRect(float minX, float minY, float maxX, float maxY)
-            => LoadUniform4f(loc_nearRect, new Vertex4f(minX, minY, maxX, maxY));
+            => LoadUniform4f(_locNearRect, new Vertex4f(minX, minY, maxX, maxY));
 
-        /// <summary>지형 높이 범위</summary>
         public void LoadTerrainHeights(float baseHeight, float maxHeight)
         {
-            Gl.Uniform1(loc_terrainBaseHeight, baseHeight);
-            Gl.Uniform1(loc_terrainMaxHeight, maxHeight);
+            Gl.Uniform1(_locTerrainBaseHeight, baseHeight);
+            Gl.Uniform1(_locTerrainMaxHeight, maxHeight);
         }
 
-        /// <summary>높이별 텍스처 혼합 임계값</summary>
-        public void LoadHeightThresholds(float h0, float h1, float h2, float h3, float h4)
-        {
-            Gl.Uniform1(loc_h0, h0);
-            Gl.Uniform1(loc_h1, h1);
-            Gl.Uniform1(loc_h2, h2);
-            Gl.Uniform1(loc_h3, h3);
-            Gl.Uniform1(loc_h4, h4);
-        }
-
-        /// <summary>경사 혼합 경계값</summary>
-        public void LoadSlopeBlend(float edge0, float edge1)
-        {
-            LoadUniform1f(loc_slopeBlendEdge0, edge0);
-            LoadUniform1f(loc_slopeBlendEdge1, edge1);
-        }
-
-        public void LoadColorTexCoordScaling(float v) => Gl.Uniform1(loc_colorTexcoordScaling, v);
-
-        public void LoadModel(Matrix4x4f m) => LoadUniformMatrix4(loc_model, m);
-
-        public void LoadCameraPivot(Vertex3f pivot) => Gl.Uniform3f(loc_cameraPivot, 1, pivot);
+        public void LoadModel(Matrix4x4f m) => LoadUniformMatrix4(_locModel, m);
+        public void LoadCameraPivot(Vertex3f p) => Gl.Uniform3f(_locCameraPivot, 1, p);
 
         public void LoadRegionOffset(int regionX, int regionY)
         {
-            Gl.Uniform1(loc_regionX, regionX);
-            Gl.Uniform1(loc_regionY, regionY);
-        }
-
-        public void LoadCameraRegionOffset(int cameraRegionX, int cameraRegionY)
-        {
-            Gl.Uniform1(loc_cameraRegionX, cameraRegionX);
-            Gl.Uniform1(loc_cameraRegionY, cameraRegionY);
+            Gl.Uniform1(_locRegionX, regionX);
+            Gl.Uniform1(_locRegionY, regionY);
         }
 
         /// <summary>물 UV 스크롤 애니메이션용 시간 (초). 매 프레임 갱신</summary>

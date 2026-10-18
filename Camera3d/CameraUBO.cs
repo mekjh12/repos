@@ -11,7 +11,7 @@ namespace Camera3d
     /// </summary>
     public class CameraUBO : IDisposable
     {
-        private const int BINDING_POINT = 0;
+        private const int BINDING_POINT = UboBindings.Camera;
         private uint _uboHandle;
 
         private const int MATRIX_SIZE = 64;
