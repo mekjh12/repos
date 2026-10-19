@@ -1,15 +1,11 @@
 ﻿#version 450 core
+
+#include "inc_terrain_params.glsl"
 #include "inc_frustum_cull.glsl"
+#include "inc_camera.glsl"
+#include "inc_tess.glsl"
 
 layout(vertices = 4) out;
-
-layout(std140, binding = 0) uniform CameraBlock {
-    mat4 view;
-    mat4 proj;
-    mat4 vp;
-    mat4 invVp;
-    vec4 cameraPos;
-} camera;
 
 in VS_OUT {
     vec2 worldXY;
@@ -18,33 +14,16 @@ in VS_OUT {
 patch out vec2 pMin;    // 패치 최솟값 (월드 XY)
 patch out vec2 pSize;   // 패치 크기
 
-uniform float uTessMin     = 1.0;
-uniform float uTessMax     = 8.0;
-uniform float uTessDistMin = 4000.0;    // 이 거리 이내는 최대 레벨
-uniform float uTessDistMax = 30000.0;   // 이 거리 이상은 최소 레벨
 uniform vec4  uNearRect;                // 근거리 창 (xy=min, zw=max). z<=x 이면 비활성
-
 uniform vec3  cameraPivot;
 uniform float baseHeight = 0.0;         // 컬링용 높이 범위
 uniform float maxHeight  = 1700.0;
-
-const float NEAR_ZONE_DEPRESSION = 500.0;   // far_terrain.tes 와 동일
-const float EARTH_RADIUS         = 6371000.0;
 
 void CullPatch()
 {
     gl_TessLevelOuter[0] = gl_TessLevelOuter[1] =
     gl_TessLevelOuter[2] = gl_TessLevelOuter[3] = 0.0;
     gl_TessLevelInner[0] = gl_TessLevelInner[1] = 0.0;
-}
-
-// 엣지 레벨: 엣지 양 끝점만으로 계산 → 인접 패치가 같은 값을 얻음 (균열 방지)
-float EdgeLevel(vec2 a, vec2 b)
-{
-    float d   = distance((a + b) * 0.5, camera.cameraPos.xy);
-    float t   = clamp((d - uTessDistMin) / (uTessDistMax - uTessDistMin), 0.0, 1.0);
-    float lvl = mix(uTessMax, uTessMin, t);
-    return exp2(floor(log2(lvl) + 0.5));   // 2의 거듭제곱으로 스냅
 }
 
 void main()
@@ -67,19 +46,25 @@ void main()
         && all(lessThanEqual(c2, uNearRect.zw)))
     { CullPatch(); return; }
 
+    /*
     // ── 2. 프러스텀 컬링 (depression·곡률만큼 아래로 보수적 확장) ──
     vec2  toFar = max(abs(c0 - cameraPivot.xy), abs(c2 - cameraPivot.xy));
     float L     = length(toFar);
     float zMin  = baseHeight - NEAR_ZONE_DEPRESSION - (L * L) / (2.0 * EARTH_RADIUS);
-    if (!IsAABBVisible(camera.vp, vec3(c0, zMin), vec3(c2, maxHeight)))
-    { CullPatch(); return; }
+
+    // 프러스텀 컬링
+    if (!IsAABBVisible(camera.vp, vec3(c0, zMin), vec3(c2, maxHeight))) { 
+        CullPatch(); 
+        return; 
+    }
+    */
 
     // ── 3. 테셀레이션 레벨 ──
     //   Outer[0]=왼쪽(u=0) Outer[1]=아래(v=0) Outer[2]=오른쪽(u=1) Outer[3]=위(v=1)
-    float e0 = EdgeLevel(c0, c3);
-    float e1 = EdgeLevel(c0, c1);
-    float e2 = EdgeLevel(c1, c2);
-    float e3 = EdgeLevel(c3, c2);
+    float e0 = EdgeLevel(c0, c3, camera.cameraPos);
+    float e1 = EdgeLevel(c0, c1, camera.cameraPos);
+    float e2 = EdgeLevel(c1, c2, camera.cameraPos);
+    float e3 = EdgeLevel(c3, c2, camera.cameraPos);
 
     gl_TessLevelOuter[0] = e0;
     gl_TessLevelOuter[1] = e1;

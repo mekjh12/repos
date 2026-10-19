@@ -1,6 +1,4 @@
-﻿// terrain_zone.frag
-// 고해상도 존 렌더링 전용 프래그먼트 셰이더.
-#version 450 core
+﻿#version 450 core
 #extension GL_ARB_bindless_texture : require
 
 // ── G-Buffer 출력 ─────────────────────────────────────────────

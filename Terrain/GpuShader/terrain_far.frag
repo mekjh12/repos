@@ -1,16 +1,17 @@
 ﻿#version 450 core
+
 #include "inc_terrain_params.glsl"
 #include "inc_noise.glsl"
 #include "inc_triplanar.glsl"
+#include "inc_sdf_feature.glsl"
+#include "inc_camera.glsl"
+#include "inc_fault.glsl"
+#include "inc_ground_color.glsl"
 
 layout(location = 0) out vec4  gAlbedo;
 layout(location = 1) out vec4  gPosition;
 layout(location = 2) out vec4  gNormal;
 layout(location = 3) out float gDepth;
-
-layout(std140, binding = 0) uniform CameraBlock {
-    mat4 view; mat4 proj; mat4 vp; mat4 invVp; vec4 cameraPos;
-} camera;
 
 in vec2  vUv;
 in vec4  fragPos;
@@ -18,137 +19,28 @@ in float viewDepth;
 in vec3  viewPosOut;
 in float vHRatio;
 
-// ── 텍스처 샘플러 ─────────────────────────────────────────────
+// ── 텍스처 샘플러 ────────────────────
 uniform sampler2D uHeightMap;
 uniform sampler2D uNormalMap;
-uniform sampler2D uTextureHeight0;
-uniform sampler2D uTextureHeight1;
-uniform sampler2D uTextureHeight2;
-uniform sampler2D uTextureHeight3;
-uniform sampler2D uTextureHeight4;
 uniform sampler2D uDetailMap;
 uniform sampler2D uRockTexture;
-uniform sampler2D uFaultTexture;
-uniform sampler2D uFeatureSDF;
 
-// ── far 전용 uniform ──────────────────────────────────────────
-uniform bool  uHasFaultMap        = false;
-uniform float uFarNormalStrength  = 2.0;
-uniform float uTime               = 0.0;
+// ── uniform ──────────────────────────
+uniform float uFarNormalStrength    = 2.0;
+uniform float uTime                 = 0.0;
 uniform float uRoadTerrainBlend     = 0.3;
 uniform float uWaterwayTerrainBlend = 0.2;
-
-// SDF
-uniform float uSdfTexelM          = 20.25;
-uniform float uWaterwayHalfWidthM = 10.0;
-uniform float uMotorwayHalfWidthM = 3.0;
-uniform float uPrimaryHalfWidthM  = 2.0;
-uniform float uLowroadHalfWidthM  = 1.0;
-
-// 채널별 거리 페이드
-uniform bool  uWaterwayFadeEnabled = false;
-uniform float uWaterwayFadeStartM  = 2000.0;
-uniform float uWaterwayFadeEndM    = 8000.0;
-uniform bool  uMotorwayFadeEnabled = false;
-uniform float uMotorwayFadeStartM  = 5000.0;
-uniform float uMotorwayFadeEndM    = 8000.0;
-uniform bool  uPrimaryFadeEnabled  = true;
-uniform float uPrimaryFadeStartM   = 3000.0;
-uniform float uPrimaryFadeEndM     = 13000.0;
-uniform bool  uLowroadFadeEnabled  = true;
-uniform float uLowroadFadeStartM   = 3000.0;
-uniform float uLowroadFadeEndM     = 9000.0;
-
-
-// ── 인클루드 선언문 ────────────────────────────────────────────
-float ValueNoise(vec2 p);
-
-float CalcDistFade(float camDist, bool enabled, float startM, float endM)
-{
-    if (!enabled) return 1.0;
-    return 1.0 - smoothstep(startM, endM, camDist);
-}
-
-vec2 ToSdfUV(vec2 uv)
-{
-    return vec2(uv.x, uv.y);
-}
-
-float LineMask(float d, float halfWidthM, float pixelM, float inkMin)
-{
-    float resLimit = 0.3 * uSdfTexelM;
-    float drawHW   = max(halfWidthM, max(resLimit, 0.5 * pixelM));
-    float ink      = clamp(halfWidthM / drawHW, inkMin, 1.0);
-    float aa       = 0.5 * pixelM;
-    return (1.0 - smoothstep(drawHW - aa, drawHW + aa, d)) * ink;
-}
-
-void SampleFeatureMasks(vec2 uv, float pixelM, float waterFade, float camDist,
-                        out float maskWaterway,
-                        out float maskMotorway,
-                        out float maskPrimary,
-                        out float maskLowroad)
-{
-    vec4 t = texture(uFeatureSDF, ToSdfUV(uv));
-
-    float signedDistR = (t.r - 0.5) * 2.0 * SDF_RANGE;
-    float distG = t.g * SDF_RANGE;
-    float distB = t.b * SDF_RANGE;
-    float distA = t.a * SDF_RANGE;
-
-    maskWaterway = LineMask(signedDistR, uWaterwayHalfWidthM, pixelM, 0.0) * waterFade
-                 * CalcDistFade(camDist, uWaterwayFadeEnabled, uWaterwayFadeStartM, uWaterwayFadeEndM);
-
-    maskMotorway = LineMask(distG, uMotorwayHalfWidthM, pixelM, 1.0)
-                 * CalcDistFade(camDist, uMotorwayFadeEnabled, uMotorwayFadeStartM, uMotorwayFadeEndM);
-
-    maskPrimary  = LineMask(distB, uPrimaryHalfWidthM, pixelM, 1.0)
-                 * CalcDistFade(camDist, uPrimaryFadeEnabled, uPrimaryFadeStartM, uPrimaryFadeEndM);
-
-    maskLowroad  = LineMask(distA, uLowroadHalfWidthM, pixelM, 1.0)
-                 * CalcDistFade(camDist, uLowroadFadeEnabled, uLowroadFadeStartM, uLowroadFadeEndM);
-}
-
-vec3 ApplyFaultSystem(vec3 p, out float faultZoneMask)
-{
-    faultZoneMask = 0.0;
-    if (!uHasFaultMap) return p;
-
-    vec3 fd = texture(uFaultTexture, p.xy * uFaultMapScale).rgb;
-    faultZoneMask = 1.0 - smoothstep(0.0, uFaultZoneWidth, fd.g);
-    p.z += (fd.r * 2.0 - 1.0) * uFaultDisplacementScale;
-    return p;
-}
-
-vec4 GroundColor(float h, vec2 uv)
-{
-    if (h < uHeight0)
-        return texture(uTextureHeight0, uv);
-    if (h < uHeight1)
-        return mix(texture(uTextureHeight0, uv), texture(uTextureHeight1, uv),
-                   (h - uHeight0) / (uHeight1 - uHeight0));
-    if (h < uHeight2)
-        return mix(texture(uTextureHeight1, uv), texture(uTextureHeight2, uv),
-                   (h - uHeight1) / (uHeight2 - uHeight1));
-    if (h < uHeight3)
-        return mix(texture(uTextureHeight2, uv), texture(uTextureHeight3, uv),
-                   (h - uHeight2) / (uHeight3 - uHeight2));
-    return mix(texture(uTextureHeight3, uv), texture(uTextureHeight4, uv),
-               clamp((h - uHeight3) / (uHeight4 - uHeight3), 0.0, 1.0));
-}
 
 vec4 BlendTerrainTextures(vec3 worldPos, vec3 normalWorld, vec2 mapUV, float pixelM, float waterFade)
 {
     float worldTexScale = uColorTexcoordScaling * 0.00001;
     vec2  topDownUV     = worldPos.xy * worldTexScale;
 
-    // 높이·경사 기반 지형색
     vec4  heightColor = GroundColor(worldPos.z, topDownUV);
     float slope       = 1.0 - clamp(normalWorld.z, 0.0, 1.0);
     float slopeBlend  = smoothstep(uSlopeBlendEdge0, uSlopeBlendEdge1, slope);
     vec4 rockColor = GetTriplanar(uRockTexture, worldPos, normalWorld, worldTexScale, camera.cameraPos.xyz, TRIPLANAR_FADE_DISTANCE);
 
-    // 단층·지층
     float camDist = length(camera.cameraPos.xyz - worldPos);
     float faultZoneMask;
     vec3  displacedPos    = ApplyFaultSystem(worldPos, faultZoneMask);
@@ -165,13 +57,11 @@ vec4 BlendTerrainTextures(vec3 worldPos, vec3 normalWorld, vec2 mapUV, float pix
     if (uIsDetailMap != 0)
         finalColor *= texture(uDetailMap, topDownUV * 15.0);
 
-    // SDF 피처 마스크
     float maskWaterway, maskMotorway, maskPrimary, maskLowroad;
     SampleFeatureMasks(mapUV, pixelM, waterFade, camDist,
                        maskWaterway, maskMotorway, maskPrimary, maskLowroad);
 
-    // 피처색 합성: 소로 → 국도 → 고속도로 → 강줄기
-    vec3 terrainColor    = finalColor.rgb;
+    vec3 terrainColor  = finalColor.rgb;
     finalColor.rgb = mix(finalColor.rgb,
                          mix(ROAD_LOW_COLOR,  terrainColor, uRoadTerrainBlend),  maskLowroad);
     finalColor.rgb = mix(finalColor.rgb,
@@ -194,21 +84,17 @@ void main()
 
     float camDist = length(camera.cameraPos.xyz - worldPos);
 
-    // 노말 샘플링
     vec3 rawNormal = texture(uNormalMap, vUv).rgb * 2.0 - 1.0;
     rawNormal.xy  *= uFarNormalStrength;
     vec3 normal    = normalize(rawNormal);
 
-    // 경사 기반 수면 억제
     float waterSlopeFade = 1.0 - smoothstep(0.1, 0.3, 1.0 - normal.z);
 
-    // 강줄기 마스크
     float _mWW, _mMW, _mPW, _mLR;
     SampleFeatureMasks(vUv, pixelM, waterSlopeFade, camDist,
                        _mWW, _mMW, _mPW, _mLR);
     float combinedWaterMask = _mWW;
 
-    // 수면 법선 애니메이션
     if (combinedWaterMask > 0.001)
     {
         vec2 waterScrollUV = vUv + vec2(uTime * 0.0015, uTime * 0.0008) * combinedWaterMask;

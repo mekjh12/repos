@@ -67,7 +67,7 @@ namespace Terrain
                 GpuTimerManager.Begin("FarTerrainShader");
 
                 // 원거리 메시 렌더링을 위해 카메라의 원근 범위를 확장한다.
-                camera.NEAR = 50;
+                camera.NEAR = 500;
                 camera.FAR = 100_000;
 
                 // View는 그대로, Projection만 재계산한다.

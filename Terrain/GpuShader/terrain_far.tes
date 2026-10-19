@@ -1,22 +1,12 @@
 ﻿#version 450 core
-layout(quads, equal_spacing, ccw) in;
 
-layout(std140, binding = 0) uniform CameraBlock {
-    mat4 view;
-    mat4 proj;
-    mat4 vp;
-    mat4 invVp;
-    vec4 cameraPos;
-} camera;
+#include "inc_terrain_params.glsl"
+#include "inc_camera.glsl"
+
+layout(quads, equal_spacing, ccw) in;
 
 patch in vec2 pMin;
 patch in vec2 pSize;
-
-const float REGION_SIZE          = 9216.0;
-const float FAR_WORLD_ORIGIN     = -4.0 * REGION_SIZE;   // 리전 4가 월드 원점
-const float FAR_WORLD_SIZE       =  9.0 * REGION_SIZE;
-const float EARTH_RADIUS         = 6371000.0;
-const float NEAR_ZONE_DEPRESSION = 5.0;
 
 uniform sampler2D uHeightMap;
 uniform mat4  model;

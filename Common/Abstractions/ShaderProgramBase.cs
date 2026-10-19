@@ -509,95 +509,136 @@ namespace Common
             return result;
         }
 
+        /// <summary>
+        /// 유니폼 기본값 주석 표기를 GLSL 초기값 문법으로 치환한다.
+        /// include 파일은 #version이 없어 IDE가 초기값 문법을 거부하므로 주석으로 표기하고 여기서 펼친다.
+        ///   uniform float uTessMin; //= 1.0  // 설명
+        ///   → uniform float uTessMin = 1.0;  // 설명
+        /// 값은 "//=" 뒤부터 다음 "//" 전까지. UBO 멤버(uniform 키워드 없음)는 대상이 아니다.
+        /// </summary>
+        private string ApplyUniformDefault(string line)
+        {
+            const string TAG = "//=";
+
+            int tagIndex = line.IndexOf(TAG, StringComparison.Ordinal);
+            if (tagIndex < 0) return line;
+
+            // 선언부: "//=" 앞쪽. 다른 주석이 먼저 오면 대상 아님
+            string decl = line.Substring(0, tagIndex);
+            if (decl.Contains("//")) return line;
+
+            string head = decl.TrimStart();
+            bool isUniform = head.StartsWith("uniform ")
+                          || (head.StartsWith("layout") && head.Contains(" uniform "));
+            if (!isUniform) return line;
+
+            // 값과 뒤따르는 설명 주석 분리
+            string rest = line.Substring(tagIndex + TAG.Length);
+            string comment = "";
+            int commentIndex = rest.IndexOf("//", StringComparison.Ordinal);
+            if (commentIndex >= 0)
+            {
+                comment = rest.Substring(commentIndex);
+                rest = rest.Substring(0, commentIndex);
+            }
+
+            string value = rest.Trim();
+            if (value.Length == 0)
+            {
+                ShaderManager.AddCompileMessage($"[경고] {_name} 유니폼 기본값이 비어 있음: {line.Trim()}");
+                return line;
+            }
+
+            // 선언부 끝의 공백과 ';' 제거 (앞쪽 들여쓰기는 유지)
+            string body = decl.TrimEnd();
+            if (body.EndsWith(";"))
+                body = body.Substring(0, body.Length - 1).TrimEnd();
+
+            return comment.Length > 0
+                ? $"{body} = {value};  {comment}"
+                : $"{body} = {value};";
+        }
+
         private string AnalysisLine(string fileName, string shaderSourceOneLine,
-            HashSet<string> processedIncludes,
-            out List<string> funcs, out List<string> structs)
+    HashSet<string> processedIncludes,
+    out List<string> funcs, out List<string> structs)
         {
             funcs = new List<string>();
             structs = new List<string>();
             string result = "";
             string txt = shaderSourceOneLine;
-            string fileNameWithoutPath = Path.GetFileName(fileName);
             string dir = Path.GetDirectoryName(fileName);
 
-            if (txt.StartsWith("#include"))
+            if (txt.TrimStart().StartsWith("#include"))
             {
-                txt = txt.Replace(@"#include", "").Replace("\"", "").Trim();
-                string includeFileName = dir + "\\" + txt;
+                txt = txt.Replace("#include", "").Replace("\"", "").Trim();
+                string includeFileName = Path.GetFullPath(Path.Combine(dir, txt));
 
-                string fullPath = Path.GetFullPath(includeFileName);
-                if (processedIncludes.Contains(fullPath))
+                if (processedIncludes.Contains(includeFileName))
+                    return "";  // 인클루드 가드 역할
+                processedIncludes.Add(includeFileName);
+
+                if (!File.Exists(includeFileName))
                 {
+                    Console.WriteLine($"{Path.GetFileName(fileName)}: include 파일 없음 → {includeFileName}");
                     return "";
                 }
-                processedIncludes.Add(fullPath);
 
-                if (File.Exists(includeFileName))
+                // ✅ 기존: File.ReadAllText() 한 방에 읽기 → nested #include 미처리
+                // ✅ 수정: 라인별 재귀 처리
+                var sb = new StringBuilder();
+                foreach (string line in File.ReadAllLines(includeFileName))
                 {
-                    // 인클루드 파일을 가져온다.
-                    string inc = File.ReadAllText(includeFileName);
+                    // #version 제거
+                    if (line.TrimStart().StartsWith("#version")) continue;
 
-                    // #version 삭제한다.
-                    int a = inc.IndexOf("#version");
-                    int b = a;
-                    if (a >= 0)
-                    {
-                        b = inc.IndexOf('\n', a);
-                        inc = inc.Replace(inc.Substring(a, b - a), "").Trim();
-                    }
+                    string processed = AnalysisLine(
+                        includeFileName, line, processedIncludes,
+                        out List<string> nestedFuncs,
+                        out List<string> nestedStructs);
 
-                    // 구조체를 모두 찾아서 제거한다.
-                    int start = 0;
-                    int end = 0;
-                    while (start < inc.Length)
-                    {
-                        start = inc.IndexOf("struct ", end);
-                        if (start >= 0)
-                        {
-                            end = inc.IndexOf("};", start);
-                            if (end > start)
-                            {
-                                string stc = inc.Substring(start, end - start + 1).Replace("  ", "");
-                                string delText = stc.Replace("struct", "delete");
-                                inc = inc.Substring(0, start) + delText + inc.Substring(start + stc.Length);
-                                structs.Add(delText + ";");
-                            }
-                            else
-                            {
-                                throw new Exception($"glsl struct 구문 오류입니다. {includeFileName}");
-                            }
-                        }
-                        else
-                        {
-                            start = inc.Length;
-                        }
-                    };
-
-                    result += inc;
-
-                    // 함수선언부를 모두 찾아 리스트에 담는다.
-                    start = 0;
-                    string[] lines = result.Split('\n');
-                    List<string> list = new List<string>();
-                    for (int i = 0; i < lines.Length; i++)
-                    {
-                        string line = lines[i];
-                        if (!line.StartsWith("\t") && !line.StartsWith(" ") && !line.StartsWith("{") && !line.StartsWith("}") && !line.StartsWith("//"))
-                        {
-                            string funcDeclared = line.Replace("{", "").Trim();
-                            if (funcDeclared != "") funcs.Add(funcDeclared.Replace("  ", "") + ";");
-                        }
-                    }
+                    sb.Append(processed).Append("\n");
+                    funcs.AddRange(nestedFuncs);
+                    structs.AddRange(nestedStructs);
                 }
-                else
+
+                result = sb.ToString();
+
+                // 구조체 처리 (기존 로직 유지)
+                int start = 0, end = 0;
+                string inc = result;
+                while (start < inc.Length)
                 {
-                    Console.WriteLine($"{fileNameWithoutPath}: include파일이 없습니다. {includeFileName}");
+                    start = inc.IndexOf("struct ", end);
+                    if (start < 0) break;
+
+                    end = inc.IndexOf("};", start);
+                    if (end <= start)
+                        throw new Exception($"glsl struct 구문 오류: {includeFileName}");
+
+                    string stc = inc.Substring(start, end - start + 1).Replace("  ", "");
+                    string delText = stc.Replace("struct", "delete");
+                    inc = inc.Substring(0, start) + delText + inc.Substring(start + stc.Length);
+                    structs.Add(delText + ";");
+                }
+                result = inc;
+
+                // 함수 선언부 수집 (기존 로직 유지)
+                foreach (string line in result.Split('\n'))
+                {
+                    if (!line.StartsWith("\t") && !line.StartsWith(" ")
+                        && !line.StartsWith("{") && !line.StartsWith("}")
+                        && !line.StartsWith("//") && line.Trim() != "")
+                    {
+                        string funcDeclared = line.Replace("{", "").Trim();
+                        if (funcDeclared != "")
+                            funcs.Add(funcDeclared.Replace("  ", "") + ";");
+                    }
                 }
             }
-            // 인클루드 라인이 아니면 그대로 읽어온다.
             else
             {
-                result += txt;
+                result = ApplyUniformDefault(txt);
             }
 
             return result;
