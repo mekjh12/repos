@@ -1,5 +1,6 @@
 ﻿using OpenGL;
 using System;
+using System.Diagnostics;
 using System.Resources;
 using ZetaExt;
 
@@ -48,6 +49,10 @@ namespace Common.Abstractions
         Vertex3f _prevCameraFoward;                     // 이전 카메라 전방 벡터
         protected bool _isCameraFrameMoved = true;      // 카메라 프레임이 이동했는지 여부
 
+        // ── 타이머 ──────────────────────────────────────────
+        private float _time = 0.0f;
+        private bool _timePaused = false;
+
         public bool IsCameraFrameMoved { get => _isCameraFrameMoved; set => _isCameraFrameMoved = value; }
 
         public int Width => _width;                    // 뷰포트 너비
@@ -66,6 +71,7 @@ namespace Common.Abstractions
         public float CameraPitch { get => _pitch; set => _pitch = value; }
         // 좌우 회전각
         public float CameraYaw { get => _yaw; set => _yaw = value; }
+        public float Time => _time;
 
         /// <summary>
         /// 현재 yaw 각도를 8방향(동, 북동, 북, 북서, 서, 남서, 남, 남동)으로 변환하여 반환합니다.
@@ -195,14 +201,14 @@ namespace Common.Abstractions
         // 카메라 시작
         public virtual void Start() { }
         // 카메라 정지
-        public virtual void Stop() { }
-        // 카메라 재개
-        public virtual void Resume() { }
-        // 카메라 종료
-        public virtual void ShutDown() { }
+        public virtual void Stop() => _timePaused = true;
+        public virtual void Resume() => _timePaused = false;
+        public virtual void ShutDown() => _time = 0.0f;
 
         public virtual void Update(int deltaTime)
         {
+            if (!_timePaused) _time += deltaTime * 0.001f;
+
             UpdateCameraVectors();
 
             if (_prevCameraPosition != _position 

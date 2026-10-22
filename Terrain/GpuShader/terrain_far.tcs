@@ -11,13 +11,13 @@ in VS_OUT {
     vec2 worldXY;
 } tcs_in[];
 
-patch out vec2 pMin;    // 패치 최솟값 (월드 XY)
-patch out vec2 pSize;   // 패치 크기
+patch out vec2 patchMin;    // 패치 최솟값 (월드 XY)
+patch out vec2 patchSize;   // 패치 크기
 
-uniform vec4  uNearRect;                // 근거리 창 (xy=min, zw=max). z<=x 이면 비활성
-uniform vec3  cameraPivot;
-uniform float baseHeight = 0.0;         // 컬링용 높이 범위
-uniform float maxHeight  = 1700.0;
+uniform vec4  uNearRect;    // 근거리 창 (xy=min, zw=max). z<=x 이면 비활성
+uniform vec3  cameraPivot;  // 카메라 피봇 위치
+
+const float FAR_PATCH_Z_EXTENT = 10000.0;   // 프러스텀 컬링용 Z 범위 (지형 최고/최저 보수적 추정)
 
 void CullPatch()
 {
@@ -37,34 +37,29 @@ void main()
     vec2 c2 = tcs_in[2].worldXY;
     vec2 c3 = tcs_in[3].worldXY;
 
-    pMin  = c0;
-    pSize = c2 - c0;
+    patchMin  = c0;
+    patchSize = c2 - c0;
 
-    // ── 1. 근거리 창 안에 완전히 포함 → 근거리 지형이 덮으므로 생략 ──
+    // 근거리 창 안에 완전히 포함 → 근거리 지형이 덮으므로 생략 ──
+    /*
     if (uNearRect.z > uNearRect.x
         && all(greaterThanEqual(c0, uNearRect.xy))
         && all(lessThanEqual(c2, uNearRect.zw)))
     { CullPatch(); return; }
-
-    /*
-    // ── 2. 프러스텀 컬링 (depression·곡률만큼 아래로 보수적 확장) ──
-    vec2  toFar = max(abs(c0 - cameraPivot.xy), abs(c2 - cameraPivot.xy));
-    float L     = length(toFar);
-    float zMin  = baseHeight - NEAR_ZONE_DEPRESSION - (L * L) / (2.0 * EARTH_RADIUS);
+    */
 
     // 프러스텀 컬링
-    if (!IsAABBVisible(camera.vp, vec3(c0, zMin), vec3(c2, maxHeight))) { 
+    if (!IsAABBVisible(camera.vp, camera.vp, vec3(c0, -FAR_PATCH_Z_EXTENT), vec3(c2, FAR_PATCH_Z_EXTENT))) { 
         CullPatch(); 
         return; 
     }
-    */
 
-    // ── 3. 테셀레이션 레벨 ──
-    //   Outer[0]=왼쪽(u=0) Outer[1]=아래(v=0) Outer[2]=오른쪽(u=1) Outer[3]=위(v=1)
-    float e0 = EdgeLevel(c0, c3, camera.cameraPos);
-    float e1 = EdgeLevel(c0, c1, camera.cameraPos);
-    float e2 = EdgeLevel(c1, c2, camera.cameraPos);
-    float e3 = EdgeLevel(c3, c2, camera.cameraPos);
+    // 테셀레이션 레벨 ──
+    // Outer[0]=왼쪽(u=0) Outer[1]=아래(v=0) Outer[2]=오른쪽(u=1) Outer[3]=위(v=1)
+    float e0 = EdgeLevel(c0, c3, cameraPos);
+    float e1 = EdgeLevel(c0, c1, cameraPos);
+    float e2 = EdgeLevel(c1, c2, cameraPos);
+    float e3 = EdgeLevel(c3, c2, cameraPos);
 
     gl_TessLevelOuter[0] = e0;
     gl_TessLevelOuter[1] = e1;

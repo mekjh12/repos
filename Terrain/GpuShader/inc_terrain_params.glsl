@@ -33,9 +33,6 @@ const int   MODE_NORMAL             = 7;            // 디버그 : 노멀 벡터
 const float REGION_SIZE        = 9216.0;                    // 리전 한 변의 크기(m)
 const float FAR_WORLD_ORIGIN   = -4.0 * REGION_SIZE;        // 월드 원점 (리전 4 기준 좌하단)
 const float FAR_WORLD_SIZE     =  9.0 * REGION_SIZE;        // 전체 월드 크기(m), 9×9 리전
-const float EARTH_RADIUS       = 6371000.0;                 // 지구 반지름(m), 곡률 보정용
-const float NEAR_ZONE_DEPRESSION = 5.0;                     // 근거리 구역 지면 억제값(m)
-//const float NEAR_ZONE_DEPRESSION = 500.0;   // far_terrain.tes 와 동일
 
 // ── 피처 색상 상수 ────────────────────────────────────────────
 const vec3 WATERWAY_COLOR  = vec3(0.15, 0.35, 0.65); // 수로 (파란계열)

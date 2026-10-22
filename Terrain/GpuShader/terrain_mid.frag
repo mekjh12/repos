@@ -1,35 +1,7 @@
 ﻿#version 450 core
 #extension GL_ARB_bindless_texture : require
-
-// ============================================================
-// terrain_gpu.frag — 지형 G-Buffer 프래그먼트 셰이더 (SDF 기반)
-//
-// [G-Buffer 레이아웃]
-//   location 0 : gAlbedo    RGBA8
-//   location 1 : gPosition  RGBA32F  (월드 좌표)
-//   location 2 : gNormal    RGBA16F  (월드 법선)
-//   location 3 : gDepth     R32F     (뷰 깊이 / 100000)
-//   location 4 : gStructure RGBA32F  (뷰 Z 미분 + 압축 깊이)
-//
-// [SDF 피처맵 — RGBA16, 1픽셀=2m, 513×513]
-//   lowtile_{gx}_{gy}.raw
-//     R = 수계(river/stream + water polygon)
-//     G = 고속도로(motorway/trunk)
-//     B = 대로(primary/secondary/*_link)
-//     A = 소로(tertiary/residential/path/track 등)
-//
-//   값은 선형 보간되는 연속 거리장이므로 경계 블렌딩에
-//   인접 텍셀 탐색이 필요 없다. smoothstep 한 번으로 끝난다.
-//   → 프래그먼트당 SDF 페치는 정확히 1회.
-//
-// [텍스처 블렌딩 순서]
-//   1. 높이 기반 기본 색상 (ground0~4)
-//   2. 경사도 기반 바위 블렌딩 (rock)
-//   3. 단층 시스템 (fault)
-//   4. 소로 → 대로 → 고속도로
-//   5. 수계 내부
-//   6. 디테일 맵 곱셈
-// ============================================================
+#include "inc_camera.glsl"
+#include "inc_noise.glsl"
 
 // ── G-Buffer 출력 ─────────────────────────────────────────────
 layout(location = 0) out vec4  gAlbedo;
@@ -37,12 +9,6 @@ layout(location = 1) out vec4  gPosition;
 layout(location = 2) out vec4  gNormal;
 layout(location = 3) out float gDepth;
 layout(location = 4) out vec4  gStructure;
-
-// ── UBO : 카메라 (binding 0) ──────────────────────────────────
-layout(std140, binding = 0) uniform CameraBlock
-{
-    mat4 view; mat4 proj; mat4 vp; mat4 invVp; vec4 cameraPos;
-} camera;
 
 // ── UBO : 타일 공통 지형 텍스처 핸들 (binding 7) ─────────────
 layout(std140, binding = 7) uniform TerrainTexHandles { uvec2 terrainHandles[12]; };
@@ -66,11 +32,11 @@ layout(std430, binding = 6) readonly buffer SdfMapHandles    { uvec2 sdfHandles[
 
 // ── TES → FS 인터페이스 ───────────────────────────────────────
 in TES_OUT {
-    vec2      uv;
+    vec2      patchUV;
     vec4      fragPos;
     float     viewDepth;
     vec3      viewPosOut;
-    flat uint tileIdx;
+    flat uint tileIndex;
     float     debugValue;
     float     tessLevel;
     vec2      tileWorldSize;
@@ -90,7 +56,6 @@ uniform float uFaultZoneWidth         = 0.05;
 uniform float uFaultZoneIntensity     = 0.7;
 uniform bool  uIsDetailMap            = true;
 
-uniform float uTime                = 0.0;   // 애니메이션 시간 (초)
 uniform float uWaterNormalStrength = 0.04;  // 물결 진폭
 
 // 높이 구간 임계값 (m)
@@ -105,7 +70,7 @@ uniform uvec2 uFarHeightHandle;
 uniform uvec2 uFarNormalHandle;
 uniform vec2  uFarWorldOrigin;
 uniform vec2  uFarWorldSize;
-uniform float uFarNormalStrength = 2.0;
+uniform float uFarNormalStrength;//= 2.0;
 uniform uvec2 uMidNormalHandle;
 uniform vec2  uMidWorldOrigin;
 uniform vec2  uMidWorldSize;
@@ -171,7 +136,7 @@ vec4 CalculateStructureOutput(float z)
 /// 법선맵 핸들에서 법선을 샘플링한다.
 vec3 SampleNormal(vec2 uv, out bool hasMap)
 {
-    uvec2 h = normalHandles[frag_in.tileIdx];
+    uvec2 h = normalHandles[frag_in.tileIndex];
     hasMap  = IsValid(h);
     if (!hasMap) return vec3(0.0, 0.0, 1.0);
     return normalize(texture(sampler2D(h), uv).rgb * 2.0 - 1.0);
@@ -206,10 +171,10 @@ float SdfMask(float d, float iso, float soften)
 /// RGBA16 포맷: GPU가 [0,1]로 자동 정규화 — 별도 역산 불필요.
 void InitFeatureCache()
 {
-    uvec2 sh = sdfHandles[frag_in.tileIdx];
+    uvec2 sh = sdfHandles[frag_in.tileIndex];
     gHasSdf  = IsValid(sh);
 
-    vec4 sv = gHasSdf ? texture(sampler2D(sh), frag_in.uv) : vec4(0.0);
+    vec4 sv = gHasSdf ? texture(sampler2D(sh), frag_in.patchUV) : vec4(0.0);
 
     // R: Signed SDF 디코딩 (미터)
     //   인코딩: raw = 0.5 + dist/(2*uSdfRange)  →  128/32768 = 경계
@@ -242,25 +207,6 @@ void InitFeatureCache()
 }
 
 // ═════════════════════════════════════════════════════════════
-// §3. 노이즈
-// ═════════════════════════════════════════════════════════════
-
-float hash21(vec2 p)
-{
-    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453123);
-}
-
-/// 2D 값 노이즈 (Hermite 보간).
-float noise2d(vec2 p)
-{
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash21(i),                  hash21(i + vec2(1.0, 0.0)), f.x),
-               mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-
-// ═════════════════════════════════════════════════════════════
 // §4. 트라이플래너 매핑
 //     거리에 따라 마이크로(×1) ↔ 매크로(×0.1) 스케일 블렌딩.
 //     호출 1회 = 텍스처 페치 3회. 경사면 전용.
@@ -271,7 +217,7 @@ vec4 GetTriplanarTextureAdvanced(uvec2 handle, vec3 worldPos, vec3 normal, float
 {
     if (!IsValid(handle)) return MISSING_TEX;
 
-    float camDist = length(camera.cameraPos.xyz - worldPos);
+    float camDist = length(cameraPos - worldPos);
     float fade    = clamp(camDist / TRIPLANAR_FADE_DISTANCE, 0.0, 1.0);
     float s       = mix(scale, scale * 0.1, fade); // 원거리일수록 스케일 축소
 
@@ -358,7 +304,7 @@ vec4 BlendTerrainTexturesAdvanced(vec3 worldPos, vec3 normalWorld, float waterFa
                            terrainHandles[H_ROCK], worldPos, normalWorld, worldTexScale);
 
     // ── 3. 단층 시스템 (지층 무늬) ────────────────────────────
-    float camDist = length(camera.cameraPos.xyz - worldPos);
+    float camDist = length(cameraPos - worldPos);
     float faultZoneMask;
     vec3  displacedPos    = ApplyFaultSystem(worldPos, faultZoneMask);
     float distBlendFactor = 1.0 - smoothstep(200.0, 300.0, camDist);
@@ -405,7 +351,7 @@ vec3 DebugAlbedo(vec2 uv)
 {
     if (uDebugMode == 2)
     {
-        uvec2 h = normalHandles[frag_in.tileIdx];
+        uvec2 h = normalHandles[frag_in.tileIndex];
         if (!IsValid(h)) return MISSING_TEX.rgb;
         return texture(sampler2D(h), uv).rgb;
     }
@@ -431,7 +377,7 @@ vec3 DebugAlbedo(vec2 uv)
     }
     else if (uDebugMode == 5)
     {
-        return IndexColor(frag_in.tileIdx);
+        return IndexColor(frag_in.tileIndex);
     }
     else if (uDebugMode == 1)
     {
@@ -507,7 +453,7 @@ void main()
     // SDF 마스크를 균일 제어 흐름에서 먼저 계산한다.
     InitFeatureCache();
 
-    vec2 uv       = frag_in.uv;
+    vec2 uv       = frag_in.patchUV;
     vec3 worldPos = frag_in.fragPos.xyz;
 
     bool hasNormalMap;
@@ -561,14 +507,14 @@ void main()
         // ── 수면 법선 애니메이션 ──────────────────────────────
         if (gMaskWater > 0.0)
         {
-            vec2 scrollUV = frag_in.uv + vec2(uTime * 0.0015, uTime * 0.0008);
+            vec2 scrollUV = frag_in.patchUV + vec2(time * 0.0015, time * 0.0008);
 
             bool hasMap;
             vec3 waterN = SampleNormal(scrollUV, hasMap);
             if (hasMap) normalWorld = mix(normalWorld, waterN, gMaskWater);
 
-            vec2  p    = frag_in.fragPos.xy * 0.002 + uTime * 0.15;
-            vec2  p2   = frag_in.fragPos.xy * 0.005 - uTime * 0.22;
+            vec2  p    = frag_in.fragPos.xy * 0.002 + time * 0.15;
+            vec2  p2   = frag_in.fragPos.xy * 0.005 - time * 0.22;
             float wave = (noise2d(p)  - 0.5) * 0.7
                        + (noise2d(p2) - 0.5) * 0.3;
             wave *= uWaterNormalStrength * gMaskWater;

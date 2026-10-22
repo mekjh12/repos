@@ -195,7 +195,7 @@ namespace GlWindow
                 if (_init2d != null) _init2d(Width, Height);
                 // 카메라 UBO 생성하기
                 _cameraUBO = new CameraUBO();
-                _cameraUBO.UpdateViewProjMatrices(_camera.ViewMatrix, _camera.ProjectiveMatrix, _camera.Position);
+                _cameraUBO.UpdateViewProjMatrices(_camera.ViewMatrix, _camera.ProjectiveMatrix, _camera.Position, _camera.Time);
                 _isInitiazed = true;
             }
 

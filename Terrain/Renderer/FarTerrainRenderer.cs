@@ -21,9 +21,7 @@ namespace Terrain
         // ── 원거리 단일 메시 지형 ────────────────────────────────────
         private readonly FarTerrainMesh _farTerrainMesh;
         private readonly TerrainFarShader _farTerrainShader;
-        private readonly TerrainTextureSet _textureSet;
-
-        private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
+        private readonly BindlessTerrainTextures _bindlessTerrainTextures;
 
         // 근거리 창 컬링 영역 (xy=min, zw=max). min > max 이면 비활성
         private Vertex4f _nearRect = new Vertex4f(0, 0, -1, -1);
@@ -31,9 +29,9 @@ namespace Terrain
         private int _currentRegionX;
         private int _currentRegionY;
 
-        public FarTerrainRenderer(TerrainTextureSet textureSet)
+        public FarTerrainRenderer(BindlessTerrainTextures bindlessTerrainTextures)
         {
-            _textureSet = textureSet;
+            _bindlessTerrainTextures = bindlessTerrainTextures;
             _farTerrainMesh = new FarTerrainMesh();
             _farTerrainMesh.Initialize();
             _farTerrainShader = new TerrainFarShader(StrRes.PROJECT_PATH);
@@ -69,35 +67,21 @@ namespace Terrain
                 // 원거리 메시 렌더링을 위해 카메라의 원근 범위를 확장한다.
                 camera.NEAR = 500;
                 camera.FAR = 100_000;
-
-                // View는 그대로, Projection만 재계산한다.
-                Matrix4x4f farProj = Matrix4x4F.CreateProjectionMatrix(
-                    camera.FOV, camera.AspectRatio, camera.NEAR, camera.FAR);
-                cameraUBO.UpdateViewProjMatrices(camera.ViewMatrix, farProj, camera.Position);
+                Matrix4x4f farProj = Matrix4x4F.CreateProjectionMatrix(camera.FOV, camera.AspectRatio, camera.NEAR, camera.FAR);
+                cameraUBO.UpdateViewProjMatrices(camera.ViewMatrix, farProj, camera.Position, camera.Time);
 
                 _farTerrainShader.Bind();
                 {
+                    _bindlessTerrainTextures.BindUBO();
+
                     // ── 텍스처 ──────────────────────────────────────────
-                    _farTerrainShader.LoadTime((float)_stopwatch.Elapsed.TotalSeconds);
-                    _farTerrainShader.LoadDetailMap(
-                        _textureSet.Detail?.TextureID ?? 0);
-                    _farTerrainShader.LoadHeightMap(streamer.FarTerrainTextureId);
-                    _farTerrainShader.LoadRockTexture(
-                        _textureSet.Rock?.TextureID ?? 0);
-                    _farTerrainShader.LoadNormalMap(streamer.FarTerrainNormalTextureId);
-                    _farTerrainShader.LoadSdfMap(streamer.FarTerrainFeatureTextureId);
-                    _farTerrainShader.LoadTerrainTextures(
-                        _textureSet.GroundTextures[0]?.TextureID ?? 0,
-                        _textureSet.GroundTextures[1]?.TextureID ?? 0,
-                        _textureSet.GroundTextures[2]?.TextureID ?? 0,
-                        _textureSet.GroundTextures[3]?.TextureID ?? 0,
-                        _textureSet.GroundTextures[4]?.TextureID ?? 0);
+                    _farTerrainShader.LoadHeightHandle(_bindlessTerrainTextures.GetOrCreateHandle(streamer.FarTerrainTextureId));
+                    _farTerrainShader.LoadNormalHandle(_bindlessTerrainTextures.GetOrCreateHandle(streamer.FarTerrainNormalTextureId));
+                    _farTerrainShader.LoadSdfHandle(_bindlessTerrainTextures.GetOrCreateHandle(streamer.FarTerrainFeatureTextureId));
 
                     // ── 공통 파라미터 ────────────────────────────────────
-                    _farTerrainShader.LoadTerrainHeights(0, 1700);   // TCS 컬링용 높이 범위
                     _farTerrainShader.LoadModel(Matrix4x4f.Identity);
                     _farTerrainShader.LoadCameraPivot(camera.PivotPosition);
-                    _farTerrainShader.LoadFaultTexture(_textureSet.Fault?.TextureID ?? 0);
 
                     // ── 테셀레이션 / 컬링 ────────────────────────────────
                     _farTerrainShader.LoadTessParams(TESS_MIN, TESS_MAX, TESS_DIST_MIN, TESS_DIST_MAX);
@@ -121,7 +105,7 @@ namespace Terrain
             camera.NEAR = prevNearDistance;
             camera.FAR = prevFarDistance;
             camera.UpdateCameraVectors();
-            cameraUBO.UpdateViewProjMatrices(camera.ViewMatrix, camera.ProjectiveMatrix, camera.Position);
+            cameraUBO.UpdateViewProjMatrices(camera.ViewMatrix, camera.ProjectiveMatrix, camera.Position, camera.Time);
 
             GpuTimerManager.End("FarTerrainShader");
         }

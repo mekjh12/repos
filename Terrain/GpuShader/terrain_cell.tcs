@@ -14,11 +14,11 @@ layout(std140, binding = 0) uniform CameraBlock {
 layout(std430, binding = 7) readonly buffer CellMinMax { float cellData[]; };
 
 in VS_OUT {
-    vec3  wMin;
-    vec3  wMax;
-    vec2  uv;
-    uvec2 handle;
-    uint  tileIdx;
+    vec3  worldMin;
+    vec3  worldMax;
+    vec2  patchUV;
+    uvec2 hmHandle;
+    uint  tileIndex;
     int   tileX;
     int   tileY;
 } tcs_in[];
@@ -160,12 +160,12 @@ bool cellPassesHiZ(vec3 cellWMin, vec3 cellWMax)
 void main()
 {
     gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
-    tcs_out[gl_InvocationID].uv         = tcs_in[gl_InvocationID].uv;
+    tcs_out[gl_InvocationID].uv = tcs_in[gl_InvocationID].patchUV;
 
     if (gl_InvocationID != 0) return;
 
-    vec3 wMin = tcs_in[0].wMin;
-    vec3 wMax = tcs_in[0].wMax;
+    vec3 wMin = tcs_in[0].worldMin;
+    vec3 wMax = tcs_in[0].worldMax;
 
     int cellId     = gl_PrimitiveID % 256;
     int cx         = cellId % 16;

@@ -11,7 +11,7 @@
 // ============================================================
 
 // ── SDF 관련 uniform ──────────────────────────────────────────
-uniform sampler2D uFeatureSDF;
+uniform uvec2 uSdfHandle;
 
 uniform float uSdfTexelM;          //= 20.25; // SDF 텍셀 1픽셀이 나타내는 실제 거리(m)
 uniform float uWaterwayHalfWidthM; //= 10.0;  // 수로 반폭(m)
@@ -69,11 +69,12 @@ void SampleFeatureMasks(vec2 uv, float pixelM, float waterFade, float camDist,
                         out float maskPrimary,
                         out float maskLowroad)
 {
-    vec4 t = texture(uFeatureSDF, ToSdfUV(uv));
+    vec4 t = texture(sampler2D(uSdfHandle), ToSdfUV(uv));
 
-    // R채널 : signed SDF → 0.5 기준으로 [-SDF_RANGE, +SDF_RANGE] 복원
+    // R : signed SDF  [0,1] → [-SDF_RANGE, +SDF_RANGE]  (0.5=경계, 음수=내부, 양수=외부)
     float signedDistR = (t.r - 0.5) * 2.0 * SDF_RANGE;
-    // G·B·A채널 : unsigned SDF → [0, SDF_RANGE] 복원
+
+    // G·B·A : unsigned SDF  [0,1] → [0, SDF_RANGE]
     float distG = t.g * SDF_RANGE;
     float distB = t.b * SDF_RANGE;
     float distA = t.a * SDF_RANGE;

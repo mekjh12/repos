@@ -1,0 +1,129 @@
+﻿#version 450 core
+#extension GL_ARB_bindless_texture : require
+
+#include "inc_camera.glsl"
+#include "inc_tile_fade.glsl"
+#include "inc_heightmap.glsl"
+
+layout(quads, equal_spacing, ccw) in;
+
+layout(std430, binding = 10) readonly buffer TileStateBuffer { int tileStates[]; };
+
+in TCS_OUT {
+    vec2 patchUV;
+    vec3 debugvalue;
+} tes_in[];
+
+patch in vec3  pWorldMin;
+patch in vec3  pWorldMax;
+patch in uvec2 pHmHandle;
+patch in uint  pTileIndex;
+patch in float pDebugValue;
+patch in float pTessLevel;
+patch in vec4  pOuterBlendDir;  // x=Left, y=Right, z=Bottom, w=Top
+
+out TES_OUT {
+    vec2      patchUV;
+    vec4      fragPos;
+    float     viewDepth;
+    vec3      viewPosOut;
+    flat uint tileIndex;
+    float     debugValue;
+    float     tessLevel; 
+    vec2      tileWorldSize;
+    flat int  isNewTile;    // 타일 페이드 상태 (0/1/2)
+    float     fadeT;        // 중거리 가중치 (0=원거리, 1=중거리)
+    float     outerBlendT;
+    vec3      debugvalue;
+} tes_out;
+
+uniform uvec2 uFarHeightHandle;
+uniform vec2  uFarWorldOrigin;
+uniform vec2  uFarWorldSize;
+uniform float uOuterBlendStart;  // = 0.6
+
+void main()
+{
+    float u = gl_TessCoord.x;
+    float v = gl_TessCoord.y;
+
+    // 패치 꼭지점 이중선형 보간
+    vec4 p = mix(mix(gl_in[0].gl_Position, gl_in[1].gl_Position, u),
+                 mix(gl_in[3].gl_Position, gl_in[2].gl_Position, u), v);
+
+    // 월드 XY
+    float worldX = pWorldMin.x + p.x * (pWorldMax.x - pWorldMin.x);
+    float worldY = pWorldMin.y + p.y * (pWorldMax.y - pWorldMin.y);
+
+    vec2 heightmapUV = vec2(
+        (worldX - pWorldMin.x) / (pWorldMax.x - pWorldMin.x),
+        (worldY - pWorldMin.y) / (pWorldMax.y - pWorldMin.y)
+    );
+
+    // ── 중거리 높이 ──────────────────────────────────────────────────────────
+    vec2 midUV      = (vec2(worldX, worldY) - uMidWorldOrigin) / uMidWorldSize;
+    bool midInRange = HasMidElev() && InMidRange(midUV);
+
+    float midZ = pWorldMin.z;
+    if (midInRange)
+        midZ = SampleElev(sampler2D(uMidElevHandle), midUV);
+    else if (pHmHandle.x != 0u || pHmHandle.y != 0u)
+        midZ = SampleElev(sampler2D(pHmHandle), heightmapUV);
+
+    // ── 페이드: 원거리 ↔ 중거리 높이 블렌딩 ─────────────────────────────────
+    int   state = tileStates[pTileIndex];
+    float fadeT = ComputeFadeT(state);
+
+    // 경계부는 항상 중거리 표면으로 고정 (seam 방지)
+    fadeT = mix(fadeT, 1.0, EdgeWeight(heightmapUV, uFadeEdgeWidth));
+
+    bool hasFar = (uFarHeightHandle.x != 0u || uFarHeightHandle.y != 0u);
+
+    float worldZ = midZ;
+    if (fadeT < 1.0 && hasFar)
+    {
+        vec2  farUV = (vec2(worldX, worldY) - uFarWorldOrigin) / uFarWorldSize;
+        float farZ  = midInRange
+            ? SampleElev(sampler2D(uMidElevHandle), midUV)
+            : SampleElev(sampler2D(uFarHeightHandle), farUV);
+        worldZ = mix(farZ, midZ, smoothstep(0.0, 1.0, fadeT));
+    }
+
+    // ── 외곽 링 높이 블렌딩 ──────────────────────────────────────────────────
+    float outerBlendT = 0.0;
+    if (state != TILE_FADE_OUT && hasFar)
+    {
+        float outerT = 0.0;
+        if (pOuterBlendDir.x > 0.0) outerT = max(outerT, 1.0 - heightmapUV.x);  // Left
+        if (pOuterBlendDir.y > 0.0) outerT = max(outerT, heightmapUV.x);         // Right
+        if (pOuterBlendDir.z > 0.0) outerT = max(outerT, 1.0 - heightmapUV.y);  // Bottom
+        if (pOuterBlendDir.w > 0.0) outerT = max(outerT, heightmapUV.y);         // Top
+
+        outerBlendT = smoothstep(uOuterBlendStart, 1.0, outerT);
+
+        if (outerBlendT > 0.0)
+        {
+            vec2 farUV = (vec2(worldX, worldY) - uFarWorldOrigin) / uFarWorldSize;
+            worldZ = mix(worldZ, SampleElev(sampler2D(uFarHeightHandle), farUV), outerBlendT);
+        }
+    }
+
+    // ── 출력 ─────────────────────────────────────────────────────────────────
+    vec4 fragPos = vec4(worldX, worldY, worldZ, 1.0);
+    vec4 viewPos = camera.view * fragPos;
+
+    tes_out.patchUV       = heightmapUV;
+    tes_out.fragPos       = fragPos;
+    tes_out.viewDepth     = viewPos.z;
+    tes_out.viewPosOut    = viewPos.xyz;
+    tes_out.tileIndex     = pTileIndex;
+    tes_out.debugValue    = pDebugValue;
+    tes_out.tessLevel     = pTessLevel;
+    tes_out.tileWorldSize = vec2(pWorldMax.x - pWorldMin.x, pWorldMax.y - pWorldMin.y);
+    tes_out.isNewTile     = state;
+    tes_out.fadeT         = fadeT;
+    tes_out.outerBlendT   = outerBlendT;
+    tes_out.debugvalue    = tes_in[0].debugvalue;
+
+    gl_Position = camera.vp * fragPos;
+}

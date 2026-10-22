@@ -80,7 +80,7 @@
     <Compile Include="Streamer\RegionFeatureStreamer.cs" />
     <Compile Include="Streamer\SyncTerrainStreamer.cs" />
     <Compile Include="Streamer\TerrainStreamingManager2.cs" />
-    <Compile Include="Loader2\TerrainTextureSet.cs" />
+    <Compile Include="Loader2\BindlessTerrainTextures.cs" />
     <Compile Include="Loader2\TerrainTileWindowUploader.cs" />
     <Compile Include="Loader2\TileFormat.cs" />
     <Compile Include="Loader2\ZoneCachedTile.cs" />
@@ -119,7 +119,10 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
+    <None Include="GpuShader\inc_aabb_ssbo.glsl" />
     <None Include="GpuShader\inc_camera.glsl" />
+    <None Include="GpuShader\inc_curvature.glsl" />
+    <None Include="GpuShader\inc_earth.glsl" />
     <None Include="GpuShader\inc_fault.glsl" />
     <None Include="GpuShader\inc_frustum_cull.glsl" />
     <None Include="GpuShader\hiz_terrain.frag" />
@@ -127,10 +130,14 @@
     <None Include="GpuShader\hiz_terrain.tcs" />
     <None Include="GpuShader\hiz_terrain.vert" />
     <None Include="GpuShader\inc_ground_color.glsl" />
+    <None Include="GpuShader\inc_heightmap.glsl" />
+    <None Include="GpuShader\inc_hiz_cull.glsl" />
     <None Include="GpuShader\inc_noise.glsl" />
     <None Include="GpuShader\inc_sdf_feature.glsl" />
     <None Include="GpuShader\inc_terrain_blend.glsl" />
+    <None Include="GpuShader\inc_terrain_slots.glsl" />
     <None Include="GpuShader\inc_tess.glsl" />
+    <None Include="GpuShader\inc_tile_fade.glsl" />
     <None Include="GpuShader\inc_triplanar.glsl" />
     <None Include="GpuShader\inc_water_normal.glsl" />
     <None Include="GpuShader\terrain_cell.geom" />
@@ -166,10 +173,10 @@
     <None Include="Shader\terrain_normal_line.frag" />
     <None Include="Shader\terrain_normal_line.geom" />
     <None Include="Shader\terrain_normal_line.tes" />
-    <None Include="GpuShader\terrain_gpu.tes" />
-    <None Include="GpuShader\terrain_gpu.tcs" />
-    <None Include="GpuShader\terrain_gpu.frag" />
-    <None Include="GpuShader\terrain_gpu.vert" />
+    <None Include="GpuShader\terrain_mid.tes" />
+    <None Include="GpuShader\terrain_mid.tcs" />
+    <None Include="GpuShader\terrain_mid.frag" />
+    <None Include="GpuShader\terrain_mid.vert" />
     <Compile Include="TerrainGPUCuller.Debug.cs" />
     <None Include="GpuShader\cull_mid_terrain.comp" />
     <None Include="WaterSim\display.frag" />

@@ -6,6 +6,7 @@ using Noise;
 using Occlusion;
 using OpenGL;
 using System;
+using System.IO;
 using Terrain.Loader2;
 using UiText2;
 using static Terrain.TerrainRenderShader;
@@ -23,7 +24,7 @@ namespace Terrain
         private const float TERRAIN_REGION_WIDTH = Constants.TERRAIN_REGION_SIZE;
         private const int TERRAIN_REGION_COORD_OFFSET = 4;
         private const int TILE_LOW_SIZE = Constants.TERRAIN_TILE_SIZE_LOW;
-        private const float NEAR_CULL_INSET = 50f;
+        private const float NEAR_CULL_INSET = 50f;      // 약간 안쪽으로 여분 설정
 
         TerrainParamBlock _terrainParams = new TerrainParamBlock();
 
@@ -34,7 +35,7 @@ namespace Terrain
         // ── 공유 리소스 ──────────────────────────────────────────────
         private readonly TerrainStreamingManager2 _streamingManager;
         private readonly HierarchyZBuffer _hizBuffer;
-        private readonly TerrainTextureSet _textureSet;
+        private readonly BindlessTerrainTextures _bindlessTerrainTextures;
         private readonly TerrainTileWindowUploader _tileWindowUploader;
         private readonly TerrainGPUCuller _gpuCuller;
 
@@ -80,7 +81,7 @@ namespace Terrain
             set => _midRenderer.VisibleCellAabbs = value;
         }
 
-        public TerrainTextureSet Textures => _textureSet;
+        public BindlessTerrainTextures BindlessTerrainTextures => _bindlessTerrainTextures;
         public TerrainGPUCuller TerrainGPUCuller => _gpuCuller;
         public TerrainCullComputeShader ComputeShader => _midRenderer.ComputeShader;
 
@@ -94,8 +95,10 @@ namespace Terrain
             TerrainPatchMeshFactory.QuadPatchMesh(out _quadVao, out _quadEbo, out _indexCount);
 
             // 공유 리소스
-            _textureSet = new TerrainTextureSet();
-            _textureSet.Fault = FaultTextureMapGenerator.Generate(512, 512, 45);
+            _bindlessTerrainTextures = new BindlessTerrainTextures();
+            _bindlessTerrainTextures[TerrainTextureSlot.Fault] = FaultTextureMapGenerator.Generate(512, 512, 45);
+
+            BindlessTerrainTextures.GenerateGlslHeader(StrRes.PROJECT_PATH + "\\Terrain\\GpuShader");
 
             _terrainParams.Upload();
 
@@ -103,10 +106,10 @@ namespace Terrain
             _tileWindowUploader = new TerrainTileWindowUploader(_streamingManager, _gpuCuller);
 
             // 렌더러 생성
-            _farRenderer = new FarTerrainRenderer(_textureSet);
-            _nearRenderer = new NearTerrainRenderer(_streamingManager, _textureSet, _quadVao, _indexCount);
+            _farRenderer = new FarTerrainRenderer(_bindlessTerrainTextures);
+            _nearRenderer = new NearTerrainRenderer(_streamingManager, _bindlessTerrainTextures, _quadVao, _indexCount);
             _midRenderer = new MidTerrainRenderer(
-                _streamingManager, _textureSet, _gpuCuller,
+                _streamingManager, _bindlessTerrainTextures, _gpuCuller,
                 _tileWindowUploader, _hizBuffer, _farRenderer, _quadVao);
         }
 
@@ -265,9 +268,9 @@ namespace Terrain
                 _farRenderer.DisableNearCull();
             }
 
-            _textureSet.BindUBO();
+            _bindlessTerrainTextures.BindUBO();
             _farRenderer.Render(camera, cameraUBO, _streamingManager, camera.NEAR, camera.FAR);
-            _textureSet.UnbindUBO();
+            _bindlessTerrainTextures.UnbindUBO();
         }
 
         /// <summary>
@@ -316,7 +319,7 @@ namespace Terrain
             _nearRenderer?.Dispose();
             _midRenderer?.Dispose();
             _gpuCuller?.Dispose();
-            _textureSet?.Dispose();
+            _bindlessTerrainTextures?.Dispose();
         }
     }
 }

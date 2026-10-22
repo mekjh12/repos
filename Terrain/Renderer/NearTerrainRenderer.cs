@@ -23,7 +23,7 @@ namespace Terrain
 
         // ── 외부 참조 ────────────────────────────────────────────────
         private readonly TerrainStreamingManager2 _streamingManager;
-        private readonly TerrainTextureSet _textureSet;
+        private readonly BindlessTerrainTextures _bindlessTerrainTextures;
 
         // ── 프레임 상태 ──────────────────────────────────────────────
         private Plane[] _frustumPlanes;
@@ -41,12 +41,12 @@ namespace Terrain
         // ── 생성자 ───────────────────────────────────────────────────
         public NearTerrainRenderer(
             TerrainStreamingManager2 streamingManager,
-            TerrainTextureSet textureSet,
+            BindlessTerrainTextures bindlessTerrainTextures,
             uint quadVao,
             int indexCount)
         {
             _streamingManager = streamingManager;
-            _textureSet = textureSet;
+            _bindlessTerrainTextures = bindlessTerrainTextures;
             _quadVao = quadVao;
             _indexCount = indexCount;
 
@@ -70,7 +70,7 @@ namespace Terrain
             float rawT = streamer.WindowLerp;
             float t = rawT * rawT * (3f - 2f * rawT);  // smoothstep 이징
 
-            _textureSet.BindUBO();
+            _bindlessTerrainTextures.BindUBO();
             _zoneShader.Bind();
 
             _zoneShader.LoadShowGridLines(TerrainStreamingManager2.IsVisibleGridLines);
@@ -122,7 +122,7 @@ namespace Terrain
 
             Gl.BindVertexArray(0);
             _zoneShader.Unbind();
-            _textureSet.UnbindUBO();
+            _bindlessTerrainTextures.UnbindUBO();
         }
 
         // ── 내부 ─────────────────────────────────────────────────────

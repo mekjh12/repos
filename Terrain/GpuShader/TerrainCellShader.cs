@@ -15,7 +15,7 @@ namespace Terrain
     /// </summary>
     public class TerrainCellShader : ShaderProgramBase, IRenderShader
     {
-        private const string VERT = @"\Terrain\GpuShader\terrain_gpu.vert";   // 기존 공유
+        private const string VERT = @"\Terrain\GpuShader\terrain_mid.vert";   // 기존 공유
         private const string TCS = @"\Terrain\GpuShader\terrain_cell.tcs";
         private const string TES = @"\Terrain\GpuShader\terrain_cell.tes";
         private const string GEOM = @"\Terrain\GpuShader\terrain_cell.geom";

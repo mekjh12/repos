@@ -17,10 +17,10 @@ namespace Terrain
     /// </summary>
     public class TerrainRenderShader : ShaderProgramBase, IRenderShader
     {
-        private const string VERT = @"\Terrain\GpuShader\terrain_gpu.vert";
-        private const string TCS = @"\Terrain\GpuShader\terrain_gpu.tcs";
-        private const string TES = @"\Terrain\GpuShader\terrain_gpu.tes";
-        private const string FRAG = @"\Terrain\GpuShader\terrain_gpu.frag";
+        private const string VERT = @"\Terrain\GpuShader\terrain_mid.vert";
+        private const string TCS = @"\Terrain\GpuShader\terrain_mid.tcs";
+        private const string TES = @"\Terrain\GpuShader\terrain_mid.tes";
+        private const string FRAG = @"\Terrain\GpuShader\terrain_mid.frag";
 
         /// <summary>프래그먼트 셰이더 렌더링 / 디버그 출력 모드</summary>
         public enum DebugMode
@@ -60,7 +60,6 @@ namespace Terrain
         private int _locShowGridLines;
 
         // ── 페이드 유니폼 ─────────────────────────────────────────────
-        private int _locCurrentTime;
         private int _locFadeStartTime;
         private int _locFadeDuration;
 
@@ -121,8 +120,8 @@ namespace Terrain
             // TCS/TES
             _locTessMin = GetUniformLocation("uTessMin");
             _locTessMax = GetUniformLocation("uTessMax");
-            _locDistMin = GetUniformLocation("uDistMin");
-            _locDistMax = GetUniformLocation("uDistMax");
+            _locDistMin = GetUniformLocation("uTessDistMin");
+            _locDistMax = GetUniformLocation("uTessDistMax");
             _locUseCellCulling = GetUniformLocation("uUseCellCulling");
             _locUseCellHiZCulling = GetUniformLocation("uUseCellHiZCulling");
             _locMinTileX = GetUniformLocation("uMinTileX");
@@ -137,7 +136,6 @@ namespace Terrain
             _locShowGridLines = GetUniformLocation("uShowGridLines");
 
             // 페이드
-            _locCurrentTime = GetUniformLocation("uCurrentTime");
             _locFadeStartTime = GetUniformLocation("uFadeStartTime");
             _locFadeDuration = GetUniformLocation("uFadeDuration");
 
@@ -206,7 +204,6 @@ namespace Terrain
                 ("uOuterBlendStart",        _locOuterBlendStart),
                 ("uDebugMode",              _locDebugMode),
                 ("uShowGridLines",          _locShowGridLines),
-                ("uCurrentTime",            _locCurrentTime),
                 ("uFadeStartTime",          _locFadeStartTime),
                 ("uFadeDuration",           _locFadeDuration),
                 ("uFarHeightHandle",        _locFarHeightHandle),
@@ -284,9 +281,6 @@ namespace Terrain
 
         public void LoadFarHeightHandle(ulong handle)
             => LoadUniformHandle(_locFarHeightHandle, handle);
-
-        public void LoadCurrentTime(float t)
-            => LoadUniform1f(_locCurrentTime, t);
 
         public void LoadFadeStartTime(float t)
             => LoadUniform1f(_locFadeStartTime, t);

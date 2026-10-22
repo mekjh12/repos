@@ -124,6 +124,7 @@ namespace csgl3d
         // ── Init ─────────────────────────────────────────────────────
         public void Init(int width, int height)
         {
+            Console.WriteLine("Init가 실행됩니다.");
             Rand.InitSeed(500);
             MathFast.Initialize();
 
@@ -131,7 +132,6 @@ namespace csgl3d
             ShaderManager.Instance.AddShader(new DeferredShadingShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new TerrainTessellationShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new TerrainCullComputeShader(StrRes.PROJECT_PATH));
-            ShaderManager.Instance.AddShader(new TerrainRenderShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new HzmDepthShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new RenderDepthBufferShader(StrRes.PROJECT_PATH));
 
@@ -174,19 +174,18 @@ namespace csgl3d
             _terrainRenderer = new TerrainRenderer3(_terrainStreamer, _hiZBuffer);
 
             string toledoRoot = Path.Combine(EXE_PATH, @"Res\Terrain\blend\toledo\");
-            _terrainRenderer.Textures.Load(new TerrainTexturePaths
+            _terrainRenderer.BindlessTerrainTextures.Load(new TerrainTexturePaths
             {
                 Root = Path.Combine(EXE_PATH, @"Res\Terrain\blend\"),
-                GroundLevels = StrRes.TERRAIN_BIOM_TOLEDO_TEXTURES,
-                Detail = StrRes.TERRAIN_DETAILMAP_FILENAMES,
-                Rock = Path.Combine(toledoRoot, "cv_toledo_fortress_cliff.png"),
-                MossRock = Path.Combine(toledoRoot, "rock.png"),
-                Road = Path.Combine(toledoRoot, "grass_1.png"),
-                River = Path.Combine(toledoRoot, "stone.png"),
-                WaterNormal = Path.Combine(EXE_PATH, @"Res\water339_normal.png"),
-            });
+                [TerrainTextureSlot.Detail] = StrRes.TERRAIN_DETAILMAP_FILENAMES,
+                [TerrainTextureSlot.Rock] = Path.Combine(toledoRoot, "cv_toledo_fortress_cliff.png"),
+                [TerrainTextureSlot.MossRock] = Path.Combine(toledoRoot, "rock.png"),
+                [TerrainTextureSlot.Road] = Path.Combine(toledoRoot, "grass_1.png"),
+                [TerrainTextureSlot.River] = Path.Combine(toledoRoot, "stone.png"),
+                [TerrainTextureSlot.WaterNormal] = Path.Combine(EXE_PATH, @"Res\water339_normal.png"),
+            }.WithGrounds(StrRes.TERRAIN_BIOM_TOLEDO_TEXTURES));
 
-            foreach (var missing in _terrainRenderer.Textures.GetMissingSlots())
+            foreach (var missing in _terrainRenderer.BindlessTerrainTextures.GetMissingSlots())
                 Console.WriteLine($"[경고] 지형 텍스처 누락: {missing}");
 
             _hiZBuffer = new HierarchyZBuffer(width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);

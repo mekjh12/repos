@@ -28,7 +28,7 @@ namespace Terrain
 
         // ── 외부 참조 ────────────────────────────────────────────────
         private readonly TerrainStreamingManager2 _streamingManager;
-        private readonly TerrainTextureSet _textureSet;
+        private readonly BindlessTerrainTextures _bindlessTerrainTextures;
         private readonly TerrainGPUCuller _gpuCuller;
         private readonly TerrainTileWindowUploader _tileWindowUploader;
         private readonly HierarchyZBuffer _hizBuffer;
@@ -46,6 +46,10 @@ namespace Terrain
         private bool _enableCellHiZCulling = false;
         private bool _visibleCellAabbs = false;
 
+        // ── 최적화 변수 ──────────────────────────────────────────────
+        ulong _farHandle = 0;
+        ulong _farNormalHandle = 0;
+
         public bool VisibleCellAabbs
         {
             get => _visibleCellAabbs;
@@ -62,7 +66,7 @@ namespace Terrain
         // ── 생성자 ───────────────────────────────────────────────────
         public MidTerrainRenderer(
             TerrainStreamingManager2 streamingManager,
-            TerrainTextureSet textureSet,
+            BindlessTerrainTextures bindlessTerrainTextures,
             TerrainGPUCuller gpuCuller,
             TerrainTileWindowUploader tileWindowUploader,
             HierarchyZBuffer hizBuffer,
@@ -70,7 +74,7 @@ namespace Terrain
             uint quadVao)
         {
             _streamingManager = streamingManager;
-            _textureSet = textureSet;
+            _bindlessTerrainTextures = bindlessTerrainTextures;
             _gpuCuller = gpuCuller;
             _tileWindowUploader = tileWindowUploader;
             _hizBuffer = hizBuffer;
@@ -111,10 +115,12 @@ namespace Terrain
 
             if (_gpuCuller.ActiveCount == 0) return;
 
-            ulong farHandle = _textureSet.GetOrCreateHandle(_streamingManager.FarTerrainTextureId);
-            ulong farNormalHandle = _textureSet.GetOrCreateHandle(_streamingManager.FarTerrainNormalTextureId);
+            if (_farHandle == 0) 
+                _farHandle = _bindlessTerrainTextures.GetOrCreateHandle(_streamingManager.FarTerrainTextureId);
+            if (_farNormalHandle==0)
+                _farNormalHandle = _bindlessTerrainTextures.GetOrCreateHandle(_streamingManager.FarTerrainNormalTextureId);
 
-            _textureSet.BindUBO();
+            _bindlessTerrainTextures.BindUBO();
             _terrainRenderShader.Bind();
             
             _terrainRenderShader.LoadShowGridLines(TerrainStreamingManager2.IsVisibleGridLines);
@@ -123,8 +129,8 @@ namespace Terrain
             _terrainRenderShader.LoadFadeStartTime(_tileWindowUploader.FadeStartTime);
             _terrainRenderShader.LoadFadeDuration(_tileWindowUploader.FadeDuration);
             _terrainRenderShader.LoadFarWorldParam(FAR_WORLD_ORIGIN, FAR_WORLD_ORIGIN, FAR_WORLD_SIZE, FAR_WORLD_SIZE);
-            _terrainRenderShader.LoadFarHeightHandle(farHandle);
-            _terrainRenderShader.LoadFarNormalHandle(farNormalHandle);
+            _terrainRenderShader.LoadFarHeightHandle(_farHandle);
+            _terrainRenderShader.LoadFarNormalHandle(_farNormalHandle);
 
             // HiZ 밉 체인
             if (useHiZ)
@@ -153,7 +159,6 @@ namespace Terrain
                 riverBankWidth: 0.05f    // 강변 띠 축소
             );
 
-            _terrainRenderShader.LoadCurrentTime(_currentTime);
             _terrainRenderShader.LoadDebugMode(_debugMode);
             _terrainRenderShader.LoadColorTexcoordScaling(800.0f);
             _terrainRenderShader.LoadSlopeBlendEdges(0.35f, 0.60f);
@@ -188,7 +193,7 @@ namespace Terrain
 
             _gpuCuller.UnbindSsboBuffers();
             _terrainRenderShader.Unbind();
-            _textureSet.UnbindUBO();
+            _bindlessTerrainTextures.UnbindUBO();
 
             // 디버그
             if (_visibleCellAabbs)

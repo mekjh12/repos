@@ -1,0 +1,163 @@
+﻿#version 450 core
+#extension GL_ARB_bindless_texture : require
+
+#include "inc_camera.glsl"
+#include "inc_tess.glsl"
+#include "inc_frustum_cull.glsl"
+#include "inc_aabb_ssbo.glsl"
+#include "inc_hiz_cull.glsl"
+#include "inc_curvature.glsl"
+
+layout(vertices = 4) out;
+
+in VS_OUT {
+    vec3  worldMin;
+    vec3  worldMax;
+    vec2  patchUV;
+    uvec2 hmHandle;
+    uint  tileIndex;
+    int   tileX;
+    int   tileY;
+} tcs_in[];
+
+out TCS_OUT {
+    vec2 patchUV;
+    vec3 debugvalue;
+} tcs_out[];
+
+patch out vec3  pWorldMin;
+patch out vec3  pWorldMax;
+patch out uvec2 pHmHandle;
+patch out uint  pTileIndex;
+patch out float pDebugValue;   // TES가 읽는데 TCS에 없었음
+patch out float pTessLevel;    // 동일
+patch out vec4  pOuterBlendDir;
+
+uniform bool  uUseCellCulling;
+uniform bool  uUseCellHiZCulling;
+uniform float uOuterBlendStart;  // = 0.6
+
+// 패치를 GPU가 폐기하도록 테셀레이션 레벨을 -1로 설정
+void CullCell()
+{
+    gl_TessLevelOuter[0] = gl_TessLevelOuter[1] =
+    gl_TessLevelOuter[2] = gl_TessLevelOuter[3] = -1.0;
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = -1.0;
+}
+// ============================================================================
+void main()
+{
+    gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
+    tcs_out[gl_InvocationID].patchUV    = tcs_in[gl_InvocationID].patchUV;
+
+    if (gl_InvocationID != 0) return;  // 패치당 한 번만 실행
+
+    vec3 worldMin = tcs_in[0].worldMin;
+    vec3 worldMax = tcs_in[0].worldMax;
+
+    pWorldMin    = worldMin;
+    pWorldMax    = worldMax;
+    pHmHandle  = tcs_in[0].hmHandle;
+    pTileIndex = tcs_in[0].tileIndex;
+
+    // 셀 인덱스 (gl_PrimitiveID: 0~255, 16×16 배치)
+    int cellId = gl_PrimitiveID % 256;
+    int cx     = cellId % 16;
+    int cy     = cellId / 16;
+
+    float cellW = (worldMax.x - worldMin.x) / 16.0;
+    float cellH = (worldMax.y - worldMin.y) / 16.0;
+
+    vec3 cellMin = vec3(worldMin.x +  cx      * cellW, worldMin.y +  cy      * cellH, worldMin.z);
+    vec3 cellMax = vec3(worldMin.x + (cx + 1) * cellW, worldMin.y + (cy + 1) * cellH, worldMax.z);
+
+    // 7×7 로딩 윈도우 내 타일 상대 좌표
+    int  tdx      = tcs_in[0].tileX - uMinTileX;
+    int  tdy      = tcs_in[0].tileY - uMinTileY;
+    bool inWindow = (tdx >= 0 && tdx < 7 && tdy >= 0 && tdy < 7);
+
+    // ── 컬링 ──────────────────────────────────────────────────────────────
+    if (uUseCellCulling)
+    {
+        if (inWindow)
+        {
+            vec2 mm   = GetCellMinMax(tdy * 7 + tdx, cx, cy);  // SSBO로 Z 범위 정밀화
+            cellMin.z = mm.x;
+            cellMax.z = mm.y;
+        }
+        if (!IsAABBVisible(camera.view, camera.vp, cellMin, cellMax)) { CullCell(); return; }
+        if (uUseCellHiZCulling && inWindow)
+            if (!passesHiZ(cellMin, cellMax)) { CullCell(); return; }
+    }
+    else
+    {
+        if (!IsAABBVisible(camera.view, camera.vp, cellMin, cellMax)) { CullCell(); return; }
+    }
+
+    // ── 테셀레이션 레벨 ───────────────────────────────────────────────────
+    //
+    //   c3 ── Outer[3] ── c2
+    //   |                  |
+    // Outer[0]          Outer[2]
+    //   |                  |
+    //   c0 ── Outer[1] ── c1
+    //
+    // inWindow : 전역 정점 LOD SSBO(113×113) 참조 → 인접 패치와 공유 엣지 일치 보장
+    // !inWindow: EdgeLevel(엣지 양 끝 XY, cameraPos) 거리 기반 폴백
+
+    float l0, l1, l2, l3;
+
+    if (inWindow)
+    {
+        int gx = tdx * 16 + cx;
+        int gy = tdy * 16 + cy;
+        l0 = VLod(gx,     gy    );
+        l1 = VLod(gx + 1, gy    );
+        l2 = VLod(gx + 1, gy + 1);
+        l3 = VLod(gx,     gy + 1);
+    }
+    else
+    {
+        vec2 c0 = vec2(cellMin.x, cellMin.y);
+        vec2 c1 = vec2(cellMax.x, cellMin.y);
+        vec2 c2 = vec2(cellMax.x, cellMax.y);
+        vec2 c3 = vec2(cellMin.x, cellMax.y);
+        l0 = EdgeLevel(c0, c3, cameraPos);
+        l1 = EdgeLevel(c0, c1, cameraPos);
+        l2 = EdgeLevel(c1, c2, cameraPos);
+        l3 = EdgeLevel(c2, c3, cameraPos);
+    }
+
+    // 공유 엣지는 양쪽 패치에서 동일한 max → 균열 방지
+    gl_TessLevelOuter[0] = max(l0, l3);  // Left
+    gl_TessLevelOuter[1] = max(l0, l1);  // Bottom
+    gl_TessLevelOuter[2] = max(l1, l2);  // Right
+    gl_TessLevelOuter[3] = max(l2, l3);  // Top
+
+    float innerVal = max(max(l0, l1), max(l2, l3));
+
+    // ── 곡률 기반 Inner 보정 ──────────────────────────────────────────────
+    uint curv = GetCurvature(tcs_in[0].tileX, tcs_in[0].tileY, cx, cy);
+
+    if      ((curv & 0x04u) != 0u) innerVal = clamp(innerVal, 8.0, 16.0);  // 절벽
+    else if ((curv & 0x02u) != 0u) innerVal = 2.0;                          // 평탄
+    else                            innerVal = clamp(innerVal, 2.0, 16.0);  // 일반
+
+    gl_TessLevelInner[0] = innerVal;
+    gl_TessLevelInner[1] = innerVal;
+
+    // ── 디버그 컬러 ───────────────────────────────────────────────────────
+    tcs_out[gl_InvocationID].debugvalue = vec3(1, 1, 1);
+    if ((curv & 0x04u) != 0u) tcs_out[gl_InvocationID].debugvalue = vec3(1, 0, 1);  // 곡률
+    if ((curv & 0x02u) != 0u) tcs_out[gl_InvocationID].debugvalue = vec3(1, 1, 0);  // 평지
+
+    // ── 외곽 링 방향 (FadeOut 판단은 TES에서) ────────────────────────────
+    int maxTileX = uMinTileX + 6;
+    int maxTileY = uMinTileY + 6;
+    pOuterBlendDir = vec4(
+        tcs_in[0].tileX == uMinTileX ? 1.0 : 0.0,  // Left
+        tcs_in[0].tileX == maxTileX  ? 1.0 : 0.0,  // Right
+        tcs_in[0].tileY == uMinTileY ? 1.0 : 0.0,  // Bottom
+        tcs_in[0].tileY == maxTileY  ? 1.0 : 0.0   // Top
+    );
+}

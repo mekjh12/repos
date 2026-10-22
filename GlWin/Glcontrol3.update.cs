@@ -38,7 +38,7 @@ namespace GlWindow
             // 카메라 프레임 이동 검사 및 UBO 업데이트
             if (_camera.IsCameraFrameMoved)
             {
-                _cameraUBO.UpdateViewProjMatrices(_camera.ViewMatrix, _camera.ProjectiveMatrix, _camera.Position);
+                _cameraUBO.UpdateViewProjMatrices(_camera.ViewMatrix, _camera.ProjectiveMatrix, _camera.Position, _camera.Time);
             }
 
             // 사용자 정의 업데이트 함수 실행

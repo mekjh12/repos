@@ -37,14 +37,17 @@ namespace Camera3d
         }
 
         /// <summary>
-        /// 카메라 행렬들과 위치를 한 번에 업데이트 (프레임당 1회 호출)
+        /// 카메라 행렬들과 위치, 시간을 한 번에 업데이트 (프레임당 1회 호출)
         /// </summary>
-        public void UpdateViewProjMatrices(in Matrix4x4f view, in Matrix4x4f proj, in Vertex3f cameraPos)
+        public void UpdateViewProjMatrices(in Matrix4x4f view, in Matrix4x4f proj, in Vertex3f cameraPos, float time)
         {
             Gl.BindBuffer(BufferTarget.UniformBuffer, _uboHandle);
 
             Matrix4x4f vp = proj * view;
             Matrix4x4f invVp = vp.Inversed();
+
+            // cameraPos(xyz) + time(w)를 vec4 한 슬롯에 패킹
+            Vertex4f cameraPosTime = new Vertex4f(cameraPos.x, cameraPos.y, cameraPos.z, time);
 
             unsafe
             {
@@ -52,7 +55,7 @@ namespace Camera3d
                 Gl.BufferSubData(BufferTarget.UniformBuffer, (IntPtr)OFFSET_PROJ, MATRIX_SIZE, proj);
                 Gl.BufferSubData(BufferTarget.UniformBuffer, (IntPtr)OFFSET_VP, MATRIX_SIZE, vp);
                 Gl.BufferSubData(BufferTarget.UniformBuffer, (IntPtr)OFFSET_INV_VP, MATRIX_SIZE, invVp);
-                Gl.BufferSubData(BufferTarget.UniformBuffer, (IntPtr)OFFSET_CAMERA_POS, 12, cameraPos);
+                Gl.BufferSubData(BufferTarget.UniformBuffer, (IntPtr)OFFSET_CAMERA_POS, VEC3_SIZE, cameraPosTime); // 16바이트 전체
             }
 
             Gl.BindBuffer(BufferTarget.UniformBuffer, 0);
