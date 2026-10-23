@@ -1,4 +1,6 @@
-﻿#ifndef INC_TESS_GLSL
+﻿//? #version 450 core
+
+#ifndef INC_TESS_GLSL
 #define INC_TESS_GLSL
 
 uniform float uTessMin;     //= 1.0;

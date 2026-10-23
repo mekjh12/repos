@@ -22,8 +22,8 @@ out VS_OUT {
     vec2  patchUV;      // 패치 정점 UV (0~1)
     uvec2 hmHandle;     // Bindless 높이맵 핸들 (TES 전용)
     uint  tileIndex;    // 타일 인덱스 — FS가 법선/피처 핸들을 조회할 때 사용
-    int   tileX;
-    int   tileY;
+    int   tileX;        // 타일 X
+    int   tileY;        // 타일 Y
 } vs_out;
 
 void main()

@@ -1,11 +1,13 @@
-﻿#ifndef INC_HIZ_CULL_GLSL
+﻿//? #version 450 core
+
+#ifndef INC_HIZ_CULL_GLSL
 #define INC_HIZ_CULL_GLSL
 
 #include "inc_camera.glsl"
 
 uniform int       uHiZMipCount;
 uniform sampler2D uHiZ;
-uniform float     uDepthRange = 100000.0;
+uniform float     uDepthRange;      //= 100000.0;
 
 const float HIZ_REL_EPS   = 1.0 / 1024.0;  // R16f 정밀도 여유값
 const float HIZ_DEPTH_BIAS = 5.0;           // 오목 지형 오컬링 방지 바이어스 (m)

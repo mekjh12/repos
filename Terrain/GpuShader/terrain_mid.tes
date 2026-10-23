@@ -4,6 +4,7 @@
 #include "inc_camera.glsl"
 #include "inc_tile_fade.glsl"
 #include "inc_heightmap.glsl"
+#include "inc_sdf_feature.glsl"
 
 layout(quads, equal_spacing, ccw) in;
 
@@ -69,10 +70,10 @@ void main()
         midZ = SampleElev(sampler2D(uMidElevHandle), midUV);
     else if (pHmHandle.x != 0u || pHmHandle.y != 0u)
         midZ = SampleElev(sampler2D(pHmHandle), heightmapUV);
-
+        
     // ── 페이드: 원거리 ↔ 중거리 높이 블렌딩 ─────────────────────────────────
     int   state = tileStates[pTileIndex];
-    float fadeT = ComputeFadeT(state);
+    float fadeT = ComputeFadeTBetweenFarMid(state);
 
     // 경계부는 항상 중거리 표면으로 고정 (seam 방지)
     fadeT = mix(fadeT, 1.0, EdgeWeight(heightmapUV, uFadeEdgeWidth));

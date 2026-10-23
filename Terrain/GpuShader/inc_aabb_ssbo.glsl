@@ -1,7 +1,9 @@
-﻿#ifndef INC_AABB_SSBO_GLSL
+﻿//? #version 450 core
+
+#ifndef INC_AABB_SSBO_GLSL
 #define INC_AABB_SSBO_GLSL
 
-// binding=7: 셀 Min/Max 피라미드 (타일별 17×17 격자, minH/maxH 쌍)
+// binding=7: 셀 Min/Max 피라미드 (타일별 17×17 격자, minH/maxH 쌍) - 피라미드빌더로 생성된 데이터
 layout(std430, binding = 7) readonly buffer CellMinMax { float cellData[]; };
 
 // 셀 SSBO에서 4꼭짓점 min/max 높이 읽기

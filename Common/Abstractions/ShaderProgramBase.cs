@@ -605,21 +605,29 @@ namespace Common
                 result = sb.ToString();
 
                 // 구조체 처리 (기존 로직 유지)
-                int start = 0, end = 0;
+                // ── 구조체 처리 ─────────────────────────────────────────────
+                // start/end는 '원본 inc' 기준 인덱스다.
+                // 가공해서 길이가 달라진 문자열의 Length를 섞어 쓰면 뒷부분이 중복으로 남는다.
+                int searchFrom = 0;
                 string inc = result;
-                while (start < inc.Length)
+                while (true)
                 {
-                    start = inc.IndexOf("struct ", end);
+                    int start = inc.IndexOf("struct ", searchFrom, StringComparison.Ordinal);
                     if (start < 0) break;
 
-                    end = inc.IndexOf("};", start);
+                    int end = inc.IndexOf("};", start, StringComparison.Ordinal);   // end = '}' 위치
                     if (end <= start)
                         throw new Exception($"glsl struct 구문 오류: {includeFileName}");
 
-                    string stc = inc.Substring(start, end - start + 1).Replace("  ", "");
-                    string delText = stc.Replace("struct", "delete");
-                    inc = inc.Substring(0, start) + delText + inc.Substring(start + stc.Length);
+                    string stc = inc.Substring(start, end - start + 1);             // "struct ... }"
+
+                    // 멤버 이름에 struct가 들어가도 안전하도록 선두만 교체
+                    string delText = "delete" + stc.Substring("struct".Length);
+
+                    inc = inc.Substring(0, start) + delText + inc.Substring(end + 1);
                     structs.Add(delText + ";");
+
+                    searchFrom = start + delText.Length;                            // 치환 후 위치로 갱신
                 }
                 result = inc;
 
@@ -662,7 +670,7 @@ namespace Common
 
             if (debugWrite)
             {
-                WriteSource(fileName.Replace(ext, ".tmp"), fullSources);
+                WriteSource(fileName.Replace(ext, $"_{ext}.tmp"), fullSources);
             }
 
             uint shaderID = Gl.CreateShader(type);

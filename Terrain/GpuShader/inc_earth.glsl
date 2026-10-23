@@ -1,4 +1,6 @@
-﻿#ifndef INC_EARTH_GLSL
+﻿//? #version 450 core
+
+#ifndef INC_EARTH_GLSL
 #define INC_EARTH_GLSL
 
 // 지구 반지름 (m)

@@ -1,4 +1,6 @@
-﻿#ifndef INC_NOISE
+﻿//? #version 450 core
+
+#ifndef INC_NOISE
 #define INC_NOISE
 
 // ValueNoise - 2D 값 노이즈

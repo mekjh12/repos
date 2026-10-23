@@ -84,11 +84,6 @@ namespace Terrain
         private int _locFaultZoneWidth;
         private int _locFaultZoneIntensity;
         private int _locIsDetailMap;
-        private int _locHeight0;
-        private int _locHeight1;
-        private int _locHeight2;
-        private int _locHeight3;
-        private int _locHeight4;
 
         // ── SDF ISO 파라미터 ──────────────────────────────────────────
         private int _locSdfRange;
@@ -160,11 +155,6 @@ namespace Terrain
             _locFaultZoneWidth = GetUniformLocation("uFaultZoneWidth");
             _locFaultZoneIntensity = GetUniformLocation("uFaultZoneIntensity");
             _locIsDetailMap = GetUniformLocation("uIsDetailMap");
-            _locHeight0 = GetUniformLocation("uHeight0");
-            _locHeight1 = GetUniformLocation("uHeight1");
-            _locHeight2 = GetUniformLocation("uHeight2");
-            _locHeight3 = GetUniformLocation("uHeight3");
-            _locHeight4 = GetUniformLocation("uHeight4");
 
             // SDF ISO 파라미터
             _locSdfRange = GetUniformLocation("uSdfRange");
@@ -179,69 +169,6 @@ namespace Terrain
             for (int i = 0; i < 16; i++)
                 _locHiZMaps[i] = GetUniformLocation($"uHiZMaps[{i}]");
 
-            if (DumpMissingUniforms) ReportMissingUniforms();
-        }
-
-        /// <summary>
-        /// 로케이션 -1인 유니폼을 한 번에 출력한다.
-        /// 선언이 없거나 셰이더 안에서 실제로 쓰이지 않아 제거된 경우 -1이 된다.
-        /// </summary>
-        private void ReportMissingUniforms()
-        {
-            (string Name, int Loc)[] all =
-            {
-                ("uTessMin",                _locTessMin),
-                ("uTessMax",                _locTessMax),
-                ("uDistMin",                _locDistMin),
-                ("uDistMax",                _locDistMax),
-                ("uUseCellCulling",         _locUseCellCulling),
-                ("uUseCellHiZCulling",      _locUseCellHiZCulling),
-                ("uMinTileX",               _locMinTileX),
-                ("uMinTileY",               _locMinTileY),
-                ("uDepthRange",             _locDepthRange),
-                ("uHiZMipCount",            _locHiZMipCount),
-                ("uHiZ",                    _locHiZNew),
-                ("uOuterBlendStart",        _locOuterBlendStart),
-                ("uDebugMode",              _locDebugMode),
-                ("uShowGridLines",          _locShowGridLines),
-                ("uFadeStartTime",          _locFadeStartTime),
-                ("uFadeDuration",           _locFadeDuration),
-                ("uFarHeightHandle",        _locFarHeightHandle),
-                ("uFarNormalHandle",        _locFarNormalHandle),
-                ("uFarWorldOrigin",         _locFarWorldOrigin),
-                ("uFarWorldSize",           _locFarWorldSize),
-                ("uMidElevHandle",          _locMidElevHandle),
-                ("uMidNormalHandle",        _locMidNormalHandle),
-                ("uMidWorldOrigin",         _locMidWorldOrigin),
-                ("uMidWorldSize",           _locMidWorldSize),
-                ("uColorTexcoordScaling",   _locColorTexcoordScaling),
-                ("uSlopeBlendEdge0",        _locSlopeBlendEdge0),
-                ("uSlopeBlendEdge1",        _locSlopeBlendEdge1),
-                ("uFaultMapScale",          _locFaultMapScale),
-                ("uFaultDisplacementScale", _locFaultDisplacementScale),
-                ("uFaultZoneWidth",         _locFaultZoneWidth),
-                ("uFaultZoneIntensity",     _locFaultZoneIntensity),
-                ("uIsDetailMap",            _locIsDetailMap),
-                ("uHeight0",                _locHeight0),
-                ("uHeight1",                _locHeight1),
-                ("uHeight2",                _locHeight2),
-                ("uHeight3",                _locHeight3),
-                ("uHeight4",                _locHeight4),
-                ("uSdfRange",               _locSdfRange),
-                ("uFeatureEdge",            _locFeatureEdge),
-                ("uIsoWater",               _locIsoWater),
-                ("uIsoMotorway",            _locIsoMotorway),
-                ("uIsoRoad",                _locIsoRoad),
-                ("uIsoPath",                _locIsoPath),
-                ("uRiverBankWidth",         _locRiverBankWidth),
-            };
-
-            var sb = new System.Text.StringBuilder();
-            foreach (var u in all)
-                if (u.Loc < 0) sb.Append(u.Name).Append(' ');
-
-            if (sb.Length > 0)
-                Console.WriteLine($"[{_name}] 미사용/미선언 유니폼(loc=-1): {sb}");
         }
 
         // ── Load 메서드 ───────────────────────────────────────────────
@@ -344,15 +271,6 @@ namespace Terrain
 
         public void LoadIsDetailMap(bool value)
             => LoadUniform1i(_locIsDetailMap, value ? 1 : 0);
-
-        public void LoadHeightThresholds(float h0, float h1, float h2, float h3, float h4)
-        {
-            LoadUniform1f(_locHeight0, h0);
-            LoadUniform1f(_locHeight1, h1);
-            LoadUniform1f(_locHeight2, h2);
-            LoadUniform1f(_locHeight3, h3);
-            LoadUniform1f(_locHeight4, h4);
-        }
 
         /// <summary>
         /// SDF 피처 너비 파라미터 일괄 설정.

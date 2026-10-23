@@ -1,4 +1,7 @@
-﻿#ifndef INC_GROUND_COLOR_GLSL
+﻿//? #version 450 core
+#extension GL_ARB_bindless_texture : require
+
+#ifndef INC_GROUND_COLOR_GLSL
 #define INC_GROUND_COLOR_GLSL
 
 #include "inc_terrain_params.glsl"

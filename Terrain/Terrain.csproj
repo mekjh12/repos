@@ -123,7 +123,9 @@
     <None Include="GpuShader\inc_camera.glsl" />
     <None Include="GpuShader\inc_curvature.glsl" />
     <None Include="GpuShader\inc_earth.glsl" />
+    <None Include="GpuShader\inc_far_surface.glsl" />
     <None Include="GpuShader\inc_fault.glsl" />
+    <None Include="GpuShader\inc_feature_masks.glsl" />
     <None Include="GpuShader\inc_frustum_cull.glsl" />
     <None Include="GpuShader\hiz_terrain.frag" />
     <None Include="GpuShader\hiz_terrain.tes" />
@@ -134,7 +136,9 @@
     <None Include="GpuShader\inc_hiz_cull.glsl" />
     <None Include="GpuShader\inc_noise.glsl" />
     <None Include="GpuShader\inc_sdf_feature.glsl" />
+    <None Include="GpuShader\inc_structure.glsl" />
     <None Include="GpuShader\inc_terrain_blend.glsl" />
+    <None Include="GpuShader\inc_terrain_handles.glsl" />
     <None Include="GpuShader\inc_terrain_slots.glsl" />
     <None Include="GpuShader\inc_tess.glsl" />
     <None Include="GpuShader\inc_tile_fade.glsl" />

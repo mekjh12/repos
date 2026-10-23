@@ -163,9 +163,7 @@ namespace Terrain
             _terrainRenderShader.LoadColorTexcoordScaling(800.0f);
             _terrainRenderShader.LoadSlopeBlendEdges(0.35f, 0.60f);
             _terrainRenderShader.LoadFaultParams(0.0001f, 80.0f, 0.05f, 0.7f);
-            //_terrainRenderShader.LoadRiverEdgeDist(14);
             _terrainRenderShader.LoadIsDetailMap(true);
-            _terrainRenderShader.LoadHeightThresholds(100f, 300f, 500f, 800f, 1200f);
             _terrainRenderShader.LoadUseCellCulling(false);
             _terrainRenderShader.LoadUseCellHiZCulling(false);
             _terrainRenderShader.LoadMinTile(_tileWindowUploader.MinTileX, _tileWindowUploader.MinTileY);

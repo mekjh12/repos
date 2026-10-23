@@ -41,12 +41,10 @@ void main()
     patchSize = c2 - c0;
 
     // 근거리 창 안에 완전히 포함 → 근거리 지형이 덮으므로 생략 ──
-    /*
     if (uNearRect.z > uNearRect.x
         && all(greaterThanEqual(c0, uNearRect.xy))
         && all(lessThanEqual(c2, uNearRect.zw)))
     { CullPatch(); return; }
-    */
 
     // 프러스텀 컬링
     if (!IsAABBVisible(camera.vp, camera.vp, vec3(c0, -FAR_PATCH_Z_EXTENT), vec3(c2, FAR_PATCH_Z_EXTENT))) { 

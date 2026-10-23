@@ -1,5 +1,8 @@
-﻿#ifndef INC_FRUSTUM_GLSL
+﻿//? #version 450 core
+
+#ifndef INC_FRUSTUM_GLSL
 #define INC_FRUSTUM_GLSL
+
 
 
 // AABB 8꼭짓점을 클립 공간으로 변환해 뷰프러스텀 컬링
