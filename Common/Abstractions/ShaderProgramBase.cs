@@ -405,11 +405,19 @@ namespace Common
 
         private void CleanupIntermediateShaders()
         {
-            uint[] shaders = { _vertexShaderID, _fragmentShaderID, _geometryShaderID, _tcsShaderID, _tesShaderID, _computeShaderID };
-            foreach (var id in shaders)
-            {
-                if (id > 0) Gl.DeleteShader(id);
-            }
+            DeleteShaderAndReset(ref _vertexShaderID);
+            DeleteShaderAndReset(ref _fragmentShaderID);
+            DeleteShaderAndReset(ref _geometryShaderID);
+            DeleteShaderAndReset(ref _tcsShaderID);
+            DeleteShaderAndReset(ref _tesShaderID);
+            DeleteShaderAndReset(ref _computeShaderID);
+        }
+
+        private void DeleteShaderAndReset(ref uint shaderId)
+        {
+            if (shaderId == 0) return;
+            Gl.DeleteShader(shaderId);
+            shaderId = 0;
         }
 
         private void FinalizeShaderSetup()
@@ -490,13 +498,10 @@ namespace Common
                 string trimmed = line.Trim();
                 if (!trimmed.StartsWith("#include")) continue;
 
-                string includePath = trimmed
-                    .Replace("#include", "")
-                    .Replace("\"", "")
-                    .Trim();
-
+                string relativePath = ExtractIncludePath(trimmed);
+                if (relativePath == null) continue;
                 string fullPath = Path.GetFullPath(
-                    Path.Combine(Path.GetDirectoryName(fileName), includePath));
+                    Path.Combine(Path.GetDirectoryName(fileName), relativePath));
 
                 if (File.Exists(fullPath))
                 {
@@ -559,9 +564,17 @@ namespace Common
                 : $"{body} = {value};";
         }
 
+        private static string ExtractIncludePath(string line)
+        {
+            int first = line.IndexOf('"');
+            int last = line.LastIndexOf('"');
+            if (first < 0 || last <= first) return null;
+            return line.Substring(first + 1, last - first - 1).Trim();
+        }
+
         private string AnalysisLine(string fileName, string shaderSourceOneLine,
-    HashSet<string> processedIncludes,
-    out List<string> funcs, out List<string> structs)
+            HashSet<string> processedIncludes,
+            out List<string> funcs, out List<string> structs)
         {
             funcs = new List<string>();
             structs = new List<string>();
@@ -571,8 +584,9 @@ namespace Common
 
             if (txt.TrimStart().StartsWith("#include"))
             {
-                txt = txt.Replace("#include", "").Replace("\"", "").Trim();
-                string includeFileName = Path.GetFullPath(Path.Combine(dir, txt));
+                string relativePath = ExtractIncludePath(txt);
+                if (relativePath == null) return "";
+                string includeFileName = Path.GetFullPath(Path.Combine(dir, relativePath));
 
                 if (processedIncludes.Contains(includeFileName))
                     return "";  // 인클루드 가드 역할
@@ -719,21 +733,28 @@ namespace Common
         public virtual void CleanUp()
         {
             Unbind();
-            if (_vertexShaderID > 0) Gl.DetachShader(_programID, _vertexShaderID);
-            if (_fragmentShaderID > 0) Gl.DetachShader(_programID, _fragmentShaderID);
-            if (_geometryShaderID > 0) Gl.DetachShader(_programID, _geometryShaderID);
-            if (_tcsShaderID > 0) Gl.DetachShader(_programID, _tcsShaderID);
-            if (_tesShaderID > 0) Gl.DetachShader(_programID, _tesShaderID);
-            if (_computeShaderID > 0) Gl.DetachShader(_programID, _computeShaderID);
 
-            if (_vertexShaderID > 0) Gl.DeleteShader(_vertexShaderID);
-            if (_fragmentShaderID > 0) Gl.DeleteShader(_fragmentShaderID);
-            if (_geometryShaderID > 0) Gl.DeleteShader(_geometryShaderID);
-            if (_tcsShaderID > 0) Gl.DeleteShader(_tcsShaderID);
-            if (_tesShaderID > 0) Gl.DeleteShader(_tesShaderID);   // ← _tcsShaderID 오타 수정
-            if (_computeShaderID > 0) Gl.DeleteShader(_computeShaderID);
+            // Detach 후 Delete (순서 중요)
+            DetachAndReset(ref _vertexShaderID);
+            DetachAndReset(ref _fragmentShaderID);
+            DetachAndReset(ref _geometryShaderID);
+            DetachAndReset(ref _tcsShaderID);
+            DetachAndReset(ref _tesShaderID);
+            DetachAndReset(ref _computeShaderID);
 
-            if (_programID > 0) Gl.DeleteProgram(_programID);
+            if (_programID > 0)
+            {
+                Gl.DeleteProgram(_programID);
+                _programID = 0;
+            }
+        }
+
+        private void DetachAndReset(ref uint shaderId)
+        {
+            if (shaderId == 0) return;
+            Gl.DetachShader(_programID, shaderId);
+            Gl.DeleteShader(shaderId);
+            shaderId = 0;
         }
 
         private bool AnyShaderFileModified()

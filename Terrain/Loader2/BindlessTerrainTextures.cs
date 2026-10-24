@@ -312,8 +312,13 @@ namespace Terrain.Loader2
             sb.AppendLine("#endif // INC_TERRAIN_SLOTS_GLSL");
 
             string outPath = Path.Combine(shaderDir, "inc_terrain_slots.glsl");
-            File.WriteAllText(outPath, sb.ToString(), System.Text.Encoding.UTF8);
-            Console.WriteLine($"[TerrainTextureSet] 셰이더 헤더 생성: {outPath}");
+            string newContent = sb.ToString();
+
+            if (!File.Exists(outPath) || File.ReadAllText(outPath, System.Text.Encoding.UTF8) != newContent)
+            {
+                File.WriteAllText(outPath, newContent, System.Text.Encoding.UTF8);
+                Console.WriteLine($"[TerrainTextureSet] 셰이더 헤더 생성: {outPath}");
+            }
         }
 
 

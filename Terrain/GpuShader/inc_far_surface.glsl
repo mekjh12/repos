@@ -11,7 +11,6 @@ uniform uvec2 uFarHeightHandle;
 uniform uvec2 uFarNormalHandle;
 uniform vec2  uFarWorldOrigin;
 uniform vec2  uFarWorldSize;
-uniform float uFarNormalStrength; //= 2.0;
 
 void FarTerrainSurface(vec3 worldPos, out vec3 farAlbedo, out vec3 farNormal)
 {

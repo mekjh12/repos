@@ -134,10 +134,13 @@
     <None Include="GpuShader\inc_ground_color.glsl" />
     <None Include="GpuShader\inc_heightmap.glsl" />
     <None Include="GpuShader\inc_hiz_cull.glsl" />
+    <None Include="GpuShader\inc_lod_normal.glsl" />
     <None Include="GpuShader\inc_noise.glsl" />
     <None Include="GpuShader\inc_sdf_feature.glsl" />
+    <None Include="GpuShader\inc_sdf_near.glsl" />
     <None Include="GpuShader\inc_structure.glsl" />
     <None Include="GpuShader\inc_terrain_blend.glsl" />
+    <None Include="GpuShader\inc_terrain_debug.glsl" />
     <None Include="GpuShader\inc_terrain_handles.glsl" />
     <None Include="GpuShader\inc_terrain_slots.glsl" />
     <None Include="GpuShader\inc_tess.glsl" />

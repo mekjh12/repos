@@ -1,7 +1,6 @@
 ﻿#ifndef INC_TERRAIN_PARAMS
 #define INC_TERRAIN_PARAMS
 
-// ── binding 3 : 지형 공통 파라미터 ───────────────────────────
 layout(std140, binding = 3) uniform TerrainParamBlock
 {
     float uHeight0;                 // 텍스처 구간 경계 고도 0 (최저)
@@ -16,10 +15,14 @@ layout(std140, binding = 3) uniform TerrainParamBlock
     float uFaultDisplacementScale;  // 단층 수직 변위 최대값(m)
     float uFaultZoneWidth;          // 단층 영향 구역 폭(m)
     float uFaultZoneIntensity;      // 단층 구역 효과 강도 승수
-    float uWaterNormalStrength;     // 수면 노멀 강도
+    float uWaterNormalStrength;     // 수면 법선 파형 진폭
+    float uNearNormalStrength;      // near 타일 노멀맵 XY 강도
+    float uMidNormalStrength;       // mid 노멀맵 XY 강도
+    float uFarNormalStrength;       // far 노멀맵 XY 강도
     int   uIsDetailMap;             // 디테일 맵 활성 여부 (0/1)
     int   uDebugMode;               // 디버그 렌더 모드 (MODE_* 참조)
     int   uShowGridLines;           // 격자선 오버레이 표시 여부 (0/1)
+    int   _pad;                     // std140 패딩 (80바이트 정렬)
 };
 
 // ── 전역 상수 ─────────────────────────────────────────────────
