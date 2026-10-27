@@ -62,9 +62,12 @@ namespace Terrain.Streamer
         private static readonly ZoneFormat _featureFormat = ZoneFormat.FeatureMapZone();
         private static readonly ZoneFormat _curvatureFormat = ZoneFormat.CurvatureMapZone2();
 
-        // ── 경로 / 파일 인덱스 ────────────────────────────────────────
+        // ── 경로 / pack 리더 ──────────────────────────────────────────
         private readonly string _basePath;
-        private readonly HashSet<string> _existingFiles;
+        private readonly TilePackReader _elevPackReader;
+        private readonly TilePackReader _normalPackReader;
+        private readonly TilePackReader _featurePackReader;
+        private readonly TilePackReader _curvaturePackReader;
         private readonly int _worldZoneSize;
 
         // ── Zone 캐시 ─────────────────────────────────────────────────
@@ -107,18 +110,21 @@ namespace Terrain.Streamer
         public int PendingLoadsCount => _pendingLoads.Count;
         public bool IsPending(int zx, int zy) => _pendingLoads.Contains((zx, zy));
 
-        // ── 파일 경로 ─────────────────────────────────────────────────
-        private string GetElevPath(int zx, int zy) => Path.Combine(_basePath, $"tile_{zx}_{zy}_elev.raw");
-        private string GetNormalPath(int zx, int zy) => Path.Combine(_basePath, $"tile_{zx}_{zy}_normal.raw");
-        private string GetFeaturePath(int zx, int zy) => Path.Combine(_basePath, $"tile_{zx}_{zy}_feature.raw");
-        private string GetCurvaturePath(int zx, int zy) => Path.Combine(_basePath, $"tile_{zx}_{zy}_curvature.raw");
-
         // ── 생성자 ────────────────────────────────────────────────────
-        public ZoneStreamer(string basePath, int worldZoneSize, HashSet<string> existingFiles = null)
+        public ZoneStreamer(
+            string basePath,
+            int worldZoneSize,
+            TilePackReader elevPackReader = null,
+            TilePackReader normalPackReader = null,
+            TilePackReader featurePackReader = null,
+            TilePackReader curvaturePackReader = null)
         {
             _basePath = basePath;
             _worldZoneSize = worldZoneSize;
-            _existingFiles = existingFiles;
+            _elevPackReader = elevPackReader;
+            _normalPackReader = normalPackReader;
+            _featurePackReader = featurePackReader;
+            _curvaturePackReader = curvaturePackReader;
 
             for (int i = 0; i < TEX_POOL_SIZE; i++)
             {
@@ -205,8 +211,11 @@ namespace Terrain.Streamer
             for (int dy = -RADIUS_NORMAL; dy <= RADIUS_NORMAL; dy++)
                 for (int dx = -RADIUS_NORMAL; dx <= RADIUS_NORMAL; dx++)
                 {
-                    var key = (_currentZoneX + dx, _currentZoneY + dy);
-                    if (!FileExists(GetElevPath(key.Item1, key.Item2))) continue;
+                    int gx = _currentZoneX + dx;
+                    int gy = _currentZoneY + dy;
+                    var key = (gx, gy);
+
+                    if (_elevPackReader == null || !_elevPackReader.HasTile(gx, gy)) continue;
 
                     _gpuReadyTarget++;
 
@@ -378,11 +387,10 @@ namespace Terrain.Streamer
         /// </summary>
         private void LoadZoneSync(int zx, int zy, ZonePriority priority)
         {
-            string elevPath = GetElevPath(zx, zy);
-            if (!FileExists(elevPath)) return;
+            if (_elevPackReader == null || !_elevPackReader.HasTile(zx, zy)) return;
 
             int elevSize = _elevFormat.GetExpectedFileSize();
-            byte[] elevBuf = ReadRaw(elevPath, elevSize);
+            byte[] elevBuf = _elevPackReader.RentAndRead(zx, zy);
             if (elevBuf == null)
             {
                 Console.WriteLine($"[ZoneStreamer] elev 읽기 실패: zone=({zx},{zy})");
@@ -409,13 +417,13 @@ namespace Terrain.Streamer
                 return;
             }
 
-            uint normalTexId = LoadOptionalTex(GetNormalPath(zx, zy), _normalFormat, _normalTexPool);
+            uint normalTexId = LoadOptionalTex(zx, zy, _normalPackReader, _normalFormat, _normalTexPool);
             ulong normalHandle = normalTexId != 0 ? MakeResident(normalTexId) : 0UL;
 
-            uint featureTexId = LoadOptionalTex(GetFeaturePath(zx, zy), _featureFormat, _featureTexPool);
+            uint featureTexId = LoadOptionalTex(zx, zy, _featurePackReader, _featureFormat, _featureTexPool);
             ulong featureHandle = featureTexId != 0 ? MakeResident(featureTexId) : 0UL;
 
-            uint curvatureTexId = LoadOptionalTex(GetCurvaturePath(zx, zy), _curvatureFormat, _curvatureTexPool);
+            uint curvatureTexId = LoadOptionalTex(zx, zy, _curvaturePackReader, _curvatureFormat, _curvatureTexPool);
             ulong curvatureHandle = curvatureTexId != 0 ? MakeResident(curvatureTexId) : 0UL;
 
             _cache[(zx, zy)] = new ZoneCachedTile
@@ -427,9 +435,9 @@ namespace Terrain.Streamer
                 FeatureTexId = featureTexId,
                 FeatureHandle = featureHandle,
                 CurvatureTexId = curvatureTexId,
-                CurvatureHandle = curvatureHandle, // ← 추가
+                CurvatureHandle = curvatureHandle,
                 ElevCpuData = elevCpuData,
-                AABB = LoadAABB(elevPath, zx, zy),
+                AABB = LoadAABB(zx, zy),
                 BlendFactor = 1.0f,
                 FadeSpeed = 0f,
             };
@@ -443,11 +451,10 @@ namespace Terrain.Streamer
         /// </summary>
         private void FillCpuData(int zx, int zy, ZoneCachedTile tile)
         {
-            string elevPath = GetElevPath(zx, zy);
-            if (!FileExists(elevPath)) return;
+            if (_elevPackReader == null || !_elevPackReader.HasTile(zx, zy)) return;
 
             int size = _elevFormat.GetExpectedFileSize();
-            byte[] buf = ReadRaw(elevPath, size);
+            byte[] buf = _elevPackReader.RentAndRead(zx, zy);
             if (buf == null) return;
 
             tile.ElevCpuData = new float[size / 4];
@@ -455,11 +462,10 @@ namespace Terrain.Streamer
             ArrayPool<byte>.Shared.Return(buf);
         }
 
-        private uint LoadOptionalTex(string path, ZoneFormat fmt, Queue<uint> pool)
+        private uint LoadOptionalTex(int zx, int zy, TilePackReader packReader, ZoneFormat fmt, Queue<uint> pool)
         {
-            if (!FileExists(path)) return 0;
-            int size = fmt.GetExpectedFileSize();
-            byte[] buf = ReadRaw(path, size);
+            if (packReader == null || !packReader.HasTile(zx, zy)) return 0;
+            byte[] buf = packReader.RentAndRead(zx, zy);
             if (buf == null) return 0;
             uint texId = pool.Count > 0 ? pool.Dequeue() : CreateTexture(fmt);
             UploadToGpu(texId, buf, fmt);
@@ -514,50 +520,6 @@ namespace Terrain.Streamer
             Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_ALIGNMENT, 4);
         }
 
-        private byte[] ReadRaw(string path, int size)
-        {
-            byte[] buf = ArrayPool<byte>.Shared.Rent(size);
-            try
-            {
-                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read,
-                                               FileShare.Read, 4096, FileOptions.SequentialScan))
-                {
-                    if (fs.Length != size)
-                    {
-                        Console.WriteLine(
-                            $"[ZoneStreamer] 파일 크기 불일치: {Path.GetFileName(path)}" +
-                            $"  expected={size}  actual={fs.Length}");
-                        ArrayPool<byte>.Shared.Return(buf);
-                        return null;
-                    }
-
-                    int read = 0;
-                    while (read < size)
-                    {
-                        int n = fs.Read(buf, read, size - read);
-                        if (n <= 0) break;
-                        read += n;
-                    }
-
-                    if (read != size)
-                    {
-                        Console.WriteLine(
-                            $"[ZoneStreamer] 부분 읽기: {Path.GetFileName(path)}" +
-                            $"  read={read}/{size}");
-                        ArrayPool<byte>.Shared.Return(buf);
-                        return null;
-                    }
-                }
-                return buf;
-            }
-            catch (IOException ex)
-            {
-                Console.WriteLine($"[ZoneStreamer] IO 예외: {Path.GetFileName(path)}  {ex.Message}");
-                ArrayPool<byte>.Shared.Return(buf);
-                return null;
-            }
-        }
-
         private static ulong MakeResident(uint texId)
         {
             ulong handle = Gl.GetTextureHandleARB(texId);
@@ -590,13 +552,12 @@ namespace Terrain.Streamer
         }
 
         // ── AABB ──────────────────────────────────────────────────────
-        private AABB3f LoadAABB(string rawPath, int zx, int zy)
+        private AABB3f LoadAABB(int zx, int zy)
         {
-            string dir = Path.GetDirectoryName(rawPath);
-            string meta = Path.Combine(dir, $"tile_{zx}_{zy}_meta.txt");
+            string meta = Path.Combine(_basePath, $"tile_{zx}_{zy}_meta.txt");
 
             float minH = 0f, maxH = 1f;
-            if (FileExists(meta))
+            if (File.Exists(meta))
             {
                 foreach (var line in File.ReadAllLines(meta))
                 {
@@ -678,12 +639,6 @@ namespace Terrain.Streamer
         {
             zoneX = (int)Math.Floor(worldX / _worldZoneSize);
             zoneY = (int)Math.Floor(worldY / _worldZoneSize);
-        }
-
-        private bool FileExists(string path)
-        {
-            string full = Path.GetFullPath(path);
-            return _existingFiles != null ? _existingFiles.Contains(full) : File.Exists(path);
         }
 
         // ── Dispose ───────────────────────────────────────────────────

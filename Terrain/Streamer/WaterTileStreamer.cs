@@ -1,15 +1,12 @@
 ﻿using Common;
 using OpenGL;
-using System.Collections.Generic;
-using System.IO;
-using Terrain.Streamer;
 
-namespace Terrain
+namespace Terrain.Streamer
 {
     /// <summary>
     /// 물 타일(65×65, RGB Float32) 전용 비동기 스트리머.
     ///
-    ///   tile_{gx}_{gy}_water.raw
+    ///   tile_{gx}_{gy}_water.raw  →  water.pack
     ///     R : 수면 높이 (Float32, NaN = 강 없음)
     ///     G : 흐름 X   (Float32, 강줄기 방향 단위벡터)
     ///     B : 흐름 Y   (Float32, 강줄기 방향 단위벡터)
@@ -29,8 +26,8 @@ namespace Terrain
         public const int TILE_PIXEL_SIZE = 65;
         public const int TILE_WORLD_SIZE = 1024;
 
-        private const int CHANNELS = 3;             // R=height G=flowX B=flowY
-        private const int BYTES_PER_CH = 4;             // Float32
+        private const int CHANNELS = 3;    // R=height G=flowX B=flowY
+        private const int BYTES_PER_CH = 4;    // Float32
         private const int BYTES_PER_PX = CHANNELS * BYTES_PER_CH;   // 12
 
         public const int RAW_FILE_BYTES =
@@ -58,29 +55,19 @@ namespace Terrain
         protected override int MaxRetiredCount => MAX_RETIRED_CNT;
 
         // ────────────────────────────────────────────────────────────────────
-        //  필드
-        // ────────────────────────────────────────────────────────────────────
-
-        private readonly string _tileName;
-        private readonly string _suffix;
-
-        // ────────────────────────────────────────────────────────────────────
         //  공개 API
         // ────────────────────────────────────────────────────────────────────
 
         /// <summary>물 타일 Bindless 핸들. 미로드 또는 강 없는 타일이면 0.</summary>
-        public ulong GetWaterHandle(int gx, int gy) => TryGetTile((gx, gy), out var t) ? t.Handle : 0UL;
+        public ulong GetWaterHandle(int gx, int gy)
+            => TryGetTile((gx, gy), out var t) ? t.Handle : 0UL;
         // GetBlendFactor(gx, gy) : 베이스 클래스에 이미 정의됨
 
         // ────────────────────────────────────────────────────────────────────
         //  생성자
         // ────────────────────────────────────────────────────────────────────
 
-        public WaterTileStreamer(
-            string basePath,
-            string tileName = "water",
-            string suffix = "",
-            HashSet<string> existingFiles = null)
+        public WaterTileStreamer(string basePath, TilePackReader packReader)
             : base(
                 basePath,
                 worldTileSize: TILE_WORLD_SIZE,
@@ -94,11 +81,8 @@ namespace Terrain
                     Height = TILE_PIXEL_SIZE,
                     UnpackAlignment = 4,
                 },
-                existingFiles)
+                packReader)
         {
-            _tileName = tileName;
-            _suffix = suffix;
-
             InitializePool();
             StartBackgroundThread("WaterTileStreamer.BG");
         }
@@ -107,12 +91,15 @@ namespace Terrain
         //  AsyncPriorityTileStreamer 구현
         // ────────────────────────────────────────────────────────────────────
 
-        /// <summary>백그라운드: 파일 읽기 → 업로드 큐 등록.</summary>
+        /// <summary>백그라운드: pack 읽기 → 업로드 큐 등록.</summary>
         protected override void OnProcessRequest(int gx, int gy, int priority)
         {
-            string path = GetRawPath(gx, gy);
-            byte[] rawBuf = FileExists(path) ? ReadRaw(path, RAW_FILE_BYTES) : null;
-            EnqueueUpload(new LoadPayload { Gx = gx, Gy = gy, Priority = priority, RawBuf = rawBuf }, priority);
+            byte[] rawBuf = (_packReader != null && _packReader.HasTile(gx, gy))
+                ? _packReader.RentAndRead(gx, gy)
+                : null;
+            EnqueueUpload(
+                new LoadPayload { Gx = gx, Gy = gy, Priority = priority, RawBuf = rawBuf },
+                priority);
         }
 
         /// <summary>
@@ -149,14 +136,8 @@ namespace Terrain
             }
         }
 
-        protected override void OnDisposePayload(LoadPayload payload) => ReturnBuf(payload.RawBuf);
-
-        // ────────────────────────────────────────────────────────────────────
-        //  파일 IO
-        // ────────────────────────────────────────────────────────────────────
-
-        private string GetRawPath(int gx, int gy)
-            => Path.Combine(_basePath, $"{_tileName}_{gx}_{gy}{_suffix}.raw");
+        protected override void OnDisposePayload(LoadPayload payload)
+            => ReturnBuf(payload.RawBuf);
 
         // ────────────────────────────────────────────────────────────────────
         //  내부 타입
@@ -172,7 +153,7 @@ namespace Terrain
         {
             public int Gx, Gy;
             public int Priority;   // 0=Critical 1=High 2=Normal 3=Low
-            public byte[] RawBuf;     // null = 파일 없음(강 없는 타일) 또는 읽기 실패
+            public byte[] RawBuf;     // null = 타일 없음(강 없는 타일) 또는 읽기 실패
         }
     }
 

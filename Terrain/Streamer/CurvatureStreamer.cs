@@ -28,21 +28,19 @@ namespace Terrain.Streamer
             int tileRadius,
             int worldTileSize,
             CurvatureSSBO ssbo,
-            HashSet<string> existingFiles = null)
+            TilePackReader packReader = null)
         {
             _streamer = new SyncTerrainStreamer(
                 basePath, tileName, suffix,
                 format, tileRadius, worldTileSize,
                 keepCpuData: true,          // SSBO 업로드용 CPU 데이터 보관
-                existingFiles: existingFiles);
+                packReader: packReader);
 
             _ssbo = ssbo;
         }
 
         /// <summary>
         /// [동기처리] 타일 좌표를 계산하여 업데이트하고, IO 완료 후 중심 타일이 바뀌었을 때만 SSBO를 재업로드한다.
-        /// <para>* 중심 좌표가 바뀌었으면 타일을 갱신한다.</para>
-        /// <para>* 중심 좌표가 바뀌지 않으면 다음 프레임까지 갱신하지 않는다.</para>
         /// </summary>
         public void Update(float worldX, float worldY)
         {

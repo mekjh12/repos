@@ -1,14 +1,13 @@
 ﻿using Common;
 using OpenGL;
 using System.Collections.Generic;
-using System.IO;
 
 namespace Terrain.Streamer
 {
     /// <summary>
     /// SDF 로우타일(513×513, RGBA16 RAW) 전용 스트리머.
     ///
-    ///   lowtile_{gx}_{gy}.raw
+    ///   mid_{gx}_{gy}_feature.raw  →  mid_feature.pack
     ///     R : 수계 (강줄기 river/stream + 강 면적 water polygon)
     ///     G : 고속도로 (motorway / trunk)
     ///     B : 대로 (primary / secondary / *_link)
@@ -60,13 +59,6 @@ namespace Terrain.Streamer
         protected override int MaxRetiredCount => MAX_RETIRED_CNT;
 
         // ────────────────────────────────────────────────────────────────────
-        //  필드
-        // ────────────────────────────────────────────────────────────────────
-
-        private readonly string _tileName;
-        private readonly string _suffix;
-
-        // ────────────────────────────────────────────────────────────────────
         //  공개 API
         // ────────────────────────────────────────────────────────────────────
 
@@ -80,9 +72,7 @@ namespace Terrain.Streamer
 
         public FeatureSdfStreamer(
             string basePath,
-            string tileName,
-            string suffix,
-            HashSet<string> existingFiles = null)
+            TilePackReader packReader)
             : base(
                 basePath,
                 worldTileSize: TILE_WORLD_SIZE,
@@ -96,11 +86,8 @@ namespace Terrain.Streamer
                     Height = TILE_PIXEL_SIZE,
                     UnpackAlignment = 4,
                 },
-                existingFiles)
+                packReader)
         {
-            _tileName = tileName;
-            _suffix = suffix;
-
             InitializePool();
             StartBackgroundThread("FeatureSdfStreamer.BG");
         }
@@ -109,11 +96,12 @@ namespace Terrain.Streamer
         //  AsyncPriorityTileStreamer 구현
         // ────────────────────────────────────────────────────────────────────
 
-        /// <summary>백그라운드: 파일 읽기 → 업로드 큐 등록.</summary>
+        /// <summary>백그라운드: pack 읽기 → 업로드 큐 등록.</summary>
         protected override void OnProcessRequest(int gx, int gy, int priority)
         {
-            string path = GetRawPath(gx, gy);
-            byte[] rawBuf = FileExists(path) ? ReadRaw(path, RAW_FILE_BYTES) : null;
+            byte[] rawBuf = (_packReader != null && _packReader.HasTile(gx, gy))
+                ? _packReader.RentAndRead(gx, gy)
+                : null;
             EnqueueUpload(new LoadPayload { Gx = gx, Gy = gy, Priority = priority, RawBuf = rawBuf }, priority);
         }
 
@@ -154,13 +142,6 @@ namespace Terrain.Streamer
         protected override void OnDisposePayload(LoadPayload payload) => ReturnBuf(payload.RawBuf);
 
         // ────────────────────────────────────────────────────────────────────
-        //  파일 IO
-        // ────────────────────────────────────────────────────────────────────
-
-        private string GetRawPath(int gx, int gy)
-            => Path.Combine(_basePath, $"{_tileName}_{gx}_{gy}{_suffix}.raw");
-
-        // ────────────────────────────────────────────────────────────────────
         //  디버그
         // ────────────────────────────────────────────────────────────────────
 
@@ -197,7 +178,7 @@ namespace Terrain.Streamer
         {
             public int Gx, Gy;
             public int Priority;   // 0=Critical 1=High 2=Normal 3=Low
-            public byte[] RawBuf;     // null = 파일 없음 또는 읽기 실패
+            public byte[] RawBuf;     // null = 타일 없음 또는 읽기 실패
         }
     }
 }

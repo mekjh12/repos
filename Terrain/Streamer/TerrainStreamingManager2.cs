@@ -1,6 +1,5 @@
 ﻿using Common;
 using System;
-using System.Collections.Generic;
 using System.IO;
 using Terrain.Loader2;
 using Terrain.Streamer;
@@ -12,8 +11,18 @@ namespace Terrain.Streamer
     {
         // ──────────────────────────────────────────────────────────────
         private readonly string _terrainFolder;             // 지형 폴더명
-        private readonly HashSet<string> _existingFiles;    // 파일 해시집합
         private float _currentTime;                         // 현재시간
+
+        // ── pack 리더 ──────────────────────────────────────────────────
+        private readonly TilePackReader _zoneElevPack;
+        private readonly TilePackReader _zoneNormalPack;
+        private readonly TilePackReader _zoneFeaturePack;
+        private readonly TilePackReader _zoneCurvaturePack;
+        private readonly TilePackReader _tileElevLowPack;
+        private readonly TilePackReader _tileNormalLowPack;
+        private readonly TilePackReader _tileCurvatureLowPack;
+        private readonly TilePackReader _waterPack;
+        private readonly TilePackReader _midFeaturePack;
 
         // ── 근거리 지형 ─────────────────────────────────────────────
         private readonly ZoneStreamer _nearZoneStreamer;
@@ -63,13 +72,26 @@ namespace Terrain.Streamer
         public TerrainStreamingManager2(string folder, string mapName)
         {
             _terrainFolder = Path.Combine(folder, mapName, "Tiles");
-            _existingFiles = BuildFileSet(_terrainFolder);
-            Console.WriteLine($"[TerrainStreamer] 타일 파일 {_existingFiles.Count}개\r\n * 인덱싱 완료: {_terrainFolder}");
 
+            // ── pack 리더 초기화 ──────────────────────────────────────
+            _zoneElevPack = OpenPack("tile_elev.pack");
+            _zoneNormalPack = OpenPack("tile_normal.pack");
+            _zoneFeaturePack = OpenPack("zone_feature.pack");
+            _zoneCurvaturePack = OpenPack("tile_curvature.pack");
+            _tileElevLowPack = OpenPack("tile_elev_low.pack");
+            _tileNormalLowPack = OpenPack("tile_normal_low.pack");
+            _tileCurvatureLowPack = OpenPack("tile_curvature_low.pack");
+            _waterPack = OpenPack("water.pack");
+            _midFeaturePack = OpenPack("mid_feature.pack");
+
+            // ── 스트리머 생성 ─────────────────────────────────────────
             _nearZoneStreamer = new ZoneStreamer(
                 basePath: _terrainFolder,
                 worldZoneSize: Constants.TERRAIN_ZONE_SIZE,
-                existingFiles: _existingFiles);
+                elevPackReader: _zoneElevPack,
+                normalPackReader: _zoneNormalPack,
+                featurePackReader: _zoneFeaturePack,
+                curvaturePackReader: _zoneCurvaturePack);
 
             _midElevStreamer = new SyncTerrainStreamer(
                 basePath: _terrainFolder,
@@ -79,7 +101,7 @@ namespace Terrain.Streamer
                 tileRadius: 3,
                 worldTileSize: Constants.TERRAIN_TILE_SIZE_LOW,
                 keepCpuData: true,
-                existingFiles: _existingFiles);
+                packReader: _tileElevLowPack);
 
             _midNormalStreamer = new SyncTerrainStreamer(
                 basePath: _terrainFolder,
@@ -89,7 +111,7 @@ namespace Terrain.Streamer
                 tileRadius: 3,
                 worldTileSize: Constants.TERRAIN_TILE_SIZE_LOW,
                 keepCpuData: false,
-                existingFiles: _existingFiles);
+                packReader: _tileNormalLowPack);
 
             _midCurvatureStreamer = new CurvatureStreamer(
                 basePath: _terrainFolder,
@@ -99,22 +121,18 @@ namespace Terrain.Streamer
                 tileRadius: 3,
                 worldTileSize: Constants.TERRAIN_TILE_SIZE_LOW,
                 ssbo: new CurvatureSSBO(),
-                existingFiles: _existingFiles);
+                packReader: _tileCurvatureLowPack);
 
             _midWaterTileStreamer = new WaterTileStreamer(
                 basePath: _terrainFolder,
-                tileName: "water",
-                suffix: "",
-                existingFiles: _existingFiles);
+                packReader: _waterPack);
 
             _midPyramidMapBuilder = new AsyncHeightmapPyramidBuilder(33,
                 tileWorldSize: Constants.TERRAIN_TILE_SIZE_LOW, _midElevStreamer);
 
             _midFeatureStreamer = new FeatureSdfStreamer(
                 basePath: _terrainFolder,
-                tileName: "mid",
-                suffix: "_feature",
-                existingFiles: _existingFiles);
+                packReader: _midFeaturePack);
 
             _farTerrainTextureFileName = _terrainFolder + "\\overview_rgb3u8_elev.png";
             _farTerrainNormalTextureFileName = _terrainFolder + "\\overview_rgb3u8_normal.png";
@@ -191,26 +209,24 @@ namespace Terrain.Streamer
         public void GetZoneCoord(float worldX, float worldY, out int zx, out int zy)
             => _nearZoneStreamer.GetZoneCoord(worldX, worldY, out zx, out zy);
 
-        // ── 파일 인덱싱 ──────────────────────────────────────────────
-        private static HashSet<string> BuildFileSet(string folder)
+        // ── pack 오픈 헬퍼 ────────────────────────────────────────────
+        private TilePackReader OpenPack(string fileName)
         {
-            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (!Directory.Exists(folder))
+            string path = Path.Combine(_terrainFolder, fileName);
+            if (!File.Exists(path))
             {
-                Console.WriteLine($"[TerrainStreamer] 폴더 없음: {folder}");
-                return set;
+                Console.WriteLine($"[TerrainStreamer] pack 없음: {fileName}");
+                return null;
             }
-
-            foreach (string path in Directory.GetFiles(folder, "*.raw"))
-                set.Add(Path.GetFullPath(path));
-
-            foreach (string path in Directory.GetFiles(folder, "*_meta.txt"))
-                set.Add(Path.GetFullPath(path));
-
-            foreach (string path in Directory.GetFiles(folder, "*.dds"))
-                set.Add(Path.GetFullPath(path));
-
-            return set;
+            try
+            {
+                return new TilePackReader(path);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[TerrainStreamer] pack 열기 실패: {fileName}  {ex.Message}");
+                return null;
+            }
         }
 
         public void ReleaseRetiredTiles()
@@ -228,6 +244,17 @@ namespace Terrain.Streamer
             _midFeatureStreamer?.Dispose();
             _nearZoneStreamer?.Dispose();
             _midWaterTileStreamer?.Dispose();
+
+            // pack 리더 해제
+            _zoneElevPack?.Dispose();
+            _zoneNormalPack?.Dispose();
+            _zoneFeaturePack?.Dispose();
+            _zoneCurvaturePack?.Dispose();
+            _tileElevLowPack?.Dispose();
+            _tileNormalLowPack?.Dispose();
+            _tileCurvatureLowPack?.Dispose();
+            _waterPack?.Dispose();
+            _midFeaturePack?.Dispose();
         }
     }
 }

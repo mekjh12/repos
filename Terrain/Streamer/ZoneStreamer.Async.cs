@@ -3,8 +3,6 @@ using System;
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Terrain.Loader2;
@@ -14,7 +12,7 @@ namespace Terrain.Streamer
     public partial class ZoneStreamer
     {
         /// <summary>
-        /// 백그라운드 스레드가 파일 읽기를 완료한 뒤
+        /// 백그라운드 스레드가 pack 읽기를 완료한 뒤
         /// 메인스레드에게 GPU 업로드를 위해 건네주는 데이터 묶음.
         /// 생성(백그라운드) → ConcurrentQueue → 소비(메인스레드) → 소멸
         /// </summary>
@@ -92,18 +90,17 @@ namespace Terrain.Streamer
         }
 
         /// <summary>
-        /// 백그라운드 스레드에서 파일을 읽어 ZoneLoadPayload 를 생성,
+        /// 백그라운드 스레드에서 pack을 읽어 ZoneLoadPayload 를 생성,
         /// 해당 우선순위 업로드 큐에 적재한다.
         /// </summary>
         private void ProcessRequest(int zx, int zy, ZonePriority priority)
         {
-            // elev 파일 없으면 스킵
-            string elevPath = GetElevPath(zx, zy);
-            if (!FileExists(elevPath)) return;
+            // elev pack에 없으면 스킵
+            if (_elevPackReader == null || !_elevPackReader.HasTile(zx, zy)) return;
 
             // elev 읽기
             int elevSize = _elevFormat.GetExpectedFileSize();
-            byte[] elevBuf = ReadRaw(elevPath, elevSize);
+            byte[] elevBuf = _elevPackReader.RentAndRead(zx, zy);
             if (elevBuf == null) return;
 
             // CPU 고도 배열 변환 (모든 우선순위 유지)
@@ -111,11 +108,11 @@ namespace Terrain.Streamer
             System.Buffer.BlockCopy(elevBuf, 0, elevCpuData, 0, elevSize);
 
             // normal / feature 읽기 (없으면 null)
-            byte[] normalBuf = ReadRawOptional(GetNormalPath(zx, zy), _normalFormat);
-            byte[] featureBuf = ReadRawOptional(GetFeaturePath(zx, zy), _featureFormat);
+            byte[] normalBuf = ReadPackOptional(_normalPackReader, zx, zy);
+            byte[] featureBuf = ReadPackOptional(_featurePackReader, zx, zy);
 
             // AABB 계산
-            AABB3f aabb = LoadAABB(elevPath, zx, zy);
+            AABB3f aabb = LoadAABB(zx, zy);
 
             // Payload 생성 후 업로드 큐에 적재
             var payload = new ZoneLoadPayload
@@ -139,14 +136,12 @@ namespace Terrain.Streamer
         }
 
         /// <summary>
-        /// 파일이 없으면 null, 있으면 ArrayPool 버퍼 반환.
+        /// pack 리더가 null이거나 타일이 없으면 null, 있으면 ArrayPool 버퍼 반환.
         /// </summary>
-        private byte[] ReadRawOptional(string path, ZoneFormat fmt)
+        private static byte[] ReadPackOptional(TilePackReader packReader, int zx, int zy)
         {
-            if (!FileExists(path)) return null;
-            int size = fmt.GetExpectedFileSize();
-            byte[] buf = ReadRaw(path, size);
-            return buf;
+            if (packReader == null || !packReader.HasTile(zx, zy)) return null;
+            return packReader.RentAndRead(zx, zy);
         }
 
         /// <summary>
@@ -202,6 +197,7 @@ namespace Terrain.Streamer
             UploadToGpu(elevTexId, payload.ElevBuf, _elevFormat);
 
             ArrayPool<byte>.Shared.Return(payload.ElevBuf);
+            payload.ElevBuf = null;
 
             ulong elevHandle = MakeResident(elevTexId);
             if (elevHandle == 0)
@@ -260,13 +256,9 @@ namespace Terrain.Streamer
         /// <summary>payload 의 남은 ArrayPool 버퍼를 모두 반납한다.</summary>
         private void ReturnPayloadBuffers(ZoneLoadPayload payload)
         {
-            if (payload.ElevBuf != null) ArrayPool<byte>.Shared.Return(payload.ElevBuf);
-            if (payload.NormalBuf != null) ArrayPool<byte>.Shared.Return(payload.NormalBuf);
-            if (payload.FeatureBuf != null) ArrayPool<byte>.Shared.Return(payload.FeatureBuf);
-
-            payload.ElevBuf = null;
-            payload.NormalBuf = null;
-            payload.FeatureBuf = null;
+            if (payload.ElevBuf != null) { ArrayPool<byte>.Shared.Return(payload.ElevBuf); payload.ElevBuf = null; }
+            if (payload.NormalBuf != null) { ArrayPool<byte>.Shared.Return(payload.NormalBuf); payload.NormalBuf = null; }
+            if (payload.FeatureBuf != null) { ArrayPool<byte>.Shared.Return(payload.FeatureBuf); payload.FeatureBuf = null; }
         }
     }
 }

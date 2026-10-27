@@ -17,18 +17,21 @@ namespace Terrain.Streamer
     /// </summary>
     public class SyncTerrainStreamer : BaseStreamer, IDisposable, IHeightmapLoader
     {
-        private readonly string _basePath;                  // 로딩할 기본 폴더
-        private readonly string _tileName;                  // 타일 이름 (tile_0_0.raw) 
-        private readonly string _suffix;                    // 확장자
-        private readonly int _tileRadius;                   // 상하좌우로 로딩할 좌표 수
-        private readonly bool _keepCpuData;                 // Cpu 데이터 보관유무
+        private readonly string _basePath;       // 메타 파일 경로 조합에만 사용
+        private readonly string _tileName;       // 타일 이름 (tile_0_0_meta.txt 등)
+        private readonly string _suffix;         // 확장자 (사용 안 하지만 인터페이스 유지)
+        private readonly int _tileRadius;     // 상하좌우로 로딩할 좌표 수
+        private readonly bool _keepCpuData;    // Cpu 데이터 보관유무
 
-        private int _currentTileX = int.MinValue;                      // 현재 타일 X 좌표
-        private int _currentTileY = int.MinValue;                      // 현재 타일 Y 좌표
-        private readonly HashSet<string> _existingFiles;    // 참조만 하므로 생성자 없음
+        private int _currentTileX = int.MinValue;
+        private int _currentTileY = int.MinValue;
+
+        /// <summary>pack 파일 리더. null 이면 타일 없는 것으로 간주한다.</summary>
+        private readonly TilePackReader _packReader;
 
         /// <summary>창 밖으로 나갔지만 페이드아웃 동안 GPU 리소스를 유지하는 타일</summary>
-        private readonly Dictionary<(int, int), CachedTile> _retiring = new Dictionary<(int, int), CachedTile>();
+        private readonly Dictionary<(int, int), CachedTile> _retiring
+            = new Dictionary<(int, int), CachedTile>();
         /// <summary>GC를 위해 재활용</summary>
         private HashSet<(int, int)> _nextVisible = new HashSet<(int, int)>();
 
@@ -47,35 +50,30 @@ namespace Terrain.Streamer
             int tileRadius,
             int worldTileSize,
             bool keepCpuData = false,
-            HashSet<string> existingFiles = null): base(format, worldTileSize)
+            TilePackReader packReader = null)
+            : base(format, worldTileSize)
         {
             _basePath = basePath;
             _tileName = tileName;
             _suffix = tileFileSuffix;
             _tileRadius = tileRadius;
             _keepCpuData = keepCpuData;
-            _existingFiles = existingFiles;
+            _packReader = packReader;
         }
 
         // ── 매 프레임 ────────────────────────────────────────────────
         /// <summary>
         /// 타일 좌표를 계산하여 업데이트하고, 필요 시 IO → GPU 업로드를 수행한다.
-        /// <para>* 중심 좌표가 바뀌었으면 타일을 갱신한다.</para>
-        /// <para>* 중심 좌표가 바뀌지 않으면 다음 프레임까지 갱신하지 않는다.</para>
         /// </summary>
-        /// <param name="worldX"></param>
-        /// <param name="worldY"></param>
         public void Update(float worldX, float worldY)
         {
             GetTileCoord(worldX, worldY, out int tx, out int ty);
 
             if (tx == _currentTileX && ty == _currentTileY) return;
 
-            // 중심 좌표가 바뀌었으므로 타일을 갱신한다.
             _currentTileX = tx;
             _currentTileY = ty;
 
-            // 현재 중심에서 주변 타일을 cache에 로드한다.[동기]
             RefreshVisibleTiles(gpuUpload: true);
         }
 
@@ -111,23 +109,18 @@ namespace Terrain.Streamer
             _retiring.Clear();
         }
 
-
         private void RefreshVisibleTiles(bool gpuUpload = true)
         {
             _nextVisible.Clear();
 
-            // 현재 중심 타일 좌표를 기준으로 반경만큼의 타일을 로드한다.
             for (int dy = -_tileRadius; dy <= _tileRadius; dy++)
                 for (int dx = -_tileRadius; dx <= _tileRadius; dx++)
                 {
-                    // 현재 중심 좌표에서 상대 좌표를 더해 타일 키를 생성한다.
                     var key = (_currentTileX + dx, _currentTileY + dy);
                     _nextVisible.Add(key);
 
-                    // 이미 캐시에 존재하면 로드하지 않는다.
                     if (_cache.ContainsKey(key)) continue;
 
-                    // 캐시에 없으면 은퇴 타일에서 재활용하거나 새로 로드한다.
                     if (_retiring.TryGetValue(key, out var revived))
                     {
                         _retiring.Remove(key);
@@ -139,7 +132,6 @@ namespace Terrain.Streamer
                     }
                 }
 
-            // 현재 보이는 타일(윈도우 창)이 아닌 캐시 타일은 은퇴 목록으로 이동한다.
             foreach (var key in _cache.Keys.Where(k => !_nextVisible.Contains(k)).ToList())
             {
                 _retiring[key] = _cache[key];
@@ -150,14 +142,8 @@ namespace Terrain.Streamer
         // ── 타일 로드 (IO → GPU 즉시) ────────────────────────────────
         private void LoadTile(int tileX, int tileY, bool gpuUpload = true)
         {
-            string path = GetTilePath(tileX, tileY);
-            string fullPath = Path.GetFullPath(path);
-
-            bool exists = _existingFiles != null
-                ? _existingFiles.Contains(fullPath)
-                : File.Exists(path);
-
-            if (!exists) return;
+            if (_packReader == null || !_packReader.HasTile(tileX, tileY))
+                return;
 
             int expected = _format.GetExpectedFileSize();
 
@@ -172,27 +158,16 @@ namespace Terrain.Streamer
 
             try
             {
-                int bytesRead;
-                try
+                // pack 에서 읽기
+                if (!_packReader.TryRead(tileX, tileY, raw))
                 {
-                    using (var fs = new FileStream(path, FileMode.Open,
-                                       FileAccess.Read, FileShare.Read,
-                                       bufferSize: 4096, useAsync: false))
-                    {
-                        bytesRead = fs.Read(raw, 0, expected);
-                    }
-                }
-                catch { return; }
-
-                if (bytesRead != expected)
-                {
-                    Console.WriteLine($"[SyncTerrainStreamer] 크기 불일치 {path} ({bytesRead} != {expected})");
+                    Console.WriteLine($"[SyncTerrainStreamer] pack 읽기 실패 tile=({tileX},{tileY})");
                     return;
                 }
 
                 var tile = new CachedTile
                 {
-                    AABB = LoadAABB(path, tileX, tileY)
+                    AABB = LoadAABB(tileX, tileY)
                 };
 
                 if (gpuUpload)
@@ -244,10 +219,9 @@ namespace Terrain.Streamer
         }
 
         // ── AABB ─────────────────────────────────────────────────────
-        private AABB3f LoadAABB(string rawPath, int tileX, int tileY)
+        private AABB3f LoadAABB(int tileX, int tileY)
         {
-            string dir = Path.GetDirectoryName(rawPath);
-            string meta = Path.Combine(dir, $"{_tileName}_{tileX}_{tileY}_meta.txt");
+            string meta = Path.Combine(_basePath, $"{_tileName}_{tileX}_{tileY}_meta.txt");
 
             float minH = 0f, maxH = 1f;
             if (File.Exists(meta))
@@ -269,7 +243,7 @@ namespace Terrain.Streamer
         }
 
         // ── 공개 API ─────────────────────────────────────────────────
-        
+
         private bool TryGetTile((int, int) key, out CachedTile tile)
             => _cache.TryGetValue(key, out tile) || _retiring.TryGetValue(key, out tile);
 
@@ -284,13 +258,9 @@ namespace Terrain.Streamer
                ? t.AABB
                : new AABB3f(new Vertex3f(0, 0, 0), new Vertex3f(1, 1, 1));
 
-        private string GetTilePath(int tx, int ty)
-            => Path.Combine(_basePath, $"{_tileName}_{tx}_{ty}{_suffix}.raw");
-
         // ── Dispose ──────────────────────────────────────────────────
         public void Dispose()
         {
-            // 타일 캐시의 텍스처와 높이맵 핸들을 해제한다.
             foreach (var tile in _cache.Values)
             {
                 if (tile.Handle != 0)
@@ -300,7 +270,6 @@ namespace Terrain.Streamer
                 }
             }
             _cache.Clear();
-
             ReleaseRetiredTiles();
         }
 
@@ -314,10 +283,8 @@ namespace Terrain.Streamer
         {
             if (!TryGetTile((x, y), out var tile)) return null;
 
-            // CpuData(float[])가 있으면 그대로 반환
             if (tile.CpuData != null) return tile.CpuData;
 
-            // CpuDataBytes(byte[])가 있으면 float[]로 변환해서 반환
             if (tile.CpuDataBytes != null)
             {
                 float[] f32 = new float[tile.CpuDataBytes.Length / 4];
@@ -330,16 +297,8 @@ namespace Terrain.Streamer
 
         public bool IsTileMissing(int x, int y)
         {
-            // 캐시·은퇴 목록 모두에 없으면 → 미존재
             if (TryGetTile((x, y), out _)) return false;
-
-            // 파일 자체가 존재하는지 확인
-            string path = GetTilePath(x, y);
-            string fullPath = Path.GetFullPath(path);
-
-            return _existingFiles != null
-                ? !_existingFiles.Contains(fullPath)
-                : !File.Exists(path);
+            return _packReader == null || !_packReader.HasTile(x, y);
         }
     }
 }

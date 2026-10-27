@@ -1,12 +1,13 @@
 ﻿using Common;
 using OpenGL;
-using System.Collections.Generic;
-using System.IO;
 
 namespace Terrain.Streamer
 {
     /// <summary>
     /// Feature 타일(512×512, R8ui) 전용 스트리머.
+    ///
+    ///   lowtile_{tx}_{ty}_feature.raw  →  lowtile_feature.pack
+    ///
     /// GpuTextureConfig 와 TileBase 를 통해 GPU 헬퍼 / 풀 / 페이드인을 베이스에 위임한다.
     /// </summary>
     public class FeatureStreamer
@@ -53,7 +54,7 @@ namespace Terrain.Streamer
         //  생성자
         // ────────────────────────────────────────────────────────────────────
 
-        public FeatureStreamer(string basePath, HashSet<string> existingFiles = null)
+        public FeatureStreamer(string basePath, TilePackReader packReader)
             : base(
                 basePath,
                 worldTileSize: TILE_WORLD_SIZE,
@@ -67,7 +68,7 @@ namespace Terrain.Streamer
                     Height = TILE_PIXEL_SIZE,
                     UnpackAlignment = 1,
                 },
-                existingFiles)
+                packReader)
         {
             InitializePool();
             StartBackgroundThread("FeatureStreamer.BG");
@@ -77,12 +78,15 @@ namespace Terrain.Streamer
         //  AsyncPriorityTileStreamer 구현
         // ────────────────────────────────────────────────────────────────────
 
-        /// <summary>백그라운드: 파일 읽기 → 업로드 큐 등록.</summary>
+        /// <summary>백그라운드: pack 읽기 → 업로드 큐 등록.</summary>
         protected override void OnProcessRequest(int tx, int ty, int priority)
         {
-            string path = GetFeaturePath(tx, ty);
-            byte[] buf = FileExists(path) ? ReadRaw(path, TILE_BYTES) : null;
-            EnqueueUpload(new LoadPayload { Tx = tx, Ty = ty, Priority = priority, Buf = buf }, priority);
+            byte[] buf = (_packReader != null && _packReader.HasTile(tx, ty))
+                ? _packReader.RentAndRead(tx, ty)
+                : null;
+            EnqueueUpload(
+                new LoadPayload { Tx = tx, Ty = ty, Priority = priority, Buf = buf },
+                priority);
         }
 
         /// <summary>
@@ -122,13 +126,6 @@ namespace Terrain.Streamer
         protected override void OnDisposePayload(LoadPayload payload) => ReturnBuf(payload.Buf);
 
         // ────────────────────────────────────────────────────────────────────
-        //  파일 IO
-        // ────────────────────────────────────────────────────────────────────
-
-        private string GetFeaturePath(int tx, int ty)
-            => Path.Combine(_basePath, $"lowtile_{tx}_{ty}_feature.raw");
-
-        // ────────────────────────────────────────────────────────────────────
         //  디버그
         // ────────────────────────────────────────────────────────────────────
 
@@ -165,7 +162,7 @@ namespace Terrain.Streamer
         {
             public int Tx, Ty;
             public int Priority;   // 0=Critical 1=High 2=Normal 3=Low
-            public byte[] Buf;        // null = 파일 없음 또는 읽기 실패
+            public byte[] Buf;        // null = 타일 없음 또는 읽기 실패
         }
     }
 }

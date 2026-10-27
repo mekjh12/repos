@@ -21,7 +21,7 @@ namespace Terrain.Streamer
     /// │ · BlendFactor 페이드인                                  │
     /// │ · TTL 만료 + 상한 초과 은퇴 타일 해제                  │
     /// │ · 매 프레임 Update 흐름                                 │
-    /// │ · TryGetTile / GetTileCoord / FileExists 유틸           │
+    /// │ · TryGetTile / GetTileCoord / HasTile(pack) 유틸        │
     /// └────────────────────────────────────────────────────────┘
     ///
     /// ┌ 서브클래스가 구현하는 것 ──────────────────────────────┐
@@ -47,20 +47,22 @@ namespace Terrain.Streamer
 
         // ── 공통 필드 ────────────────────────────────────────────
         protected readonly string _basePath;
-        protected readonly HashSet<string> _existingFiles;
+
+        /// <summary>pack 파일 리더. null 이면 타일이 존재하지 않는 것으로 간주한다.</summary>
+        protected readonly TilePackReader _packReader;
 
         // ─── 타일 좌표 계산용 ────────────────────────────────────
         protected readonly int _worldTileSize;
         protected int _currentTileX = int.MinValue;
         protected int _currentTileY = int.MinValue;
 
-        protected readonly Dictionary<(int, int), TTile> _cache 
+        protected readonly Dictionary<(int, int), TTile> _cache
             = new Dictionary<(int, int), TTile>();              // 캐시 딕셔너리
-        protected readonly Dictionary<(int, int), RetiredEntry> _retiring 
+        protected readonly Dictionary<(int, int), RetiredEntry> _retiring
             = new Dictionary<(int, int), RetiredEntry>();       // 은퇴용 딕셔너리
-        protected readonly HashSet<(int, int)> _pendingLoads 
-            = new HashSet<(int, int)>();                        // 
-        protected readonly List<(int, int)> _tmpKeys 
+        protected readonly HashSet<(int, int)> _pendingLoads
+            = new HashSet<(int, int)>();                        //
+        protected readonly List<(int, int)> _tmpKeys
             = new List<(int, int)>();                           // 계산용 임시 리스트
 
         protected volatile bool _disposed = false;
@@ -85,11 +87,11 @@ namespace Terrain.Streamer
         protected AsyncTileStreamerBase(
             string basePath,
             int worldTileSize,
-            HashSet<string> existingFiles)
+            TilePackReader packReader)
         {
             _basePath = basePath;
             _worldTileSize = worldTileSize;
-            _existingFiles = existingFiles;
+            _packReader = packReader;
         }
 
         // ── 매 프레임 공통 흐름 ──────────────────────────────────
@@ -227,14 +229,6 @@ namespace Terrain.Streamer
         {
             tileX = (int)Math.Floor(worldX / _worldTileSize);
             tileY = (int)Math.Floor(worldY / _worldTileSize);
-        }
-
-        protected bool FileExists(string path)
-        {
-            string full = Path.GetFullPath(path);
-            return _existingFiles != null
-                ? _existingFiles.Contains(full)
-                : File.Exists(path);
         }
 
         // ── Dispose ──────────────────────────────────────────────

@@ -24,10 +24,10 @@ namespace Terrain.Streamer
     ///   - FlushRequestQueues / RefreshVisibleTiles / DrainUploadQueue 구현
     ///   - 텍스처 풀 생명주기 (GpuTextureConfig 기반)
     ///   - GPU 헬퍼 (CreateTexture / UploadToTexture / MakeResident / ClearGlErrors)
-    ///   - ReadRaw / ReturnBuf 공용 IO 헬퍼
+    ///   - ReturnBuf 공용 IO 헬퍼 (IO 는 TilePackReader 에 위임)
     ///
     /// 파생 클래스 책임:
-    ///   - OnProcessRequest(x,y,p)    : 백그라운드에서 파일 읽기 → EnqueueUpload 호출
+    ///   - OnProcessRequest(x,y,p)    : 백그라운드에서 pack 읽기 → EnqueueUpload 호출
     ///   - UploadPayload(TPayload)    : 메인 스레드에서 GetFromPool → UploadToTexture
     ///                                  → MakeResident → _cache 등록 → _gpuReadyCount++
     ///   - OnDisposePayload (optional): Dispose 시 남은 페이로드 버퍼 반환
@@ -155,8 +155,8 @@ namespace Terrain.Streamer
             string basePath,
             int worldTileSize,
             GpuTextureConfig gpuConfig,
-            HashSet<string> existingFiles = null)
-            : base(basePath, worldTileSize, existingFiles)
+            TilePackReader packReader)
+            : base(basePath, worldTileSize, packReader)
         {
             _gpuConfig = gpuConfig;
         }
@@ -432,50 +432,10 @@ namespace Terrain.Streamer
             }
         }
 
-        protected byte[] ReadRaw(string path, int expectedBytes)
-        {
-            byte[] buf = ArrayPool<byte>.Shared.Rent(expectedBytes);
-            try
-            {
-                using (var fs = new FileStream(
-                    path, FileMode.Open, FileAccess.Read,
-                    FileShare.Read, bufferSize: 65536,
-                    FileOptions.SequentialScan))
-                {
-                    if (fs.Length != expectedBytes)
-                    {
-                        Log($"파일 크기 불일치: {Path.GetFileName(path)}" +
-                            $"  expected={expectedBytes}  actual={fs.Length}");
-                        ArrayPool<byte>.Shared.Return(buf);
-                        return null;
-                    }
-
-                    int read = 0;
-                    while (read < expectedBytes)
-                    {
-                        int n = fs.Read(buf, read, expectedBytes - read);
-                        if (n <= 0) break;
-                        read += n;
-                    }
-
-                    if (read != expectedBytes)
-                    {
-                        Log($"부분 읽기: {Path.GetFileName(path)}  {read}/{expectedBytes}");
-                        ArrayPool<byte>.Shared.Return(buf);
-                        return null;
-                    }
-
-                    return buf;
-                }
-            }
-            catch (IOException ex)
-            {
-                Log($"IO 예외: {Path.GetFileName(path)}  {ex.Message}");
-                ArrayPool<byte>.Shared.Return(buf);
-                return null;
-            }
-        }
-
+        /// <summary>
+        /// ArrayPool 로 빌린 버퍼를 반납한다.
+        /// null 이면 아무것도 하지 않는다.
+        /// </summary>
         protected static void ReturnBuf(byte[] buf)
         {
             if (buf != null) ArrayPool<byte>.Shared.Return(buf);

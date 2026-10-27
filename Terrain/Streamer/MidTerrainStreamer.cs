@@ -22,7 +22,7 @@ namespace Terrain.Streamer
     /// 새 타일이 GPU에 올라올 때마다 인접 4방향 타일과 즉시 엣지 스티칭을 수행한다.
     ///
     /// ┌ 스레드 모델 ───────────────────────────────────────────┐
-    /// │ 백그라운드 : 파일 읽기 → _uploadQueueHigh/Normal 적재 │
+    /// │ 백그라운드 : pack 읽기 → _uploadQueueHigh/Normal 적재 │
     /// │ 메인스레드 : DrainUploadQueue() → GPU 업로드           │
     /// └────────────────────────────────────────────────────────┘
     /// </summary>
@@ -65,6 +65,10 @@ namespace Terrain.Streamer
         private readonly ConcurrentQueue<MidLoadPayload> _uploadQueueHigh = new ConcurrentQueue<MidLoadPayload>();
         private readonly ConcurrentQueue<MidLoadPayload> _uploadQueueNormal = new ConcurrentQueue<MidLoadPayload>();
 
+        // ── pack 리더 (elev / normal) ────────────────────────────
+        private readonly TilePackReader _elevPackReader;
+        private readonly TilePackReader _normalPackReader;
+
         private int _gpuReadyCount = 0;
 
         // ── 속성 ─────────────────────────────────────────────────
@@ -89,9 +93,16 @@ namespace Terrain.Streamer
         public uint GetNormalTexture(int tx, int ty) => TryGetTile((tx, ty), out var t) ? t.NormalTexId : 0;
 
         // ── 생성자 ───────────────────────────────────────────────
-        public MidTerrainStreamer(string basePath, int worldMidTileSize, HashSet<string> existingFiles)
-            : base(basePath, worldMidTileSize, existingFiles)
+        public MidTerrainStreamer(
+            string basePath,
+            int worldMidTileSize,
+            TilePackReader elevPackReader,
+            TilePackReader normalPackReader = null)
+            : base(basePath, worldMidTileSize, elevPackReader)
         {
+            _elevPackReader = elevPackReader;
+            _normalPackReader = normalPackReader;
+
             for (int i = 0; i < TEX_POOL_SIZE; i++)
             {
                 _elevTexPool.Enqueue(CreateElevTexture());
@@ -151,8 +162,8 @@ namespace Terrain.Streamer
                         // 이미 요청 중
                         if (_pendingLoads.Contains(key)) continue;
 
-                        // elev 파일이 없으면 스킵
-                        if (!FileExists(GetElevPath(key.Item1, key.Item2))) continue;
+                        // elev pack에 없으면 스킵
+                        if (_elevPackReader == null || !_elevPackReader.HasTile(key.Item1, key.Item2)) continue;
 
                         if (isHigh) _requestQueueHigh.Enqueue((key.Item1, key.Item2));
                         else _requestQueueNormal.Enqueue((key.Item1, key.Item2));
@@ -205,7 +216,7 @@ namespace Terrain.Streamer
                 return;
             }
 
-            // ── normal GPU 업로드 (파일이 없으면 0) ─────────────
+            // ── normal GPU 업로드 (pack에 없으면 0) ─────────────
             uint normalTexId = 0;
             ulong normalHandle = 0UL;
             if (payload.NormalBuf != null)
@@ -352,57 +363,33 @@ namespace Terrain.Streamer
 
         private void ProcessRequest(int tx, int ty, bool isHigh)
         {
-            string elevPath = GetElevPath(tx, ty);
-            if (!FileExists(elevPath))
+            if (_elevPackReader == null || !_elevPackReader.HasTile(tx, ty))
             {
-                // 파일 없음 → null 페이로드로 pending 정리
+                // pack에 없음 → null 페이로드로 pending 정리
                 EnqueuePayload(new MidLoadPayload { Tx = tx, Ty = ty, IsHigh = isHigh }, isHigh);
                 return;
             }
 
-            byte[] elevBuf = ArrayPool<byte>.Shared.Rent(ELEV_BYTES);
-            byte[] normalBuf = null;
-
-            try
+            byte[] elevBuf = _elevPackReader.RentAndRead(tx, ty);
+            if (elevBuf == null)
             {
-                using (var fs = new FileStream(elevPath, FileMode.Open, FileAccess.Read,
-                                               FileShare.Read, 4096, FileOptions.SequentialScan))
-                {
-                    int read = fs.Read(elevBuf, 0, ELEV_BYTES);
-                    if (read != ELEV_BYTES)
-                    {
-                        Console.WriteLine($"[MidStreamer] elev 크기 불일치 ({tx},{ty}): {read}/{ELEV_BYTES}");
-                        ArrayPool<byte>.Shared.Return(elevBuf);
-                        EnqueuePayload(new MidLoadPayload { Tx = tx, Ty = ty, IsHigh = isHigh }, isHigh);
-                        return;
-                    }
-                }
-
-                string normalPath = GetNormalPath(tx, ty);
-                if (FileExists(normalPath))
-                {
-                    normalBuf = ArrayPool<byte>.Shared.Rent(NORMAL_BYTES);
-                    using (var fs = new FileStream(normalPath, FileMode.Open, FileAccess.Read,
-                                                   FileShare.Read, 4096, FileOptions.SequentialScan))
-                        fs.Read(normalBuf, 0, NORMAL_BYTES);
-                }
-
-                EnqueuePayload(new MidLoadPayload
-                {
-                    Tx = tx,
-                    Ty = ty,
-                    IsHigh = isHigh,
-                    ElevBuf = elevBuf,
-                    NormalBuf = normalBuf,
-                }, isHigh);
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[MidStreamer] IO 실패 ({tx},{ty}): {ex.Message}");
-                ArrayPool<byte>.Shared.Return(elevBuf);
-                if (normalBuf != null) ArrayPool<byte>.Shared.Return(normalBuf);
+                Console.WriteLine($"[MidStreamer] elev pack 읽기 실패 ({tx},{ty})");
                 EnqueuePayload(new MidLoadPayload { Tx = tx, Ty = ty, IsHigh = isHigh }, isHigh);
+                return;
             }
+
+            byte[] normalBuf = null;
+            if (_normalPackReader != null && _normalPackReader.HasTile(tx, ty))
+                normalBuf = _normalPackReader.RentAndRead(tx, ty);
+
+            EnqueuePayload(new MidLoadPayload
+            {
+                Tx = tx,
+                Ty = ty,
+                IsHigh = isHigh,
+                ElevBuf = elevBuf,
+                NormalBuf = normalBuf,
+            }, isHigh);
         }
 
         private void EnqueuePayload(MidLoadPayload p, bool isHigh)
@@ -479,13 +466,6 @@ namespace Terrain.Streamer
             return handle;
         }
 
-        // ── 경로 ─────────────────────────────────────────────────
-        private string GetElevPath(int tx, int ty)
-            => Path.Combine(_basePath, $"tile_{tx}_{ty}_elev_mid.raw");
-
-        private string GetNormalPath(int tx, int ty)
-            => Path.Combine(_basePath, $"tile_{tx}_{ty}_normal_mid.raw");
-
         // ── Dispose ──────────────────────────────────────────────
         public override void Dispose()
         {
@@ -520,7 +500,7 @@ namespace Terrain.Streamer
             public int Tx, Ty;
             public bool IsHigh;
             public byte[] ElevBuf;    // null = 실패 (pending 정리용 더미)
-            public byte[] NormalBuf;  // null = normal 파일 없음 (정상)
+            public byte[] NormalBuf;  // null = normal pack에 없음 (정상)
         }
     }
 }
