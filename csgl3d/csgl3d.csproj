@@ -84,6 +84,15 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Form1.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Form1.Designer.cs">
+      <DependentUpon>Form1.cs</DependentUpon>
+    </Compile>
+    <Compile Include="FormPackInfo.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="FormRawViewer.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -98,6 +107,12 @@
     </Compile>
     <Compile Include="FormTerrain2.Designer.cs">
       <DependentUpon>FormTerrain2.cs</DependentUpon>
+    </Compile>
+    <Compile Include="FormTilePack.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="FormTilePack.Designer.cs">
+      <DependentUpon>FormTilePack.cs</DependentUpon>
     </Compile>
     <Compile Include="FormTileSplit.cs">
       <SubType>Form</SubType>
@@ -122,6 +137,9 @@
     </Compile>
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <EmbeddedResource Include="FormPackInfo.resx">
+      <DependentUpon>FormPackInfo.cs</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="FormRawViewer.resx">
       <DependentUpon>FormRawViewer.cs</DependentUpon>
     </EmbeddedResource>
@@ -130,6 +148,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="FormTerrain2.resx">
       <DependentUpon>FormTerrain2.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="FormTilePack.resx">
+      <DependentUpon>FormTilePack.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="FormTileSplit.resx">
       <DependentUpon>FormTileSplit.cs</DependentUpon>

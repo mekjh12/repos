@@ -1,0 +1,1224 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>GLSL Include Browser</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #fafafa;
+            --bg2: #f2f2f2;
+            --bg3: #e8e8e8;
+            --bg4: #d8d8d8;
+            --border: #cccccc;
+            --text: #1a1a1a;
+            --dim: #666666;
+            --accent: #0060b0;
+            --c-type: #0c7a8a;
+            --c-fn: #8a5a00;
+            --c-kw: #0000cc;
+            --c-def: #9900cc;
+            --c-val: #067a50;
+            --c-par: #1a3a8a;
+            --c-cmt: #267326;
+            --c-pun: #888888;
+            --c-red: #cc1111;
+            --font: 'JetBrains Mono', 'Cascadia Code', 'Consolas', monospace;
+            --sw: 400px;
+            --rw: 35%;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html, body {
+            height: 100%;
+            overflow: hidden;
+        }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: var(--font);
+            font-size: 12px;
+            display: flex;
+            flex-direction: column;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* ── Top bar ─────────────────────────── */
+        #bar {
+            flex-shrink: 0;
+            height: 42px;
+            background: #e8eaf0;
+            border-bottom: 2px solid var(--accent);
+            display: flex;
+            align-items: center;
+            padding: 0 14px;
+            gap: 10px;
+        }
+
+        #bar-title {
+            color: var(--accent);
+            font-weight: bold;
+            font-size: 14px;
+            white-space: nowrap;
+        }
+
+        #search {
+            flex: 1;
+            height: 26px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 0 10px;
+            border-radius: 3px;
+            font: inherit;
+            font-size: 12px;
+            outline: none;
+        }
+
+            #search:focus {
+                border-color: var(--accent);
+            }
+
+            #search:disabled {
+                background: var(--bg3);
+            }
+
+            #search::placeholder {
+                color: var(--dim);
+            }
+
+        #btn-open {
+            height: 26px;
+            padding: 0 12px;
+            background: var(--accent);
+            color: #fff;
+            border: none;
+            border-radius: 3px;
+            font: inherit;
+            font-size: 12px;
+            cursor: pointer;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+            #btn-open:hover {
+                filter: brightness(1.12);
+            }
+
+            #btn-open:disabled {
+                background: var(--dim);
+                cursor: default;
+            }
+
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--dim);
+            flex-shrink: 0;
+            transition: background 0.4s;
+        }
+
+            .dot.live {
+                background: #34a853;
+            }
+
+            .dot.busy {
+                background: #f9ab00;
+            }
+
+        #bar-status {
+            font-size: 11px;
+            color: var(--dim);
+            white-space: nowrap;
+        }
+
+        /* ── Layout ──────────────────────────── */
+        #main {
+            flex: 1;
+            display: flex;
+            overflow: hidden;
+        }
+
+        /* ── Sidebar (left) ─────────────────── */
+        #sidebar {
+            width: var(--sw);
+            flex-shrink: 0;
+            background: var(--bg2);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .panel-title {
+            flex-shrink: 0;
+            padding: 7px 12px;
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: var(--dim);
+            border-bottom: 1px solid var(--border);
+            background: var(--bg3);
+            font-weight: 600;
+        }
+
+        #files {
+            flex: 1;
+            overflow-y: auto;
+            padding: 4px 0;
+        }
+
+        .fi {
+            padding: 5px 10px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            border-left: 3px solid transparent;
+            min-height: 28px;
+            transition: background 0.1s;
+        }
+
+            .fi:hover {
+                background: var(--bg3);
+            }
+
+            .fi.sel {
+                background: #ddeeff;
+                border-left-color: var(--accent);
+            }
+
+            .fi.hide {
+                display: none;
+            }
+
+        .fi-ic {
+            color: var(--accent);
+            font-size: 10px;
+            flex-shrink: 0;
+        }
+
+        .fi-nm {
+            font-size: 12.5px;
+            font-weight: 600;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            flex: 1;
+        }
+
+        .fi-tags {
+            display: flex;
+            gap: 2px;
+            flex-shrink: 0;
+        }
+
+        .fi-tag {
+            font-size: 9px;
+            padding: 1px 5px;
+            border-radius: 3px;
+            background: var(--bg4);
+            color: var(--dim);
+            font-weight: 400;
+        }
+
+        /* ── Detail (center) ────────────────── */
+        #detail {
+            flex: 1;
+            overflow-y: auto;
+            padding: 18px 22px;
+            border-right: 1px solid var(--border);
+            min-width: 0;
+        }
+
+        .empty {
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--dim);
+        }
+
+        .fh-name {
+            font-size: 18px;
+            color: var(--c-type);
+            font-weight: 700;
+            margin-bottom: 4px;
+        }
+
+        .fh-meta {
+            font-size: 11px;
+            color: var(--dim);
+            margin-bottom: 14px;
+        }
+
+        .stats {
+            display: flex;
+            gap: 5px;
+            flex-wrap: wrap;
+            margin-bottom: 14px;
+        }
+
+        .stat {
+            background: var(--bg3);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 2px 10px;
+            font-size: 11px;
+            color: var(--dim);
+        }
+
+            .stat b {
+                color: var(--accent);
+            }
+
+        .sec {
+            border: 1px solid var(--border);
+            border-radius: 5px;
+            margin-bottom: 10px;
+            overflow: hidden;
+        }
+
+        .sec-h {
+            background: var(--bg3);
+            padding: 6px 12px;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--dim);
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            user-select: none;
+            transition: color 0.1s;
+        }
+
+            .sec-h:hover {
+                color: var(--text);
+            }
+
+        .sec-b.closed {
+            display: none;
+        }
+
+        .ent {
+            padding: 7px 16px;
+            border-bottom: 1px solid var(--bg3);
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+            .ent:last-child {
+                border-bottom: none;
+            }
+
+            .ent:hover {
+                background: #eaf3ff;
+            }
+
+            .ent.fn-ent {
+                cursor: pointer;
+            }
+
+                .ent.fn-ent:active {
+                    background: #d0e8ff;
+                }
+
+        .sig {
+            font-family: var(--font);
+            font-size: 13px;
+            line-height: 1.6;
+        }
+
+        .cmt {
+            display: none;
+        }
+
+        .lno {
+            display: none;
+        }
+
+        .c-type {
+            color: var(--c-type);
+            font-weight: 600;
+        }
+
+        .c-fn {
+            color: var(--c-fn);
+            font-weight: 600;
+        }
+
+        .c-kw {
+            color: var(--c-kw);
+            font-weight: 600;
+        }
+
+        .c-def {
+            color: var(--c-def);
+            font-weight: 600;
+        }
+
+        .c-type {
+            color: var(--c-type);
+        }
+
+        .c-fn {
+            color: var(--c-fn);
+        }
+
+        .c-par {
+            color: var(--c-par);
+        }
+
+        .c-kw {
+            color: var(--c-kw);
+        }
+
+        .c-def {
+            color: var(--c-def);
+        }
+
+        .c-val {
+            color: var(--c-val);
+        }
+
+        .c-pun {
+            color: var(--c-pun);
+        }
+
+        .sf {
+            padding: 2px 14px 6px 24px;
+            font-size: 12px;
+            font-family: var(--font);
+            color: var(--c-par);
+            line-height: 1.8;
+        }
+
+        .deps {
+            padding: 10px 14px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .dep {
+            background: var(--bg3);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 3px 9px;
+            font-size: 11px;
+            color: var(--accent);
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+            .dep:hover {
+                background: #ddeeff;
+                border-color: var(--accent);
+            }
+
+            .dep.miss {
+                color: var(--c-red);
+                border-color: #ffcccc;
+                cursor: default;
+            }
+
+        .no-dep {
+            padding: 10px 14px;
+            color: var(--dim);
+            font-size: 11px;
+        }
+
+        /* ── Right panel: 전체 함수 ─────────── */
+        #all-fns {
+            width: var(--rw);
+            flex-shrink: 0;
+            background: var(--bg2);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        #fn-search-wrap {
+            flex-shrink: 0;
+            padding: 6px 8px;
+            border-bottom: 1px solid var(--border);
+            background: var(--bg3);
+        }
+
+        #fn-search {
+            width: 100%;
+            height: 24px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 0 8px;
+            border-radius: 3px;
+            font: inherit;
+            font-size: 12px;
+            outline: none;
+        }
+
+            #fn-search:focus {
+                border-color: var(--accent);
+            }
+
+            #fn-search::placeholder {
+                color: var(--dim);
+            }
+
+        #fn-list {
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        .fni {
+            padding: 7px 12px 7px 14px;
+            border-bottom: 1px solid var(--bg3);
+            cursor: pointer;
+            transition: background 0.1s;
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+        }
+
+            .fni:last-child {
+                border-bottom: none;
+            }
+
+            .fni:hover {
+                background: #eaf3ff;
+            }
+
+            .fni.sel-fn {
+                background: #fff3cc;
+            }
+
+            .fni:active {
+                background: #d0e8ff;
+            }
+
+        .fni-sig {
+            font-size: 12.5px;
+            font-family: var(--font);
+            line-height: 1.6;
+        }
+
+        .fni-cmt {
+            display: none;
+        }
+
+        .fni-line {
+            display: none;
+        }
+
+        /* ── VS 이동 힌트 ── */
+        .vs-hint {
+            font-size: 10px;
+            color: var(--dim);
+            padding: 3px 8px 4px;
+            border-bottom: 1px solid var(--border);
+            background: var(--bg3);
+            text-align: center;
+            letter-spacing: 0.3px;
+        }
+
+        /* ── 툴팁 ── */
+        [data-tip] {
+            position: relative;
+        }
+
+            [data-tip]:hover::after {
+                content: attr(data-tip);
+                position: absolute;
+                left: 12px;
+                top: calc(100% + 6px);
+                transform: none;
+                background: #1e1e2e;
+                color: #cdd6f4;
+                font-size: 12px;
+                font-family: var(--font);
+                padding: 7px 12px;
+                border-radius: 6px;
+                white-space: pre-wrap;
+                max-width: 660px;
+                z-index: 100;
+                pointer-events: none;
+                box-shadow: 0 4px 16px rgba(0,0,0,0.22);
+                line-height: 1.6;
+                color: #a6e3a1;
+            }
+
+            [data-tip]:hover::before {
+                content: '';
+                position: absolute;
+                left: 50%;
+                top: calc(100% + 1px);
+                transform: translateX(-50%);
+                border: 5px solid transparent;
+                border-bottom-color: #1f1f1f;
+                z-index: 101;
+            }
+
+        .fni.fn-hide {
+            display: none;
+        }
+
+        /* ── Toast ───────────────────────────── */
+        #toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: var(--accent);
+            color: #fff;
+            padding: 7px 16px;
+            border-radius: 4px;
+            font-size: 12px;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s;
+            z-index: 999;
+        }
+
+            #toast.on {
+                opacity: 1;
+            }
+
+            #toast.err {
+                background: #c0392b;
+            }
+
+        ::-webkit-scrollbar {
+            width: 7px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg2);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--bg4);
+            border-radius: 4px;
+        }
+
+            ::-webkit-scrollbar-thumb:hover {
+                background: #bbb;
+            }
+    </style>
+</head>
+<body>
+
+    <div id="bar">
+        <div id="bar-title">⬡ GLSL Include Browser</div>
+        <input id="search" type="text" placeholder="파일 · 상수 검색…" autocomplete="off" spellcheck="false" disabled>
+        <button id="btn-open">📂 폴더 열기</button>
+        <div class="dot" id="dot"></div>
+        <div id="bar-status">폴더를 선택하세요 (첫 실행만 필요, 이후 자동 연결)</div>
+    </div>
+
+    <div id="main">
+
+        <!-- 왼쪽: 파일 목록 -->
+        <div id="sidebar">
+            <div class="panel-title">Include Files</div>
+            <div id="files"></div>
+        </div>
+
+        <!-- 가운데: 파일 상세 -->
+        <div id="detail">
+            <div class="empty">📂 위 버튼으로 GpuShader 폴더를 선택하세요</div>
+        </div>
+
+        <!-- 오른쪽: 전체 함수 -->
+        <div id="all-fns">
+            <div class="panel-title">전체 함수</div>
+            <div id="fn-search-wrap">
+                <input id="fn-search" type="text" placeholder="함수 검색…" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="vs-hint">더블클릭 → Visual Studio 이동</div>
+            <div id="fn-list"></div>
+        </div>
+
+    </div>
+
+    <div id="toast"></div>
+
+    <script>
+        'use strict';
+
+        const BRIDGE_PORT = 7373;
+
+        let DATA = [];
+        let SEL = null;
+        let dirHandle = null;
+        let rootAbsPath = ''; // 절대경로 루트 (예: C:\csgl3d\Terrain\GpuShader)
+        let snapshots = {};
+        let pollTimer = null;
+        let pendingHandle = null;
+
+        // ─────────────────────────────────────────────
+        // IndexedDB – 폴더 핸들 + 절대경로 저장/복원
+        // ─────────────────────────────────────────────
+        const IDB = (() => {
+            function open() {
+                return new Promise((res, rej) => {
+                    const req = indexedDB.open('glsl-browser', 2);
+                    req.onupgradeneeded = e => {
+                        const db = e.target.result;
+                        if (!db.objectStoreNames.contains('h')) db.createObjectStore('h');
+                        if (!db.objectStoreNames.contains('cfg')) db.createObjectStore('cfg');
+                    };
+                    req.onsuccess = e => res(e.target.result);
+                    req.onerror = rej;
+                });
+            }
+            return {
+                async save(h) {
+                    const db = await open();
+                    return new Promise((res, rej) => {
+                        const tx = db.transaction('h', 'readwrite');
+                        tx.objectStore('h').put(h, 'dir');
+                        tx.oncomplete = res; tx.onerror = rej;
+                    });
+                },
+                async load() {
+                    const db = await open();
+                    return new Promise((res, rej) => {
+                        const tx = db.transaction('h', 'readonly');
+                        const req = tx.objectStore('h').get('dir');
+                        req.onsuccess = () => res(req.result);
+                        req.onerror = rej;
+                    });
+                },
+                async saveCfg(key, val) {
+                    const db = await open();
+                    return new Promise((res, rej) => {
+                        const tx = db.transaction('cfg', 'readwrite');
+                        tx.objectStore('cfg').put(val, key);
+                        tx.oncomplete = res; tx.onerror = rej;
+                    });
+                },
+                async loadCfg(key) {
+                    const db = await open();
+                    return new Promise((res, rej) => {
+                        const tx = db.transaction('cfg', 'readonly');
+                        const req = tx.objectStore('cfg').get(key);
+                        req.onsuccess = () => res(req.result);
+                        req.onerror = rej;
+                    });
+                }
+            };
+        })();
+
+        // ─────────────────────────────────────────────
+        // 절대경로 → 윈도우 경로 변환
+        // relPath: "inc_terrain.glsl" or "sub/inc_foo.glsl"
+        // rootAbsPath: "C:\csgl3d\Terrain\GpuShader"
+        // ─────────────────────────────────────────────
+        function toAbsPath(relPath) {
+            if (!rootAbsPath) return '';
+            // 슬래시 → 역슬래시, 루트 + \ + relPath
+            const rel = relPath.replace(/\//g, '\\');
+            const root = rootAbsPath.replace(/[\\/]+$/, ''); // 끝 슬래시 제거
+            return root + '\\' + rel;
+        }
+
+        // ─────────────────────────────────────────────
+        // VS Bridge 호출
+        // ─────────────────────────────────────────────
+        async function openInVS(absPath, line) {
+            if (!absPath) {
+                toastMsg('절대경로가 없습니다. 폴더 경로를 확인하세요.', true);
+                return;
+            }
+            try {
+                const url = `http://localhost:${BRIDGE_PORT}/open?file=${encodeURIComponent(absPath)}&line=${line}`;
+                const r = await fetch(url, { signal: AbortSignal.timeout(3000) });
+                const j = await r.json();
+                if (j.ok) {
+                    toastMsg(`VS 이동 → ${absPath.split('\\').pop()} : ${line}`);
+                } else {
+                    toastMsg('Bridge 오류: ' + (j.error || '알 수 없음'), true);
+                }
+            } catch (e) {
+                toastMsg('Bridge 연결 실패 — GlslVsBridge 실행 중인가요?', true);
+            }
+        }
+
+        // ─────────────────────────────────────────────
+        // 시작 – 이전 폴더 자동 복원
+        // ─────────────────────────────────────────────
+        window.addEventListener('load', async () => {
+            if (!window.showDirectoryPicker) {
+                setStatus('⚠ Chrome 또는 Edge 브라우저가 필요합니다');
+                document.getElementById('btn-open').disabled = true;
+                return;
+            }
+            try {
+                // 저장된 절대경로 복원
+                const savedRoot = await IDB.loadCfg('rootAbsPath');
+                if (savedRoot) rootAbsPath = savedRoot;
+
+                const h = await IDB.load();
+                if (!h) return;
+                const perm = await h.queryPermission({ mode: 'read' });
+                if (perm === 'granted') {
+                    dirHandle = h;
+                    if (!rootAbsPath) promptAbsPath(h.name);
+                    document.getElementById('search').disabled = false;
+                    await refresh(true);
+                    startPolling();
+                } else {
+                    pendingHandle = h;
+                    document.getElementById('btn-open').textContent = '🔄 ' + h.name + ' 재연결';
+                    setStatus('이전 폴더: ' + h.name + ' — 버튼을 눌러 재연결');
+                }
+            } catch (_) { }
+        });
+
+        // ─────────────────────────────────────────────
+        // 절대경로 입력 프롬프트
+        // ─────────────────────────────────────────────
+        function promptAbsPath(folderName) {
+            const guess = 'C:\\csgl3d\\Terrain\\GpuShader';
+            const input = prompt(
+                `Visual Studio 이동을 위해 폴더의 절대경로를 입력하세요.\n` +
+                `(폴더명: ${folderName})`,
+                rootAbsPath || guess
+            );
+            if (input && input.trim()) {
+                rootAbsPath = input.trim();
+                IDB.saveCfg('rootAbsPath', rootAbsPath);
+            }
+        }
+
+        // ─────────────────────────────────────────────
+        // 폴더 열기 / 재연결
+        // ─────────────────────────────────────────────
+        document.getElementById('btn-open').addEventListener('click', async () => {
+            try {
+                if (pendingHandle) {
+                    const perm = await pendingHandle.requestPermission({ mode: 'read' });
+                    dirHandle = (perm === 'granted') ? pendingHandle
+                        : await window.showDirectoryPicker({ mode: 'read' });
+                    pendingHandle = null;
+                } else {
+                    dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+                }
+                await IDB.save(dirHandle);
+                promptAbsPath(dirHandle.name);
+                document.getElementById('btn-open').textContent = '📂 폴더 변경';
+                document.getElementById('search').disabled = false;
+                await refresh(true);
+                startPolling();
+            } catch (e) {
+                if (e.name !== 'AbortError') setStatus('오류: ' + e.message);
+            }
+        });
+
+        // ─────────────────────────────────────────────
+        // inc_*.glsl 재귀 읽기
+        // ─────────────────────────────────────────────
+        async function readAllFiles(dir, prefix = '') {
+            const out = [];
+            for await (const [name, h] of dir.entries()) {
+                if (h.kind === 'directory') {
+                    out.push(...await readAllFiles(h, prefix + name + '/'));
+                } else if (h.kind === 'file' && name.startsWith('inc_') && name.endsWith('.glsl')) {
+                    const f = await h.getFile();
+                    out.push({ name, relPath: prefix + name, lastModified: f.lastModified, content: await f.text() });
+                }
+            }
+            out.sort((a, b) => a.name.localeCompare(b.name));
+            return out;
+        }
+
+        // ─────────────────────────────────────────────
+        // 전체 갱신
+        // ─────────────────────────────────────────────
+        async function refresh(initial = false) {
+            if (!dirHandle) return;
+            setBusy(true);
+            try {
+                const files = await readAllFiles(dirHandle);
+                const entries = files.map(f => parseGlsl(f.name, f.relPath, f.content));
+                buildUsedBy(entries);
+                DATA = entries;
+
+                const newSnap = {};
+                files.forEach(f => newSnap[f.name] = f.lastModified);
+                if (!initial) {
+                    const changed = files.filter(f => snapshots[f.name] !== f.lastModified).map(f => f.name);
+                    if (changed.length) toastMsg('변경 감지: ' + changed.join(', '));
+                }
+                snapshots = newSnap;
+
+                renderSidebar();
+                renderAllFns();
+                if (SEL) { const f = DATA.find(f => f.file === SEL); if (f) showFile(f); }
+
+                const totalFn = DATA.reduce((s, f) => s + f.functions.length, 0);
+                setStatus(DATA.length + '개 파일 · ' + totalFn + '개 함수'
+                    + (rootAbsPath ? ' · 📍 절대경로 설정됨' : ' · ⚠ 경로 미설정'));
+            } catch (e) { setStatus('오류: ' + e.message); }
+            setBusy(false);
+        }
+
+        // ─────────────────────────────────────────────
+        // 2초 폴링
+        // ─────────────────────────────────────────────
+        function startPolling() {
+            if (pollTimer) clearInterval(pollTimer);
+            document.getElementById('dot').classList.add('live');
+            pollTimer = setInterval(async () => {
+                if (!dirHandle) return;
+                try {
+                    const files = await readAllFiles(dirHandle);
+                    const changed = files.length !== Object.keys(snapshots).length
+                        || files.some(f => snapshots[f.name] !== f.lastModified);
+                    if (changed) await refresh();
+                } catch (_) { }
+            }, 2000);
+        }
+
+        // ─────────────────────────────────────────────
+        // 역방향 의존성
+        // ─────────────────────────────────────────────
+        function buildUsedBy(entries) {
+            entries.forEach(e => e.usedBy = []);
+            entries.forEach(src => {
+                src.includes.forEach(inc => {
+                    const t = entries.find(e => e.file === inc);
+                    if (t && !t.usedBy.includes(src.file)) t.usedBy.push(src.file);
+                });
+            });
+        }
+
+        // ─────────────────────────────────────────────
+        // GLSL 파서
+        // ─────────────────────────────────────────────
+        function parseGlsl(name, relPath, src) {
+            const lines = src.split('\n');
+            const out = {
+                file: name, relPath, lineCount: lines.length,
+                includes: [], functions: [], defines: [],
+                consts: [], structs: [], uniforms: [], buffers: [],
+                usedBy: [],
+            };
+
+            const T = '(?:void|float|int|uint|bool|double'
+                + '|vec[234]|dvec[234]|ivec[234]|uvec[234]|bvec[234]'
+                + '|mat[234]|mat[234]x[234]|sampler\\w*)';
+
+            for (let i = 0, n = lines.length; i < n; i++) {
+                const t = lines[i].trim();
+                if (!t || t === '{' || t === '}' || t === '};') continue;
+                let m;
+
+                if ((m = t.match(/#include\s+["<]([^">]+)[">]/))) {
+                    out.includes.push(m[1].split('/').pop()); continue;
+                }
+                if ((m = t.match(/^#define\s+(\w+)(\s+(.*))?$/))) {
+                    let val = (m[3] || '').trim(), cmt = '';
+                    const vc = val.match(/^(.*?)\s*\/\/\s*(.+)$/);
+                    if (vc) { val = vc[1].trim(); cmt = vc[2].trim(); }
+                    if (!cmt) cmt = getComment(lines, i);
+                    out.defines.push({ name: m[1], val, comment: cmt, line: i + 1 }); continue;
+                }
+                if ((m = t.match(new RegExp('^const\\s+(' + T + ')\\s+(\\w+)\\s*=\\s*([^;]+)')))) {
+                    let val = m[3].trim(), cmt = '';
+                    const vc = val.match(/^(.*?)\s*\/\/\s*(.+)$/);
+                    if (vc) { val = vc[1].trim(); cmt = vc[2].trim(); }
+                    if (!cmt) cmt = getComment(lines, i);
+                    out.consts.push({ type: m[1], name: m[2], val, comment: cmt, line: i + 1 }); continue;
+                }
+                if ((m = t.match(/^struct\s+(\w+)/))) {
+                    const cmt = getComment(lines, i), fields = [];
+                    for (let j = i + 1; j < n; j++) {
+                        const ft = lines[j].trim();
+                        if (/^\}/.test(ft)) break;
+                        if (ft && ft[0] !== '/' && ft[0] !== '*' && ft !== '{') fields.push(ft);
+                    }
+                    out.structs.push({ name: m[1], comment: cmt, fields, line: i + 1 }); continue;
+                }
+                if ((m = t.match(/^uniform\s+([\w\[\]]+)\s+(\w+)/))) {
+                    let cmt = getComment(lines, i);
+                    if (!cmt) { const cm = t.match(/\/\/\s*(.+)$/); if (cm) cmt = cm[1].trim(); }
+                    out.uniforms.push({ type: m[1], name: m[2], comment: cmt, line: i + 1 }); continue;
+                }
+                if ((m = t.match(/^layout\s*\(([^)]+)\)\s*(?:readonly\s+|writeonly\s+)?buffer\s+(\w+)/))) {
+                    out.buffers.push({ layout: m[1].trim(), name: m[2], comment: getComment(lines, i), line: i + 1 }); continue;
+                }
+                const fnRe = new RegExp('^(' + T + ')\\s+(\\w+)\\s*\\(([^)]*)\\)\\s*(?:\\{|$)');
+                if ((m = t.match(fnRe))) {
+                    if (t.trimEnd().endsWith(';')) continue;
+                    out.functions.push({ ret: m[1], name: m[2], params: m[3].trim(), comment: getComment(lines, i), line: i + 1 });
+                }
+            }
+            return out;
+        }
+
+        function getComment(lines, idx) {
+            const parts = []; let i = idx - 1;
+            if (i >= 0 && lines[i].trim() === '') i--;
+            while (i >= 0) {
+                const t = lines[i].trim(); let m;
+                if ((m = t.match(/^\/\/\s?(.*)/))) { parts.unshift(m[1]); i--; }
+                else if (/\*\/$/.test(t)) {
+                    const bl = [];
+                    while (i >= 0) {
+                        const bt = lines[i].trim();
+                        const cl = bt.replace(/^\/?\*+\/?\s*/, '').replace(/\s*\*+\/$/, '').replace(/^\*+\s*/, '').trim();
+                        if (cl) bl.push(cl);
+                        if (bt.includes('/*')) { i--; break; }
+                        i--;
+                    }
+                    bl.reverse().forEach(b => parts.unshift(b));
+                } else break;
+            }
+            return parts.filter(Boolean).join(' ');
+        }
+
+        // ─────────────────────────────────────────────
+        // UI – 사이드바 (파일 목록)
+        // ─────────────────────────────────────────────
+        function renderSidebar() {
+            const q = document.getElementById('search').value.toLowerCase();
+            const el = document.getElementById('files');
+            el.innerHTML = '';
+            DATA.forEach(f => {
+                const match = !q
+                    || f.file.toLowerCase().includes(q)
+                    || f.defines.some(x => x.name.toLowerCase().includes(q))
+                    || f.consts.some(x => x.name.toLowerCase().includes(q))
+                    || f.uniforms.some(x => x.name.toLowerCase().includes(q));
+                const div = document.createElement('div');
+                div.className = 'fi' + (f.file === SEL ? ' sel' : '') + (match ? '' : ' hide');
+                div.dataset.file = f.file;
+                const tags = [
+                    f.functions.length ? `<span class="fi-tag">${f.functions.length} fn</span>` : '',
+                    f.defines.length ? `<span class="fi-tag">${f.defines.length} def</span>` : '',
+                    f.consts.length ? `<span class="fi-tag">${f.consts.length} c</span>` : '',
+                    f.uniforms.length ? `<span class="fi-tag">${f.uniforms.length} uni</span>` : '',
+                ].join('');
+                div.innerHTML = `
+          <span class="fi-ic">▸</span>
+          <span class="fi-nm" title="${esc(f.file)}">${esc(f.file)}</span>
+          <div class="fi-tags">${tags}</div>`;
+                div.addEventListener('click', () => selectFile(f.file));
+                el.appendChild(div);
+            });
+        }
+
+        // ─────────────────────────────────────────────
+        // UI – 오른쪽 전체 함수 패널
+        // ─────────────────────────────────────────────
+        function renderAllFns() {
+            const q = document.getElementById('fn-search').value.toLowerCase();
+            const el = document.getElementById('fn-list');
+            el.innerHTML = '';
+
+            // 모든 함수를 flat하게 모아서 알파벳순 정렬
+            const all = [];
+            DATA.forEach(f => {
+                f.functions.forEach(fn => all.push({ fn, file: f.file, relPath: f.relPath }));
+            });
+            all.sort((a, b) => a.fn.name.localeCompare(b.fn.name));
+
+            const filtered = all.filter(({ fn }) =>
+                !q || fn.name.toLowerCase().includes(q)
+                || fn.ret.toLowerCase().includes(q)
+                || fn.params.toLowerCase().includes(q)
+            );
+
+            filtered.forEach(({ fn, file, relPath }) => {
+                const div = document.createElement('div');
+                div.className = 'fni' + (file === SEL ? ' sel-fn' : '');
+                if (fn.comment) div.setAttribute('data-tip', '// ' + fn.comment);
+
+                div.innerHTML = `
+          <div class="fni-sig">
+            <span class="c-type">${esc(fn.ret)}</span>
+            <span> </span><span class="c-fn">${esc(fn.name)}</span>
+            <span class="c-pun">(</span><span class="c-par">${esc(fn.params)}</span><span class="c-pun">)</span>
+          </div>`;
+
+                // 단일 클릭: 파일 선택
+                div.addEventListener('click', () => selectFile(file));
+
+                // 더블클릭: VS 이동
+                div.addEventListener('dblclick', (e) => {
+                    e.stopPropagation();
+                    const abs = toAbsPath(relPath);
+                    openInVS(abs, fn.line);
+                });
+
+                el.appendChild(div);
+            });
+
+            if (!filtered.length) {
+                el.innerHTML = `<div style="padding:16px;color:var(--dim);font-size:12px">${q ? '검색 결과 없음' : '함수 없음'
+                    }</div>`;
+            }
+        }
+
+        // ─────────────────────────────────────────────
+        // UI – 가운데 파일 상세
+        // ─────────────────────────────────────────────
+        function selectFile(name) {
+            const f = DATA.find(f => f.file === name);
+            if (!f) { toastMsg('파일 없음: ' + name); return; }
+            SEL = name;
+            document.querySelectorAll('.fi').forEach(el =>
+                el.classList.toggle('sel', el.dataset.file === name));
+            document.querySelectorAll('.fni').forEach(el =>
+                el.classList.toggle('sel-fn', el.closest('[data-grp]')?.dataset.grp === name));
+            showFile(f);
+        }
+        window.selectFile = selectFile;
+
+        function showFile(f) {
+            const d = document.getElementById('detail');
+            const incBadges = f.includes.length
+                ? f.includes.map(n => {
+                    const ok = DATA.some(x => x.file === n);
+                    return `<span class="dep${ok ? '' : ' miss'}" ${ok ? `onclick="selectFile('${esc(n)}')"` : ' title="파일 없음"'}>${esc(n)}</span>`;
+                }).join('') : null;
+            const usedBadges = f.usedBy.length
+                ? f.usedBy.map(n => `<span class="dep" onclick="selectFile('${esc(n)}')">${esc(n)}</span>`).join('')
+                : null;
+
+            d.innerHTML = `
+        <div class="fh-name">${esc(f.file)}</div>
+        <div class="fh-meta">${esc(toAbsPath(f.relPath) || f.relPath)} &nbsp;·&nbsp; ${f.lineCount.toLocaleString()}줄</div>
+        <div class="stats">
+          <div class="stat">함수 <b>${f.functions.length}</b></div>
+          <div class="stat">#define <b>${f.defines.length}</b></div>
+          <div class="stat">const <b>${f.consts.length}</b></div>
+          <div class="stat">struct <b>${f.structs.length}</b></div>
+          <div class="stat">uniform <b>${f.uniforms.length}</b></div>
+          <div class="stat">buffer <b>${f.buffers.length}</b></div>
+          <div class="stat">include <b>${f.includes.length}</b></div>
+        </div>
+        ${sec('🔗 의존 (includes)', incBadges ? `<div class="deps">${incBadges}</div>` : `<div class="no-dep">없음</div>`)}
+        ${sec('↑ 사용됨 (used by)', usedBadges ? `<div class="deps">${usedBadges}</div>` : `<div class="no-dep">없음</div>`)}
+        ${f.functions.length ? sec('⚙ 함수 <small style="font-weight:400;text-transform:none">(더블클릭→VS)</small>', renderFns(f.functions, f.relPath)) : ''}
+        ${f.defines.length ? sec('📌 #define', renderDefs(f.defines)) : ''}
+        ${f.consts.length ? sec('🔢 const', renderConsts(f.consts)) : ''}
+        ${f.structs.length ? sec('🏗 struct', renderStructs(f.structs)) : ''}
+        ${f.uniforms.length ? sec('📡 uniform', renderUniforms(f.uniforms)) : ''}
+        ${f.buffers.length ? sec('💾 buffer / SSBO', renderBuffers(f.buffers)) : ''}
+      `;
+
+            // 가운데 패널 함수 더블클릭 이벤트 바인딩
+            d.querySelectorAll('.fn-ent').forEach(el => {
+                el.addEventListener('dblclick', () => {
+                    const abs = toAbsPath(el.dataset.relPath);
+                    const line = parseInt(el.dataset.line, 10) || 1;
+                    openInVS(abs, line);
+                });
+            });
+        }
+
+        function sec(title, body, open = true) {
+            return `<div class="sec">
+        <div class="sec-h" onclick="tog(this)"><span>${title}</span><span>${open ? '▲' : '▼'}</span></div>
+        <div class="sec-b${open ? '' : ' closed'}">${body}</div>
+      </div>`;
+        }
+        window.tog = h => {
+            const b = h.nextElementSibling;
+            b.classList.toggle('closed');
+            h.lastElementChild.textContent = b.classList.contains('closed') ? '▼' : '▲';
+        };
+
+        // ── 렌더러들 ────────────────────────────────
+        function renderFns(fns, relPath) {
+            return fns.map(f => `
+        <div class="ent fn-ent" data-rel-path="${esc(relPath)}" data-line="${f.line}"
+             ${f.comment ? `data-tip="// ${esc(f.comment)}"` : ''}>
+          <div class="sig">
+            <span class="c-type">${esc(f.ret)}</span> <span class="c-fn">${esc(f.name)}</span>
+            <span class="c-pun">(</span><span class="c-par">${esc(f.params)}</span><span class="c-pun">)</span>
+          </div>
+        </div>`).join('');
+        }
+        function renderDefs(defs) {
+            return defs.map(d => `
+        <div class="ent" ${d.comment ? `data-tip="// ${esc(d.comment)}"` : ''}>
+          <div class="sig">
+            <span class="c-kw">#define</span> <span class="c-def">${esc(d.name)}</span>
+            ${d.val ? `<span> </span><span class="c-val">${esc(d.val)}</span>` : ''}
+          </div>
+        </div>`).join('');
+        }
+        function renderConsts(cs) {
+            return cs.map(c => `
+        <div class="ent" ${c.comment ? `data-tip="// ${esc(c.comment)}"` : ''}>
+          <div class="sig">
+            <span class="c-kw">const</span> <span class="c-type">${esc(c.type)}</span>
+            <span> </span><span class="c-def">${esc(c.name)}</span>
+            <span class="c-pun"> = </span><span class="c-val">${esc(c.val)}</span>
+          </div>
+        </div>`).join('');
+        }
+        function renderStructs(ss) {
+            return ss.map(s => `
+        <div class="ent" ${s.comment ? `data-tip="// ${esc(s.comment)}"` : ''}>
+          <div class="sig"><span class="c-kw">struct</span> <span class="c-type">${esc(s.name)}</span></div>
+          ${s.fields.length ? `<div class="sf">${s.fields.map(f => esc(f)).join('<br>')}</div>` : ''}
+        </div>`).join('');
+        }
+        function renderUniforms(us) {
+            return us.map(u => `
+        <div class="ent" ${u.comment ? `data-tip="// ${esc(u.comment)}"` : ''}>
+          <div class="sig">
+            <span class="c-kw">uniform</span> <span class="c-type">${esc(u.type)}</span>
+            <span> </span><span class="c-fn">${esc(u.name)}</span>
+          </div>
+        </div>`).join('');
+        }
+        function renderBuffers(bs) {
+            return bs.map(b => `
+        <div class="ent" ${b.comment ? `data-tip="// ${esc(b.comment)}"` : ''}>
+          <div class="sig">
+            <span class="c-kw">layout</span>
+            <span class="c-pun">(</span><span class="c-par">${esc(b.layout)}</span><span class="c-pun">)</span>
+            <span> </span><span class="c-kw">buffer</span>
+            <span> </span><span class="c-type">${esc(b.name)}</span>
+          </div>
+        </div>`).join('');
+        }
+
+        // ── 유틸 ─────────────────────────────────────
+        function esc(s) {
+            return String(s ?? '')
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+        function toastMsg(msg, isErr = false) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.classList.toggle('err', isErr);
+            el.classList.add('on');
+            clearTimeout(toastMsg._t);
+            toastMsg._t = setTimeout(() => el.classList.remove('on'), isErr ? 4000 : 3000);
+        }
+        function setStatus(msg) { document.getElementById('bar-status').textContent = msg; }
+        function setBusy(b) { document.getElementById('dot').classList.toggle('busy', b); }
+
+        document.getElementById('search').addEventListener('input', renderSidebar);
+        document.getElementById('fn-search').addEventListener('input', renderAllFns);
+    </script>
+</body>
+</html>

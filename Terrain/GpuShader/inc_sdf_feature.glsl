@@ -33,6 +33,7 @@ uniform float uLowroadFadeEndM;     //=  9000.0
 
 vec2 ToSdfUV(vec2 uv) { return uv; }
 
+// 시작과 종료 거리를 페이드 거리를 반환한다.(시작거리=1, 종료거리=0)
 float CalcDistFade(float camDist, bool enabled, float startM, float endM)
 {
     if (!enabled) return 1.0;

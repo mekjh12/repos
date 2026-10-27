@@ -6,6 +6,7 @@ using OpenGL;
 using System;
 using System.Diagnostics;
 using Terrain.Loader2;
+using Terrain.Streamer;
 using ZetaExt;
 
 namespace Terrain

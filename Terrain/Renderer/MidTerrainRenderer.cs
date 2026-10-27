@@ -5,6 +5,7 @@ using Geometry;
 using Occlusion;
 using OpenGL;
 using Terrain.Loader2;
+using Terrain.Streamer;
 using static Terrain.TerrainRenderShader;
 
 namespace Terrain

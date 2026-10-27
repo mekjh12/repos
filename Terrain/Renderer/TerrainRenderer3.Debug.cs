@@ -17,6 +17,7 @@ namespace Terrain
         private TileGridControl _regionGrid;        //  9×9  리전 피처 맵
         private TileGridControl _tileMidGrid;       //  9×9  중거리 타일 그리드
         private TileGridControl _featureGrid;       // 7×7 피처 스트리머 그리드
+        private TileGridControl _waterGrid;         // 7×7 물 타일 그리드
 
         private int _dbgLastPending = -1;
         private int _dbgLastUpload = -1;
@@ -75,6 +76,7 @@ namespace Terrain
             zDEBUG_UpdateZoneGrid();
             zDEBUG_UpdateTileMidGrid();
             zDEBUG_UpdateFeatureGrid();
+            zDEBUG_UpdateWaterGrid();
 
             _debugPanel.Render(Rect.Full);
         }
@@ -129,6 +131,20 @@ namespace Terrain
             zDEBUG_InitZoneGrid(baseX, gridY, gridW, gridH);
             zDEBUG_InitTileMidGrid(baseX + stepX * 1, gridY, gridW, gridH);
             zDEBUG_InitFeatureGrid(baseX + stepX * 2, gridY, gridW, gridH);
+            zDEBUG_InitWaterGrid(baseX + stepX * 3, gridY, gridW, gridH);
+        }
+
+        private void zDEBUG_InitWaterGrid(float x, float y, float w, float h)
+        {
+            _waterGrid = _debugPanel.AddTileGrid(
+                "watergrid",
+                new Rect(x, y, w, h),
+                division: MID_GRID_DIVISION, fontSize: 60.0f,
+                labelLines: 1, maxCharsPerLine: 24);
+            _waterGrid.BackgroundColor = new Vertex4f(0f, 0f, 0f, 0.4f);
+            _waterGrid.LabelLineHeight = 0.12f;
+            _waterGrid.SetLabelColor(0, new Vertex4f(0.4f, 0.6f, 1f, 1f));
+            _waterGrid.SetLabel(0, "물 타일");
         }
 
         private void zDEBUG_InitFeatureGrid(float x, float y, float w, float h)
@@ -196,6 +212,24 @@ namespace Terrain
             _debugPanel.Get<ProgressBar>("Pending").SetValue(zs.PendingLoadsCount);
         }
 
+        private void zDEBUG_UpdateWaterGrid()
+        {
+            var streamer = _streamingManager.MidWaterTileStreamer;
+            if (streamer == null || _waterGrid == null) return;
+
+            int cx = _streamingManager.CurrentTileX;
+            int cy = _streamingManager.CurrentTileY;
+
+            _waterGrid.Clear();
+
+            for (int dy = -MID_GRID_HALF; dy <= MID_GRID_HALF; dy++)
+                for (int dx = -MID_GRID_HALF; dx <= MID_GRID_HALF; dx++)
+                {
+                    ulong handle = streamer.GetWaterHandle(cx + dx, cy + dy);
+                    int c = handle != 0 ? TileGridColor.Cached : TileGridColor.Unloaded;
+                    _waterGrid.SetCellOffset(dx, dy, c);
+                }
+        }
 
         private void zDEBUG_UpdateFeatureGrid()
         {
@@ -211,6 +245,8 @@ namespace Terrain
                 for (int dx = -FEATURE_GRID_HALF; dx <= FEATURE_GRID_HALF; dx++)
                     _featureGrid.SetCellOffset(dx, dy, zDEBUG_GetFeatureCellColor(streamer, cx + dx, cy + dy, dx, dy));
         }
+
+
 
 
         // ── 존 그리드 갱신 ───────────────────────────────────────────

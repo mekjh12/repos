@@ -21,6 +21,7 @@ float EdgeWeight(vec2 uv, float w)
     return 1.0 - smoothstep(0.0, max(w, 1e-5), m);
 }
 
+// 일반, 페이드인, 페이드아웃 상태인지 여부에 따라 0부터 1사이 값으로 페이드 값을 반환한다. 변하기 시작하면 0이고 변하기가 끝나면 1이다.
 float ComputeFadeTBetweenFarMid(int state)
 {
     if (state == TILE_STABLE) return 1.0;

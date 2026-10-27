@@ -2,10 +2,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Terrain.Loader2;
 using Terrain.Streamer;
 using ZetaExt;
 
-namespace Terrain.Loader2
+namespace Terrain.Streamer
 {
     public class TerrainStreamingManager2 : IDisposable
     {
@@ -23,6 +24,7 @@ namespace Terrain.Loader2
         private readonly CurvatureStreamer _midCurvatureStreamer;
         private readonly FeatureSdfStreamer _midFeatureStreamer;
         private readonly AsyncHeightmapPyramidBuilder _midPyramidMapBuilder;
+        private readonly WaterTileStreamer _midWaterTileStreamer;
 
         // ── 원거리 지형 ───────────────────────────────────────────────
         private readonly string _farTerrainTextureFileName = "";
@@ -49,6 +51,7 @@ namespace Terrain.Loader2
         public bool IsMidReady => _midFeatureStreamer.IsGpuReady && _midPyramidMapBuilder.IsGpuReady;
         public ZoneStreamer NearZoneStreamer => _nearZoneStreamer;
         public FeatureSdfStreamer FeatureSdfStreamer => _midFeatureStreamer;
+        public WaterTileStreamer MidWaterTileStreamer => _midWaterTileStreamer;
 
         public void BindCurvatureSSBO(int slot) => _midCurvatureStreamer.BindSSBO(slot);
         public void UnbindCurvatureSSBO(int slot) => _midCurvatureStreamer.UnbindSSBO(slot);
@@ -98,6 +101,12 @@ namespace Terrain.Loader2
                 ssbo: new CurvatureSSBO(),
                 existingFiles: _existingFiles);
 
+            _midWaterTileStreamer = new WaterTileStreamer(
+                basePath: _terrainFolder,
+                tileName: "water",
+                suffix: "",
+                existingFiles: _existingFiles);
+
             _midPyramidMapBuilder = new AsyncHeightmapPyramidBuilder(33,
                 tileWorldSize: Constants.TERRAIN_TILE_SIZE_LOW, _midElevStreamer);
 
@@ -132,6 +141,7 @@ namespace Terrain.Loader2
             _midElevStreamer.Update(x, y);
             _midNormalStreamer.Update(x, y);
             _midCurvatureStreamer.Update(x, y);
+            _midWaterTileStreamer.Update(_currentTime, duration, x, y);
 
             // 2. Feature, Pyramid 비동기 업데이트
             _midFeatureStreamer.Update(_currentTime, duration, x, y);
@@ -217,6 +227,7 @@ namespace Terrain.Loader2
             _midCurvatureStreamer?.Dispose();
             _midFeatureStreamer?.Dispose();
             _nearZoneStreamer?.Dispose();
+            _midWaterTileStreamer?.Dispose();
         }
     }
 }

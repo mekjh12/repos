@@ -25,6 +25,7 @@ namespace Terrain
         private const int BINDING_SDF_MAP_HANDLE = 6;   // R=강 G=강줄기 B=고속도로 A=도로
         private const int BINDING_PYRAMID = 7;
         private const int BINDING_CURVATURE = 8;
+        private const int BINDING_WATER_MAP_HANDLE = 9;
         private const int BINDING_TILE_STATE = 10;
         private const int BINDING_VERTEX_LOD = 11;
         private const int BINDING_DEBUG = 12;  // ReadbackDebug 전용, 렌더링 미사용
@@ -90,6 +91,7 @@ namespace Terrain
         private uint _pyramidSsboId;       // BINDING_PYRAMID          : 피라미드 LOD 정보 (FS)
         private uint _curvatureSsboId;     // BINDING_CURVATURE        : 곡률 분류 16×16
         private uint _debugSsbo;           // BINDING_DEBUG            : 디버그 출력
+        private uint _waterMapHandleSsbo;  // BINDING_WATER_MAP_HANDLE : 물 타일 핸들
         private uint _tileStateSsbo;       // BINDING_TILE_STATE       : 타일 상태 (0=기존, 1=새 타일)
         private uint _vertexLodSsbo;       // BINDING_VERTEX_LOD       : 전역 정점 LOD 113×113
 
@@ -207,6 +209,9 @@ namespace Terrain
         public void UploadNormalMapHandles(ulong[] handles, int count)
             => UploadHandleBuffer(_normalMapHandleSsbo, handles, count);
 
+        public void UploadWaterMapHandles(ulong[] handles, int count)
+            => UploadHandleBuffer(_waterMapHandleSsbo, handles, count);
+
         // ────────────────────────────────────────────────────────────────────
         //  Dispatch (Compute 컬링 패스)
         // ────────────────────────────────────────────────────────────────────
@@ -287,6 +292,7 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_SDF_MAP_HANDLE, _sdfMapHandleSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_PYRAMID, _pyramidSsboId);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_CURVATURE, _curvatureSsboId);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_WATER_MAP_HANDLE, _waterMapHandleSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_TILE_STATE, _tileStateSsbo);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_VERTEX_LOD, _vertexLodSsbo);
         }
@@ -305,6 +311,7 @@ namespace Terrain
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_SDF_MAP_HANDLE, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_PYRAMID, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_CURVATURE, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_WATER_MAP_HANDLE, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_TILE_STATE, 0);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_VERTEX_LOD, 0);
         }
@@ -369,6 +376,7 @@ namespace Terrain
             Gl.DeleteBuffers(
                 _aabbSsbo, _visibleIndexSsbo, _drawCmdBuffer, _counterSsbo,
                 _heightMapHandleSsbo, _normalMapHandleSsbo, _sdfMapHandleSsbo,
+                _waterMapHandleSsbo,
                 _debugSsbo, _tileStateSsbo, _vertexLodSsbo);
 
             _terrainCellShader?.Dispose();
@@ -407,6 +415,7 @@ namespace Terrain
             CreateSSBOBuffer(ref _heightMapHandleSsbo, BINDING_HEIGHT_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _normalMapHandleSsbo, BINDING_NORMAL_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _sdfMapHandleSsbo, BINDING_SDF_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
+            CreateSSBOBuffer(ref _waterMapHandleSsbo, BINDING_WATER_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _tileStateSsbo, BINDING_TILE_STATE, (uint)(_allocatedCapacity * sizeof(int)), BufferUsage.DynamicDraw);
         }
 
@@ -459,6 +468,7 @@ namespace Terrain
             CreateSSBOBuffer(ref _heightMapHandleSsbo, BINDING_HEIGHT_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _normalMapHandleSsbo, BINDING_NORMAL_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _sdfMapHandleSsbo, BINDING_SDF_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
+            CreateSSBOBuffer(ref _waterMapHandleSsbo, BINDING_WATER_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
             CreateSSBOBuffer(ref _tileStateSsbo, BINDING_TILE_STATE, (uint)(_allocatedCapacity * sizeof(int)), BufferUsage.DynamicDraw);
 
             CreateDrawCmdBuffer(ref _drawCmdBuffer, indexCount);

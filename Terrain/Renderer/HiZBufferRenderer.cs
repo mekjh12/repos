@@ -3,6 +3,7 @@ using Common.Abstractions;
 using OpenGL;
 using System;
 using Terrain.Loader2;
+using Terrain.Streamer;
 
 namespace Terrain
 {

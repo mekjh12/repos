@@ -8,6 +8,7 @@
 
 layout(quads, equal_spacing, ccw) in;
 
+layout(std430, binding = 9) readonly buffer WaterMapHandles { uvec2 waterHandles[]; };
 layout(std430, binding = 10) readonly buffer TileStateBuffer { int tileStates[]; };
 
 in TCS_OUT {
@@ -70,6 +71,10 @@ void main()
         midZ = SampleElev(sampler2D(uMidElevHandle), midUV);
     else if (pHmHandle.x != 0u || pHmHandle.y != 0u)
         midZ = SampleElev(sampler2D(pHmHandle), heightmapUV);
+
+
+
+
         
     // ── 페이드: 원거리 ↔ 중거리 높이 블렌딩 ─────────────────────────────────
     int   state = tileStates[pTileIndex];
@@ -81,6 +86,7 @@ void main()
     bool hasFar = (uFarHeightHandle.x != 0u || uFarHeightHandle.y != 0u);
 
     float worldZ = midZ;
+    // 페이드인 경우에 중거리와 원거리 지형의 높이를 보간한다.
     if (fadeT < 1.0 && hasFar)
     {
         vec2  farUV = (vec2(worldX, worldY) - uFarWorldOrigin) / uFarWorldSize;
@@ -88,6 +94,15 @@ void main()
             ? SampleElev(sampler2D(uMidElevHandle), midUV)
             : SampleElev(sampler2D(uFarHeightHandle), farUV);
         worldZ = mix(farZ, midZ, smoothstep(0.0, 1.0, fadeT));
+    }
+
+    // ── 수면 높이 강제 지정 ──────────────────────────────────────────────────
+    uvec2 wh = waterHandles[pTileIndex];
+    if (wh.x != 0u || wh.y != 0u)
+    {
+        float waterZ = texture(sampler2D(wh), heightmapUV).r;
+        if (!isnan(waterZ))
+            worldZ = waterZ;
     }
 
     // ── 외곽 링 높이 블렌딩 ──────────────────────────────────────────────────

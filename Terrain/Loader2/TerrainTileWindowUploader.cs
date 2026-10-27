@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using Terrain.Loader2;
+using Terrain.Streamer;
 
 namespace Terrain
 {
@@ -59,6 +60,7 @@ namespace Terrain
         private readonly ulong[] _normHandles = new ulong[MAX_UPLOAD_COUNT];
         private readonly ulong[] _sdfHandles = new ulong[MAX_UPLOAD_COUNT];  // R=강 G=강줄기 B=고속도로 A=도로
         private readonly int[] _tileStates = new int[MAX_UPLOAD_COUNT];
+        private readonly ulong[] _waterHandles = new ulong[MAX_UPLOAD_COUNT];
 
         // 타일 집합 (Clear()로만 초기화)
         private HashSet<(int, int)> _prevTileSet = new HashSet<(int, int)>();
@@ -200,6 +202,7 @@ namespace Terrain
             _gpuCuller.UploadHeightMapHandles(_elevHandles, idx);
             _gpuCuller.UploadNormalMapHandles(_normHandles, idx);
             _gpuCuller.UploadSdfMapHandles(_sdfHandles, idx);    // binding=6  R=강 G=강줄기 B=고속도로 A=도로
+            _gpuCuller.UploadWaterMapHandles(_waterHandles, idx);
             _gpuCuller.UploadTileStates(_tileStates, idx);
 
             if (!isWindowChange) return;
@@ -229,6 +232,7 @@ namespace Terrain
             _elevHandles[i] = elevHandle;
             _normHandles[i] = _streamingManager.GetNormalHandle(tileX, tileY);
             _sdfHandles[i] = _streamingManager.GetSdfHandle(tileX, tileY);
+            _waterHandles[i] = _streamingManager.MidWaterTileStreamer.GetWaterHandle(tileX, tileY);
             _tileStates[i] = state;
         }
 

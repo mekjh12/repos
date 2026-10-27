@@ -8,6 +8,7 @@ using OpenGL;
 using System;
 using System.IO;
 using Terrain.Loader2;
+using Terrain.Streamer;
 using UiText2;
 using static Terrain.TerrainRenderShader;
 
