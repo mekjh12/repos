@@ -60,11 +60,11 @@ namespace Terrain
         {
             _data = new Data
             {
-                Height0 = 100.0f,
-                Height1 = 300.0f,
-                Height2 = 500.0f,
-                Height3 = 800.0f,
-                Height4 = 1200.0f,
+                Height0 = 1100.0f,
+                Height1 = 2300.0f,
+                Height2 = 3500.0f,
+                Height3 = 4800.0f,
+                Height4 = 5200.0f,
                 ColorTexcoordScaling = 800.0f,
                 SlopeBlendEdge0 = 0.35f,
                 SlopeBlendEdge1 = 0.60f,
@@ -74,8 +74,8 @@ namespace Terrain
                 FaultZoneIntensity = 0.7f,
                 WaterNormalStrength = 0.04f,
                 NearNormalStrength = 1.0f,   // near: 타일 노멀맵 기본 강도
-                MidNormalStrength = 1.5f,   // mid: 약간 강조
-                FarNormalStrength = 2.0f,   // far: 원거리 노멀 강조 (기존 uFarNormalStrength 기본값)
+                MidNormalStrength = 1.0f,   // mid: 약간 강조
+                FarNormalStrength = 1.0f,   // far: 원거리 노멀 강조 (기존 uFarNormalStrength 기본값)
                 IsDetailMap = 1,
                 DebugMode = 7,       // MODE_NORMAL
                 ShowGridLines = 0,

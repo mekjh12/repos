@@ -2,6 +2,7 @@
 using Common;
 using System;
 using ZetaExt;
+using Common.Abstractions;
 namespace Camera3d
 {
     /// <summary>
@@ -34,6 +35,11 @@ namespace Camera3d
             Gl.BufferData(BufferTarget.UniformBuffer, BUFFER_SIZE, IntPtr.Zero, BufferUsage.DynamicDraw);
             Gl.BindBufferBase(BufferTarget.UniformBuffer, BINDING_POINT, _uboHandle);
             Gl.BindBuffer(BufferTarget.UniformBuffer, 0);
+        }
+
+        public void UpdateCameraUbo(Camera camera)
+        {
+            UpdateViewProjMatrices(camera.ViewMatrix, camera.ProjectiveMatrix, camera.Position, camera.Time);
         }
 
         /// <summary>

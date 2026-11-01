@@ -10,6 +10,7 @@ using System.IO;
 using Terrain.Loader2;
 using Terrain.Streamer;
 using UiText2;
+using ZetaExt;
 using static Terrain.TerrainRenderShader;
 
 namespace Terrain
@@ -210,7 +211,12 @@ namespace Terrain
             Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Replace);
 
             if (IsRenderNearTerrain)
+            {
+                camera.NEAR = 0.1f;
+                camera.FAR = 10_000;
+                cameraUBO.UpdateCameraUbo(camera);
                 _nearRenderer.Render(camera, cameraUBO);
+            }
 
             // ── 패스 2: 중거리 → HIGH 비트 없는 곳만, LOW 비트 쓰기 ─
             Gl.StencilMask(STENCIL_LOW);
@@ -224,7 +230,21 @@ namespace Terrain
 
                 // curvature 구조가 조금 이상함. 나중에 정리 필요
                 _streamingManager.BindCurvatureSSBO(8);
+
+                if (camera.Distance < 1000)
+                {
+                    camera.NEAR = 0.1f;
+                    camera.FAR = 10_000;
+                }
+                else
+                {
+                    camera.NEAR = 500;
+                    camera.FAR = 100_000;
+                }
+                cameraUBO.UpdateCameraUbo(camera);
                 _midRenderer.Render(cameraUBO);
+
+
                 _streamingManager.UnbindCurvatureSSBO(8);
             }
 

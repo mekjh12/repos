@@ -16,7 +16,6 @@ using System.Windows.Forms;
 using Terrain;
 using Terrain.Loader2;
 using Terrain.Streamer;
-using Ui2d;
 using Ui3d;
 using UiText2;
 using ZetaExt;
@@ -170,7 +169,7 @@ namespace csgl3d
 
             _worldAxisRenderer = new WorldAxisRenderer(StrRes.PROJECT_PATH);
 
-            _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "yangshuo");
+            _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "TigerCanyon"); //TigerCanyon, yangshuo
             _terrainRenderer = new TerrainRenderer3(_terrainStreamer, _hiZBuffer);
 
             string toledoRoot = Path.Combine(EXE_PATH, @"Res\Terrain\blend\toledo\");

@@ -71,10 +71,6 @@ void main()
         midZ = SampleElev(sampler2D(uMidElevHandle), midUV);
     else if (pHmHandle.x != 0u || pHmHandle.y != 0u)
         midZ = SampleElev(sampler2D(pHmHandle), heightmapUV);
-
-
-
-
         
     // ── 페이드: 원거리 ↔ 중거리 높이 블렌딩 ─────────────────────────────────
     int   state = tileStates[pTileIndex];
@@ -101,8 +97,7 @@ void main()
     if (wh.x != 0u || wh.y != 0u)
     {
         float waterZ = texture(sampler2D(wh), heightmapUV).r;
-        if (!isnan(waterZ))
-            worldZ = waterZ;
+        //if (!isnan(waterZ)) worldZ = waterZ - 1;
     }
 
     // ── 외곽 링 높이 블렌딩 ──────────────────────────────────────────────────
@@ -110,10 +105,10 @@ void main()
     if (state != TILE_FADE_OUT && hasFar)
     {
         float outerT = 0.0;
-        if (pOuterBlendDir.x > 0.0) outerT = max(outerT, 1.0 - heightmapUV.x);  // Left
-        if (pOuterBlendDir.y > 0.0) outerT = max(outerT, heightmapUV.x);         // Right
-        if (pOuterBlendDir.z > 0.0) outerT = max(outerT, 1.0 - heightmapUV.y);  // Bottom
-        if (pOuterBlendDir.w > 0.0) outerT = max(outerT, heightmapUV.y);         // Top
+        if (pOuterBlendDir.x > 0.0) outerT = max(outerT, 1.0 - heightmapUV.x);      // Left
+        if (pOuterBlendDir.y > 0.0) outerT = max(outerT, heightmapUV.x);            // Right
+        if (pOuterBlendDir.z > 0.0) outerT = max(outerT, 1.0 - heightmapUV.y);      // Bottom
+        if (pOuterBlendDir.w > 0.0) outerT = max(outerT, heightmapUV.y);            // Top
 
         outerBlendT = smoothstep(uOuterBlendStart, 1.0, outerT);
 

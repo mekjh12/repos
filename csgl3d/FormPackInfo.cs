@@ -13,7 +13,7 @@ namespace csgl3d
     public class FormPackInfo : Form
     {
         private ListView _listIndex;
-        private TextBox _txtHeader;
+        private Label _txtHeader;
         private PictureBox _picMap;
         private SplitContainer _splitMain;
         private SplitContainer _splitLeft;
@@ -47,17 +47,17 @@ namespace csgl3d
             };
             _splitMain.Panel1.Controls.Add(_splitLeft);
 
-            _txtHeader = new TextBox
+            _txtHeader = new Label
             {
                 Dock = DockStyle.Fill,
-                Multiline = true,
-                ReadOnly = true,
-                ScrollBars = ScrollBars.Vertical,
+                AutoSize = false,
                 BackColor = Color.FromArgb(30, 30, 30),
                 ForeColor = Color.FromArgb(200, 220, 255),
                 Font = new Font("Consolas", 9.5f),
-                BorderStyle = BorderStyle.None,
+                Padding = new Padding(8),
+                TextAlign = ContentAlignment.TopLeft
             };
+
             _splitLeft.Panel1.Controls.Add(_txtHeader);
 
             _listIndex = new ListView
@@ -107,22 +107,15 @@ namespace csgl3d
 
         private void OnFormLoad(object sender, EventArgs e)
         {
-            // MinSize 먼저, 그 다음 SplitterDistance
-            _splitMain.Panel1MinSize = 200;
-            _splitMain.Panel2MinSize = 180;
+            // 좌우 50:50
+            _splitMain.Panel1MinSize = 100;
+            _splitMain.Panel2MinSize = 100;
+            _splitMain.SplitterDistance = _splitMain.Width / 2;
 
-            int w = _splitMain.Width;
-            int dist = Math.Max(_splitMain.Panel1MinSize,
-                        Math.Min(w - _splitMain.Panel2MinSize, w - 260));
-            _splitMain.SplitterDistance = dist;
-
+            // 상하 50:50
             _splitLeft.Panel1MinSize = 80;
             _splitLeft.Panel2MinSize = 80;
-
-            int h = _splitLeft.Height;
-            int dist2 = Math.Max(_splitLeft.Panel1MinSize,
-                         Math.Min(h - _splitLeft.Panel2MinSize, 300));
-            _splitLeft.SplitterDistance = dist2;
+            _splitLeft.SplitterDistance = _splitLeft.Height / 2;
         }
 
         private struct TileEntry

@@ -10,15 +10,15 @@
 #include "inc_camera.glsl"
 #include "inc_feature_masks.glsl"
 
-uniform float uWaterTerrainBlend; //= 0.1;
-uniform float uRoadTerrainBlend;  //= 0.0;
+uniform float uWaterTerrainBlend = 0.1;
+uniform float uRoadTerrainBlend = 0.0;
 
 // maskPath     : 소로 마스크
 // maskRoad     : 대로 마스크
 // maskMotorway : 고속도로 마스크
 // maskWater    : 수계 마스크
 // waterFade    : 수계 색상 혼합 강도 (법선 기울기 기반)
-vec4 BlendTerrain(vec3 worldPos, vec3 normal, FeatureMasks masks, float waterFade)
+vec4 BlendTerrain(vec3 worldPos, vec3 normal, FeatureMasks masks, float waterFade, float slopeFactor)
 {
     float worldTexScale = uColorTexcoordScaling * 0.00001;
     vec2  topDownUV     = worldPos.xy * worldTexScale;
@@ -47,18 +47,28 @@ vec4 BlendTerrain(vec3 worldPos, vec3 normal, FeatureMasks masks, float waterFad
 
     // ── 4. 경사 합성 ────────────────────────────────────────
     vec4  finalColor = mix(heightColor, rockColor, slopeBlend);
-    float slopeFade  = smoothstep(0.766, 0.966, normal.z);
+
+    // ── 5-pre. 경사 기반 피처 폭 압축 ──────────────────────────
+    // slopeFactor=1(평지): 변화 없음, slopeFactor=0(수직): 폭 최소
+    float squeezePow = 1.0 + (1.0 - slopeFactor) * 4.0;
+    masks.path     = pow(masks.path,     squeezePow);
+    masks.road     = pow(masks.road,     squeezePow);
+    masks.motorway = pow(masks.motorway, squeezePow);
+    masks.water    = pow(masks.water,    squeezePow);
+    masks.riverBank= pow(masks.riverBank,squeezePow);
 
     // ── 5. 도로/수계 오버레이 ───────────────────────────────
     vec3 terrainColor = finalColor.rgb;
-    finalColor.rgb = mix(finalColor.rgb, mix(ROAD_LOW_COLOR,  terrainColor, uRoadTerrainBlend),  masks.path     * slopeFade);
-    finalColor.rgb = mix(finalColor.rgb, mix(ROAD_MID_COLOR,  terrainColor, uRoadTerrainBlend),  masks.road     * slopeFade);
-    finalColor.rgb = mix(finalColor.rgb, mix(ROAD_HIGH_COLOR, terrainColor, uRoadTerrainBlend),  masks.motorway * slopeFade);
-    finalColor.rgb = mix(finalColor.rgb, mix(WATERWAY_COLOR,  terrainColor, uWaterTerrainBlend), masks.water    * waterFade);
+    finalColor.rgb = mix(finalColor.rgb, mix(ROAD_LOW_COLOR,  terrainColor, uRoadTerrainBlend),  masks.path);
+    finalColor.rgb = mix(finalColor.rgb, mix(ROAD_MID_COLOR,  terrainColor, uRoadTerrainBlend),  masks.road);
+    finalColor.rgb = mix(finalColor.rgb, mix(ROAD_HIGH_COLOR, terrainColor, uRoadTerrainBlend),  masks.motorway);
+    finalColor.rgb = mix(finalColor.rgb, mix(WATERWAY_COLOR,  terrainColor, uWaterTerrainBlend), masks.water * waterFade);
 
     // ── 6. 디테일맵 ─────────────────────────────────────────
-    if (uIsDetailMap != 0 && IsValid(terrainHandles[H_DETAIL]))
+    if (uIsDetailMap != 0 && IsValid(terrainHandles[H_DETAIL])) 
+    {
         finalColor *= texture(sampler2D(terrainHandles[H_DETAIL]), topDownUV * 15.0);
+    }
 
     return finalColor;
 }

@@ -28,6 +28,7 @@ namespace Terrain.Streamer
 
         /// <summary>pack 파일 리더. null 이면 타일 없는 것으로 간주한다.</summary>
         private readonly TilePackReader _packReader;
+        private readonly TilePackReader _metaPackReader;
 
         /// <summary>창 밖으로 나갔지만 페이드아웃 동안 GPU 리소스를 유지하는 타일</summary>
         private readonly Dictionary<(int, int), CachedTile> _retiring
@@ -50,7 +51,8 @@ namespace Terrain.Streamer
             int tileRadius,
             int worldTileSize,
             bool keepCpuData = false,
-            TilePackReader packReader = null)
+            TilePackReader packReader = null,
+            TilePackReader metaPackReader = null)
             : base(format, worldTileSize)
         {
             _basePath = basePath;
@@ -59,6 +61,7 @@ namespace Terrain.Streamer
             _tileRadius = tileRadius;
             _keepCpuData = keepCpuData;
             _packReader = packReader;
+            _metaPackReader = metaPackReader;
         }
 
         // ── 매 프레임 ────────────────────────────────────────────────
@@ -221,17 +224,15 @@ namespace Terrain.Streamer
         // ── AABB ─────────────────────────────────────────────────────
         private AABB3f LoadAABB(int tileX, int tileY)
         {
-            string meta = Path.Combine(_basePath, $"{_tileName}_{tileX}_{tileY}_meta.txt");
+            float minH = -10000f, maxH = 10000f;
 
-            float minH = 0f, maxH = 1f;
-            if (File.Exists(meta))
+            if (_metaPackReader != null && _metaPackReader.HasTile(tileX, tileY))
             {
-                foreach (var line in File.ReadAllLines(meta))
+                byte[] buf = new byte[13];
+                if (_metaPackReader.TryRead(tileX, tileY, buf))
                 {
-                    if (line.StartsWith("minHeight="))
-                        float.TryParse(line.Substring(10), out minH);
-                    else if (line.StartsWith("maxHeight="))
-                        float.TryParse(line.Substring(10), out maxH);
+                    minH = BitConverter.ToSingle(buf, 1);
+                    maxH = BitConverter.ToSingle(buf, 5);
                 }
             }
 

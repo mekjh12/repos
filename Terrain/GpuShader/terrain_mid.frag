@@ -96,7 +96,7 @@ void main()
 
     // ── 일반 렌더링 ──────────────────────────────────────────
     float waterFade = 1.0 - smoothstep(0.1, 0.3, 1.0 - normal.z);
-    vec3 albedo = BlendTerrain(worldPos, normal, masks, waterFade).rgb;
+    vec3 albedo = BlendTerrain(worldPos, normal, masks, waterFade, 1.0f).rgb;
     if (any(isnan(albedo)) || any(isinf(albedo))) albedo = vec3(1.0, 0.0, 1.0);
 
     // ── 수면 법선 애니메이션 ─────────────────────────────────
@@ -122,6 +122,9 @@ void main()
     gDepth     = frag_in.viewDepth / DEPTH_SCALE;
     gStructure = CalculateStructureOutput(frag_in.viewPosOut.z);
 
+
+    // 강제 바다색 (추후 수정)
+    if (worldPos.z < 1) gAlbedo = vec4(0.30, 0.65, 0.85, 1.0);
     
     if (uShowGridLines != 0 &&
         (uv.x < 0.001 || uv.x > 0.999 || uv.y < 0.001 || uv.y > 0.999))

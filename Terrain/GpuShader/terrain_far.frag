@@ -17,22 +17,28 @@ in float viewDepth;
 
 uniform uvec2 uHeightHandle;
 uniform uvec2 uNormalHandle;
-
 void main()
 {
     float height   = textureLod(sampler2D(uHeightHandle), mapUV, 0.0).r;
     vec3  worldPos = vec3(fragPos.xy, height);
     float camDist  = length(cameraPos - worldPos);
+
+    // 등방성 픽셀 크기 (m) — 채널별 수직 픽셀 크기의 상한으로만 사용
     float pixelM   = max(0.5 * (fwidth(fragPos.x) + fwidth(fragPos.y)), 1e-3);
 
     // ── 법선 ─────────────────────────────────────────────────
     vec3 raw = texture(sampler2D(uNormalHandle), mapUV).rgb * 2.0 - 1.0;
     raw.xy  *= uFarNormalStrength;
     vec3 normal = normalize(raw);
+    vec3 nor = normalize(vec3(normal.x * 2.0, normal.y * 2.0, normal.z));
 
     // ── 피처 마스크 ──────────────────────────────────────────
+    // fwidth(sdfDist): 채널별 거리값의 화면 미분 = 선에 수직인 방향의 픽셀 크기 (m)
+    // 수평 시점에서도 도로 방향에 맞게 계산되어 과잉 부풀림이 없다
     float waterFade = 1.0 - smoothstep(0.1, 0.3, 1.0 - normal.z);
-    FeatureMasks masks = SampleFeatureMasks(mapUV, pixelM, waterFade, camDist);
+    vec4  sdfDist   = SdfDistances(mapUV);
+    vec4  sdfPP     = clamp(fwidth(sdfDist), vec4(1e-3), vec4(pixelM));
+    FeatureMasks masks = SampleFeatureMasks(sdfDist, sdfPP, waterFade, camDist);
 
     // ── 수면 법선 애니메이션 ──────────────────────────────────
     normal = ApplyWaterNormal(sampler2D(uNormalHandle), mapUV,
@@ -40,7 +46,7 @@ void main()
                               masks.water, uFarNormalStrength);
 
     // ── 지형 블렌딩 ──────────────────────────────────────────
-    vec4 finalColor = BlendTerrain(worldPos, normal, masks, waterFade);
+    vec4 finalColor = BlendTerrain(worldPos, normal, masks, waterFade, nor.z);
 
     // ── G-Buffer 출력 ─────────────────────────────────────────
     gAlbedo   = vec4(finalColor.rgb, 1.0);

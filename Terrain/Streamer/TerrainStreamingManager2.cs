@@ -14,15 +14,16 @@ namespace Terrain.Streamer
         private float _currentTime;                         // 현재시간
 
         // ── pack 리더 ──────────────────────────────────────────────────
-        private readonly TilePackReader _zoneElevPack;
-        private readonly TilePackReader _zoneNormalPack;
-        private readonly TilePackReader _zoneFeaturePack;
-        private readonly TilePackReader _zoneCurvaturePack;
-        private readonly TilePackReader _tileElevLowPack;
-        private readonly TilePackReader _tileNormalLowPack;
-        private readonly TilePackReader _tileCurvatureLowPack;
-        private readonly TilePackReader _waterPack;
+        private readonly TilePackReader _nearElevPack;
+        private readonly TilePackReader _nearNormalPack;
+        private readonly TilePackReader _nearFeaturePack;
+        private readonly TilePackReader _nearCurvaturePack;
+        private readonly TilePackReader _midElevLowPack;
+        private readonly TilePackReader _midNormalLowPack;
+        private readonly TilePackReader _midCurvatureLowPack;
         private readonly TilePackReader _midFeaturePack;
+        private readonly TilePackReader _midMetaPack;
+        private readonly TilePackReader _waterPack;
 
         // ── 근거리 지형 ─────────────────────────────────────────────
         private readonly ZoneStreamer _nearZoneStreamer;
@@ -74,54 +75,58 @@ namespace Terrain.Streamer
             _terrainFolder = Path.Combine(folder, mapName, "Tiles");
 
             // ── pack 리더 초기화 ──────────────────────────────────────
-            _zoneElevPack = OpenPack("tile_elev.pack");
-            _zoneNormalPack = OpenPack("tile_normal.pack");
-            _zoneFeaturePack = OpenPack("zone_feature.pack");
-            _zoneCurvaturePack = OpenPack("tile_curvature.pack");
-            _tileElevLowPack = OpenPack("tile_elev_low.pack");
-            _tileNormalLowPack = OpenPack("tile_normal_low.pack");
-            _tileCurvatureLowPack = OpenPack("tile_curvature_low.pack");
-            _waterPack = OpenPack("water.pack");
+            _nearElevPack = OpenPack("near_elev.pack");
+            _nearNormalPack = OpenPack("near_normal.pack");
+            _nearFeaturePack = OpenPack("near_feature.pack");
+            _nearCurvaturePack = OpenPack("near_curvature.pack");
+
+            _midElevLowPack = OpenPack("mid_elev_low.pack");
+            _midNormalLowPack = OpenPack("mid_normal_low.pack");
+            _midCurvatureLowPack = OpenPack("mid_curvature_low.pack");
             _midFeaturePack = OpenPack("mid_feature.pack");
+            _midMetaPack = OpenPack("mid_meta.pack");
+
+            _waterPack = OpenPack("water.pack");
 
             // ── 스트리머 생성 ─────────────────────────────────────────
             _nearZoneStreamer = new ZoneStreamer(
                 basePath: _terrainFolder,
                 worldZoneSize: Constants.TERRAIN_ZONE_SIZE,
-                elevPackReader: _zoneElevPack,
-                normalPackReader: _zoneNormalPack,
-                featurePackReader: _zoneFeaturePack,
-                curvaturePackReader: _zoneCurvaturePack);
+                elevPackReader: _nearElevPack,
+                normalPackReader: _nearNormalPack,
+                featurePackReader: _nearFeaturePack,
+                curvaturePackReader: _nearCurvaturePack);
 
             _midElevStreamer = new SyncTerrainStreamer(
                 basePath: _terrainFolder,
-                tileName: "tile",
+                tileName: "mid",
                 tileFileSuffix: "_elev_low",
                 format: TileFormat.HeightmapLowFloat(),
                 tileRadius: 3,
                 worldTileSize: Constants.TERRAIN_TILE_SIZE_LOW,
                 keepCpuData: true,
-                packReader: _tileElevLowPack);
+                packReader: _midElevLowPack,
+                metaPackReader: _midMetaPack);
 
             _midNormalStreamer = new SyncTerrainStreamer(
                 basePath: _terrainFolder,
-                tileName: "tile",
+                tileName: "mid",
                 tileFileSuffix: "_normal_low",
                 format: TileFormat.MapLowRGB8f(),
                 tileRadius: 3,
                 worldTileSize: Constants.TERRAIN_TILE_SIZE_LOW,
                 keepCpuData: false,
-                packReader: _tileNormalLowPack);
+                packReader: _midNormalLowPack);
 
             _midCurvatureStreamer = new CurvatureStreamer(
                 basePath: _terrainFolder,
-                tileName: "tile",
+                tileName: "mid",
                 suffix: "_curvature_low",
                 format: TileFormat.CurvatureMap(),
                 tileRadius: 3,
                 worldTileSize: Constants.TERRAIN_TILE_SIZE_LOW,
                 ssbo: new CurvatureSSBO(),
-                packReader: _tileCurvatureLowPack);
+                packReader: _midCurvatureLowPack);
 
             _midWaterTileStreamer = new WaterTileStreamer(
                 basePath: _terrainFolder,
@@ -134,12 +139,13 @@ namespace Terrain.Streamer
                 basePath: _terrainFolder,
                 packReader: _midFeaturePack);
 
+            // 원거리 지형(높이맵, 법선맵, 피처맵)을 가져온다.
             _farTerrainTextureFileName = _terrainFolder + "\\overview_rgb3u8_elev.png";
             _farTerrainNormalTextureFileName = _terrainFolder + "\\overview_rgb3u8_normal.png";
 
             if (File.Exists(_farTerrainTextureFileName) && File.Exists(_farTerrainNormalTextureFileName))
             {
-                _farTerrainTexId = FarTerrainLoader.LoadFarTerrainPNG(_farTerrainTextureFileName,
+                _farTerrainTexId = FarTerrainLoader.LoadFarTerrainHeightPNG(_farTerrainTextureFileName,
                     out float minHeight, out float maxHeight);
                 _farTerrainNormalTexId = FarTerrainLoader.LoadFarTerrainNormalPNG(_farTerrainNormalTextureFileName);
                 _farTerrainFeatureTexId = FarTerrainLoader.LoadSdfMapRAW(_terrainFolder + "\\region_feature_sdf.raw");
@@ -246,15 +252,16 @@ namespace Terrain.Streamer
             _midWaterTileStreamer?.Dispose();
 
             // pack 리더 해제
-            _zoneElevPack?.Dispose();
-            _zoneNormalPack?.Dispose();
-            _zoneFeaturePack?.Dispose();
-            _zoneCurvaturePack?.Dispose();
-            _tileElevLowPack?.Dispose();
-            _tileNormalLowPack?.Dispose();
-            _tileCurvatureLowPack?.Dispose();
+            _nearElevPack?.Dispose();
+            _nearNormalPack?.Dispose();
+            _nearFeaturePack?.Dispose();
+            _nearCurvaturePack?.Dispose();
+            _midElevLowPack?.Dispose();
+            _midNormalLowPack?.Dispose();
+            _midCurvatureLowPack?.Dispose();
             _waterPack?.Dispose();
             _midFeaturePack?.Dispose();
+            _midMetaPack?.Dispose();
         }
     }
 }

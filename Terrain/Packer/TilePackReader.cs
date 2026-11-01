@@ -50,6 +50,11 @@ namespace Terrain.Streamer
         public bool HasTile(int gx, int gy)
             => _index.ContainsKey((gx, gy));
 
+        // TileCount, Dispose 사이 아무 곳에나 추가
+        /// <summary>팩에 저장된 모든 타일 좌표를 열거한다.</summary>
+        public IEnumerable<(int gx, int gy)> GetAllTileKeys()
+            => _index.Keys;
+
         /// <summary>
         /// 타일 데이터를 buf 에 읽어 넣는다.
         /// buf 는 호출자가 ArrayPool 등에서 빌려서 넘긴다 (최소 TileBytes 크기).

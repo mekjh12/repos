@@ -142,7 +142,7 @@ void main()
     vec3 cellMax = vec3(wMin.x + (cx + 1) * cellW, wMin.y + (cy + 1) * cellH, wMax.z);
 
     // ── 프러스텀 컬링 ────────────────────────────────────────
-    if (!IsAABBVisible(cellMin, cellMax)) { CullPatch(); return; }
+    //if (!IsAABBVisible(cellMin, cellMax)) { CullPatch(); return; }
 
     // ── 거리 기반 테셀레이션 ─────────────────────────────────
     //

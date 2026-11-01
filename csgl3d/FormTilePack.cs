@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -13,6 +14,27 @@ namespace csgl3d
 {
     public partial class FormTilePack : Form
     {
+        // ── 파일 형식 ─────────────────────────────────────────────────
+        private enum TileFileType { Raw, MetaTxt }
+
+        // ── 메타 데이터 구조 (13바이트) ───────────────────────────────
+        //   [0]      version      : uint8
+        //   [1..4]   minHeight    : float (LE)
+        //   [5..8]   maxHeight    : float (LE)
+        //   [9..12]  heightOffset : float (LE)
+        private const int META_TILE_BYTES = 13;
+
+        private struct MetaData
+        {
+            public int Version;
+            public float MinHeight;
+            public float MaxHeight;
+            public float HeightOffset;
+        }
+
+        // ── MaxTiles 프리셋 ───────────────────────────────────────────
+        private static readonly int[] MaxTilePresets = { 256, 512, 1024, 10000 };
+
         // ── 팩 프로파일 ──────────────────────────────────────────────
         private class PackProfile
         {
@@ -21,6 +43,7 @@ namespace csgl3d
             public string PackFile { get; set; }
             public int TileBytes { get; set; }
             public int MaxTiles { get; set; }
+            public TileFileType FileType { get; set; }
 
             public PackProfile()
             {
@@ -29,6 +52,7 @@ namespace csgl3d
                 PackFile = "";
                 TileBytes = 50700;
                 MaxTiles = TilePackHeader.DEFAULT_MAX_TILES;
+                FileType = TileFileType.Raw;
             }
 
             public override string ToString()
@@ -36,7 +60,8 @@ namespace csgl3d
                 string label = string.IsNullOrWhiteSpace(Suffix)
                     ? TileName
                     : TileName + " / " + Suffix;
-                return label + "  →  " + PackFile;
+                string tag = FileType == TileFileType.MetaTxt ? "[meta] " : "";
+                return tag + label + "  →  " + PackFile;
             }
         }
 
@@ -44,34 +69,9 @@ namespace csgl3d
         private static readonly string CfgPath = Path.Combine(
             AppDomain.CurrentDomain.BaseDirectory, "TilePackBuilder.cfg");
 
-        // ── 컨트롤 ───────────────────────────────────────────────────
-        private TextBox _txtInputFolder;
-        private TextBox _txtOutputFolder;
-        private TextBox _txtTileName;
-        private TextBox _txtSuffix;
-        private TextBox _txtPackFile;
-        private TextBox _txtTileBytes;
-        private TextBox _txtMaxTiles;
-        private Button _btnBrowseInput;
-        private Button _btnBrowseOutput;
-        private Button _btnAdd;
-        private Button _btnRemove;
-        private ListBox _listProfiles;
-        private Button _btnBuildAll;
-        private TextBox _txtLog;
-        private ProgressBar _progressBar;
-        private Label _lblProgress;
-        private ListBox _listPackFiles;
-
         public FormTilePack()
         {
-            Text = "Tile Pack Builder";
-            Size = new Size(560, 840);
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen;
-
-            BuildUI();
+            InitializeComponent();
             LoadSettings();
             this.Load += delegate (object ls, EventArgs le) { RefreshPackFileList(); };
         }
@@ -109,181 +109,54 @@ namespace csgl3d
             catch { }
         }
 
-        // ── UI 생성 ──────────────────────────────────────────────────
-        private void BuildUI()
-        {
-            int lx = 12, rx = 90, w = 350, bw = 70, row = 30;
-            int y = 12;
-
-            // ── 입력/출력 폴더 ────────────────────────────────────────
-            var grpFolder = new GroupBox { Text = "폴더", Left = 8, Top = y, Width = 526, Height = 80 };
-            Controls.Add(grpFolder);
-
-            int gy = 18;
-            grpFolder.Controls.Add(MakeLabel("입력 폴더", lx, gy));
-            _txtInputFolder = MakeTextBox(rx, gy, w); grpFolder.Controls.Add(_txtInputFolder);
-            _btnBrowseInput = MakeButton("...", rx + w + 4, gy, bw); grpFolder.Controls.Add(_btnBrowseInput);
-            _btnBrowseInput.Click += OnBrowseInput;
-
-            gy += row;
-            grpFolder.Controls.Add(MakeLabel("출력 폴더", lx, gy));
-            _txtOutputFolder = MakeTextBox(rx, gy, w); grpFolder.Controls.Add(_txtOutputFolder);
-            _btnBrowseOutput = MakeButton("...", rx + w + 4, gy, bw); grpFolder.Controls.Add(_btnBrowseOutput);
-            _btnBrowseOutput.Click += OnBrowseOutput;
-
-            y += 90;
-
-            // ── 팩 설정 ───────────────────────────────────────────────
-            var grpConfig = new GroupBox { Text = "팩 설정", Left = 8, Top = y, Width = 526, Height = 140 };
-            Controls.Add(grpConfig);
-
-            gy = 18;
-            grpConfig.Controls.Add(MakeLabel("TileName", lx, gy));
-            _txtTileName = MakeTextBox(rx, gy, 100); grpConfig.Controls.Add(_txtTileName);
-            grpConfig.Controls.Add(MakeLabel("Suffix", rx + 108, gy));
-            _txtSuffix = MakeTextBox(rx + 160, gy, 100); grpConfig.Controls.Add(_txtSuffix);
-            _txtTileName.TextChanged += OnTileNameChanged;
-            _txtSuffix.TextChanged += OnSuffixChanged;
-
-            gy += row;
-            grpConfig.Controls.Add(MakeLabel("PackFile", lx, gy));
-            _txtPackFile = MakeTextBox(rx, gy, w); grpConfig.Controls.Add(_txtPackFile);
-
-            gy += row;
-            grpConfig.Controls.Add(MakeLabel("TileBytes", lx, gy));
-            _txtTileBytes = MakeTextBox(rx, gy, 100); _txtTileBytes.Text = "50700"; grpConfig.Controls.Add(_txtTileBytes);
-            grpConfig.Controls.Add(MakeLabel("MaxTiles", rx + 108, gy));
-            _txtMaxTiles = MakeTextBox(rx + 160, gy, 100); _txtMaxTiles.Text = "1024"; grpConfig.Controls.Add(_txtMaxTiles);
-
-            gy += row + 4;
-            _btnAdd = MakeButton("Add", rx, gy, 80); grpConfig.Controls.Add(_btnAdd);
-            _btnRemove = MakeButton("Remove", rx + 88, gy, 80); grpConfig.Controls.Add(_btnRemove);
-            _btnAdd.Click += OnAddProfile;
-            _btnRemove.Click += OnRemoveProfile;
-
-            y += 150;
-
-            // ── 프로파일 리스트 ───────────────────────────────────────
-            _listProfiles = new ListBox
-            {
-                Left = 8,
-                Top = y,
-                Width = 526,
-                Height = 100,
-                Font = new Font("Consolas", 9f),
-            };
-            _listProfiles.SelectedIndexChanged += OnProfileSelected;
-            _listProfiles.DoubleClick += OnProfileDoubleClick;
-            Controls.Add(_listProfiles);
-
-            y += 108;
-
-            // ── Build All ─────────────────────────────────────────────
-            _btnBuildAll = new Button
-            {
-                Text = "Build All",
-                Left = 8,
-                Top = y,
-                Width = 526,
-                Height = 28,
-                BackColor = Color.SteelBlue,
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat,
-            };
-            _btnBuildAll.Click += OnBuildAll;
-            Controls.Add(_btnBuildAll);
-
-            y += 36;
-
-            // ── 로그 ─────────────────────────────────────────────────
-            _txtLog = new TextBox
-            {
-                Left = 8,
-                Top = y,
-                Width = 526,
-                Height = 100,
-                Multiline = true,
-                ScrollBars = ScrollBars.Vertical,
-                ReadOnly = true,
-                BackColor = Color.Black,
-                ForeColor = Color.LightGreen,
-                Font = new Font("Consolas", 8.5f),
-            };
-            Controls.Add(_txtLog);
-
-            y += 108;
-
-            // ── 프로그레스 ────────────────────────────────────────────
-            _progressBar = new ProgressBar { Left = 8, Top = y, Width = 430, Height = 20 };
-            Controls.Add(_progressBar);
-
-            _lblProgress = new Label
-            {
-                Left = 446,
-                Top = y,
-                Width = 88,
-                Height = 20,
-                Text = "",
-                TextAlign = ContentAlignment.MiddleLeft,
-            };
-            Controls.Add(_lblProgress);
-
-            y += 28;
-
-            // ── 출력 폴더 Pack 파일 목록 ──────────────────────────────
-            var sep = new Label
-            {
-                Left = 8,
-                Top = y,
-                Width = 526,
-                Height = 1,
-                BorderStyle = BorderStyle.Fixed3D,
-            };
-            Controls.Add(sep);
-
-            y += 4;
-
-            var lblPackList = new Label
-            {
-                Left = 8,
-                Top = y,
-                AutoSize = true,
-                Text = "출력 폴더의 .pack 파일  (더블클릭 → 정보 보기)",
-                ForeColor = Color.FromArgb(130, 150, 180),
-                Font = new Font("Consolas", 8f),
-            };
-            Controls.Add(lblPackList);
-
-            y += 18;
-
-            _listPackFiles = new ListBox
-            {
-                Left = 8,
-                Top = y,
-                Width = 526,
-                Height = 190,
-                Font = new Font("Consolas", 9f),
-                BackColor = Color.FromArgb(24, 24, 24),
-                ForeColor = Color.FromArgb(200, 220, 200),
-                BorderStyle = BorderStyle.FixedSingle,
-            };
-            _listPackFiles.DoubleClick += OnPackFileDoubleClick;
-            Controls.Add(_listPackFiles);
-
-            // 출력 폴더 변경 시 목록 새로고침
-            _txtOutputFolder.TextChanged += OnOutputFolderChanged;
-
-            Size = new Size(Size.Width, y + 230);
-        }
-
         // ── 이벤트 ───────────────────────────────────────────────────
 
         private void OnBrowseInput(object s, EventArgs e) { BrowseFolder(_txtInputFolder); }
         private void OnBrowseOutput(object s, EventArgs e) { BrowseFolder(_txtOutputFolder); }
 
-        private void OnOutputFolderChanged(object s, EventArgs e)
+        private void OnBtnFromListClick(object s, EventArgs e)
         {
-            RefreshPackFileList();
+            string name = _listPackFiles.SelectedItem as string;
+            if (name == null) { Warn("목록에서 .pack 파일을 선택하세요."); return; }
+            _txtUnpackFile.Text = Path.Combine(_txtOutputFolder.Text.Trim(), name);
+        }
+
+        private void OnOutputFolderChanged(object s, EventArgs e) { RefreshPackFileList(); }
+
+        private void OnMaxTilesChanged(object s, EventArgs e)
+        {
+            bool isCustom = _cboMaxTiles.SelectedItem as string == "기타";
+            _txtMaxTilesCustom.Visible = isCustom;
+            if (isCustom) _txtMaxTilesCustom.Focus();
+        }
+
+        private void OnPackFileSelected(object s, EventArgs e)
+        {
+            string name = _listPackFiles.SelectedItem as string;
+            if (name == null) return;
+
+            // 파일 크기 정보 제거
+            name = name.Split('(')[0].Trim();
+            string folder = _txtOutputFolder.Text.Trim();
+            string packPath = Path.Combine(folder, name);
+            string subDir = Path.Combine(folder,
+                                  Path.GetFileNameWithoutExtension(name));
+
+            _txtUnpackFile.Text = packPath;
+            _txtUnpackOutputFolder.Text = subDir;
+        }
+
+        private void OnFileTypeChanged(object s, EventArgs e)
+        {
+            if (_cboFileType.SelectedIndex == (int)TileFileType.MetaTxt)
+            {
+                _txtTileBytes.Text = META_TILE_BYTES.ToString();
+                _txtTileBytes.Enabled = false;
+            }
+            else
+            {
+                _txtTileBytes.Enabled = true;
+            }
         }
 
         private void RefreshPackFileList()
@@ -294,15 +167,27 @@ namespace csgl3d
             var files = Directory.GetFiles(folder, "*.pack");
             Array.Sort(files);
             foreach (string f in files)
-                _listPackFiles.Items.Add(Path.GetFileName(f));
+            {
+                FileInfo info = new FileInfo(f);
+
+                double fileSize = info.Length / (1024.0 * 1024.0);
+
+                _listPackFiles.Items.Add(
+                    $"{Path.GetFileName(f)} ({fileSize:F2} MB)"
+                );
+            }
         }
 
         private void OnPackFileDoubleClick(object s, EventArgs e)
         {
             string name = _listPackFiles.SelectedItem as string;
             if (name == null) return;
-            string folder = _txtOutputFolder.Text.Trim();
-            string packPath = Path.Combine(folder, name);
+
+            // 파일 크기 정보 제거
+            name = name.Split('(')[0].Trim();
+
+            string packPath = Path.Combine(_txtOutputFolder.Text.Trim(), name);
+
             using (var form = new FormPackInfo(packPath))
                 form.ShowDialog(this);
         }
@@ -316,13 +201,22 @@ namespace csgl3d
                 _txtTileName.Text.Trim(), _txtSuffix.Text.Trim());
         }
 
+        private bool TryGetMaxTiles(out int value)
+        {
+            value = 0;
+            string selected = _cboMaxTiles.SelectedItem as string;
+            if (selected == "기타")
+                return int.TryParse(_txtMaxTilesCustom.Text.Trim(), out value) && value > 0;
+            return int.TryParse(selected, out value);
+        }
+
         private void OnAddProfile(object s, EventArgs e)
         {
             if (string.IsNullOrWhiteSpace(_txtTileName.Text)) { Warn("TileName 을 입력하세요."); return; }
             if (string.IsNullOrWhiteSpace(_txtPackFile.Text)) { Warn("PackFile 을 입력하세요."); return; }
             int tb, mt;
             if (!int.TryParse(_txtTileBytes.Text, out tb)) { Warn("TileBytes 가 유효하지 않습니다."); return; }
-            if (!int.TryParse(_txtMaxTiles.Text, out mt)) { Warn("MaxTiles 가 유효하지 않습니다."); return; }
+            if (!TryGetMaxTiles(out mt)) { Warn("MaxTiles 가 유효하지 않습니다."); return; }
 
             var p = new PackProfile
             {
@@ -331,6 +225,7 @@ namespace csgl3d
                 PackFile = _txtPackFile.Text.Trim(),
                 TileBytes = tb,
                 MaxTiles = mt,
+                FileType = (TileFileType)_cboFileType.SelectedIndex,
             };
             _listProfiles.Items.Add(p);
         }
@@ -345,10 +240,7 @@ namespace csgl3d
         {
             var p = _listProfiles.SelectedItem as PackProfile;
             if (p == null) return;
-
-            string outputFolder = _txtOutputFolder.Text.Trim();
-            string packPath = Path.Combine(outputFolder, p.PackFile);
-
+            string packPath = Path.Combine(_txtOutputFolder.Text.Trim(), p.PackFile);
             using (var form = new FormPackInfo(packPath))
                 form.ShowDialog(this);
         }
@@ -361,7 +253,24 @@ namespace csgl3d
             _txtSuffix.Text = p.Suffix;
             _txtPackFile.Text = p.PackFile;
             _txtTileBytes.Text = p.TileBytes.ToString();
-            _txtMaxTiles.Text = p.MaxTiles.ToString();
+            _cboFileType.SelectedIndex = (int)p.FileType;
+
+            bool found = false;
+            for (int i = 0; i < MaxTilePresets.Length; i++)
+            {
+                if (MaxTilePresets[i] == p.MaxTiles)
+                {
+                    _cboMaxTiles.SelectedIndex = i;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+            {
+                _cboMaxTiles.SelectedIndex = _cboMaxTiles.Items.Count - 1;
+                _txtMaxTilesCustom.Text = p.MaxTiles.ToString();
+                _txtMaxTilesCustom.Visible = true;
+            }
         }
 
         private async void OnBuildAll(object s, EventArgs e)
@@ -374,7 +283,6 @@ namespace csgl3d
             if (!Directory.Exists(inputFolder)) { Warn("입력 폴더가 존재하지 않습니다."); return; }
             if (string.IsNullOrWhiteSpace(outputFolder)) { Warn("출력 폴더를 입력하세요."); return; }
 
-            // 빌드 예정 파일 목록 확인
             var profiles = new List<PackProfile>();
             foreach (var item in _listProfiles.Items)
             {
@@ -389,21 +297,19 @@ namespace csgl3d
             for (int i = 0; i < previewCount; i++)
             {
                 var pp = profiles[i];
-                // 합쳐질 raw 파일 수 계산
+                string ext = pp.FileType == TileFileType.MetaTxt ? ".txt" : ".raw";
                 string patStr = string.IsNullOrWhiteSpace(pp.Suffix)
-                    ? string.Format(@"^{0}_(-?\d+)_(-?\d+)\.raw$", Regex.Escape(pp.TileName))
-                    : string.Format(@"^{0}_(-?\d+)_(-?\d+)_{1}\.raw$",
-                        Regex.Escape(pp.TileName), Regex.Escape(pp.Suffix));
+                    ? string.Format(@"^{0}_(-?\d+)_(-?\d+)\{1}$", Regex.Escape(pp.TileName), ext)
+                    : string.Format(@"^{0}_(-?\d+)_(-?\d+)_{1}\{2}$",
+                        Regex.Escape(pp.TileName), Regex.Escape(pp.Suffix), ext);
                 var rx = new Regex(patStr, RegexOptions.IgnoreCase);
-                int rawCount = 0;
-                if (Directory.Exists(inputFolder))
-                {
-                    foreach (string f in Directory.GetFiles(inputFolder, "*.raw"))
-                        if (rx.IsMatch(Path.GetFileName(f))) rawCount++;
-                }
+                int fileCount = 0;
+                foreach (string f in Directory.GetFiles(inputFolder, "*" + ext))
+                    if (rx.IsMatch(Path.GetFileName(f))) fileCount++;
+
                 string outPath = Path.Combine(outputFolder, pp.PackFile);
-                sb.AppendLine(string.Format("  [{0}] {1}  ({2}개 raw → {3})",
-                    i + 1, pp.PackFile, rawCount, outPath));
+                sb.AppendLine(string.Format("  [{0}] {1}  ({2}개 {3} → {4})",
+                    i + 1, pp.PackFile, fileCount, ext, outPath));
             }
             if (profiles.Count > previewCount)
                 sb.AppendLine(string.Format("  ... 외 {0}개", profiles.Count - previewCount));
@@ -420,30 +326,68 @@ namespace csgl3d
 
             try
             {
-
                 await Task.Run(() =>
                 {
                     for (int pi = 0; pi < profiles.Count; pi++)
                     {
                         var p = profiles[pi];
                         string outPath = Path.Combine(outputFolder, p.PackFile);
-
                         int capturedPi = pi;
+
                         AppendLog(string.Format("[{0}/{1}] {2}", pi + 1, profiles.Count, p));
 
-                        var writer = new TilePackWriter(
-                            inputFolder, outPath,
-                            p.TileName, p.Suffix,
-                            p.TileBytes, p.MaxTiles);
+                        string effectiveInput = inputFolder;
+                        string tempDir = null;
 
-                        writer.OnLog += delegate (string msg) { AppendLog("  " + msg); };
-                        writer.OnProgress += delegate (int cur, int total)
+                        if (p.FileType == TileFileType.MetaTxt)
                         {
-                            int pct = (int)((capturedPi * 100 + cur * 100.0 / total) / profiles.Count);
-                            SetProgress(pct, cur, total);
-                        };
+                            tempDir = ConvertMetaTxtToTempRaw(inputFolder, p.TileName, p.Suffix);
+                            effectiveInput = tempDir;
+                            AppendLog(string.Format("  .txt → 임시 .raw 변환 완료: {0}", tempDir));
+                        }
 
-                        writer.Build();
+                        try
+                        {
+                            var writer = new TilePackWriter(
+                                effectiveInput, outPath,
+                                p.TileName, p.Suffix,
+                                p.TileBytes, p.MaxTiles);
+
+                            writer.OnLog += delegate (string msg) { AppendLog("  " + msg); };
+                            writer.OnProgress += delegate (int cur, int total)
+                            {
+                                int pct = (int)((capturedPi * 100 + cur * 100.0 / total) / profiles.Count);
+                                SetProgress(pct, cur, total);
+                            };
+
+                            writer.Build();
+
+                            // 빌드 성공 후 원본 파일 삭제
+                            string srcExt = p.FileType == TileFileType.MetaTxt ? ".txt" : ".raw";
+                            var srcFiles = CollectSourceFiles(inputFolder, p.TileName, p.Suffix, srcExt);
+                            int deleted = 0;
+                            foreach (string srcFile in srcFiles)
+                            {
+                                try
+                                {
+                                    File.Delete(srcFile);
+                                    deleted++;
+                                }
+                                catch (Exception delEx)
+                                {
+                                    AppendLog($"  [삭제 실패] {Path.GetFileName(srcFile)}: {delEx.Message}");
+                                }
+                            }
+                            AppendLog($"  원본 파일 {deleted}/{srcFiles.Count}개 삭제 완료");
+                        }
+                        finally
+                        {
+                            if (tempDir != null && Directory.Exists(tempDir))
+                            {
+                                try { Directory.Delete(tempDir, true); }
+                                catch { }
+                            }
+                        }
                     }
                 });
 
@@ -461,7 +405,203 @@ namespace csgl3d
             }
         }
 
+        private void OnBrowseUnpackFile(object s, EventArgs e)
+        {
+            using (var dlg = new OpenFileDialog
+            {
+                Filter = "Pack 파일 (*.pack)|*.pack",
+                Title = "언팩할 .pack 파일 선택",
+                Multiselect = false,
+            })
+            {
+                if (!string.IsNullOrWhiteSpace(_txtUnpackFile.Text))
+                    dlg.InitialDirectory = Path.GetDirectoryName(_txtUnpackFile.Text);
+
+                if (dlg.ShowDialog() == DialogResult.OK)
+                    _txtUnpackFile.Text = dlg.FileName;
+            }
+        }
+
+        private void OnBrowseUnpackOutput(object s, EventArgs e)
+        {
+            BrowseFolder(_txtUnpackOutputFolder);
+        }
+
+        private async void OnUnpack(object s, EventArgs e)
+        {
+            string packPath = _txtUnpackFile.Text.Trim();
+            string outputFolder = _txtUnpackOutputFolder.Text.Trim();
+
+            if (!File.Exists(packPath)) { Warn("Pack 파일이 존재하지 않습니다."); return; }
+            if (string.IsNullOrWhiteSpace(outputFolder)) { Warn("출력 폴더를 입력하세요."); return; }
+
+            Directory.CreateDirectory(outputFolder);
+
+            SetBusy(true);
+            ClearLog();
+            AppendLog($"언팩 시작: {Path.GetFileName(packPath)}");
+
+            try
+            {
+                await Task.Run(() => UnpackSinglePack(packPath, outputFolder));
+                AppendLog("=== 언팩 완료 ===");
+            }
+            catch (Exception ex)
+            {
+                AppendLog("[오류] " + ex.Message);
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private void UnpackSinglePack(string packPath, string outputFolder)
+        {
+            using (var reader = new TilePackReader(packPath))
+            {
+                bool isMeta = reader.TileBytes == META_TILE_BYTES;
+                string ext = isMeta ? ".txt" : ".raw";
+                int written = 0;
+
+                AppendLog($"  TileBytes={reader.TileBytes}  →  {(isMeta ? "MetaTxt" : "Raw")} 복원");
+
+                foreach (var (tx, ty) in reader.GetAllTileKeys())
+                {
+                    byte[] buf = new byte[reader.TileBytes];
+
+                    if (!reader.TryRead(tx, ty, buf))
+                    {
+                        AppendLog($"  [skip] ({tx},{ty}) 읽기 실패");
+                        continue;
+                    }
+
+                    string baseName = Path.GetFileNameWithoutExtension(packPath);
+                    string fileName = $"{baseName}_{tx}_{ty}{ext}";
+                    string outPath = Path.Combine(outputFolder, fileName);
+
+                    if (isMeta)
+                        File.WriteAllText(outPath, MetaBytesToTxt(buf),
+                            System.Text.Encoding.UTF8);
+                    else
+                        File.WriteAllBytes(outPath, buf);
+
+                    written++;
+                }
+
+                AppendLog($"  {written}개 파일 추출 완료 → {outputFolder}");
+            }
+        }
+
+        /// <summary>
+        /// 13바이트 메타 바이너리 → 원본 key=value 텍스트 복원
+        /// layout: ver(u8,1) | minH(f32,4) | maxH(f32,4) | offset(f32,4)
+        /// </summary>
+        private static string MetaBytesToTxt(byte[] buf)
+        {
+            int version = buf[0];
+            float minHeight = BitConverter.ToSingle(buf, 1);
+            float maxHeight = BitConverter.ToSingle(buf, 5);
+            float heightOffset = BitConverter.ToSingle(buf, 9);
+
+            return
+                $"version={version}\r\n" +
+                $"minHeight={minHeight:F4}\r\n" +
+                $"maxHeight={maxHeight:F4}\r\n" +
+                $"heightOffset={heightOffset:F4}\r\n";
+        }
+
+        // ── MetaTxt 헬퍼 ─────────────────────────────────────────────
+
+        /// <summary>
+        /// 입력 폴더의 _meta.txt 파일들을 파싱해 13바이트 .raw 바이너리로
+        /// 임시 폴더에 저장한 뒤 그 경로를 반환합니다.
+        /// 바이트 레이아웃: version(u8,1) | minHeight(f32,4) | maxHeight(f32,4) | heightOffset(f32,4)
+        /// </summary>
+        private string ConvertMetaTxtToTempRaw(string inputFolder, string tileName, string suffix)
+        {
+            string tempDir = Path.Combine(
+                Path.GetTempPath(),
+                "TilePackMeta_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(tempDir);
+
+            string patStr = string.IsNullOrWhiteSpace(suffix)
+                ? string.Format(@"^{0}_(-?\d+)_(-?\d+)\.txt$", Regex.Escape(tileName))
+                : string.Format(@"^{0}_(-?\d+)_(-?\d+)_{1}\.txt$",
+                    Regex.Escape(tileName), Regex.Escape(suffix));
+            var rx = new Regex(patStr, RegexOptions.IgnoreCase);
+
+            foreach (string txtFile in Directory.GetFiles(inputFolder, "*.txt"))
+            {
+                if (!rx.IsMatch(Path.GetFileName(txtFile))) continue;
+
+                MetaData meta = ParseMetaTxt(txtFile);
+
+                byte[] data = new byte[META_TILE_BYTES];
+                data[0] = (byte)(meta.Version & 0xFF);
+                Buffer.BlockCopy(BitConverter.GetBytes(meta.MinHeight), 0, data, 1, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(meta.MaxHeight), 0, data, 5, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(meta.HeightOffset), 0, data, 9, 4);
+
+                string rawName = Path.GetFileNameWithoutExtension(txtFile) + ".raw";
+                File.WriteAllBytes(Path.Combine(tempDir, rawName), data);
+            }
+
+            return tempDir;
+        }
+
+        /// <summary>key=value 형식의 메타 텍스트 파일을 파싱합니다.</summary>
+        private static MetaData ParseMetaTxt(string path)
+        {
+            var meta = new MetaData { Version = 1 };
+            foreach (string line in File.ReadAllLines(path))
+            {
+                int eq = line.IndexOf('=');
+                if (eq < 0) continue;
+                string key = line.Substring(0, eq).Trim().ToLowerInvariant();
+                string val = line.Substring(eq + 1).Trim();
+                switch (key)
+                {
+                    case "version":
+                        int.TryParse(val, out meta.Version);
+                        break;
+                    case "minheight":
+                        float.TryParse(val, NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out meta.MinHeight);
+                        break;
+                    case "maxheight":
+                        float.TryParse(val, NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out meta.MaxHeight);
+                        break;
+                    case "heightoffset":
+                        float.TryParse(val, NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out meta.HeightOffset);
+                        break;
+                }
+            }
+            return meta;
+        }
+
         // ── 헬퍼 ─────────────────────────────────────────────────────
+
+        /// <summary>
+        /// 입력 폴더에서 tileName / suffix 패턴에 맞는 원본 파일 목록을 반환합니다.
+        /// </summary>
+        private static List<string> CollectSourceFiles(
+            string folder, string tileName, string suffix, string ext)
+        {
+            string patStr = string.IsNullOrWhiteSpace(suffix)
+                ? string.Format(@"^{0}_(-?\d+)_(-?\d+)\{1}$", Regex.Escape(tileName), ext)
+                : string.Format(@"^{0}_(-?\d+)_(-?\d+)_{1}\{2}$",
+                    Regex.Escape(tileName), Regex.Escape(suffix), ext);
+            var rx = new Regex(patStr, RegexOptions.IgnoreCase);
+
+            var result = new List<string>();
+            foreach (string f in Directory.GetFiles(folder, "*" + ext))
+                if (rx.IsMatch(Path.GetFileName(f)))
+                    result.Add(f);
+            return result;
+        }
 
         private void BrowseFolder(TextBox target)
         {
@@ -470,7 +610,10 @@ namespace csgl3d
                 if (!string.IsNullOrWhiteSpace(target.Text) && Directory.Exists(target.Text))
                     dlg.SelectedPath = target.Text;
                 if (dlg.ShowDialog() == DialogResult.OK)
+                {
                     target.Text = dlg.SelectedPath;
+                    _txtOutputFolder.Text = dlg.SelectedPath;
+                }
             }
         }
 
@@ -503,9 +646,7 @@ namespace csgl3d
             Invoke(new Action(() =>
             {
                 _progressBar.Value = Math.Max(0, Math.Min(100, pct));
-                _lblProgress.Text = total > 0
-                    ? cur + "/" + total
-                    : pct + "%";
+                _lblProgress.Text = total > 0 ? cur + "/" + total : pct + "%";
             }));
         }
 
@@ -514,25 +655,115 @@ namespace csgl3d
             MessageBox.Show(msg, "알림", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
-        // ── UI 팩토리 ─────────────────────────────────────────────────
-        private static Label MakeLabel(string text, int x, int y)
+        private void button1_Click(object sender, EventArgs e)
         {
-            return new Label { Text = text, Left = x, Top = y + 3, AutoSize = true };
+            _txtTileName.Text = "mid";
+            _txtSuffix.Text = "elev_low";
+            _txtTileBytes.Text = "4356";
+            _cboMaxTiles.SelectedIndex = 2;
+            _cboFileType.SelectedIndex = 0;
         }
 
-        private static TextBox MakeTextBox(int x, int y, int width)
+        private void button2_Click(object sender, EventArgs e)
         {
-            return new TextBox { Left = x, Top = y, Width = width };
+            _txtTileName.Text = "mid";
+            _txtSuffix.Text = "normal_low";
+            _txtTileBytes.Text = "4356";
+            _cboMaxTiles.Text = "1024";
+            _cboFileType.SelectedIndex = 0;
         }
 
-        private static Button MakeButton(string text, int x, int y, int width)
+        private void button3_Click(object sender, EventArgs e)
         {
-            return new Button { Text = text, Left = x, Top = y, Width = width, Height = 24 };
+            _txtTileName.Text = "mid";
+            _txtSuffix.Text = "curvature_low";
+            _txtTileBytes.Text = "256";
+            _cboMaxTiles.Text = "1024";
+            _cboFileType.SelectedIndex = 0;
         }
 
         private void FormTilePack_Load(object sender, EventArgs e)
         {
 
+        }
+
+        private void button4_Click(object sender, EventArgs e)
+        {
+            _txtTileName.Text = "mid";
+            _txtSuffix.Text = "elev";
+            _txtTileBytes.Text = "264196";
+            _cboMaxTiles.Text = "1024";
+            _cboFileType.SelectedIndex = 0;
+        }
+
+        private void button5_Click(object sender, EventArgs e)
+        {
+            _txtTileName.Text = "mid";
+            _txtSuffix.Text = "normal";
+            _txtTileBytes.Text = "264196";
+            _cboMaxTiles.Text = "1024";
+            _cboFileType.SelectedIndex = 0;
+        }
+
+        private void button6_Click(object sender, EventArgs e)
+        {
+            _txtTileName.Text = "mid";
+            _txtSuffix.Text = "meta";
+            _cboMaxTiles.Text = "1024";
+            _cboFileType.SelectedIndex = 1;
+        }
+
+        private void button8_Click(object sender, EventArgs e)
+        {
+            _txtTileName.Text = "near";
+            _txtSuffix.Text = "meta";
+            _cboMaxTiles.Text = "10000";
+            _cboFileType.SelectedIndex = 1;
+        }
+
+        private void button9_Click(object sender, EventArgs e)
+        {
+            _txtTileName.Text = "mid";
+            _txtSuffix.Text = "feature";
+            _txtTileBytes.Text = "2105352";
+            _cboMaxTiles.Text = "1024";
+            _cboFileType.SelectedIndex = 0;
+        }
+
+        private void button7_Click(object sender, EventArgs e)
+        {
+            _txtTileName.Text = "near";
+            _txtSuffix.Text = "elev";
+            _txtTileBytes.Text = "264196";
+            _cboMaxTiles.Text = "10000";
+            _cboFileType.SelectedIndex = 0;
+        }
+
+        private void button10_Click(object sender, EventArgs e)
+        {
+            _txtTileName.Text = "near";
+            _txtSuffix.Text = "normal";
+            _txtTileBytes.Text = "264196";
+            _cboMaxTiles.Text = "10000";
+            _cboFileType.SelectedIndex = 0;
+        }
+
+        private void button11_Click(object sender, EventArgs e)
+        {
+            _txtTileName.Text = "near";
+            _txtSuffix.Text = "curvature";
+            _txtTileBytes.Text = "256";
+            _cboMaxTiles.Text = "10000";
+            _cboFileType.SelectedIndex = 0;
+        }
+
+        private void button12_Click(object sender, EventArgs e)
+        {
+            _txtTileName.Text = "near";
+            _txtSuffix.Text = "feature";
+            _txtTileBytes.Text = "66049";
+            _cboMaxTiles.Text = "10000";
+            _cboFileType.SelectedIndex = 0;
         }
     }
 }
