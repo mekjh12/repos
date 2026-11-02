@@ -19,6 +19,13 @@ namespace Terrain
     /// 근거리·중거리·원거리 지형 렌더링을 조율한다.
     /// 실제 렌더 로직은 <see cref="NearTerrainRenderer"/>,
     /// <see cref="MidTerrainRenderer"/>, <see cref="FarTerrainRenderer"/>에 위임한다.
+    /// <para>
+    /// ※ 카메라 클립 범위(NEAR/FAR)
+    ///   패스마다 클립 범위가 다르므로 각 패스는 잠깐 바꿨다가 반드시 원래 값으로 되돌린다.
+    ///   (이전에는 중거리 패스의 값(예: NEAR=500)이 프레임을 넘어 남아,
+    ///    다음 프레임의 프러스텀이 카메라 앞 500m 를 잘라내는 문제가 있었다)
+    ///   프러스텀 평면도 해당 패스의 클립 범위로 만든다.
+    /// </para>
     /// </summary>
     public partial class TerrainRenderer3 : IDisposable
     {
@@ -27,6 +34,15 @@ namespace Terrain
         private const int TERRAIN_REGION_COORD_OFFSET = 4;
         private const int TILE_LOW_SIZE = Constants.TERRAIN_TILE_SIZE_LOW;
         private const float NEAR_CULL_INSET = 50f;      // 약간 안쪽으로 여분 설정
+
+        // ── 패스별 클립 범위 ─────────────────────────────────────────
+        private const float NEAR_PASS_CLIP_NEAR = 0.1f;         // 근거리 패스
+        private const float NEAR_PASS_CLIP_FAR = 10_000f;
+        private const float MID_PASS_SWITCH_DISTANCE = 1000f;   // 카메라 거리 이 미만이면 근접 클립
+        private const float MID_PASS_CLOSE_NEAR = 0.1f;         // 중거리 패스 (카메라 근접)
+        private const float MID_PASS_CLOSE_FAR = 10_000f;
+        private const float MID_PASS_FAR_NEAR = 500f;           // 중거리 패스 (카메라 원거리)
+        private const float MID_PASS_FAR_FAR = 100_000f;
 
         TerrainParamBlock _terrainParams = new TerrainParamBlock();
 
@@ -52,12 +68,13 @@ namespace Terrain
         private readonly int _indexCount;
 
         // ── 프레임 상태 ──────────────────────────────────────────────
-        private Matrix4x4f _vp;
+        private Matrix4x4f _vp;                 // 중거리 패스 클립 기준 VP (GPU 컬링용)
         private Matrix4x4f _view;
-        private Plane[] _frustumPlanes;
+        private Plane[] _frustumPlanes;         // 중거리 패스 클립 기준 프러스텀 (GPU 컬링용)
         private bool _aabbUploaded = false;
         private int _currentRegionX;
         private int _currentRegionY;
+        private bool _lastShowGridLines;
 
         // ── 렌더링 유무 ──────────────────────────────────────────────
         public bool IsRenderNearTerrain { get; set; } = false;
@@ -86,6 +103,9 @@ namespace Terrain
         public BindlessTerrainTextures BindlessTerrainTextures => _bindlessTerrainTextures;
         public TerrainGPUCuller TerrainGPUCuller => _gpuCuller;
         public TerrainCullComputeShader ComputeShader => _midRenderer.ComputeShader;
+
+        /// <summary>지형 공통 파라미터 UBO. 디버그 모드·높이 구간 등은 여기서 바꾼다.</summary>
+        public TerrainParamBlock TerrainParams => _terrainParams;
 
         // ── 생성자 ───────────────────────────────────────────────────
         public TerrainRenderer3(TerrainStreamingManager2 streamingManager, HierarchyZBuffer hiZBuffer)
@@ -120,6 +140,9 @@ namespace Terrain
         public bool ToggleHiZCellCulling() => _midRenderer.ToggleHiZCellCulling();
         public bool ToggleHiZCulling() => _midRenderer.ToggleHiZCulling();
 
+        /// <summary>근거리 TCS 셀 컬링 토글.</summary>
+        public bool ToggleNearCellCulling() => _nearRenderer.ToggleCellCulling();
+
         /// <summary>윈도우 이동과 무관하게 현재 49개 타일을 다시 업로드한다.</summary>
         public void ForceReuploadAabbs()
             => _tileWindowUploader.UploadAabbs(isWindowChange: false);
@@ -127,6 +150,10 @@ namespace Terrain
         // ── Update ───────────────────────────────────────────────────
         /// <summary>
         /// 매 프레임 호출. 타일 윈도우 갱신 → 핸들 업로드 → GPU 컬링 디스패치 → 원거리 갱신 순으로 진행한다.
+        /// <para>
+        /// GPU 컬링용 VP·프러스텀은 인자로 받은 값(카메라 기본 클립) 대신
+        /// 중거리 패스 클립으로 다시 만든다 — 실제로 그릴 때와 같은 범위로 컬링해야 하기 때문이다.
+        /// </para>
         /// </summary>
         public void Update(float duration, Camera camera, CameraUBO cameraUBO,
                    Matrix4x4f vp, Matrix4x4f view,
@@ -135,11 +162,14 @@ namespace Terrain
             _midRenderer.Tick(duration);
             _tileWindowUploader.Tick(duration);   // 페이드 타이머 누적
 
-            _vp = vp;
-            _view = view;
-            _frustumPlanes = viewFrustum.Planes;
-
-            _nearRenderer.SetFrustumPlanes(_frustumPlanes);
+            // ── 중거리 패스 클립 기준 VP / 프러스텀 ───────────────────
+            float baseNear = camera.NEAR;
+            float baseFar = camera.FAR;
+            ApplyMidPassClip(camera);
+            _vp = camera.VPMatrix;
+            _view = camera.ViewMatrix;
+            _frustumPlanes = ViewFrustum.BuildFrustumPolyhedron(camera).Planes;
+            SetClip(camera, baseNear, baseFar);
 
             // ── 타일 윈도우 갱신 ─────────────────────────────────────
             // 중심 타일이 바뀌면 다음 블록에서 윈도우 전체를 다시 올리도록 플래그를 내린다.
@@ -200,7 +230,12 @@ namespace Terrain
         // ── Render ───────────────────────────────────────────────────
         public void Render(Camera camera, CameraUBO cameraUBO, Matrix4x4f vp, uint cameraUbo)
         {
-            // 지형 관련 UBO 바인딩
+            // 카메라 기본 클립 — 모든 패스가 끝나면 이 값으로 되돌린다
+            float baseNear = camera.NEAR;
+            float baseFar = camera.FAR;
+
+            // 지형 공통 파라미터 UBO (변경분만 업로드) + 바인딩
+            SyncTerrainParams();
             _terrainParams.Rebind();
 
             Gl.Enable(EnableCap.StencilTest);
@@ -212,9 +247,11 @@ namespace Terrain
 
             if (IsRenderNearTerrain)
             {
-                camera.NEAR = 0.1f;
-                camera.FAR = 10_000;
+                SetClip(camera, NEAR_PASS_CLIP_NEAR, NEAR_PASS_CLIP_FAR);
                 cameraUBO.UpdateCameraUbo(camera);
+
+                // 존 CPU 컬링도 근거리 패스 클립으로 만든 프러스텀을 쓴다
+                _nearRenderer.SetFrustumPlanes(ViewFrustum.BuildFrustumPolyhedron(camera).Planes);
                 _nearRenderer.Render(camera, cameraUBO);
             }
 
@@ -231,30 +268,24 @@ namespace Terrain
                 // curvature 구조가 조금 이상함. 나중에 정리 필요
                 _streamingManager.BindCurvatureSSBO(8);
 
-                if (camera.Distance < 1000)
-                {
-                    camera.NEAR = 0.1f;
-                    camera.FAR = 10_000;
-                }
-                else
-                {
-                    camera.NEAR = 500;
-                    camera.FAR = 100_000;
-                }
+                ApplyMidPassClip(camera);
                 cameraUBO.UpdateCameraUbo(camera);
                 _midRenderer.Render(cameraUBO);
-
 
                 _streamingManager.UnbindCurvatureSSBO(8);
             }
 
             // ── 패스 3: HIGH·LOW 둘 다 0인 곳만 원거리 ─────────────
             if (IsRenderFarTerrain)
-                RenderFarPass(camera, cameraUBO);
+                RenderFarPass(camera, cameraUBO, baseNear, baseFar);
 
             // ── 정리 ─────────────────────────────────────────────────
             Gl.StencilMask(0xFF);
             Gl.Disable(EnableCap.StencilTest);
+
+            // 카메라 클립 복원 → 이후 디퍼드·월드축·다음 프레임 프러스텀이 기본 클립을 쓴다
+            SetClip(camera, baseNear, baseFar);
+            cameraUBO.UpdateCameraUbo(camera);
 
             // 디버그
             zDEBUG_DrawAll(camera.Width / 2, camera.Width, camera.Height,
@@ -264,11 +295,54 @@ namespace Terrain
         // ── 내부 ─────────────────────────────────────────────────────
 
         /// <summary>
+        /// 카메라 클립 범위를 바꾼다.
+        /// ProjectiveMatrix / VPMatrix 는 NEAR·FAR 로 즉석 계산되는 속성이라 별도 갱신이 필요 없다.
+        /// 단, InverseViewProjectionMatrix 는 마지막 VPMatrix 호출 결과(_vpMatrix 캐시)를 쓰므로
+        /// 여기서 한 번 읽어 캐시를 현재 클립으로 맞춘다.
+        /// (UpdateCameraVectors 는 기저 벡터 재계산이라 클립 변경과 무관 — 호출하지 않는다)
+        /// </summary>
+        private static void SetClip(Camera camera, float near, float far)
+        {
+            camera.NEAR = near;
+            camera.FAR = far;
+            _ = camera.VPMatrix;
+        }
+
+        /// <summary>
+        /// 중거리 패스 클립. 카메라가 가까우면 근접 클립(0.1~10km),
+        /// 멀면 원거리 클립(500m~100km)으로 깊이 정밀도를 확보한다.
+        /// </summary>
+        private static void ApplyMidPassClip(Camera camera)
+        {
+            if (camera.Distance < MID_PASS_SWITCH_DISTANCE)
+                SetClip(camera, MID_PASS_CLOSE_NEAR, MID_PASS_CLOSE_FAR);
+            else
+                SetClip(camera, MID_PASS_FAR_NEAR, MID_PASS_FAR_FAR);
+        }
+
+        /// <summary>
+        /// 프레임마다 바뀔 수 있는 공통 파라미터를 UBO 에 반영한다.
+        /// Upload() 는 dirty 일 때만 실제로 업로드한다.
+        /// </summary>
+        private void SyncTerrainParams()
+        {
+            bool showGrid = TerrainStreamingManager2.IsVisibleGridLines;
+            if (showGrid != _lastShowGridLines)
+            {
+                _terrainParams.SetShowGridLines(showGrid);
+                _lastShowGridLines = showGrid;
+            }
+            _terrainParams.Upload();
+        }
+
+        /// <summary>
         /// 원거리 패스. 근거리·중거리가 덮지 않은 픽셀만 그린다.
         /// 로드가 끝난 타일로 이루어진 최대 사각형을 근거리 컬 영역으로 지정해
         /// 중복 렌더를 피한다.
         /// </summary>
-        private void RenderFarPass(Camera camera, CameraUBO cameraUBO)
+        /// <param name="baseNear">원거리 렌더 후 복원할 카메라 기본 NEAR</param>
+        /// <param name="baseFar">원거리 렌더 후 복원할 카메라 기본 FAR</param>
+        private void RenderFarPass(Camera camera, CameraUBO cameraUBO, float baseNear, float baseFar)
         {
             Gl.StencilMask(0x00);
             Gl.StencilFunc(StencilFunction.Equal, 0, STENCIL_HIGH | STENCIL_LOW);
@@ -290,7 +364,7 @@ namespace Terrain
             }
 
             _bindlessTerrainTextures.BindUBO();
-            _farRenderer.Render(camera, cameraUBO, _streamingManager, camera.NEAR, camera.FAR);
+            _farRenderer.Render(camera, cameraUBO, _streamingManager, baseNear, baseFar);
             _bindlessTerrainTextures.UnbindUBO();
         }
 

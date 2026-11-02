@@ -41,6 +41,7 @@ const float FAR_WORLD_SIZE     =  9.0 * REGION_SIZE;        // 전체 월드 크
 const vec3 WATERWAY_COLOR  = vec3(0.15, 0.35, 0.65); // 수로 (파란계열)
 const vec3 ROAD_HIGH_COLOR = vec3(0.3);               // 고속도로 (어두운 회색)
 const vec3 ROAD_MID_COLOR  = vec3(0.5);               // 주요도로 (중간 회색)
-const vec3 ROAD_LOW_COLOR  = vec3(0.65, 0.62, 0.58); // 일반도로 (밝은 황토색)
+//const vec3 ROAD_LOW_COLOR  = vec3(0.65, 0.62, 0.58); // 일반도로 (밝은 황토색)
+const vec3 ROAD_LOW_COLOR  = vec3(1, 0, 0); // 일반도로 (밝은 황토색)
 
 #endif // INC_TERRAIN_PARAMS

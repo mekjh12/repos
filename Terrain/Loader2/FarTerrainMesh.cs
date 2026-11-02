@@ -118,8 +118,8 @@ namespace Terrain
             float near = camera.NEAR;
             float far = camera.FAR;
 
-            camera.NEAR = 50.0f;
-            camera.FAR = 40_000;
+            camera.NEAR = 500.0f;
+            camera.FAR = 200_000;
 
             Polyhedron polyhedron = ViewFrustum.BuildFrustumPolyhedron(camera);
 

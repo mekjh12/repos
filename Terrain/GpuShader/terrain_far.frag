@@ -48,6 +48,9 @@ void main()
     // ── 지형 블렌딩 ──────────────────────────────────────────
     vec4 finalColor = BlendTerrain(worldPos, normal, masks, waterFade, nor.z);
 
+    // 강제 바다색 (추후 수정)
+    if (worldPos.z < 1) finalColor = vec4(0.30, 0.65, 0.85, 1.0);
+
     // ── G-Buffer 출력 ─────────────────────────────────────────
     gAlbedo   = vec4(finalColor.rgb, 1.0);
     gPosition = vec4(fragPos.xyz, 1.0);

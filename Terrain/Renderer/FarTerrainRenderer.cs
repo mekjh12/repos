@@ -67,7 +67,7 @@ namespace Terrain
 
                 // 원거리 메시 렌더링을 위해 카메라의 원근 범위를 확장한다.
                 camera.NEAR = 500;
-                camera.FAR = 100_000;
+                camera.FAR = 200_000;
                 Matrix4x4f farProj = Matrix4x4F.CreateProjectionMatrix(camera.FOV, camera.AspectRatio, camera.NEAR, camera.FAR);
                 cameraUBO.UpdateViewProjMatrices(camera.ViewMatrix, farProj, camera.Position, camera.Time);
 

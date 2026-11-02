@@ -6,8 +6,11 @@
 
 #include "inc_terrain_params.glsl"
 #include "inc_feature_masks.glsl"
+#include "inc_triplanar.glsl"       // IsValid()
 
 // ── SDF 관련 uniform ──────────────────────────────────────────
+// far  : 전역 SDF (8192², ±500m)
+// near : 존이 속한 mid 타일 SDF (1024², ±160m) — 존마다 C#에서 교체
 uniform uvec2 uSdfHandle;
 
 uniform float uSdfTexelM          = 10.12;  // SDF 텍셀 크기 (m)
@@ -18,56 +21,57 @@ uniform float uLowroadHalfWidthM  =  6.5;   // 소로 반폭 (m)
 
 uniform float uRoadInkMin         =  1.0;   // 도로 최소 ink (1=항상 불투명, 0=면적보존)
 
-uniform bool  uWaterwayFadeEnabled = false;
-uniform float uWaterwayFadeStartM  = 32000.0;
-uniform float uWaterwayFadeEndM    = 38000.0;
-uniform bool  uMotorwayFadeEnabled = false;
-uniform float uMotorwayFadeStartM  = 35000.0;
-uniform float uMotorwayFadeEndM    = 38000.0;
-uniform bool  uPrimaryFadeEnabled  = false;
-uniform float uPrimaryFadeStartM   = 33000.0;
-uniform float uPrimaryFadeEndM     = 39000.0;
-uniform bool  uLowroadFadeEnabled  = false;
-uniform float uLowroadFadeStartM   = 33000.0;
-uniform float uLowroadFadeEndM     = 39000.0;
 
 // ── 함수 ─────────────────────────────────────────────────────
 
 vec2 ToSdfUV(vec2 uv) { return uv; }
 
-// 거리 페이드 (시작=1, 종료=0)
-float CalcDistFade(float camDist, bool enabled, float startM, float endM)
-{
-    if (!enabled) return 1.0;
-    return 1.0 - smoothstep(startM, endM, camDist);
-}
-
 // d          : SDF 거리값 (m)
 // halfWidthM : 선 반폭 (m)
 // perpPixelM : 선에 수직인 방향의 픽셀 1개 크기 (m)
 // inkMin     : 최소 ink (0=면적보존, 1=항상 불투명)
-float LineMask(float d, float halfWidthM, float perpPixelM, float inkMin)
+// texelM     : SDF 텍셀 크기 (m) — 텍스처 해상도 한계 아래로 선이 얇아지지 않게 한다
+float LineMask(float d, float halfWidthM, float perpPixelM, float inkMin, float texelM)
 {
-    float resLimit = 0.3 * uSdfTexelM;
+    float resLimit = 0.3 * texelM;
     float drawHW   = max(halfWidthM, max(resLimit, 0.5 * perpPixelM));
     float ink      = clamp(halfWidthM / drawHW, inkMin, 1.0);
     float aa       = 0.5 * perpPixelM;
     return (1.0 - smoothstep(drawHW - aa, drawHW + aa, d)) * ink;
 }
 
+// 기존 시그니처 — far 전용 텍셀 크기(uSdfTexelM) 사용
+float LineMask(float d, float halfWidthM, float perpPixelM, float inkMin)
+{
+    return LineMask(d, halfWidthM, perpPixelM, inkMin, uSdfTexelM);
+}
+
 // ── SDF 디코딩 ───────────────────────────────────────────────
-// 반환: 미터 단위 거리
-//   r = 수계     signed SDF   (음수=수면 안쪽)
-//   g = 고속도로 unsigned SDF
-//   b = 주요도로 unsigned SDF
-//   a = 소로     unsigned SDF
+// 인코딩 (FarTerrainLoader / mid 타일 공통, RGBA8):
+//   R = 수계     signed   byte = clamp(0.5 + d/(2·range), 0,1)·255   (음수=수면 안쪽)
+//   G = 고속도로 unsigned byte = clamp(d/range, 0,1)·255
+//   B = 주요도로 unsigned 동일
+//   A = 소로     unsigned 동일
+//
+// handle : SDF 텍스처 핸들 (0이면 "피처 없음" = 전 채널 range 반환)
+// uv     : SDF 텍스처 UV
+// rangeM : 인코딩 최대 거리 (m)
+// 반환   : 미터 단위 거리 (r=수계 signed, g/b/a=도로 unsigned)
+vec4 SdfDecode(uvec2 handle, vec2 uv, float rangeM)
+{
+    if (!IsValid(handle)) return vec4(rangeM);
+
+    vec4 t = texture(sampler2D(handle), uv);
+    return vec4((t.r - 0.5) * 2.0 * rangeM,
+                t.g * rangeM,
+                t.b * rangeM,
+                t.a * rangeM);
+}
+
+// 기존 시그니처 — far 전역 SDF (uSdfHandle, SDF_RANGE)
 vec4 SdfDistances(vec2 uv)
 {
-    vec4 t = texture(sampler2D(uSdfHandle), ToSdfUV(uv));
-    return vec4((t.r - 0.5) * 2.0 * SDF_RANGE,
-                t.g * SDF_RANGE,
-                t.b * SDF_RANGE,
-                t.a * SDF_RANGE);
+    return SdfDecode(uSdfHandle, ToSdfUV(uv), SDF_RANGE);
 }
 
 // ── SampleFeatureMasks (채널별 픽셀 크기 버전) ───────────────
@@ -86,18 +90,10 @@ FeatureMasks SampleFeatureMasks(vec4 dist, vec4 pp, float waterFade, float camDi
 {
     FeatureMasks m;
 
-    m.water    = LineMask(dist.r, uWaterwayHalfWidthM, pp.r, 0.0) * waterFade
-               * CalcDistFade(camDist, uWaterwayFadeEnabled, uWaterwayFadeStartM, uWaterwayFadeEndM);
-
-    m.motorway = LineMask(dist.g, uMotorwayHalfWidthM, pp.g, uRoadInkMin)
-               * CalcDistFade(camDist, uMotorwayFadeEnabled, uMotorwayFadeStartM, uMotorwayFadeEndM);
-
-    m.road     = LineMask(dist.b, uPrimaryHalfWidthM,  pp.b, uRoadInkMin)
-               * CalcDistFade(camDist, uPrimaryFadeEnabled,  uPrimaryFadeStartM,  uPrimaryFadeEndM);
-
-    m.path     = LineMask(dist.a, uLowroadHalfWidthM,  pp.a, uRoadInkMin)
-               * CalcDistFade(camDist, uLowroadFadeEnabled,  uLowroadFadeStartM,  uLowroadFadeEndM);
-
+    m.water    = LineMask(dist.r, uWaterwayHalfWidthM, pp.r, 0.0) * waterFade;
+    m.motorway = LineMask(dist.g, uMotorwayHalfWidthM, pp.g, uRoadInkMin);
+    m.road     = LineMask(dist.b, uPrimaryHalfWidthM,  pp.b, uRoadInkMin);
+    m.path     = LineMask(dist.a, uLowroadHalfWidthM,  pp.a, uRoadInkMin);
     m.riverBank = 0.0;
 
     return m;

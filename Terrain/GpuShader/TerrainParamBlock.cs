@@ -60,11 +60,11 @@ namespace Terrain
         {
             _data = new Data
             {
-                Height0 = 1100.0f,
-                Height1 = 2300.0f,
-                Height2 = 3500.0f,
-                Height3 = 4800.0f,
-                Height4 = 5200.0f,
+                Height0 = 100.0f,
+                Height1 = 300.0f,
+                Height2 = 1000.0f,
+                Height3 = 1700.0f,
+                Height4 = 2600.0f,
                 ColorTexcoordScaling = 800.0f,
                 SlopeBlendEdge0 = 0.35f,
                 SlopeBlendEdge1 = 0.60f,
