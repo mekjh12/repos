@@ -82,8 +82,8 @@ namespace Terrain.Streamer
 
             _midElevLowPack = OpenPack("mid_elev_low.pack");
             _midNormalLowPack = OpenPack("mid_normal_low.pack");
-            _midCurvatureLowPack = OpenPack("mid_curvature_low.pack");
             _midFeaturePack = OpenPack("mid_feature.pack");
+            _midCurvatureLowPack = OpenPack("mid_curvature_low.pack");
             _midMetaPack = OpenPack("mid_meta.pack");
 
             _waterPack = OpenPack("water.pack");

@@ -5,7 +5,7 @@
 #include "inc_terrain_params.glsl"
 #include "inc_terrain_handles.glsl"
 #include "inc_terrain_blend.glsl"   // TerrainBaseColor(), ApplyDetailMap()
-#include "inc_feature_near.glsl"    // NearSdfDistances(), NearFeatureMasks(), ApplyTexturedFeatureOverlay()
+#include "inc_feature_near.glsl"    // NearBitFeatureMasks(), ApplyTexturedFeatureOverlay()
 #include "inc_zone_low.glsl"        // LowTileUV(), SampleLowNormal()
 #include "inc_water_normal.glsl"    // ApplyWaterNormal()
 #include "inc_terrain_debug.glsl"   // DebugAlbedo(), IndexColor()
@@ -15,7 +15,7 @@
 //  근거리(존) 지형 — 프래그먼트 셰이더
 //
 //  법선 : 존 노멀(uNearNormalStrength) ↔ mid 타일 노멀(uMidNormalStrength), hiWeight 로 블렌딩
-//  피처 : 존이 속한 mid 타일 SDF 를 그대로 샘플링 (uSdfHandle, ±160m)
+//  피처 : 존 피처맵 비트플래그 직접 샘플링 (uZoneFeatureHandle, R8ui)
 //  색상 : TerrainBaseColor(micro/macro) → 텍스처 피처 오버레이 → 디테일맵
 //  공통 파라미터는 TerrainParamBlock UBO(binding 3), 공통 텍스처는 binding 7
 // ══════════════════════════════════════════════════════════════
@@ -64,14 +64,6 @@ vec3 NearNormal(vec2 uv, vec3 worldPos, float hiWeight)
     return normalize(mix(loN, hiN, w));
 }
 
-// ── 피처 SDF (mid 타일) ──────────────────────────────────────
-// mid 타일 범위가 없으면 "피처 없음"
-vec4 NearSdfAt(vec3 worldPos)
-{
-    if (!HasLowTile()) return vec4(uNearSdfRangeM);
-    return NearSdfDistances(LowTileUV(worldPos.xy));
-}
-
 // ── 존 인덱스 해시 (디버그 모드 5) ───────────────────────────
 uint ZoneHash(vec2 uv, vec3 worldPos)
 {
@@ -103,9 +95,9 @@ bool ApplyDebugMode(vec2 uv, vec3 worldPos, vec3 normal, FeatureMasks m)
         return true;
     }
 
-    bool hasSdf = IsValid(uSdfHandle) && HasLowTile();
+    bool hasFeat = IsValid(uZoneFeatureHandle);
     vec3 dbg = DebugAlbedo(uv, ZoneHash(uv, worldPos), frag_in.hiWeight,
-                           hasSdf, uNormalHandle,
+                           hasFeat, uNormalHandle,
                            m.water, m.motorway, m.road, m.path, m.riverBank);
 
     WriteGBuffer(dbg, worldPos, vec3(0.0, 0.0, 1.0));
@@ -118,10 +110,8 @@ void main()
     vec2 uv       = frag_in.uv;
     vec3 worldPos = frag_in.fragPos.xyz;
 
-    // ── 피처 (fwidth 는 분기 밖에서) ─────────────────────────
-    vec4 sdfDist = NearSdfAt(worldPos);
-    vec4 sdfPP   = NearSdfPixelSize(sdfDist);
-    FeatureMasks masks = NearFeatureMasks(sdfDist, sdfPP);
+    // ── 피처 (비트플래그 직접 샘플링) ────────────────────────
+    FeatureMasks masks = NearBitFeatureMasks(uv);
 
     // ── 법선 ─────────────────────────────────────────────────
     vec3 normal = NearNormal(uv, worldPos, frag_in.hiWeight);
@@ -131,13 +121,14 @@ void main()
 
     // ── 색상 ─────────────────────────────────────────────────
     vec4 color = TerrainBaseColor(worldPos, normal, true);
-    color      = ApplyTexturedFeatureOverlay(color, worldPos, normal, masks, sdfDist, sdfPP);
-    color      = ApplyDetailMap(color, worldPos);
+
+    color = ApplyTexturedFeatureOverlay(color, worldPos, normal, masks);
+    color = ApplyDetailMap(color, worldPos);
 
     vec3 albedo = color.rgb;
     if (any(isnan(albedo)) || any(isinf(albedo))) albedo = MISSING_TEX.rgb;
 
-    // ── 수면 법선 애니메이션 (존 노멀맵 사용, mid 와 동일 방식) ─
+    // ── 수면 법선 애니메이션 ──────────────────────────────────
     if (IsValid(uNormalHandle))
     {
         normal = ApplyWaterNormal(sampler2D(uNormalHandle), uv,

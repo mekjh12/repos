@@ -62,6 +62,7 @@ bool ApplyDebugMode(vec2 uv, vec3 worldPos, vec3 normal, uvec2 nh)
         return true;
     }
 
+
     // 그 외 디버그 모드 (타일 색, 노멀맵, SDF 마스크 등)
     vec3 debugAlbedo = DebugAlbedo(uv, frag_in.tileIndex, frag_in.debugValue,
                                    gHasSdf, nh,
@@ -96,7 +97,12 @@ void main()
 
     // ── 일반 렌더링 ──────────────────────────────────────────
     float waterFade = 1.0 - smoothstep(0.1, 0.3, 1.0 - normal.z);
-    vec3 albedo = BlendTerrain(worldPos, normal, masks, waterFade, 1.0f).rgb;
+
+    vec4 finalColor = TerrainBaseColor(worldPos, normal, false);
+    finalColor      = ApplyFlatFeatureOverlay(finalColor, masks, waterFade, 1.0f);
+    finalColor      = ApplyDetailMap(finalColor, worldPos);
+    vec3 albedo = finalColor.rgb;
+
     if (any(isnan(albedo)) || any(isinf(albedo))) albedo = vec3(1.0, 0.0, 1.0);
 
     // ── 수면 법선 애니메이션 ─────────────────────────────────

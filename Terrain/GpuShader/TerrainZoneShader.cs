@@ -58,6 +58,7 @@ namespace Terrain
         // ── FRAG : 존별 핸들 ─────────────────────────────────────
         private int _locNormalHandle;
         private int _locSdfHandle;          // 존이 속한 mid 타일 SDF
+        private int _locZoneFeatureHandle;  // 존 피처맵 (R8ui 비트플래그)
 
         // ── FRAG : 근거리 피처 파라미터 (셰이더 //= 기본값 있음, 튜닝용) ──
         private int _locNearSdfRangeM;
@@ -116,6 +117,7 @@ namespace Terrain
             // FRAG
             _locNormalHandle = GetUniformLocation("uNormalHandle");
             _locSdfHandle = GetUniformLocation("uSdfHandle");
+            _locZoneFeatureHandle = GetUniformLocation("uZoneFeatureHandle");
 
             // FRAG 피처 파라미터
             _locNearSdfRangeM = GetUniformLocation("uNearSdfRangeM");
@@ -136,6 +138,10 @@ namespace Terrain
             LoadUniform1f(_locTessDistMin, distMin);
             LoadUniform1f(_locTessDistMax, distMax);
         }
+
+        /// <summary>존 피처맵 핸들 (R8ui 비트플래그, WATER_DIST/WATER/ROAD).</summary>
+        public void LoadZoneFeatureHandle(ulong handle)
+            => LoadUniformHandle(_locZoneFeatureHandle, handle);
 
         /// <summary>셀 단위 프러스텀 컬링 on/off. 구멍이 보이면 끈다.</summary>
         public void LoadCellCulling(bool enable)

@@ -85,10 +85,6 @@ vec4 TerrainBaseColor(vec3 worldPos, vec3 normal, bool useMicroMacro)
 // slopeFactor : 1=평지(폭 그대로), 0=수직(폭 최소)
 vec4 ApplyFlatFeatureOverlay(vec4 color, FeatureMasks masks, float waterFade, float slopeFactor)
 {
-    if (masks.path == 1.0f) return vec4(1, 1, 0, 1);
-    if (masks.road == 1.0f) return vec4(0, 1, 0, 1);
-    if (masks.motorway == 1.0f) return vec4(0, 1, 1, 1);
-
     // 5-pre. 경사 기반 피처 폭 압축
     float squeezePow = 1.0 + (1.0 - slopeFactor) * 4.0;
     masks.path      = pow(masks.path,      squeezePow);
@@ -116,19 +112,5 @@ vec4 ApplyDetailMap(vec4 color, vec3 worldPos)
     }
     return color;
 }
-
-// ── 기존 시그니처 (mid/far) ─────────────────────────────────
-// maskPath     : 소로 마스크
-// maskRoad     : 대로 마스크
-// maskMotorway : 고속도로 마스크
-// maskWater    : 수계 마스크
-// waterFade    : 수계 색상 혼합 강도 (법선 기울기 기반)
-vec4 BlendTerrain(vec3 worldPos, vec3 normal, FeatureMasks masks, float waterFade, float slopeFactor)
-{
-    vec4 color = TerrainBaseColor(worldPos, normal, false);
-    color      = ApplyFlatFeatureOverlay(color, masks, waterFade, slopeFactor);
-    color      = ApplyDetailMap(color, worldPos);
-    return color;
-}
-
+ 
 #endif

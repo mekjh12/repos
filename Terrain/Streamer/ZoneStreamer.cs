@@ -493,6 +493,14 @@ namespace Terrain.Streamer
 
         private void UploadToGpu(uint texId, byte[] buf, ZoneFormat fmt)
         {
+            if (fmt.InternalFormat == InternalFormat.R8ui)
+            {
+                int n = (int)(fmt.TileSize * fmt.TileSize);
+                int nonZero = 0;
+                for (int i = 0; i < n && i < buf.Length; i++) if (buf[i] != 0) nonZero++;
+                Console.WriteLine($"[ZoneFeature] size={fmt.TileSize} buf={buf.Length} nonZero={nonZero}");
+            }
+
             int tileSize = (int)fmt.TileSize;
 
             Gl.BindBuffer(BufferTarget.PixelUnpackBuffer, 0);
@@ -518,6 +526,10 @@ namespace Terrain.Streamer
             Gl.BindTexture(TextureTarget.Texture2d, 0);
 
             Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_ALIGNMENT, 4);
+
+            ErrorCode err = Gl.GetError();
+            if (err != ErrorCode.NoError)
+                Console.WriteLine($"[ZoneStreamer] 업로드 실패: {fmt.InternalFormat}/{fmt.PixelFormat} → {err}");
         }
 
         private static ulong MakeResident(uint texId)
@@ -539,8 +551,8 @@ namespace Terrain.Streamer
             ReturnOrDelete(_featureTexPool, tile.FeatureTexId);
             ReturnOrDelete(_curvatureTexPool, tile.CurvatureTexId);
 
-            tile.ElevTexId = tile.NormalTexId = tile.FeatureTexId = 0;
-            tile.ElevHandle = tile.NormalHandle = tile.FeatureHandle = 0UL;
+            tile.ElevTexId = tile.NormalTexId = tile.FeatureTexId = tile.CurvatureTexId = 0;
+            tile.ElevHandle = tile.NormalHandle = tile.FeatureHandle = tile.CurvatureHandle = 0UL;
             tile.ElevCpuData = null;
         }
 

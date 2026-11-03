@@ -166,6 +166,7 @@ namespace Terrain
                 aabb.Max.x, aabb.Max.y, aabb.Max.z);
             _zoneShader.LoadHeightHandle(elevHandle);
             _zoneShader.LoadNormalHandle(_streamingManager.GetZoneNormalHandle(zx, zy));
+            _zoneShader.LoadZoneFeatureHandle(_streamingManager.NearZoneStreamer.GetFeatureHandle(zx, zy));
             _zoneShader.LoadCurvHandle(_streamingManager.NearZoneStreamer.GetCurvatureHandle(zx, zy));
             _zoneShader.LoadBlendFactor(blendFactor);
 

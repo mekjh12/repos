@@ -46,7 +46,9 @@ void main()
                               masks.water, uFarNormalStrength);
 
     // ── 지형 블렌딩 ──────────────────────────────────────────
-    vec4 finalColor = BlendTerrain(worldPos, normal, masks, waterFade, nor.z);
+    vec4 finalColor = TerrainBaseColor(worldPos, normal, false);
+    finalColor      = ApplyFlatFeatureOverlay(finalColor, masks, waterFade, nor.z);
+    finalColor      = ApplyDetailMap(finalColor, worldPos);
 
     // 강제 바다색 (추후 수정)
     if (worldPos.z < 1) finalColor = vec4(0.30, 0.65, 0.85, 1.0);
