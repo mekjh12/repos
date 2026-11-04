@@ -128,14 +128,6 @@ void main()
     vec3 albedo = color.rgb;
     if (any(isnan(albedo)) || any(isinf(albedo))) albedo = MISSING_TEX.rgb;
 
-    // ── 수면 법선 애니메이션 ──────────────────────────────────
-    if (IsValid(uNormalHandle))
-    {
-        normal = ApplyWaterNormal(sampler2D(uNormalHandle), uv,
-                                  normal, worldPos.xy,
-                                  masks.water, uNearNormalStrength);
-    }
-
     // ── G-Buffer ─────────────────────────────────────────────
     WriteGBuffer(albedo, worldPos, normal);
 

@@ -61,12 +61,9 @@ namespace Terrain
         private int _locZoneFeatureHandle;  // 존 피처맵 (R8ui 비트플래그)
 
         // ── FRAG : 근거리 피처 파라미터 (셰이더 //= 기본값 있음, 튜닝용) ──
-        private int _locNearSdfRangeM;
         private int _locNearMotorwayHalfWM;
         private int _locNearPrimaryHalfWM;
         private int _locNearLowroadHalfWM;
-        private int _locNearRiverBankWidthM;
-        private int _locNearRoadTint;
 
         // ── 생성자 ───────────────────────────────────────────────
         public TerrainZoneShader(string projectPath) : base()
@@ -120,12 +117,9 @@ namespace Terrain
             _locZoneFeatureHandle = GetUniformLocation("uZoneFeatureHandle");
 
             // FRAG 피처 파라미터
-            _locNearSdfRangeM = GetUniformLocation("uNearSdfRangeM");
             _locNearMotorwayHalfWM = GetUniformLocation("uNearMotorwayHalfWM");
             _locNearPrimaryHalfWM = GetUniformLocation("uNearPrimaryHalfWM");
             _locNearLowroadHalfWM = GetUniformLocation("uNearLowroadHalfWM");
-            _locNearRiverBankWidthM = GetUniformLocation("uNearRiverBankWidthM");
-            _locNearRoadTint = GetUniformLocation("uNearRoadTint");
         }
 
         // ── 프레임당 1회 ─────────────────────────────────────────
@@ -179,20 +173,6 @@ namespace Terrain
             LoadUniform1f(_locNearPrimaryHalfWM, primary);
             LoadUniform1f(_locNearLowroadHalfWM, lowroad);
         }
-
-        /// <summary>mid 타일 SDF 인코딩 범위 (m, 기본 160).</summary>
-        public void LoadSdfRange(float meters)
-            => LoadUniform1f(_locNearSdfRangeM, meters);
-
-        /// <summary>수면 경계 → 강바닥까지 강둑 텍스처 폭 (m, 기본 14).</summary>
-        public void LoadRiverBankWidth(float meters)
-            => LoadUniform1f(_locNearRiverBankWidthM, meters);
-
-        /// <summary>도로 텍스처 → 등급색 틴트 강도 (0 = 텍스처, 1 = mid 단색, 기본 0.5).</summary>
-        public void LoadRoadTint(float t)
-            => LoadUniform1f(_locNearRoadTint, t);
-
-        // ── 드로우콜(존)마다 ─────────────────────────────────────
 
         /// <summary>존 AABB.</summary>
         public void LoadWorldBounds(float minX, float minY, float minZ,

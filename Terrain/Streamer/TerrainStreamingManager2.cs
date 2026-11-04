@@ -18,6 +18,7 @@ namespace Terrain.Streamer
         private readonly TilePackReader _nearNormalPack;
         private readonly TilePackReader _nearFeaturePack;
         private readonly TilePackReader _nearCurvaturePack;
+        private readonly TilePackReader _nearMetaPack;
         private readonly TilePackReader _midElevLowPack;
         private readonly TilePackReader _midNormalLowPack;
         private readonly TilePackReader _midCurvatureLowPack;

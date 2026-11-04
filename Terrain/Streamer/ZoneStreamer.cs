@@ -55,12 +55,14 @@ namespace Terrain.Streamer
         private readonly Queue<uint> _normalTexPool = new Queue<uint>(TEX_POOL_SIZE);
         private readonly Queue<uint> _featureTexPool = new Queue<uint>(TEX_POOL_SIZE);
         private readonly Queue<uint> _curvatureTexPool = new Queue<uint>(TEX_POOL_SIZE);
+        private readonly Queue<uint> _metaTexPool = new Queue<uint>(TEX_POOL_SIZE);
 
         // ── 포맷 ──────────────────────────────────────────────────────
         private static readonly ZoneFormat _elevFormat = ZoneFormat.HeightmapZoneFloat();
         private static readonly ZoneFormat _normalFormat = ZoneFormat.NormalMapZone();
         private static readonly ZoneFormat _featureFormat = ZoneFormat.FeatureMapZone();
         private static readonly ZoneFormat _curvatureFormat = ZoneFormat.CurvatureMapZone2();
+        private static readonly ZoneFormat _metaFormat = ZoneFormat.FeatureMapZone();
 
         // ── 경로 / pack 리더 ──────────────────────────────────────────
         private readonly string _basePath;
@@ -68,6 +70,7 @@ namespace Terrain.Streamer
         private readonly TilePackReader _normalPackReader;
         private readonly TilePackReader _featurePackReader;
         private readonly TilePackReader _curvaturePackReader;
+        private readonly TilePackReader _metaPackReader;
         private readonly int _worldZoneSize;
 
         // ── Zone 캐시 ─────────────────────────────────────────────────
@@ -117,14 +120,17 @@ namespace Terrain.Streamer
             TilePackReader elevPackReader = null,
             TilePackReader normalPackReader = null,
             TilePackReader featurePackReader = null,
-            TilePackReader curvaturePackReader = null)
+            TilePackReader curvaturePackReader = null,
+            TilePackReader metaPackReader = null)
         {
             _basePath = basePath;
             _worldZoneSize = worldZoneSize;
+
             _elevPackReader = elevPackReader;
             _normalPackReader = normalPackReader;
             _featurePackReader = featurePackReader;
             _curvaturePackReader = curvaturePackReader;
+            _metaPackReader = metaPackReader;
 
             for (int i = 0; i < TEX_POOL_SIZE; i++)
             {
@@ -426,6 +432,9 @@ namespace Terrain.Streamer
             uint curvatureTexId = LoadOptionalTex(zx, zy, _curvaturePackReader, _curvatureFormat, _curvatureTexPool);
             ulong curvatureHandle = curvatureTexId != 0 ? MakeResident(curvatureTexId) : 0UL;
 
+            uint metaTexId = LoadOptionalTex(zx, zy, _metaPackReader, _featureFormat, _featureTexPool);
+            ulong metaHandle = metaTexId != 0 ? MakeResident(metaTexId) : 0UL;
+
             _cache[(zx, zy)] = new ZoneCachedTile
             {
                 ElevTexId = elevTexId,
@@ -493,14 +502,6 @@ namespace Terrain.Streamer
 
         private void UploadToGpu(uint texId, byte[] buf, ZoneFormat fmt)
         {
-            if (fmt.InternalFormat == InternalFormat.R8ui)
-            {
-                int n = (int)(fmt.TileSize * fmt.TileSize);
-                int nonZero = 0;
-                for (int i = 0; i < n && i < buf.Length; i++) if (buf[i] != 0) nonZero++;
-                Console.WriteLine($"[ZoneFeature] size={fmt.TileSize} buf={buf.Length} nonZero={nonZero}");
-            }
-
             int tileSize = (int)fmt.TileSize;
 
             Gl.BindBuffer(BufferTarget.PixelUnpackBuffer, 0);
@@ -665,6 +666,7 @@ namespace Terrain.Streamer
             while (_normalTexPool.Count > 0) Gl.DeleteTextures(_normalTexPool.Dequeue());
             while (_featureTexPool.Count > 0) Gl.DeleteTextures(_featureTexPool.Dequeue());
             while (_curvatureTexPool.Count > 0) Gl.DeleteTextures(_curvatureTexPool.Dequeue());
+            while (_metaTexPool.Count > 0) Gl.DeleteTextures(_metaTexPool.Dequeue());
         }
     }
 }

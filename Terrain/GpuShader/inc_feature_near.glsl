@@ -8,9 +8,7 @@
 #include "inc_terrain_handles.glsl"
 #include "inc_triplanar.glsl"
 #include "inc_feature_masks.glsl"
-#include "inc_terrain_blend.glsl"   // TerrainTexScale()
-
-uniform float uNearFeatureOffsetM;   //= 0.0     // 피처맵 샘플 오프셋(m = 텍셀), 양수면 -방향으로 당김
+#include "inc_terrain_blend.glsl"
 
 // ══════════════════════════════════════════════════════════════
 //  근거리(존) 피처 — 존 피처맵 비트플래그 직접 샘플링
@@ -22,19 +20,41 @@ uniform float uNearFeatureOffsetM;   //= 0.0     // 피처맵 샘플 오프셋(m
 // ══════════════════════════════════════════════════════════════
 
 // ── 파라미터 ──────────────────────────────────────────────────
-uniform uvec2 uZoneFeatureHandle;    // 존 피처맵 R8ui
+uniform uvec2 uZoneFeatureHandle;               // 존 피처맵 R8ui
 
-uniform float uNearRoadSlopeStart;   //= 0.766   // 도로 페이드 시작 normal.z (≈40°)
-uniform float uNearRoadSlopeEnd;     //= 0.966   // 도로 완전 표시 normal.z (≈15°)
-uniform float uNearRoadTint;         //= 1.0     // 도로 텍스처 → 등급색 틴트 강도 (0=텍스처, 1=단색)
+uniform float uNearRoadSlopeStart = 0.766;      // 도로 페이드 시작 normal.z (≈40°)
+uniform float uNearRoadSlopeEnd = 0.966;        // 도로 완전 표시 normal.z (≈15°)
+uniform float uNearRoadTint = 1.0;              // 도로 텍스처 → 등급색 틴트 강도 (0=텍스처, 1=단색)
 
-// ── 비트플래그 → FeatureMasks ────────────────────────────────
-// zoneUV : 존 UV (0~1)
-// bits   : R8ui 픽셀
-//   [7:4] WATER_DIST — 수면까지 거리 (0=수면, 10이상=일반지형)
-//   [3]   WATER      — 수면 여부
-//   [2:1] ROAD       — 도로 등급 (0=없음, 1=소로, 2=주요, 3=고속)
-//   [0]   (예약)
+// ── 파라미터 ──────────────────────────────────────────────────
+uniform float uFeatStep; //=1.0          // 인접 피처 조회 간격 (월드 m)
+
+const float FEAT_ZONE_SIZE = 256.0;      // Constants.TERRAIN_ZONE_SIZE
+
+// ── 비트 → 피처별 강도 ───────────────────────────────────────
+// wmrp : (water, motorway, road, path) 0/1
+// rb   : riverBank 강도 (wdist 기반)
+void DecodeFeatBits(uint b, out vec4 wmrp, out float rb)
+{
+    bool w = (b & 0x08u) != 0u;
+    uint g = (b >> 1u) & 0x03u;
+    uint d = (b >> 4u) & 0x0Fu;
+    wmrp = vec4(w       ? 1.0 : 0.0,
+                g == 3u ? 1.0 : 0.0,
+                g == 2u ? 1.0 : 0.0,
+                g == 1u ? 1.0 : 0.0);
+    rb = (!w && d > 0u) ? (1.0 - clamp(float(d) / 10.0, 0.0, 1.0)) : 0.0;
+}
+
+// 존 로컬 셀 좌표(스텝 단위) → 피처맵 1샘플
+uint FetchFeatAt(usampler2D feat, vec2 cell, float cells)
+{
+    // 셀 중심 → UV, 존 밖으로 나가지 않게 클램프
+    vec2 uv = clamp((cell + 0.5) / cells, vec2(0.5 / cells), vec2(1.0 - 0.5 / cells));
+    return textureLod(feat, uv, 0.0).r;
+}
+
+// ── 월드 1m 격자 bilinear 에지 AA ───────────────────────────
 FeatureMasks NearBitFeatureMasks(vec2 zoneUV)
 {
     FeatureMasks m;
@@ -43,20 +63,30 @@ FeatureMasks NearBitFeatureMasks(vec2 zoneUV)
 
     if (!IsValid(uZoneFeatureHandle)) return m;
 
-    uint bits      = texture(usampler2D(uZoneFeatureHandle), zoneUV).r;
-    bool isWater   = (bits & 0x08u) != 0u;
-    uint roadGrade = (bits >> 1u) & 0x03u;
-    uint wdist     = (bits >> 4u) & 0x0Fu;
+    usampler2D feat  = usampler2D(uZoneFeatureHandle);
+    float      cells = FEAT_ZONE_SIZE / uFeatStep;     // 존 한 변의 셀 수 (1m → 256)
 
-    m.water    = isWater ? 1.0 : 0.0;
-    m.path     = (!isWater && roadGrade == 1u) ? 1.0 : 0.0;
-    m.road     = (!isWater && roadGrade == 2u) ? 1.0 : 0.0;
-    m.motorway = (!isWater && roadGrade == 3u) ? 1.0 : 0.0;
+    // 존 로컬 미터 좌표 (스텝 단위)
+    // 존 원점이 256m 배수라서 fract 값은 월드좌표 fract와 같다
+    vec2 p  = zoneUV * cells - 0.5;                    // 셀 중심 기준
+    vec2 c0 = floor(p);
+    vec2 f  = p - c0;                                  // 월드 소수점 → 보간 비율
 
-    // 강변 : 수면 아닌 픽셀 중 수면과 인접한 곳 (wdist 가 작을수록 강하게)
-    if (!isWater && wdist > 0u)
-        m.riverBank = 1.0 - clamp(float(wdist) / 10.0, 0.0, 1.0);
+    vec4  v00, v10, v01, v11;
+    float r00, r10, r01, r11;
+    DecodeFeatBits(FetchFeatAt(feat, c0 + vec2(0.0, 0.0), cells), v00, r00);
+    DecodeFeatBits(FetchFeatAt(feat, c0 + vec2(1.0, 0.0), cells), v10, r10);
+    DecodeFeatBits(FetchFeatAt(feat, c0 + vec2(0.0, 1.0), cells), v01, r01);
+    DecodeFeatBits(FetchFeatAt(feat, c0 + vec2(1.0, 1.0), cells), v11, r11);
 
+    vec4  v = mix(mix(v00, v10, f.x), mix(v01, v11, f.x), f.y);
+    float r = mix(mix(r00, r10, f.x), mix(r01, r11, f.x), f.y);
+
+    m.water     = v.x;
+    m.motorway  = v.y;
+    m.road      = v.z;
+    m.path      = v.w;
+    m.riverBank = r;
     return m;
 }
 
