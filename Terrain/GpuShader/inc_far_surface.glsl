@@ -25,7 +25,7 @@ void FarTerrainSurface(vec3 worldPos, out vec3 farAlbedo, out vec3 farNormal)
     float h     = height;
 
     vec2 uv     = worldPos.xy * (uColorTexcoordScaling * 0.00001);
-    vec4 albedo = GroundColor(GroundHandles(), h, uv);
+    vec4 albedo = GroundColor(GroundHandles(), h, uv, worldPos.xy);
 
     vec4 rock = texture(sampler2D(terrainHandles[H_ROCK]),
                         worldPos.xy * (uColorTexcoordScaling * 0.00001));

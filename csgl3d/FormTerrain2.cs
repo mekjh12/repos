@@ -361,6 +361,7 @@ namespace csgl3d
                 GpuTimerManager.Begin("Blit_Cloud");
                 using (PerfTimer.Measure("_cloudRenderer.Render"))
                 {
+                    // 수정이 필요함 (속도개선 및)
                     //_cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
                 }
                 GpuTimerManager.End("Blit_Cloud");
@@ -596,6 +597,21 @@ namespace csgl3d
 
             _cloudRenderer?.Dispose();
             _hudGroup?.Dispose();
+            CleanupTempShaderFiles();
+        }
+
+        private void CleanupTempShaderFiles()
+        {
+            const string shaderPath = @"C:\csgl3d\Terrain\GpuShader";
+            try
+            {
+                foreach (var file in Directory.GetFiles(shaderPath, "*.tmp"))
+                {
+                    try { File.Delete(file); }
+                    catch { /* 개별 파일 삭제 실패는 무시 */ }
+                }
+            }
+            catch { /* 폴더 접근 실패도 무시 */ }
         }
     }
 }

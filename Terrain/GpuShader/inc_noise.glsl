@@ -23,7 +23,6 @@ float ValueNoise(vec2 p)
                mix(c, d, u.x), u.y);
 }
 
-
 float hash21(vec2 p)
 {
     return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453123);
@@ -37,6 +36,15 @@ float noise2d(vec2 p)
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(hash21(i),                  hash21(i + vec2(1.0, 0.0)), f.x),
                mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+// ── 2옥타브 fbm (중심 0, 범위 약 ±0.5) ────────────────────────
+// fineRatio : 고주파 옥타브 비중 (0 = 큰 굴곡만, 0.5 권장 상한)
+float Fbm2Signed(vec2 p, float fineRatio)
+{
+    float lo = noise2d(p)                           - 0.5;
+    float hi = noise2d(p * 4.13 + vec2(37.2, 11.7)) - 0.5;
+    return mix(lo, hi, clamp(fineRatio, 0.0, 1.0));
 }
 
 #endif // INC_NOISE

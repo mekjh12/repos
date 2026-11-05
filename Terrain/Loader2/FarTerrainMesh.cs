@@ -121,11 +121,9 @@ namespace Terrain
             camera.NEAR = 500.0f;
             camera.FAR = 200_000;
 
-            Polyhedron polyhedron = ViewFrustum.BuildFrustumPolyhedron(camera);
-
             _visibleRegions.Clear();
 
-            Plane[] planes = polyhedron.Planes;
+            Plane[] planes = viewFrustum.Planes;
 
             for (int ry = 0; ry < REGION_DIVISION; ry++)
             {

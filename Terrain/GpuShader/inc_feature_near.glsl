@@ -104,6 +104,10 @@ vec3 TintRoad(vec3 roadTex, vec3 classColor)
 vec4 ApplyTexturedFeatureOverlay(vec4 color, vec3 worldPos, vec3 normal,
                                  FeatureMasks m)
 {
+    // 미분은 조기 반환·분기보다 먼저 구한다 (그 뒤는 비균일 흐름)
+    vec3 dpdx = dFdx(worldPos);
+    vec3 dpdy = dFdy(worldPos);
+
     // 피처가 하나도 없으면 조기 반환
     if (m.water <= 0.0 && m.motorway <= 0.0 && m.road <= 0.0
      && m.path  <= 0.0 && m.riverBank <= 0.0) return color;
@@ -115,7 +119,7 @@ vec4 ApplyTexturedFeatureOverlay(vec4 color, vec3 worldPos, vec3 normal,
     float roadAny   = max(max(m.path, m.road), m.motorway) * slopeFade;
     if (roadAny > 0.0)
     {
-        vec3 roadTex = texture(sampler2D(terrainHandles[H_ROAD]), worldPos.xy * uvScale).rgb;
+        vec3 roadTex = textureGrad(sampler2D(terrainHandles[H_ROAD]), worldPos.xy * uvScale, dpdx.xy * uvScale, dpdy.xy * uvScale).rgb;
         color.rgb = mix(color.rgb, TintRoad(roadTex, ROAD_LOW_COLOR),  m.path     * slopeFade);
         color.rgb = mix(color.rgb, TintRoad(roadTex, ROAD_MID_COLOR),  m.road     * slopeFade);
         color.rgb = mix(color.rgb, TintRoad(roadTex, ROAD_HIGH_COLOR), m.motorway * slopeFade);
@@ -124,8 +128,8 @@ vec4 ApplyTexturedFeatureOverlay(vec4 color, vec3 worldPos, vec3 normal,
     // ── 강 : 수면(bed) / 강변(bank) ──────────────────────────
     if (m.water > 0.0 || m.riverBank > 0.0)
     {
-        vec4 bankTex = GetTriplanarMicroMacro(terrainHandles[H_RIVER],   worldPos, normal, uvScale);
-        vec4 bedTex  = GetTriplanarMicroMacro(terrainHandles[H_GROUND1], worldPos, normal, uvScale);
+        vec4 bankTex = GetTriplanarMicroMacro(terrainHandles[H_RIVER],   worldPos, dpdx, dpdy, normal, uvScale);
+        vec4 bedTex  = GetTriplanarMicroMacro(terrainHandles[H_GROUND1], worldPos, dpdx, dpdy, normal, uvScale);
 
         // 수면 픽셀 → 강바닥, 강변 픽셀 → 강둑
         vec4  inner      = mix(bankTex, bedTex, m.water);

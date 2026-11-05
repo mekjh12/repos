@@ -60,16 +60,18 @@ vec4 TerrainBaseColor(vec3 worldPos, vec3 normal, bool useMicroMacro)
     vec2  topDownUV     = worldPos.xy * worldTexScale;
 
     // 1. 높이 기반 기본 색상
-    vec4 heightColor = GroundColor(GroundHandles(), worldPos.z, topDownUV);
+    vec4 heightColor = GroundColor(GroundHandles(), worldPos.z, topDownUV, worldPos.xy);
 
     // 2. 경사도 기반 바위
     float slope      = 1.0 - clamp(normal.z, 0.0, 1.0);
     float slopeBlend = smoothstep(uSlopeBlendEdge0, uSlopeBlendEdge1, slope);
-    vec4  rockColor  = useMicroMacro
-        ? GetTriplanarMicroMacro(terrainHandles[H_ROCK], worldPos, normal, worldTexScale)
-        : GetTriplanar(sampler2D(terrainHandles[H_ROCK]),
-                       worldPos, normal, worldTexScale,
-                       cameraPos, TRIPLANAR_FADE_DISTANCE);
+    
+    // 전 티어 공통 — 고정 2스케일이라 카메라가 움직여도 무늬가 흐르지 않는다
+    // 미분은 프래그먼트에서만 가능하므로 여기서 구해 넘긴다
+    vec3  dpdx       = dFdx(worldPos);
+    vec3  dpdy       = dFdy(worldPos);
+    vec4  rockColor  = GetTriplanarMicroMacro(terrainHandles[H_ROCK],
+                                              worldPos, dpdx, dpdy, normal, worldTexScale);
 
     // 3. 단층/지층 패턴
     rockColor = ApplyRockStrata(rockColor, worldPos);
