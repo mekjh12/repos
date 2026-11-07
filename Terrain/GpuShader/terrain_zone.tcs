@@ -1,0 +1,209 @@
+﻿#version 450 core
+#extension GL_ARB_bindless_texture : require
+
+#include "inc_camera.glsl"
+#include "inc_tess.glsl"            // uTessMin/Max, uTessDistMin/Max, snapToPow2()
+#include "inc_frustum_cull.glsl"    // IsAABBVisible()
+#include "inc_zone_low.glsl"        // SampleLowHeight(), IsValid()
+
+// ══════════════════════════════════════════════════════════════
+//  근거리(존) 지형 — 테셀레이션 컨트롤 셰이더
+//
+//  패치 = 존(256m)의 16×16 셀 중 하나 (셀 16m)
+//  레벨 = 셀 코너의 3D 거리 → 2의 거듭제곱 스냅
+//
+//  Inner : 존 오차 맵(17×17 RGBA8) 상한으로 깎는다
+//  Outer : 엣지 레벨 맵(16×16 RGBA8) 값을 하한으로 쓴다
+//          → 굴곡 심한 공유 변은 거리가 멀어도 일정 레벨 이하로 내려가지 않는다
+//
+//  ※ 균열 방지
+//    - Outer 거리 레벨: max(코너A, 코너B) — 공유 변 양쪽이 같은 두 코너를 쓴다
+//    - Outer 하한: 엣지 레벨 맵이 공유 변 양쪽에서 같은 텍셀을 읽는다 → 균열 없음
+//    - 존 경계 변: 엣지 레벨 맵을 읽지 않음 → 하한 미적용, 거리 레벨 그대로
+//
+//  ※ 비동기
+//    curvHandle(오차 맵) / edgeHandle(엣지 레벨 맵) 모두 0 이면 거리 레벨만 쓴다.
+//
+//  텍셀 레이아웃
+//    오차 맵 (cx,cy): R=Inner상한  G=아래변상한  B=왼변상한  (레벨/16)
+//                     위변=(cx,cy+1).G  오른변=(cx+1,cy).B
+//    엣지 맵 (ex,ey): R=가로변하한  G=세로변하한  (레벨/16)
+//                     셀(cx,cy) 위변  = edgeMap(cx, cy  ).R
+//                     셀(cx,cy) 아래변 = edgeMap(cx, cy-1).R  (cy>0 이면)
+//                     셀(cx,cy) 오른변 = edgeMap(cx, cy  ).G
+//                     셀(cx,cy) 왼변  = edgeMap(cx-1, cy ).G  (cx>0 이면)
+// ══════════════════════════════════════════════════════════════
+
+layout(vertices = 4) out;
+
+in VS_OUT {
+    vec3  wMin;
+    vec3  wMax;
+    vec2  uv;
+    uvec2 handle;
+    uvec2 curvHandle;   // 존 오차 맵 핸들  (0 = 아직 빌드 전)
+    uvec2 edgeHandle;   // 존 엣지 레벨 맵 핸들 (0 = 아직 빌드 전)
+} tcs_in[];
+
+out TCS_OUT {
+    vec2 uv;
+} tcs_out[];
+
+patch out vec3  pWMin;
+patch out vec3  pWMax;
+patch out uvec2 pHandle;
+
+uniform int uNearCellCulling;   //= 1   // 셀 단위 프러스텀 컬링 (구멍이 보이면 0)
+
+const int   CELL_DIM = 16;      // 존 = 16×16 셀
+const float NO_LEVEL = 16.0;    // 제약 없음 (오차 맵, 엣지 맵 공통)
+
+void CullPatch()
+{
+    gl_TessLevelOuter[0] = gl_TessLevelOuter[1] =
+    gl_TessLevelOuter[2] = gl_TessLevelOuter[3] = -1.0;
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = -1.0;
+}
+
+float NearDistToTess(float d)
+{
+    float range = max(uTessDistMax - uTessDistMin, 1e-3);
+    float step  = range / 16.0;
+    d = floor(d / step) * step;
+
+    float t    = clamp((d - uTessDistMin) / range, 0.0, 1.0);
+    float tess = snapToPow2(mix(uTessMax, uTessMin, t));
+    return clamp(tess, uTessMin, uTessMax);
+}
+
+float CornerLevel(vec2 xy)
+{
+    float z = SampleLowHeight(xy, cameraPos.z);
+    return NearDistToTess(distance(vec3(xy, z), cameraPos));
+}
+
+// 오차 맵 인코딩: 레벨/16 → 레벨 1,2,4,8,16
+float DecodeLevel(float v)
+{
+    return clamp(round(v * 16.0), 1.0, 16.0);
+}
+
+// 엣지 레벨 하한 적용
+// 16 도 "레벨 16 필요" 라는 실제 값이므로 그대로 하한으로 쓴다.
+// 존 경계 변은 호출부에서 아예 읽지 않는다.
+float ApplyFloor(float level, float edgeLevel)
+{
+    return min(max(level, edgeLevel), uTessMax);
+}
+
+// ============================================================
+void main()
+{
+    gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
+    tcs_out[gl_InvocationID].uv         = tcs_in[gl_InvocationID].uv;
+
+    if (gl_InvocationID != 0) return;
+
+    vec3 wMin = tcs_in[0].wMin;
+    vec3 wMax = tcs_in[0].wMax;
+    pWMin   = wMin;
+    pWMax   = wMax;
+    pHandle = tcs_in[0].handle;
+
+    // ── 셀 좌표 / 셀 AABB ───────────────────────────────────
+    int cellId = gl_PrimitiveID % (CELL_DIM * CELL_DIM);
+    int cx     = cellId % CELL_DIM;
+    int cy     = cellId / CELL_DIM;
+
+    float cellW = (wMax.x - wMin.x) / float(CELL_DIM);
+    float cellH = (wMax.y - wMin.y) / float(CELL_DIM);
+
+    vec3 cellMin = vec3(wMin.x +  cx      * cellW, wMin.y +  cy      * cellH, wMin.z);
+    vec3 cellMax = vec3(wMin.x + (cx + 1) * cellW, wMin.y + (cy + 1) * cellH, wMax.z);
+
+    // ── 셀 프러스텀 컬링 ────────────────────────────────────
+    if (uNearCellCulling != 0 && !IsAABBVisible(camera.view, camera.vp, cellMin, cellMax))
+    {
+        CullPatch();
+        return;
+    }
+
+    // ── 거리 기반 레벨 ──────────────────────────────────────
+    //
+    //   c3 ── Outer[3] ── c2
+    //   |                  |
+    // Outer[0]          Outer[2]
+    //   |                  |
+    //   c0 ── Outer[1] ── c1
+    //
+    float l0 = CornerLevel(vec2(cellMin.x, cellMin.y));
+    float l1 = CornerLevel(vec2(cellMax.x, cellMin.y));
+    float l2 = CornerLevel(vec2(cellMax.x, cellMax.y));
+    float l3 = CornerLevel(vec2(cellMin.x, cellMax.y));
+
+    // 공유 엣지: 양쪽 패치에서 같은 두 코너의 max → 균열 없음
+    float oLeft   = max(l0, l3);
+    float oBottom = max(l0, l1);
+    float oRight  = max(l1, l2);
+    float oTop    = max(l2, l3);
+
+    float innerVal = max(max(l0, l1), max(l2, l3));
+
+    // ── 오차 맵 Inner 상한 ──────────────────────────────────
+    uvec2 eh = tcs_in[0].curvHandle;
+    if (IsValid(eh))
+    {
+        float capInner = DecodeLevel(texelFetch(sampler2D(eh), ivec2(cx, cy), 0).r);
+        innerVal = min(innerVal, capInner);
+    }
+
+    // ── 엣지 레벨 맵 Outer 하한 ─────────────────────────────
+    // 엣지 맵 텍셀 (ex,ey):
+    //   R = 가로 공유변  셀(ex,ey)위변 = 셀(ex,ey+1)아래변
+    //   G = 세로 공유변  셀(ex,ey)오른변 = 셀(ex+1,ey)왼변
+    //
+    //   셀(cx,cy) 의 각 변:
+    //     위변   = edgeMap(cx,    cy   ).R   (cy < CELL_DIM-1 인 존 내부 변)
+    //     아래변  = edgeMap(cx,    cy-1 ).R   (cy > 0 인 존 내부 변)
+    //     오른변  = edgeMap(cx,    cy   ).G   (cx < CELL_DIM-1)
+    //     왼변   = edgeMap(cx-1,  cy   ).G   (cx > 0)
+    uvec2 edh = tcs_in[0].edgeHandle;
+    if (IsValid(edh))
+    {
+        // 위변 (Outer[3] = oTop)
+        if (cy < CELL_DIM - 1)
+        {
+            float el = DecodeLevel(texelFetch(sampler2D(edh), ivec2(cx, cy), 0).r);
+            oTop = ApplyFloor(oTop, el);
+        }
+        // 아래변 (Outer[1] = oBottom)
+        if (cy > 0)
+        {
+            float el = DecodeLevel(texelFetch(sampler2D(edh), ivec2(cx, cy - 1), 0).r);
+            oBottom = ApplyFloor(oBottom, el);
+        }
+        // 오른변 (Outer[2] = oRight)
+        if (cx < CELL_DIM - 1)
+        {
+            float el = DecodeLevel(texelFetch(sampler2D(edh), ivec2(cx, cy), 0).g);
+            oRight = ApplyFloor(oRight, el);
+        }
+        // 왼변 (Outer[0] = oLeft)
+        if (cx > 0)
+        {
+            float el = DecodeLevel(texelFetch(sampler2D(edh), ivec2(cx - 1, cy), 0).g);
+            oLeft = ApplyFloor(oLeft, el);
+        }
+    }
+
+    // Inner 는 Outer 보다 작아지지 않게
+    innerVal = max(innerVal, max(max(oLeft, oBottom), max(oRight, oTop)));
+
+    gl_TessLevelOuter[0] = oLeft;
+    gl_TessLevelOuter[1] = oBottom;
+    gl_TessLevelOuter[2] = oRight;
+    gl_TessLevelOuter[3] = oTop;
+
+    gl_TessLevelInner[0] = innerVal;
+    gl_TessLevelInner[1] = innerVal;
+}

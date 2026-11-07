@@ -61,6 +61,7 @@
     <Compile Include="ColorShader\ColorShader.cs" />
     <Compile Include="CrossBillboardShader\CrossBillboardShader.cs" />
     <Compile Include="DeferredShader\DeferredShadingShader.cs" />
+    <Compile Include="DeferredShader\SkyLutShader.cs" />
     <Compile Include="GlobalUniformBuffers.cs" />
     <Compile Include="HzmShader\HzmDepthLevelShader.cs" />
     <Compile Include="HzmShader\HzmDepthShader.cs" />
@@ -107,6 +108,7 @@
     <None Include="DeferredShader\deferred_shading.frag" />
     <None Include="DeferredShader\dummy.vert" />
     <None Include="DeferredShader\post.gs.glsl" />
+    <None Include="DeferredShader\skylut.comp" />
     <None Include="HzmShader\copy.frag" />
     <None Include="HzmShader\depth.frag" />
     <None Include="HzmShader\dummy.vert" />

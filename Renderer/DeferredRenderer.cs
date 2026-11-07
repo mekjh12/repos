@@ -33,6 +33,7 @@ namespace Renderer
         public void Render(int width, int height)
         {
             _shader.Bind();
+            Gl.Disable(EnableCap.Blend);   // 추가
 
             // G-Buffer 텍스처 바인딩
             _shader.LoadGBufferTextures(

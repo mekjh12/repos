@@ -73,9 +73,9 @@ namespace Terrain
                 FaultZoneWidth = 0.05f,
                 FaultZoneIntensity = 0.7f,
                 WaterNormalStrength = 0.04f,
-                NearNormalStrength = 1.0f,   // near: 타일 노멀맵 기본 강도
-                MidNormalStrength = 1.0f,   // mid: 약간 강조
-                FarNormalStrength = 1.0f,   // far: 원거리 노멀 강조 (기존 uFarNormalStrength 기본값)
+                NearNormalStrength = 1f,   // near: 타일 노멀맵 기본 강도
+                MidNormalStrength = 2f,   // mid: 약간 강조
+                FarNormalStrength = 2f,   // far: 원거리 노멀 강조 (기존 uFarNormalStrength 기본값)
                 IsDetailMap = 1,
                 DebugMode = 7,       // MODE_NORMAL
                 ShowGridLines = 0,

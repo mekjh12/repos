@@ -10,13 +10,16 @@
 #include "inc_water_normal.glsl"    // ApplyWaterNormal()
 #include "inc_terrain_debug.glsl"   // DebugAlbedo(), IndexColor()
 #include "inc_structure.glsl"       // CalculateStructureOutput()
+#include "./../Grass/inc_grass_density.glsl"   // GrassGroundCover(), ApplyGrassGround() — 풀잎 생성과 같은 밀도
 
 // ══════════════════════════════════════════════════════════════
 //  근거리(존) 지형 — 프래그먼트 셰이더
 //
 //  법선 : 존 노멀(uNearNormalStrength) ↔ mid 타일 노멀(uMidNormalStrength), hiWeight 로 블렌딩
 //  피처 : 존 피처맵 비트플래그 직접 샘플링 (uZoneFeatureHandle, R8ui)
-//  색상 : TerrainBaseColor(micro/macro) → 텍스처 피처 오버레이 → 디테일맵
+//  색상 : TerrainBaseColor(micro/macro) → 텍스처 피처 오버레이 → 풀밭 지면색 → 디테일맵
+//  풀밭 : 풀잎 컴퓨트와 같은 밀도 함수(inc_grass_density.glsl)로 지면을 풀 색으로 칠한다.
+//         풀잎 사이 빈틈을 채우고, 풀잎이 가라앉는 먼 곳에서 풀밭 모양을 이어받는다.
 //  공통 파라미터는 TerrainParamBlock UBO(binding 3), 공통 텍스처는 binding 7
 // ══════════════════════════════════════════════════════════════
 
@@ -123,6 +126,14 @@ void main()
     vec4 color = TerrainBaseColor(worldPos, normal, true);
 
     color = ApplyTexturedFeatureOverlay(color, worldPos, normal, masks);
+
+    // ── 풀밭 지면색 ──────────────────────────────────────────
+    // 도로·수면은 밀도 0 이라 오버레이 위에 칠해도 그대로 남는다.
+    // mid 지형(terrain_mid.frag)도 같은 식으로 칠하므로 near 윈도우 경계에서 줄이지 않는다.
+    float grassCover = GrassGroundCover(worldPos.xy, worldPos.z, normal, masks,
+                                        distance(worldPos.xy, cameraPos.xy), 1.0);
+    color.rgb = ApplyGrassGround(color.rgb, grassCover);
+
     color = ApplyDetailMap(color, worldPos);
 
     vec3 albedo = color.rgb;

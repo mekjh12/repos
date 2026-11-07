@@ -132,8 +132,8 @@ void main()
     uvec2 ch = tcs_in[0].curvHandle;
     if (IsValid(ch))
     {
-        vec2  curvUV = (vec2(cx, cy) + 0.5) / float(CELL_DIM);
-        float curv   = textureLod(sampler2D(ch), curvUV, 0.0).r;
+        //vec2  curvUV = (vec2(cx, cy) + 0.5) / float(CELL_DIM);
+        //float curv   = textureLod(sampler2D(ch), curvUV, 0.0).r;
 
         //if      (curv > CURV_CLIFF) innerVal = min(innerVal, CLIFF_INNER_MAX);   // 절벽: 거리값 존중
         //else if (curv < CURV_FLAT)  innerVal = min(innerVal, FLAT_INNER_MAX);    // 평탄: 줄이기만

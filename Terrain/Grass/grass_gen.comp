@@ -1,0 +1,360 @@
+﻿#version 450 core
+#extension GL_ARB_bindless_texture : require
+
+#include "./../GpuShader/inc_camera.glsl"
+#include "./../GpuShader/inc_heightmap.glsl"      // uMidElevHandle 등 (SampleElev 는 호이스팅 위해 직접 구현)
+#include "./../GpuShader/inc_zone_low.glsl"       // LowTileUV(), HasLowTile(), SampleLowNormal(), IsValid()
+                                   // → inc_triplanar → inc_terrain_params (uHeight0~4, uSlopeBlendEdge0/1, 법선 강도)
+#include "./../GpuShader/inc_frustum_cull.glsl"   // IsAABBVisible()
+#include "./../Grass/inc_grass_common.glsl"
+#include "./../Grass/inc_grass_density.glsl"   // 밀도 함수 + GrassMaskBlock UBO (지형 셰이더와 공유)
+
+// ══════════════════════════════════════════════════════════════
+//  풀잎 생성 — 컴퓨트 셰이더
+//
+//  디스패치 : 존 하나당 DispatchCompute(16, 16, 1)
+//             워크그룹 하나 = 셀(16m) 하나, 스레드 64개가 슬롯을 나눠 맡는다
+//
+//  높이     : terrain_near.tes 와 똑같은 체인을 복제한다
+//             ※ 이 체인이 TES와 어긋나면 풀이 지면에서 뜬다
+//
+//  바람     : 끝점 P2 를 여기서 확정해 레코드 [2] 에 넣는다 (풀잎당 1회).
+//             정점 셰이더에서 하면 정점 11개가 같은 노이즈를 반복 계산한다.
+//             시간은 카메라 UBO 의 time (inc_camera.glsl) 을 쓴다.
+//
+//  버킷     : 거리 고리마다 버킷에 나눠 담는다 (최대 GRASS_BUCKET_MAX 개).
+//             C# 이 가까운 버킷부터 그려서 Early-Z 가 뒤 풀잎을 거른다. 버킷마다 간접 드로우 명령이 있고
+//             블레이드 버퍼도 버킷별 구역(uGrassBucketBase, uGrassBucketCap)으로 나뉜다.
+//             마디 수(LOD)는 버킷 단위로 C# 이 정한다.
+//
+//  밀도     : 풀잎마다 해시 rk 하나를 뽑고, 밀도를 곱해 가며 rk 와 비교한다.
+//             싼 마스크부터 계산하고 rk > 밀도가 되는 순간 버린다.
+//               거리 솎아내기 → 군락 노이즈 → 피처맵(도로·물) → 고도 레이어 → 경사
+//             같은 rk 를 쓰므로 밀도가 연속적으로 줄면 풀잎도 한 장씩 연속적으로 사라진다.
+// ══════════════════════════════════════════════════════════════
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+// ── 존 (terrain_near.vert / .frag 와 같은 이름) ──────────────
+uniform vec3  uWMin;
+uniform vec3  uWMax;
+uniform uvec2 uHeightHandle;        // 존 고도맵 (R32f 257×257)
+uniform uvec2 uNormalHandle;        // 존 법선맵 (RGBA8 257×257, 없으면 0)
+uniform uvec2 uZoneFeatureHandle;   // 존 피처맵 (R8ui, WATER_DIST[7:4] WATER[3] ROAD[2:1])
+
+// ── 블렌딩 / 윈도우 (terrain_near.tes 와 같은 이름) ──────────
+uniform float uBlendFactor     = 1.0;
+uniform vec2  uWindowMin;
+uniform vec2  uWindowMax;
+uniform vec2  uPrevWindowMin;
+uniform vec2  uPrevWindowMax;
+uniform float uWindowLerp      = 1.0;
+uniform float uOuterBlendWidth = 160.0;
+
+// ── 풀 파라미터 ──────────────────────────────────────────────
+uniform float uGrassMaxDist     = 60.0;
+uniform int   uGrassPerCellSide = 40;
+uniform float uGrassSink        = 0.05;
+uniform float uBladeH           = 0.50;
+uniform float uBladeW           = 0.05;
+uniform int   uGrassFrustumCull = 1;
+// ── 거리 솎아내기 ────────────────────────────────────────────
+// keep = (d0 / d)^power,  d0 = uGrassMaxDist × uGrassThinStart
+//   power = 2 : 화면 픽셀당 풀잎 수가 거리와 무관하게 일정 (링 면적이 d 에 비례해 커지는 것을 상쇄)
+//   power 를 낮추면 먼 곳이 더 빽빽해지고 비용이 커진다
+// 먼 곳의 빈틈은 풀밭 지면색(inc_grass_density.glsl)이 채우므로 과감하게 빼도 화면이 비어 보이지 않는다.
+uniform float uGrassThinStart    = 0.2;    // 이 거리(최대 거리 비율)까지는 100% 유지
+uniform float uGrassThinPower    = 2.0;    // 감소 지수
+uniform float uGrassThinMin      = 0.04;   // 하한
+uniform float uGrassWidthCompMax = 2.0;    // 솎아낸 만큼 폭을 넓히는 배율의 상한
+
+// ── 거리 버킷 (앞 → 뒤 그리기 + LOD) ─────────────────────────
+// 버킷 b : 3D 거리(디더 포함)가 uGrassBucketEnd[b] 미만인 첫 버킷. 마지막 버킷은 그 너머 전부.
+// 버킷의 마디 수(LOD)는 C# 이 드로우할 때 정한다. 여기서는 어느 구역에 담을지만 정한다.
+uniform int   uGrassBucketCount = 3;
+uniform float uGrassBucketEnd[GRASS_BUCKET_MAX];    // 버킷 끝 거리 (m)
+uniform uint  uGrassBucketBase[GRASS_BUCKET_MAX];   // 버킷 구역의 첫 레코드
+uniform uint  uGrassBucketCap[GRASS_BUCKET_MAX];    // 버킷 용량 (넘치면 버림)
+
+uniform uint  uGrassGroup       = 32u;    // 인스턴스 하나에 담는 풀잎 수 (1 = 풀잎마다 인스턴스, 이전 방식)
+
+uniform float uGrassLodDither   = 3.0;    // 버킷 경계를 풀잎마다 ±이 값(m)만큼 흔든다 → 경계선이 안 보임
+uniform float uGrassShrinkStart = 0.8;    // 최대 거리의 이 비율부터 풀잎 높이를 0까지 줄인다 (1 = 끔)
+
+// ── P4 바람 ──────────────────────────────────────────────────
+uniform float uWindAngle    = 0.5;    // 바람이 불어 가는 방향 (라디안, +X 기준 반시계)
+uniform float uWindStrength = 0.5;    // 돌풍 세기 (끝점 가로 이동량 / 풀 높이)
+uniform float uWindSpeed    = 3.0;    // 바람장(돌풍 무늬) 흐름 속도 (m/s)
+uniform float uWindScale    = 0.06;   // 바람장 주파수 (1/m) → 약 16m 폭 돌풍
+uniform float uWindFlutter  = 0.08;   // 풀잎 개별 떨림 세기 (끝점 이동량 / 풀 높이)
+
+// ── P3 밀도 마스크 ───────────────────────────────────────────
+// 파라미터는 GrassMaskBlock UBO (inc_grass_density.glsl) 에서 읽는다.
+// 지형 셰이더가 같은 값으로 풀밭 지면색을 칠해야 하므로 개별 유니폼을 두지 않는다.
+
+// ── 워크그룹 공유 ────────────────────────────────────────────
+shared bool sVisible;
+
+// ── 텍스처 크기 호이스팅용 캐시 ──────────────────────────────
+vec2 gHiTexSize;
+vec2 gLoTexSize;
+
+float SampleElevFast(sampler2D hm, vec2 uv, vec2 texSize)
+{
+    vec2 sampleUV = (uv * (texSize - 1.0) + 0.5) / texSize;
+    return textureLod(hm, sampleUV, 0.0).r;
+}
+
+// ── TES 의 WindowWeight 복제 ─────────────────────────────────
+float GrassWindowWeight(vec2 p, vec2 wMin, vec2 wMax)
+{
+    float edgeDist = min(min(p.x - wMin.x, wMax.x - p.x),
+                         min(p.y - wMin.y, wMax.y - p.y));
+    return uOuterBlendWidth > 0.0
+         ? smoothstep(0.0, uOuterBlendWidth, edgeDist)
+         : step(0.0, edgeDist);
+}
+
+// ── TES 의 높이 체인 복제 ────────────────────────────────────
+// hiWeight : 존 고해상도 가중치 (법선 블렌딩에 같은 값을 쓴다 — terrain_near.frag 의 NearNormal 과 동일)
+float GrassTerrainHeight(sampler2D hiTex, bool hasHi,
+                         sampler2D loTex, bool hasLo,
+                         vec2 worldXY, vec2 zoneUV, out float hiWeight)
+{
+    hiWeight = 0.0;
+
+    float loRes = hasLo
+        ? SampleElevFast(loTex, clamp(LowTileUV(worldXY), 0.0, 1.0), gLoTexSize)
+        : uWMin.z;
+
+    if (!hasHi) return loRes;
+
+    float hiRes = SampleElevFast(hiTex, zoneUV, gHiTexSize);
+    if (!hasLo) loRes = hiRes;
+
+    float wCur  = GrassWindowWeight(worldXY, uWindowMin,     uWindowMax);
+    float wPrev = GrassWindowWeight(worldXY, uPrevWindowMin, uPrevWindowMax);
+
+    hiWeight = uBlendFactor * mix(wPrev, wCur, uWindowLerp);
+    return mix(loRes, hiRes, hiWeight);
+}
+
+// ══════════════════════════════════════════════════════════════
+//  밀도 마스크
+// ══════════════════════════════════════════════════════════════
+
+// ── 피처맵 1회 샘플 ─────────────────────────────────────────
+// 풀잎마다 샘플 위치를 지터(gGrassMaskB.w m)만큼 흔들어, 경계가 1m 격자 계단이 아니라
+// 들쭉날쭉한 띠가 되게 한다 (texelFetch 1회). 디코드·밀도 식은 GrassFeatureDensityBits() 공용.
+uint FetchFeatureBits(usampler2D feat, ivec2 featSize, vec2 zoneUV, vec2 zoneSize, vec2 worldXY)
+{
+    vec2  jit = (GHash22(worldXY * 2.17 + 3.3) * 2.0 - 1.0) * gGrassMaskB.w;
+    vec2  uv  = zoneUV + jit / zoneSize;
+    ivec2 t   = clamp(ivec2(floor(uv * vec2(featSize))), ivec2(0), featSize - 1);
+    return texelFetch(feat, t, 0).r;
+}
+
+// ── 법선 (terrain_near.frag 의 NearNormal 과 같은 블렌딩) ───
+vec3 GrassNormal(bool hasZoneN, sampler2D zn, vec2 zoneUV, vec2 worldXY, float hiWeight)
+{
+    vec3  hiN = vec3(0.0, 0.0, 1.0);
+    float w   = 0.0;
+    if (hasZoneN)
+    {
+        vec3 raw = textureLod(zn, zoneUV, 0.0).rgb * 2.0 - 1.0;
+        raw.xy  *= uNearNormalStrength;
+        hiN      = normalize(raw);
+        w        = hiWeight;
+    }
+    if (w >= 1.0) return hiN;
+
+    vec3 loN = SampleLowNormal(worldXY, uMidNormalStrength);
+    return normalize(mix(loN, hiN, w));
+}
+
+// ============================================================
+void main()
+{
+    int cx = int(gl_WorkGroupID.x);
+    int cy = int(gl_WorkGroupID.y);
+
+    // ── 셀 월드 사각형 ───────────────────────────────────────
+    vec2 zoneSize = uWMax.xy - uWMin.xy;
+    vec2 cellSize = zoneSize / float(GRASS_CELL_DIM);
+    vec2 cellMin  = uWMin.xy + vec2(cx, cy) * cellSize;
+    vec2 cellMax  = cellMin + cellSize;
+
+    // ── 셀 거리 컬링 ─────────────────────────────────────────
+    vec2 outv = max(max(cellMin - cameraPos.xy, vec2(0.0)), cameraPos.xy - cellMax);
+    if (length(outv) > uGrassMaxDist) return;
+
+    int side  = max(uGrassPerCellSide, 1);
+    int total = side * side;
+
+    // ── 텍스처 준비 ──────────────────────────────────────────
+    bool      hasHi = IsValid(uHeightHandle);
+    sampler2D hiTex = sampler2D(uHeightHandle);
+    if (hasHi) gHiTexSize = vec2(textureSize(hiTex, 0));
+
+    bool      hasLo = IsValid(uLowElevHandle) && HasLowTile();
+    sampler2D loTex = sampler2D(uLowElevHandle);
+    if (hasLo) gLoTexSize = vec2(textureSize(loTex, 0));
+
+    bool       hasZoneN = IsValid(uNormalHandle);
+    sampler2D  znTex    = sampler2D(uNormalHandle);
+
+    bool       hasFeat  = IsValid(uZoneFeatureHandle);
+    usampler2D featTex  = usampler2D(uZoneFeatureHandle);
+    ivec2      featSize = hasFeat ? textureSize(featTex, 0) : ivec2(1);
+
+    // ── 프러스텀 컬링 (리더 스레드 1회) ──────────────────────
+    if (gl_LocalInvocationIndex == 0u)
+    {
+        bool visible = true;
+
+        if (uGrassFrustumCull != 0)
+        {
+            float mnZ =  1e30;
+            float mxZ = -1e30;
+            float hw;
+            for (int j = 0; j < 9; j++)
+            {
+                vec2 t  = vec2(float(j % 3), float(j / 3)) * 0.5;
+                vec2 wp = mix(cellMin, cellMax, t);
+                float z = GrassTerrainHeight(hiTex, hasHi, loTex, hasLo,
+                                             wp, (wp - uWMin.xy) / zoneSize, hw);
+                mnZ = min(mnZ, z);
+                mxZ = max(mxZ, z);
+            }
+
+            // 위 : 풀 최대 높이(uBladeH × 1.45) + 여유
+            // 옆 : 바람에 끝점이 최대 0.95h 까지 밀리므로 XY 도 그만큼 넓힌다
+            //      (안 넓히면 화면 가장자리에서 풀 끝이 잘린다)
+            float padUp = uBladeH * 2.0 + 1.0;
+            float padXY = uBladeH * 1.45;
+            visible = IsAABBVisible(camera.view, camera.vp,
+                                    vec3(cellMin - padXY, mnZ - 2.0),
+                                    vec3(cellMax + padXY, mxZ + padUp));
+        }
+
+        sVisible = visible;
+    }
+    memoryBarrierShared();
+    barrier();
+
+    if (!sVisible) return;
+
+    vec2  slotSize = cellSize / float(side);
+    float dNear    = max(uGrassMaxDist * uGrassThinStart, 1.0);
+
+    // ── 스레드 64개가 total 슬롯을 stride 로 나눠 처리 ──────
+    for (int i = int(gl_LocalInvocationIndex); i < total; i += 64)
+    {
+        vec2 slot    = vec2(float(i % side), float(i / side));
+        vec2 slotMin = cellMin + slot * slotSize;
+        vec2 jit     = GHash22(slotMin * 7.31);
+        vec2 worldXY = slotMin + jit * slotSize;
+
+        // 풀잎 하나당 해시 하나. 모든 마스크가 이 값과 비교된다.
+        float rk = GHash12(worldXY * 3.73 + 5.1);
+
+        // ① 거리 솎아내기
+        float d    = distance(worldXY, cameraPos.xy);
+        float keep = max(uGrassThinMin, pow(dNear / max(d, dNear), uGrassThinPower));
+        if (rk > keep) continue;
+
+        // ② 군락 노이즈
+        float dens = keep * GrassClumpDensity(worldXY);
+        if (rk > dens) continue;
+
+        // ③ 도로·수면·강변
+        vec2 zoneUV = (worldXY - uWMin.xy) / zoneSize;
+        if (hasFeat)
+        {
+            dens *= GrassFeatureDensityBits(FetchFeatureBits(featTex, featSize, zoneUV, zoneSize, worldXY));
+            if (rk > dens) continue;
+        }
+
+        // ④ 높이 → 바다 / 고도 레이어
+        float hiW;
+        float worldZ = GrassTerrainHeight(hiTex, hasHi, loTex, hasLo, worldXY, zoneUV, hiW);
+        if (worldZ < gGrassMaskA.y) continue;     // 바다
+
+        dens *= GrassLayerDensity(worldZ);
+        if (rk > dens) continue;
+
+        // ⑤ 경사
+        vec3 n = GrassNormal(hasZoneN, znTex, zoneUV, worldXY, hiW);
+        dens *= GrassSlopeDensity(n);
+        if (rk > dens) continue;
+
+        // ── 블레이드 속성 ────────────────────────────────────
+        float seed = GHash12(worldXY * 1.93 + 11.7);
+        float r1   = GHash12(worldXY * 3.17 +  2.3);
+        float r2   = GHash12(worldXY * 5.41 + 19.1);
+        float r3   = GHash12(worldXY * 1.07 + 41.9);
+
+        // 폭 보정은 거리 솎아내기(keep)만 보상한다. 마스크로 줄어든 곳은 실제로 듬성해야 한다.
+        // 상한(uGrassWidthCompMax)을 둔다 — 빈틈은 지면색이 채우므로 먼 풀잎을 크게 넓힐 필요가 없고,
+        // 넓힐수록 먼 풀잎의 픽셀 면적(= 프래그먼트 비용)이 커진다.
+        float h = uBladeH * (0.55 + 0.9 * r2);
+        float wComp = min(inversesqrt(keep), uGrassWidthCompMax);
+        float w     = uBladeW * (0.70 + 0.6 * r3) * wComp;
+
+        // ── 높이 축소 : 최대 거리 근처에서 풀밭이 지면 속으로 가라앉듯 사라진다 ──
+        // 솎아내기만 하면 듬성해지다 뚝 끊기지만, 높이를 줄이면 경계가 보이지 않는다.
+        // 화면 면적도 같이 줄어 먼 풀잎의 프래그먼트 비용이 내려간다.
+        h *= 1.0 - smoothstep(uGrassMaxDist * uGrassShrinkStart, uGrassMaxDist, d);
+        if (h < 0.02) continue;
+
+        // ── 거리 버킷 ────────────────────────────────────────
+        // 화면 크기는 3D 거리에 비례하므로 높이 포함 거리를 쓴다.
+        // 경계를 풀잎마다 해시로 흔들어 마디 수가 바뀌는 선이 보이지 않게 한다.
+        float dLod = distance(vec3(worldXY, worldZ), cameraPos)
+                   + (seed - 0.5) * 2.0 * uGrassLodDither;
+        int   bk   = 0;
+        while (bk < uGrassBucketCount - 1 && dLod >= uGrassBucketEnd[bk]) bk++;
+
+        // ※ 이름 주의 : 위에서 vec2 slot(셀 안 칸 좌표)을 이미 쓰고 있다
+        uint lodSlot = atomicAdd(grassBladeCount[bk], 1u);
+        if (lodSlot >= uGrassBucketCap[bk]) continue;   // 이 버킷만 포화 — 다른 버킷은 아직 여유가 있을 수 있다
+
+        // 새 묶음의 첫 풀잎이면 인스턴스 하나 추가 → instanceCount = ⌈풀잎 수 / 묶음⌉
+        if (lodSlot % uGrassGroup == 0u) atomicAdd(grassCmd[bk].instanceCount, 1u);
+
+        uint idx = uGrassBucketBase[bk] + lodSlot;
+
+        float ang    = seed * 6.2831853 + r2 * 3.0;
+        vec2  facing = vec2(cos(ang), sin(ang));
+
+        // ── 바람 → 끝점(P2) ──────────────────────────────────
+        // 바람장 : 바람 방향으로 흘러가는 저주파 노이즈. 이웃 풀잎이 비슷한 값을 받아
+        //          풀밭 위로 돌풍 물결이 지나간다. (무늬가 uWindSpeed m/s 로 이동)
+        vec2  windDir = vec2(cos(uWindAngle), sin(uWindAngle));
+        float field   = GNoise((worldXY - windDir * (time * uWindSpeed)) * uWindScale);
+        float gust    = (field - 0.25) * uWindStrength;    // 대부분 바람 방향, 가끔 되돌아옴
+
+        // 개별 떨림 : 풀잎마다 주기·위상을 달리한 사인파. 돌풍이 셀수록 크게 떤다.
+        float flutter = sin(time * (2.0 + 1.5 * r1) + r2 * 6.2831853)
+                      * uWindFlutter * (0.3 + 0.7 * field);
+
+        // 고정 기울기(lean) + 바람
+        float lean   = 0.12 + 0.40 * r1;
+        vec2  tipOff = facing * (lean * h) + windDir * ((gust + flutter) * h);
+
+        // 길이 보존 : 옆으로 민 만큼 높이를 낮춰 뿌리~끝 거리를 h 로 유지한다
+        float hl    = length(tipOff);
+        float horiz = min(hl, 0.95 * h);
+        vec2  hd    = hl > 1e-5 ? tipOff / hl : vec2(0.0);
+        vec3  tip   = vec3(hd * horiz, sqrt(h * h - horiz * horiz));   // 뿌리 기준 P2
+
+        grassBlade[idx * GRASS_STRIDE]     = vec4(worldXY, worldZ - uGrassSink, seed);
+        grassBlade[idx * GRASS_STRIDE + 1] = vec4(facing, h, w);
+        // ── 마른 풀 (P6 색 변주) ─────────────────────────────
+        // 저주파 노이즈(약 20m 군락) + 풀잎 해시. 군락 단위로 마른 풀이 모이고, 그 안에서도 섞인다.
+        float dryPatch = GNoise(worldXY * 0.05 + 40.0);
+        float dry      = smoothstep(0.55, 0.85, dryPatch * 0.7 + r3 * 0.3);
+
+        grassBlade[idx * GRASS_STRIDE + 2] = vec4(tip, dry);
+    }
+}

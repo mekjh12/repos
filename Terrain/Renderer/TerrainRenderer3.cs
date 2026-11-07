@@ -6,12 +6,9 @@ using Noise;
 using Occlusion;
 using OpenGL;
 using System;
-using System.IO;
+using Terrain.Grass;
 using Terrain.Loader2;
 using Terrain.Streamer;
-using UiText2;
-using ZetaExt;
-using static Terrain.TerrainRenderShader;
 
 namespace Terrain
 {
@@ -61,6 +58,8 @@ namespace Terrain
         private readonly NearTerrainRenderer _nearRenderer;
         private readonly MidTerrainRenderer _midRenderer;
         private readonly FarTerrainRenderer _farRenderer;
+        private readonly GrassRenderer _grassRenderer;
+
 
         // ── 메시 ─────────────────────────────────────────────────────
         private readonly uint _quadVao;
@@ -103,6 +102,7 @@ namespace Terrain
         public BindlessTerrainTextures BindlessTerrainTextures => _bindlessTerrainTextures;
         public TerrainGPUCuller TerrainGPUCuller => _gpuCuller;
         public TerrainCullComputeShader ComputeShader => _midRenderer.ComputeShader;
+        public GrassRenderer Grass => _grassRenderer;
 
         /// <summary>지형 공통 파라미터 UBO. 디버그 모드·높이 구간 등은 여기서 바꾼다.</summary>
         public TerrainParamBlock TerrainParams => _terrainParams;
@@ -133,6 +133,8 @@ namespace Terrain
             _midRenderer = new MidTerrainRenderer(
                 _streamingManager, _bindlessTerrainTextures, _gpuCuller,
                 _tileWindowUploader, _hizBuffer, _farRenderer, _quadVao);
+            _grassRenderer = new GrassRenderer(_streamingManager);
+
         }
 
         // ── 공개 메서드 ──────────────────────────────────────────────
@@ -253,6 +255,8 @@ namespace Terrain
                 // 존 CPU 컬링도 근거리 패스 클립으로 만든 프러스텀을 쓴다
                 _nearRenderer.SetFrustumPlanes(ViewFrustum.BuildFrustumPolyhedron(camera).Planes);
                 _nearRenderer.Render(camera, cameraUBO);
+                //_grassRenderer.Generate(camera);
+                //_grassRenderer.Draw();
             }
 
             // ── 패스 2: 중거리 → HIGH 비트 없는 곳만, LOW 비트 쓰기 ─
@@ -413,6 +417,7 @@ namespace Terrain
             _terrainParams?.Dispose();
             _nearRenderer?.Dispose();
             _midRenderer?.Dispose();
+            _grassRenderer?.Dispose();
             _gpuCuller?.Dispose();
             _bindlessTerrainTextures?.Dispose();
         }

@@ -1,0 +1,117 @@
+﻿#version 450 core
+#extension GL_ARB_bindless_texture : require
+
+#include "inc_heightmap.glsl"       // SampleElev()
+
+// ══════════════════════════════════════════════════════════════
+//  근거리(존) 엣지 레벨 맵 빌드 — 컴퓨트 셰이더
+//
+//  존 내부 공유 변(16×16 셀 경계)마다 양쪽 셀 오차를 합산해
+//  더 거친 쪽(더 낮은 레벨)을 16×16 RGBA8 에 기록한다.
+//
+//  텍셀 (ex, ey)  — ex, ey : 0 ~ 15
+//    R : 가로 공유변  셀(ex,ey) 위변 = 셀(ex,ey+1) 아래변
+//    G : 세로 공유변  셀(ex,ey) 오른변 = 셀(ex+1,ey) 왼변
+//    BA : 미사용(1.0)
+//
+//  인코딩 : 레벨 / 16  (오차 맵과 동일)
+//
+//  ※ 존 경계 외곽 변(ex==15 의 G, ey==15 의 R)은 1 을 기록하고 TCS 도 읽지 않는다.
+//    16 은 "레벨 16 필요" 라는 실제 값이다.
+//
+//  TCS 사용법:
+//    oOuter = max(distLevel, DecodeLevel(texelFetch(edgeHandle, ...).r))
+//    엣지 레벨을 Outer 하한으로만 쓰고, 거리 레벨이 더 높으면 거리 레벨 우선.
+//
+//  디스패치 : (16, 16, 1)  워크그룹 1개 = 교차점 (ex, ey) 1개
+//             로컬 (17, 1) — 17개 샘플을 1스레드씩 처리
+// ══════════════════════════════════════════════════════════════
+
+layout(local_size_x = 17, local_size_y = 1) in;
+
+layout(rgba8, binding = 0) writeonly uniform image2D uEdgeMap;
+
+uniform uvec2 uElevHandle;
+
+const int   CELL_DIM    = 16;
+const int   CELL_SAMPLE = 16;
+const int   ZONE_SAMPLE = CELL_DIM * CELL_SAMPLE;   // 256
+const int   LEVEL_COUNT = 4;                        // 레벨 1, 2, 4, 8
+const float ERROR_EPS   = 0.15;
+const float NO_LEVEL    = 16.0;
+
+// 가로변 샘플: y = (ey+1)*CELL_SAMPLE 행, x = ex*CELL_SAMPLE + 0..16
+// 세로변 샘플: x = (ex+1)*CELL_SAMPLE 열, y = ey*CELL_SAMPLE + 0..16
+shared float sH[17];            // 가로변 고도
+shared float sV[17];            // 세로변 고도
+shared uint  sHErr[LEVEL_COUNT];
+shared uint  sVErr[LEVEL_COUNT];
+
+float PickLevel(uint errBits[LEVEL_COUNT])
+{
+    for (int L = 0; L < LEVEL_COUNT; L++)
+        if (uintBitsToFloat(errBits[L]) < ERROR_EPS) return float(1 << L);
+    return NO_LEVEL;
+}
+
+// ============================================================
+void main()
+{
+    ivec2 ex_ey = ivec2(gl_WorkGroupID.xy);     // 0~15
+    int   i     = int(gl_LocalInvocationID.x);  // 0~16
+
+    // ── 초기화 ──────────────────────────────────────────────
+    if (i < LEVEL_COUNT)
+    {
+        sHErr[i] = 0u;
+        sVErr[i] = 0u;
+    }
+
+    // ── 가로변 고도 로드 ─────────────────────────────────────
+    // 변 위치: y = (ey+1)*CELL_SAMPLE, x = ex*CELL_SAMPLE + i
+    {
+        int px = min(ex_ey.x * CELL_SAMPLE + i, ZONE_SAMPLE);
+        int py = min((ex_ey.y + 1) * CELL_SAMPLE, ZONE_SAMPLE);
+        sH[i] = SampleElev(sampler2D(uElevHandle),
+                           vec2(px, py) / float(ZONE_SAMPLE));
+    }
+
+    // ── 세로변 고도 로드 ─────────────────────────────────────
+    // 변 위치: x = (ex+1)*CELL_SAMPLE, y = ey*CELL_SAMPLE + i
+    {
+        int px = min((ex_ey.x + 1) * CELL_SAMPLE, ZONE_SAMPLE);
+        int py = min(ex_ey.y * CELL_SAMPLE + i, ZONE_SAMPLE);
+        sV[i] = SampleElev(sampler2D(uElevHandle),
+                           vec2(px, py) / float(ZONE_SAMPLE));
+    }
+
+    memoryBarrierShared();
+    barrier();
+
+    // ── 레벨별 1D 선형 보간 오차 ────────────────────────────
+    for (int L = 0; L < LEVEL_COUNT; L++)
+    {
+        int   s  = CELL_SAMPLE >> L;      // 레벨 1,2,4,8 → 간격 16,8,4,2
+        int   c0 = (i / s) * s;
+        int   c1 = min(c0 + s, CELL_SAMPLE);
+        float f  = (s > 0) ? float(i - c0) / float(s) : 0.0;
+
+        atomicMax(sHErr[L], floatBitsToUint(abs(sH[i] - mix(sH[c0], sH[c1], f))));
+        atomicMax(sVErr[L], floatBitsToUint(abs(sV[i] - mix(sV[c0], sV[c1], f))));
+    }
+
+    memoryBarrierShared();
+    barrier();
+
+    if (i != 0) return;
+
+    // ── 레벨 결정 & 기록 ────────────────────────────────────
+    // 존 내부 변만 유효. 경계 외곽 텍셀은 TCS 가 읽지 않지만 안전하게 1(하한 없음)을 쓴다.
+    // ※ 16 은 "레벨 16 이 필요" 라는 뜻이므로 센티널로 쓰면 안 된다.
+    // 가로변: ey <= 14,  세로변: ex <= 14
+    float hLevel = (ex_ey.y < CELL_DIM - 1) ? PickLevel(sHErr) : 1.0;
+    float vLevel = (ex_ey.x < CELL_DIM - 1) ? PickLevel(sVErr) : 1.0;
+
+    imageStore(uEdgeMap, ex_ey,
+        vec4(hLevel, vLevel, NO_LEVEL, NO_LEVEL) / NO_LEVEL);
+}

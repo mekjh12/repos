@@ -23,7 +23,7 @@ namespace Terrain
     {
         // ── 셰이더 파일 경로 ─────────────────────────────────────
         private const string VERT = @"\Terrain\GpuShader\terrain_near.vert";
-        private const string TCS = @"\Terrain\GpuShader\terrain_near.tcs";
+        private const string TCS = @"\Terrain\GpuShader\terrain_zone.tcs";
         private const string TES = @"\Terrain\GpuShader\terrain_near.tes";
         private const string FRAG = @"\Terrain\GpuShader\terrain_near.frag";
 
@@ -39,6 +39,8 @@ namespace Terrain
         private int _locWMax;
         private int _locHeightHandle;
         private int _locCurvHandle;
+        private int _locEdgeHandle;
+
 
         // ── 저해상도(mid 타일) : TCS / TES / FRAG 공용 ───────────
         private int _locLowElevHandle;
@@ -95,6 +97,7 @@ namespace Terrain
             _locWMax = GetUniformLocation("uWMax");
             _locHeightHandle = GetUniformLocation("uHeightHandle");
             _locCurvHandle = GetUniformLocation("uCurvHandle");
+            _locEdgeHandle = GetUniformLocation("uEdgeHandle");
 
             // 저해상도
             _locLowElevHandle = GetUniformLocation("uLowElevHandle");
@@ -132,6 +135,10 @@ namespace Terrain
             LoadUniform1f(_locTessDistMin, distMin);
             LoadUniform1f(_locTessDistMax, distMax);
         }
+
+        /// <summary>존 엣지 레벨 맵 핸들 (없으면 0 → Outer 하한 생략).</summary>
+        public void LoadEdgeHandle(ulong handle)
+            => LoadUniformHandle(_locEdgeHandle, handle);
 
         /// <summary>존 피처맵 핸들 (R8ui 비트플래그, WATER_DIST/WATER/ROAD).</summary>
         public void LoadZoneFeatureHandle(ulong handle)

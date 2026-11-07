@@ -1,0 +1,132 @@
+﻿#version 450 core
+#extension GL_ARB_bindless_texture : require
+
+#include "inc_heightmap.glsl"       // SampleElev()
+
+// ══════════════════════════════════════════════════════════════
+//  근거리(존) 오차 맵 빌드 — 컴퓨트 셰이더
+//
+//  존(257×257, 1m)을 16×16 셀(16m)로 보고, 셀마다
+//  "테셀 레벨 n 으로 쪼갰을 때 최대 높이 오차 < ERROR_EPS" 를 만족하는
+//  가장 작은 n (1, 2, 4, 8 — 모두 실패하면 16) 을 17×17 RGBA8 에 기록한다.
+//
+//  텍셀 (cx, cy)
+//    R : 셀 (cx, cy) Inner 상한      (cx, cy < 16 에서 유효)
+//    G : 셀 (cx, cy) 아래변 상한      (가로변, cx < 16)
+//    B : 셀 (cx, cy) 왼변 상한        (세로변, cy < 16)
+//    A : 1 (미사용)
+//  위변 = (cx, cy+1).G,  오른변 = (cx+1, cy).B
+//  → 공유 변은 두 셀이 같은 텍셀을 읽으므로 존 내부에서 균열이 없다.
+//
+//  인코딩 : 레벨 / 16   (1/16 = 레벨 1 … 1.0 = 레벨 16 = 상한 없음)
+//
+//  ※ 존 경계 변(cx == 0/16, cy == 0/16)은 항상 16(상한 없음)
+//    이웃 존의 오차 맵은 비동기로 늦게 붙으므로 경계 변을 줄이면
+//    양쪽 Outer 레벨이 어긋나 균열이 생긴다.
+//
+//  ※ 쿼드 → 삼각형 분할 대각선은 드라이버마다 다르므로
+//    두 대각선 각각의 보간 오차 중 큰 값을 쓴다.
+//
+//  디스패치 : (17, 17, 1)  워크그룹 1개 = 셀 1개,  스레드 = 셀 안 샘플 17×17
+// ══════════════════════════════════════════════════════════════
+
+layout(local_size_x = 17, local_size_y = 17) in;
+
+layout(rgba8, binding = 0) writeonly uniform image2D uErrorMap;
+
+uniform uvec2 uElevHandle;                          // 존 고도맵 bindless 핸들
+
+const int   CELL_DIM    = 16;                       // 존 = 16×16 셀
+const int   CELL_SAMPLE = 16;                       // 셀 한 변 = 레벨 16 정점 간격 16개 (1m)
+const int   ZONE_SAMPLE = CELL_DIM * CELL_SAMPLE;   // 256
+const int   LEVEL_COUNT = 4;                        // 검사 레벨 1, 2, 4, 8
+const float ERROR_EPS   = 0.15;                     // 허용 높이 오차 (m)
+const float NO_CAP      = 16.0;                     // 상한 없음
+
+shared float sH[CELL_SAMPLE + 1][CELL_SAMPLE + 1];
+shared uint  sInnerErr [LEVEL_COUNT];               // float 비트 (오차 ≥ 0 이라 uint 비교 = float 비교)
+shared uint  sBottomErr[LEVEL_COUNT];
+shared uint  sLeftErr  [LEVEL_COUNT];
+
+// 오차가 허용치 안에 드는 가장 작은 레벨
+float PickLevel(uint errBits[LEVEL_COUNT])
+{
+    for (int L = 0; L < LEVEL_COUNT; L++)
+        if (uintBitsToFloat(errBits[L]) < ERROR_EPS) return float(1 << L);
+    return NO_CAP;
+}
+
+// ============================================================
+void main()
+{
+    ivec2 cell = ivec2(gl_WorkGroupID.xy);          // 0 ~ 16
+    ivec2 l    = ivec2(gl_LocalInvocationID.xy);    // 셀 안 샘플 0 ~ 16
+
+    if (l.x == 0 && l.y < LEVEL_COUNT)
+    {
+        sInnerErr [l.y] = 0u;
+        sBottomErr[l.y] = 0u;
+        sLeftErr  [l.y] = 0u;
+    }
+
+    // ── 샘플 높이 : TES 와 같은 SampleElev, 레벨 16 정점 위치 ──
+    // cell == 16 행/열은 경계 변 텍셀용이라 존 밖은 256 으로 클램프
+    ivec2 k  = min(cell * CELL_SAMPLE + l, ivec2(ZONE_SAMPLE));
+    vec2  uv = vec2(k) / float(ZONE_SAMPLE);
+    float h  = SampleElev(sampler2D(uElevHandle), uv);
+    sH[l.y][l.x] = h;
+
+    memoryBarrierShared();
+    barrier();
+
+    // ── 레벨별 보간 오차 ─────────────────────────────────────
+    for (int L = 0; L < LEVEL_COUNT; L++)
+    {
+        int   s  = CELL_SAMPLE >> L;                // 레벨 1,2,4,8 → 정점 간격 16,8,4,2
+        ivec2 c0 = (l / s) * s;
+        ivec2 c1 = min(c0 + s, ivec2(CELL_SAMPLE));
+        vec2  f  = vec2(l - c0) / float(s);
+
+        float h00 = sH[c0.y][c0.x];
+        float h10 = sH[c0.y][c1.x];
+        float h01 = sH[c1.y][c0.x];
+        float h11 = sH[c1.y][c1.x];
+
+        // 대각선 A (00-11)
+        float zA = (f.x >= f.y)
+                 ? h00 + f.x * (h10 - h00) + f.y * (h11 - h10)
+                 : h00 + f.y * (h01 - h00) + f.x * (h11 - h01);
+
+        // 대각선 B (10-01)
+        float zB = (f.x + f.y <= 1.0)
+                 ? h00 + f.x * (h10 - h00) + f.y * (h01 - h00)
+                 : h11 + (1.0 - f.x) * (h01 - h11) + (1.0 - f.y) * (h10 - h11);
+
+        float err = max(abs(h - zA), abs(h - zB));
+        atomicMax(sInnerErr[L], floatBitsToUint(err));
+
+        // 아래변 (셀 첫 행) : 변 위 1D 선형 보간
+        if (l.y == 0)
+            atomicMax(sBottomErr[L], floatBitsToUint(abs(h - mix(h00, h10, f.x))));
+
+        // 왼변 (셀 첫 열)
+        if (l.x == 0)
+            atomicMax(sLeftErr[L], floatBitsToUint(abs(h - mix(h00, h01, f.y))));
+    }
+
+    memoryBarrierShared();
+    barrier();
+
+    if (l.x != 0 || l.y != 0) return;
+
+    // ── 상한 결정 ────────────────────────────────────────────
+    bool innerValid  = cell.x < CELL_DIM && cell.y < CELL_DIM;
+    bool bottomValid = cell.x < CELL_DIM && cell.y > 0 && cell.y < CELL_DIM;   // 존 경계 가로변 제외
+    bool leftValid   = cell.y < CELL_DIM && cell.x > 0 && cell.x < CELL_DIM;   // 존 경계 세로변 제외
+
+    float capInner  = innerValid  ? PickLevel(sInnerErr)  : NO_CAP;
+    float capBottom = bottomValid ? PickLevel(sBottomErr) : NO_CAP;
+    float capLeft   = leftValid   ? PickLevel(sLeftErr)   : NO_CAP;
+
+    imageStore(uErrorMap, cell, vec4(capInner, capBottom, capLeft, NO_CAP) / NO_CAP);
+}

@@ -232,6 +232,9 @@ namespace Terrain.Streamer
 
             _pendingLoads.Remove(key);
             OnTileGpuUploaded(key);
+
+            EnqueueErrorMap(key);
+
             //Console.WriteLine($"[DrainUploadQueue] GPU 업로드 완료: zone={key} priority={payload.Priority}");
         }
 

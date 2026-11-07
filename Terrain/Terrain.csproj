@@ -63,11 +63,19 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="GpuShader\ZoneEdgeLevelShader.cs" />
+    <Compile Include="GpuShader\ZoneErrorMapShader.cs" />
+    <Compile Include="Grass\GrassComputeShader.cs" />
+    <Compile Include="Grass\GrassDepthShader.cs" />
+    <Compile Include="Grass\GrassDrawShader.cs" />
+    <Compile Include="Grass\GrassMaskBlock.cs" />
     <Compile Include="Loader2\HeightmapPyramidBuilder2.Debug.cs" />
     <Compile Include="Packer\TilePackHeader.cs" />
     <Compile Include="Packer\TilePackReader.cs" />
     <Compile Include="Packer\TilePackWriter.cs" />
     <Compile Include="Renderer\FarTerrainRenderer.cs" />
+    <Compile Include="Grass\GrassProfiler.cs" />
+    <Compile Include="Grass\GrassRenderer.cs" />
     <Compile Include="Renderer\HiZBufferRenderer.cs" />
     <Compile Include="Loader2\CurvatureSSBO.cs" />
     <Compile Include="Loader2\HeightmapPyramidBuilder2.cs" />
@@ -109,6 +117,7 @@
     <Compile Include="Shader\WaterSurfaceShader.cs" />
     <Compile Include="GpuShader\TerrainCellShader.cs" />
     <Compile Include="GpuShader\TerrainCullComputeShader.cs" />
+    <Compile Include="Streamer\ZoneStreamer.EdgeLevel.cs" />
     <Compile Include="TerrainDepthRenderData.cs" />
     <Compile Include="Loader2\TerrainPatchMeshFactory.cs" />
     <Compile Include="TerrainGPUCuller.cs" />
@@ -125,6 +134,14 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
+    <Compile Include="Streamer\ZoneStreamer.ErrorMap.cs" />
+    <None Include="GpuShader\terrain_zone.tcs" />
+    <None Include="GpuShader\zone_edge_level.comp" />
+    <None Include="GpuShader\zone_error_map.comp" />
+    <None Include="Grass\grass.frag" />
+    <None Include="Grass\grass.vert" />
+    <None Include="Grass\grass_depth.frag" />
+    <None Include="Grass\grass_gen.comp" />
     <None Include="GpuShader\inc_aabb_ssbo.glsl" />
     <None Include="GpuShader\inc_camera.glsl" />
     <None Include="GpuShader\inc_curvature.glsl" />
@@ -138,6 +155,9 @@
     <None Include="GpuShader\hiz_terrain.tes" />
     <None Include="GpuShader\hiz_terrain.tcs" />
     <None Include="GpuShader\hiz_terrain.vert" />
+    <None Include="Grass\inc_grass_common.glsl" />
+    <None Include="Grass\inc_grass_density.glsl" />
+    <None Include="Grass\inc_grass_noise.glsl" />
     <None Include="GpuShader\inc_ground_color.glsl" />
     <None Include="GpuShader\inc_heightmap.glsl" />
     <None Include="GpuShader\inc_hiz_cull.glsl" />

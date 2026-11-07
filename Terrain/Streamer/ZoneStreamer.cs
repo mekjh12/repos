@@ -140,6 +140,9 @@ namespace Terrain.Streamer
                 _curvatureTexPool.Enqueue(CreateTexture(_curvatureFormat));
             }
 
+            // 오차 맵 컴퓨트 셰이더 초기화 및 풀 생성
+            InitErrorMap();
+
             // 백그라운드 IO 타일 로드 스레드 시작
             StartBackgroundThread();
 
@@ -150,7 +153,11 @@ namespace Terrain.Streamer
         // ── 매 프레임 ─────────────────────────────────────────────────
         public void Update(float currentTime, float deltaTime, float worldX, float worldY)
         {
+            // 백그라운드 스레드에서 로드 완료된 타일을 GPU에 올린다
             DrainUploadQueue();
+
+            // 오차맵 굽기 큐 처리 (GPU 업로드 직후)
+            DrainErrorMapQueue();
 
             // ── 페이드인 (_cache) — 기존 그대로 ──────────────────────
             foreach (var tile in _cache.Values)
@@ -452,6 +459,9 @@ namespace Terrain.Streamer
             };
 
             OnTileGpuUploaded((zx, zy));
+
+            EnqueueErrorMap((zx, zy));
+
         }
 
         /// <summary>
@@ -542,6 +552,8 @@ namespace Terrain.Streamer
 
         private void ReleaseGpu(ZoneCachedTile tile)
         {
+            ReleaseErrorMap(tile);
+
             if (tile.ElevHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.ElevHandle);
             if (tile.NormalHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.NormalHandle);
             if (tile.FeatureHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.FeatureHandle);
@@ -667,6 +679,8 @@ namespace Terrain.Streamer
             while (_featureTexPool.Count > 0) Gl.DeleteTextures(_featureTexPool.Dequeue());
             while (_curvatureTexPool.Count > 0) Gl.DeleteTextures(_curvatureTexPool.Dequeue());
             while (_metaTexPool.Count > 0) Gl.DeleteTextures(_metaTexPool.Dequeue());
+
+            DisposeErrorMap();
         }
     }
 }

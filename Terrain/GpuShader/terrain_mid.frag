@@ -9,6 +9,7 @@
 #include "inc_water_normal.glsl"
 #include "inc_lod_normal.glsl"
 #include "inc_terrain_debug.glsl"
+#include "./../Grass/inc_grass_density.glsl"   // GrassGroundCover(), ApplyGrassGround() — 풀잎·near 지형과 같은 밀도
 
 // ── G-Buffer 출력 ─────────────────────────────────────────────
 layout(location = 0) out vec4  gAlbedo;
@@ -43,7 +44,14 @@ vec3 SampleNormal(vec2 uv, out bool hasMap)
     uvec2 h = normalHandles[frag_in.tileIndex];
     hasMap  = IsValid(h);
     if (!hasMap) return vec3(0.0, 0.0, 1.0);
-    return normalize(texture(sampler2D(h), uv).rgb * 2.0 - 1.0);
+
+    sampler2D tex  = sampler2D(h);
+    vec2      size = vec2(textureSize(tex, 0));
+    vec2      st   = (uv * (size - 1.0) + 0.5) / size;   // SampleLowNormal 과 같은 코너 정렬
+
+    vec3 n = texture(tex, st).rgb * 2.0 - 1.0;
+    n.xy  *= uMidNormalStrength;                          // ← 빠져 있던 것
+    return normalize(n);
 }
 
 // ── 디버그 출력 처리 ─────────────────────────────────────────
@@ -100,6 +108,14 @@ void main()
 
     vec4 finalColor = TerrainBaseColor(worldPos, normal, false);
     finalColor      = ApplyFlatFeatureOverlay(finalColor, masks, waterFade, 1.0f);
+
+    // ── 풀밭 지면색 ──────────────────────────────────────────
+    // near 지형과 같은 밀도 함수. 도로·물만 존 피처맵 대신 이 타일의 SDF 마스크(masks)를 쓴다.
+    // 도로·수면은 밀도 0 이라 위 오버레이 색이 그대로 남는다.
+    float grassCover = GrassGroundCover(worldPos.xy, worldPos.z, normal, masks,
+                                        distance(worldPos.xy, cameraPos.xy), 1.0);
+    finalColor.rgb  = ApplyGrassGround(finalColor.rgb, grassCover);
+
     finalColor      = ApplyDetailMap(finalColor, worldPos);
     vec3 albedo = finalColor.rgb;
 

@@ -14,6 +14,7 @@ using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
 using Terrain;
+using Terrain.Grass;
 using Terrain.Loader2;
 using Terrain.Streamer;
 using Ui3d;
@@ -64,7 +65,7 @@ namespace csgl3d
         private ColorShader _colorShader;
         private DeferredShadingShader _deferredShadingShader;
         private RenderDepthBufferShader _renderDepthShader;
-
+        private SkyLutShader _skyLutShader;
 
         // ── 렌더링 관련 ────────────────────────────────────────────────
 
@@ -83,7 +84,7 @@ namespace csgl3d
         SunLight _sunLight;
 
         // 하늘과 구름
-        SkyRenderer _skyRenderer;
+        //SkyRenderer _skyRenderer;
         CloudNoiseGenerator _cloudNoise;
         WeatherTexture _weatherTexture;
         VolumetricCloudRenderer _cloudRenderer;
@@ -133,11 +134,13 @@ namespace csgl3d
             ShaderManager.Instance.AddShader(new TerrainCullComputeShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new HzmDepthShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new RenderDepthBufferShader(StrRes.PROJECT_PATH));
+            ShaderManager.Instance.AddShader(new SkyLutShader(StrRes.PROJECT_PATH));
 
             _hzmDepthShader = ShaderManager.Instance.GetShader<HzmDepthShader>();
             _colorShader = ShaderManager.Instance.GetShader<ColorShader>();
             _deferredShadingShader = ShaderManager.Instance.GetShader<DeferredShadingShader>();
             _renderDepthShader = ShaderManager.Instance.GetShader<RenderDepthBufferShader>();
+            _skyLutShader = ShaderManager.Instance.GetShader<SkyLutShader>();
 
             Ui3d.BillboardShader.Initialize();
         }
@@ -197,7 +200,7 @@ namespace csgl3d
             float azimuth = float.Parse(IniFile.GetPrivateProfileString("sunlight", "Azimuth", "0"));
             float elevation = float.Parse(IniFile.GetPrivateProfileString("sunlight", "elevation", "30"));
             _sunLight = new SunLight(azimuth, elevation);
-            _skyRenderer = new SkyRenderer(StrRes.PROJECT_PATH);
+            //_skyRenderer = new SkyRenderer(StrRes.PROJECT_PATH);
 
             _lightingManager = new LightingManager();
             _lightingManager.SetSunDirection(_sunLight.Direction);
@@ -207,6 +210,10 @@ namespace csgl3d
             _cloudNoise.BakeAndUpload(cloudCacheDir);
 
             _cloudRenderer = new VolumetricCloudRenderer(StrRes.PROJECT_PATH, _cloudNoise, _weatherTexture);
+
+            _deferredShadingShader.Bind();
+            _deferredShadingShader.UploadAtmosphere(BuildAtmosphereData());
+            _deferredShadingShader.Unbind();
 
             CharacterTextureAtlas.Initialize();
             TextBillboardShader.Initialize();
@@ -299,6 +306,7 @@ namespace csgl3d
             if (!_isLoaded || !_isStarted) return;
 
             _gbuffer.Bind();
+            Gl.Disable(EnableCap.Blend);
             Gl.ClearColor(1.0f, 0.0f, 0.0f, 0.0f);
             Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit | ClearBufferMask.StencilBufferBit);
             Gl.Viewport(0, 0, _glControl3.Width, _glControl3.Height);
@@ -347,6 +355,11 @@ namespace csgl3d
                 GpuTimerManager.Begin("Blit_Deferred");
                 using (PerfTimer.Measure("_deferredRenderer.Render"))
                 {
+                    //_deferredShadingShader.RebindAtmosphereUBO();
+                    _skyLutShader.Dispatch(_sunLight.Direction, camera.PivotPosition.z);
+                    _deferredShadingShader.Bind();
+                    _deferredShadingShader.LoadSkyLut(_skyLutShader.LutTexture);
+                    _deferredShadingShader.Unbind();
                     _deferredRenderer.Render(w, h);
                 }
                 GpuTimerManager.End("Blit_Deferred");
@@ -391,6 +404,47 @@ namespace csgl3d
             //_terrainRenderer.zDEBUG_RenderGpuCulledTileGrid(camera.Width, camera.Height);
         }
 
+        private DeferredShadingShader.AtmosphereData BuildAtmosphereData()
+        {
+            const float EARTH_RADIUS = 6_356_000f;
+            const float ATMO_TOP = EARTH_RADIUS * 0.025f;   // ≈158.9km, O'Neil 다항식 전제 (outer = inner × 1.025)
+            const float Kr = 0.0025f;
+            const float Km = 0.0010f;
+            const float ESun = 15.0f;      // 20 → 15 (포화 완화)
+            const float ScaleDepth = 0.25f;
+            const float G = -0.990f;
+            const float Exposure = 2.0f;       // 3.0 → 2.0 (채널 포화 완화)
+            const int Samples = 10;
+
+            var iw = new Vertex3f(
+                (float)Math.Pow(1.0 / 0.650, 4),   // 0.680 → 0.650  (O'Neil 원본)
+                (float)Math.Pow(1.0 / 0.570, 4),   // 0.550 → 0.570  (O'Neil 원본)
+                (float)Math.Pow(1.0 / 0.475, 4));  // 0.440 → 0.475  (O'Neil 원본)
+
+            float innerR = EARTH_RADIUS;
+            float outerR = EARTH_RADIUS + ATMO_TOP;
+            float scale = 1.0f / (outerR - innerR);
+
+            return new DeferredShadingShader.AtmosphereData
+            {
+                InvWavelength = new Vertex4f(iw.x, iw.y, iw.z, 0f),
+                EarthCenter = new Vertex4f(0f, 0f, -EARTH_RADIUS, 0f),  // ★ 추가
+                InnerRadius = innerR,
+                OuterRadius = outerR,
+                KrESun = Kr * ESun,
+                KmESun = Km * ESun,
+                Kr4PI = Kr * 4f * MathF.Pi,
+                Km4PI = Km * 4f * MathF.Pi,
+                Scale = scale,
+                ScaleDepth = ScaleDepth,
+                ScaleOverScaleDepth = scale / ScaleDepth,
+                SamplesF = Samples,
+                G = G,
+                G2 = G * G,
+                Exposure = Exposure,
+            };
+        }
+
         // ── 입력 ─────────────────────────────────────────────────────
         public void PreviewKeyDownEvent(object sender, PreviewKeyDownEventArgs e)
         {
@@ -421,6 +475,8 @@ namespace csgl3d
             if (needUpdate)
             {
                 _lightingManager.SetSunDirection(_sunLight.Direction);
+                _lightingManager.Lighting.UpdateByElevation(_sunLight.Elevation);  // ★ 추가
+                _lightingManager.SetDirty();                                        // ★ 추가
                 _hudGroup.SetText("culled", $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도");
             }
         }
@@ -434,9 +490,6 @@ namespace csgl3d
                     break;
                 case Keys.J:
                     _hudGroup.SetText("culled", $"CellCulling 컬링 {_terrainRenderer.ToggleCellCulling()}");
-                    break;
-                case Keys.K:
-                    _hudGroup.SetText("culled", $"HiZCellCulling 컬링 {_terrainRenderer.ToggleHiZCellCulling()}");
                     break;
                 case Keys.X:
                     _hiZLevel = Math.Min(_hiZLevel--, 0);
@@ -519,21 +572,42 @@ namespace csgl3d
                     _isVisibleWorldAxis = !_isVisibleWorldAxis;
                     _hudGroup.SetText("culled", $"월드축 {(_isVisibleWorldAxis ? "ON" : "OFF")}");
                     break;
-                case Keys.M:
-                    _terrainRenderer.ComputeShader.LoadHizCullMode(0);
-                    _hudGroup.SetText("culled", "HizCullMode 0");
-                    break;
-                case Keys.N:
-                    _terrainRenderer.ComputeShader.LoadHizCullMode(1);
-                    _hudGroup.SetText("culled", "HizCullMode 1");
-                    break;
                 case Keys.G:
                     _glControl3.IsVisibleGrid = !_glControl3.IsVisibleGrid;
                     break;
                 case Keys.L:
-                    TerrainStreamingManager2.IsVisibleGridLines = !TerrainStreamingManager2.IsVisibleGridLines;
+                    Console.WriteLine($"[Grass] 앞→뒤 그리기 : {(_terrainRenderer.Grass.ToggleFrontToBack() ? "켬 (거리 고리)" : "끔 (이전 LOD 3개)")}");
+                    //TerrainStreamingManager2.IsVisibleGridLines = !TerrainStreamingManager2.IsVisibleGridLines;
                     break;
                 case Keys.T:
+                    _hudGroup.SetText("culled", $"풀 {(_terrainRenderer.Grass.ToggleEnabled() ? "ON" : "OFF")}");
+                    break;
+                case Keys.Y:
+                    _hudGroup.SetText("culled", $"풀 프러스텀 컬링 {_terrainRenderer.Grass.ToggleFrustumCull()}");
+                    break;
+                case Keys.U:
+                    Console.WriteLine($"[Grass] 풀잎 묶음 : {_terrainRenderer.Grass.ToggleBladeGroup()}장");
+                    break;
+                case Keys.I:
+                    _hudGroup.SetText("culled", $"풀 LOD 보기 {_terrainRenderer.Grass.ToggleDebugLod()}");
+                    break;
+                case Keys.O:
+                    _hudGroup.SetText("culled", $"풀밭 지면색 {_terrainRenderer.Grass.ToggleGroundTint()}");
+                    break;
+                case Keys.P:
+                    _hudGroup.SetText("culled", $"풀 투과광 {_terrainRenderer.Grass.ToggleTranslucency()}");
+                    break;
+                case Keys.K:
+                    Console.WriteLine($"[Grass] V1 조명 : {(_terrainRenderer.Grass.ToggleNormalUp() ? "켬" : "끔")}");
+                    break;
+                case Keys.N:
+                    Console.WriteLine($"[Grass] 그리기 끄기 : {(_terrainRenderer.Grass.ToggleSkipDraw() ? "켬" : "끔")}");
+                    break;
+                case Keys.M:
+                    Console.WriteLine($"[Grass] 생성 멈추기 : {(_terrainRenderer.Grass.ToggleFreezeGenerate() ? "켬" : "끔")}");
+                    break;
+                case Keys.B:
+                    Console.WriteLine($"[Grass] MRT 줄이기 : {(_terrainRenderer.Grass.ToggleReducedMrt() ? "켬 (2장)" : "끔 (5장)")}");
                     break;
                 case Keys.Space:
                     switch (Constants.CAMERA_MOVE_DELTA)

@@ -167,7 +167,8 @@ namespace Terrain
             _zoneShader.LoadHeightHandle(elevHandle);
             _zoneShader.LoadNormalHandle(_streamingManager.GetZoneNormalHandle(zx, zy));
             _zoneShader.LoadZoneFeatureHandle(_streamingManager.NearZoneStreamer.GetFeatureHandle(zx, zy));
-            _zoneShader.LoadCurvHandle(_streamingManager.NearZoneStreamer.GetCurvatureHandle(zx, zy));
+            _zoneShader.LoadCurvHandle(_streamingManager.NearZoneStreamer.GetErrorMapHandle(zx, zy));
+            _zoneShader.LoadEdgeHandle(_streamingManager.NearZoneStreamer.GetEdgeLevelHandle(zx, zy));
             _zoneShader.LoadBlendFactor(blendFactor);
 
             // ── 존이 속한 mid 타일 ───────────────────────────────────

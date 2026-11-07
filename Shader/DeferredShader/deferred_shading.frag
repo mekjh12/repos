@@ -1,24 +1,25 @@
 ﻿#version 430 core
 
-// G-Buffer 입력
 uniform sampler2D gAlbedo;
 uniform sampler2D gPosition;
 uniform sampler2D gNormal;
 uniform sampler2D gDepth;
 
-// Shadow Map
 uniform sampler2DShadow gTerrainShadowMap;
 uniform sampler2DShadow gInstancesShadowMap;
 
-uniform mat4 lightView;
-uniform mat4 lightProj;
+uniform mat4  lightView;
+uniform mat4  lightProj;
+uniform float uTime = 1.0;
 
-uniform float uTime = 1; // C#에서 전달받는 시간 값
+// ── 스카이 LUT ───────────────────────────────────────────────
+// 128×64 RGBA16F, 선형 HDR. 디스패치는 SkyLutShader.Dispatch() 가 담당.
+uniform sampler2D uSkyLut;
 
-in vec2 TexCoord;
+in  vec2 TexCoord;
 out vec4 fragColor;
 
-// 카메라 UBO
+// ── UBO ─────────────────────────────────────────────────────
 layout(std140, binding = 0) uniform CameraBlock {
     mat4 view;
     mat4 proj;
@@ -27,95 +28,154 @@ layout(std140, binding = 0) uniform CameraBlock {
     vec4 cameraPos;
 } camera;
 
-// 광원 UBO
 layout(std140, binding = 1) uniform LightingBlock {
-    vec4 ambientColor;      // rgb: ambientColor,   a: ambientIntensity
-    vec4 lightDirection;    // xyz: lightDirection, w: unused
-    vec4 lightColor;        // rgb: sunColor,       a: sunIntensity
+    vec4 ambientColor;
+    vec4 lightDirection;
+    vec4 lightColor;
 } lighting;
 
+layout(std140, binding = 2) uniform AtmosphereBlock {
+    vec4  invWavelength;
+    vec4  earthCenter;
+    float innerRadius;
+    float outerRadius;
+    float krESun;
+    float kmESun;
+    float kr4PI;
+    float km4PI;
+    float scale;
+    float scaleDepth;
+    float scaleOverScaleDepth;
+    float samplesF;
+    float g;
+    float g2;
+    float exposure;
+    float _pad;
+} atmo;
+
+// ════════════════════════════════════════════════════════════
+//  스카이 LUT 샘플링
+// ════════════════════════════════════════════════════════════
+
+/// <summary>
+/// 월드 공간 시선 방향 → LUT UV 변환
+///
+/// X축: 태양 기준 상대 방위각 0~180° (대칭)
+/// Y축: 고도각 sqrt 워프 (지평선 중심에 텍셀 밀집)
+///       Y=0.5 → 지평선, Y=1.0 → 천정, Y=0.0 → 지평선 아래
+/// </summary>
+vec2 SkyDirToUv(vec3 rayDir, vec3 sunDir)
+{
+    // ── 태양 자오선 기준 좌표계 구성 ──────────────────────
+    vec3 sunUp    = abs(sunDir.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    vec3 sunRight = normalize(cross(sunUp, sunDir));
+    vec3 sunFwd   = normalize(cross(sunDir, sunRight));
+
+    // 월드 → 태양 로컬 좌표
+    float localX = dot(rayDir, sunRight);
+    float localY = dot(rayDir, sunFwd);
+    float localZ = dot(rayDir, sunDir);
+
+    // ── 방위각 (0~π → 0~1) ────────────────────────────────
+    // abs(atan)으로 0~180° 범위만 사용 (좌우 대칭)
+    float azimuth = abs(atan(localY, localX));      // 0 ~ π
+    float uvX     = azimuth / 3.14159265;           // 0 ~ 1
+
+    // ── 고도각 sqrt 워프 (−π/2 ~ π/2 → 0 ~ 1) ────────────
+    float elevation = asin(clamp(rayDir.z, -1.0, 1.0));    // -π/2 ~ π/2
+    float eNorm     = elevation / (3.14159265 * 0.5);       // -1 ~ 1
+    float t         = sign(eNorm) * sqrt(abs(eNorm));        // sqrt 워프
+    float uvY       = t * 0.5 + 0.5;                        // 0 ~ 1
+
+    return vec2(uvX, uvY);
+}
+
+/// <summary>
+/// LUT에서 하늘 색 샘플링 후 톤맵 적용
+/// </summary>
+vec3 SampleSkyLut(vec3 rayDir)
+{
+    vec3 sunDir = normalize(lighting.lightDirection.xyz);
+    vec2 uv     = SkyDirToUv(rayDir, sunDir);
+
+    // ClampToEdge 로 지평선 아래는 자동으로 지평선 색에 고정
+    vec3 hdr = texture(uSkyLut, uv).rgb;
+
+    // 톤맵 (기존 computeAtmosphere 마지막 줄과 동일)
+    return 1.0 - exp(-atmo.exposure * hdr);
+}
+
+// ════════════════════════════════════════════════════════════
 void main()
 {
-    // G-Buffer 샘플링
-    vec4 albedo = texture(gAlbedo, TexCoord);
-    vec4 worldPos = texture(gPosition, TexCoord);
-    vec4 normalData = texture(gNormal, TexCoord);
-    float depth = texture(gDepth, TexCoord).r;    
-    vec3 normal = normalize(normalData.xyz);
-    
-    // 먼 곳은 처리 제외
-    if (depth > 0.9999f) {
-        fragColor = albedo;
+    vec4  albedo     = texture(gAlbedo,  TexCoord);
+    vec4  normalData = texture(gNormal,  TexCoord);
+    float depth      = texture(gDepth,   TexCoord).r;
+    vec3  normal     = normalize(normalData.xyz);
+
+    // ── 하늘 픽셀 ────────────────────────────────────────────
+    if (depth > 0.9999)
+    {
+        vec2 ndc    = TexCoord * 2.0 - 1.0;
+        vec4 pWorld = camera.invVp * vec4(ndc, 1.0, 1.0);
+        vec3 rayDir = normalize(pWorld.xyz / pWorld.w - camera.cameraPos.xyz);
+
+        // 지평선 아래: LUT가 ClampToEdge 이므로 별도 처리 없이 자연스럽게 연결
+        // 지평선 아래 방향도 그냥 LUT 샘플링 → 지평선 색으로 클램프됨
+        fragColor = vec4(SampleSkyLut(rayDir), 1.0);
         return;
     }
 
-    // 섀도우 맵 구현 시 이 함수를 통해 0(그림자) ~ 1(빛) 값을 가져오게 됩니다.
-    // 지형과 물체 모두 동일한 섀도우 맵을 참조하도록 설계될 예정입니다.
-    float shadowTerrain = 1.0; 
-    float shadowObjects = 1.0; 
+    // ── 지형 조명 ────────────────────────────────────────────
+    float shadowTerrain  = 1.0;
+    float shadowObjects  = 1.0;
     float combinedShadow = shadowTerrain * shadowObjects;
 
-    // 기존: float diff = max(dot(normal, lightDir), 0.0);
-    // 수정: 하프-람베르트 적용 (그늘진 부분도 부드럽게 묘사됨)
-    // Diffuse
-    vec3 lightDir = normalize(lighting.lightDirection.xyz);
-    float nDotL = dot(normal, lightDir);
+    vec3  lightDir    = normalize(lighting.lightDirection.xyz);
+    float nDotL       = dot(normal, lightDir);
     float halfLambert = nDotL * 0.5 + 0.5;
-    halfLambert = pow(halfLambert, 2.0); // 감쇠 곡선 조정
+    halfLambert       = halfLambert * halfLambert;      // pow(x,2.0) → 곱셈
 
-    // Ambient
-    float sunIntensity = lighting.lightColor.a;
+    float sunIntensity     = lighting.lightColor.a;
     float ambientIntensity = lighting.ambientColor.a;
-    vec3 sunColor = lighting.lightColor.rgb;
-    vec3 ambient = lighting.ambientColor.rgb;
+    vec3  sunColor         = lighting.lightColor.rgb;
+    vec3  ambient          = lighting.ambientColor.rgb;
 
-    vec3 result = ( ambient * ambientIntensity + combinedShadow * halfLambert * sunColor * sunIntensity) * albedo.rgb;
+    vec3 result = (ambient * ambientIntensity
+                 + combinedShadow * halfLambert * sunColor * sunIntensity)
+                 * albedo.rgb;
 
-    fragColor = vec4(result, albedo.a);
+    fragColor = vec4(result, 1.0);
+    return;
+
+    // ── 식생 투과광 (미완성, 추후 활성화) ───────────────────
+    if (normalData.a > 1.5)
+    {
+        float trans = clamp(normalData.a - 2.0, 0.0, 1.0);
+
+        vec2 ndc    = TexCoord * 2.0 - 1.0;
+        vec4 pWorld = camera.invVp * vec4(ndc, 0.0, 1.0);
+        vec3 rayDir = normalize(pWorld.xyz / pWorld.w - camera.cameraPos.xyz);
+
+        float backLit  = pow(max(dot(rayDir, lightDir), 0.0), 3.0);
+        float sunAbove = smoothstep(-0.05, 0.10, lightDir.z);
+
+        result += albedo.rgb * vec3(1.0, 0.95, 0.5) * sunColor * sunIntensity
+                * combinedShadow * backLit * sunAbove * trans * 0.55;
+    }
+
+    // ── Aerial Perspective (미완성, 추후 활성화) ─────────────
+    // 활성화 시 depth * DEPTH_SCALE 로 미터 변환 필요
+    // float sceneDist = depth * DEPTH_SCALE;
+    //
+    // vec2  ndc2    = TexCoord * 2.0 - 1.0;
+    // vec4  pWorld2 = camera.invVp * vec4(ndc2, 1.0, 1.0);
+    // vec3  viewDir = normalize(pWorld2.xyz / pWorld2.w - camera.cameraPos.xyz);
+    //
+    // float aerialDist  = min(sceneDist, 200000.0);
+    // float aerialBlend = clamp(1.0 - exp(-aerialDist * 0.000004), 0.0, 0.80);
+    // vec3 aerialColor  = SampleSkyLut(viewDir);   // ← computeAtmosphere 대신 LUT
+    // result = mix(result, aerialColor, aerialBlend);
+
+    fragColor = vec4(result, 1.0);
 }
-
-/*
-
-uniform mat4 lightView2;
-uniform mat4 lightProj2;
-
-
-// ── 고성능 3D 노이즈 함수 (Pseudo-random) ──
-float hash(float n) { return fract(sin(n) * 43758.5453123); }
-
-float noise(vec3 x) {
-    vec3 p = floor(x);
-    vec3 f = fract(x);
-    f = f * f * (3.0 - 2.0 * f);
-    float n = p.x + p.y * 57.0 + 113.0 * p.z;
-    return mix(mix(mix(hash(n + 0.0), hash(n + 1.0), f.x),
-                   mix(hash(n + 57.0), hash(n + 58.0), f.x), f.y),
-               mix(mix(hash(n + 113.0), hash(n + 114.0), f.x),
-                   mix(hash(n + 170.0), hash(n + 171.0), f.x), f.y), f.z);
-}
-
-// ── Henyey-Greenstein 위상 함수 (Mie 산란용) ──
-float MiePhase(float cosTheta, float g) 
-{
-    float g2 = g * g;
-    float denom = pow(1.0 + g2 - 2.0 * g * cosTheta, 1.5);
-    return (1.0 - g2) / (4.0 * 3.14159265 * denom);
-}
-
-// ── Aerial Perspective (거리 기반 대기색 변이) ──
-vec3 ApplyAerialPerspective(vec3 baseColor, float dist, vec3 sunDir) 
-{
-    // 1. 기본 대기색 설정 (하늘색 톤)
-    vec3 skyBlue = vec3(0.5, 0.6, 0.75); 
-    
-    // 2. 태양 고도에 따른 수평선 색상 보간 (태양이 낮을수록 붉게)
-    float sunHeight = max(sunDir.z, 0.0);
-    vec3 horizonColor = mix(vec3(0.8, 0.35, 0.15), skyBlue, sunHeight);
-    
-    // 3. Rayleigh 산란 모사 (거리에 따라 대기색이 지면색을 덮음)
-    // 계수(0.00004)는 씬 스케일에 맞춰 조정 가능
-    float falloff = 1.0 - exp(-dist * 0.00004); 
-    
-    return mix(baseColor, horizonColor, falloff);
-}
-*/
