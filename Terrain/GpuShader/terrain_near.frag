@@ -67,13 +67,6 @@ vec3 NearNormal(vec2 uv, vec3 worldPos, float hiWeight)
     return normalize(mix(loN, hiN, w));
 }
 
-// ── 존 인덱스 해시 (디버그 모드 5) ───────────────────────────
-uint ZoneHash(vec2 uv, vec3 worldPos)
-{
-    ivec2 z = ivec2(round((worldPos.xy - uv * NEAR_ZONE_SIZE) / NEAR_ZONE_SIZE));
-    return uint(z.x * 73856093) ^ uint(z.y * 19349663);
-}
-
 // ── G-Buffer 공통 기록 ────────────────────────────────────────
 void WriteGBuffer(vec3 albedo, vec3 worldPos, vec3 normal)
 {
@@ -82,29 +75,6 @@ void WriteGBuffer(vec3 albedo, vec3 worldPos, vec3 normal)
     gNormal    = vec4(normal, 1.0);
     gDepth     = frag_in.viewDepth / DEPTH_SCALE;
     gStructure = CalculateStructureOutput(frag_in.viewPosOut.z);
-}
-
-// ── 디버그 출력 ───────────────────────────────────────────────
-// 반환값: true = 디버그 출력 완료, main() 은 바로 리턴
-//   모드 1 : hiWeight (파랑=mid 높이, 초록=존 높이)
-//   모드 5 : 존 경계 색
-bool ApplyDebugMode(vec2 uv, vec3 worldPos, vec3 normal, FeatureMasks m)
-{
-    if (uDebugMode == MODE_NORMAL) return false;
-
-    if (uDebugMode == MODE_LIT)
-    {
-        WriteGBuffer(vec3(0.5), worldPos, normal);
-        return true;
-    }
-
-    bool hasFeat = IsValid(uZoneFeatureHandle);
-    vec3 dbg = DebugAlbedo(uv, ZoneHash(uv, worldPos), frag_in.hiWeight,
-                           hasFeat, uNormalHandle,
-                           m.water, m.motorway, m.road, m.path, m.riverBank);
-
-    WriteGBuffer(dbg, worldPos, vec3(0.0, 0.0, 1.0));
-    return true;
 }
 
 // ============================================================
@@ -118,9 +88,6 @@ void main()
 
     // ── 법선 ─────────────────────────────────────────────────
     vec3 normal = NearNormal(uv, worldPos, frag_in.hiWeight);
-
-    // ── 디버그 조기 리턴 ─────────────────────────────────────
-    if (ApplyDebugMode(uv, worldPos, normal, masks)) return;
 
     // ── 색상 ─────────────────────────────────────────────────
     vec4 color = TerrainBaseColor(worldPos, normal, true);

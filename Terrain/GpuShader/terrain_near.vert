@@ -16,8 +16,8 @@ layout(location = 0) in vec3 aPos;  // 0~1 범위 (쿼드 패치 정점)
 uniform vec3  uWMin;
 uniform vec3  uWMax;
 uniform uvec2 uHeightHandle;    // 존 고도맵 (R32f 257×257)
-uniform uvec2 uCurvHandle;      // 존 오차 맵 (RGBA8 17×17, Inner 상한)
-uniform uvec2 uEdgeHandle;      // 존 엣지 레벨 맵 (RGBA8 16×16, Outer 하한)
+uniform uvec2 uCurvHandle;      // 존 오차 맵 (RGBA8 17×17)
+uniform uvec2 uEdgeHandle;      // 존 엣지 레벨 맵 (RGBA8 16×16)
 
 out VS_OUT {
     vec3  wMin;         // 존 AABB 최솟값 (월드)
