@@ -38,9 +38,8 @@ namespace Terrain.Streamer
         private readonly WaterTileStreamer _midWaterTileStreamer;
 
         // ── 원거리 지형 ───────────────────────────────────────────────
-        private readonly string _farTerrainTextureFileName = "";
-        private readonly string _farTerrainNormalTextureFileName = "";
-        private readonly uint _farTerrainTexId = 0;
+        private readonly uint _farTerrainTexId = 0;      // avg 높이맵
+        private readonly uint _farTerrainMinTexId = 0;      // min 높이맵 (near 경계 크랙 방지용)
         private readonly uint _farTerrainNormalTexId = 0;
         private readonly uint _farTerrainFeatureTexId = 0;
 
@@ -52,6 +51,7 @@ namespace Terrain.Streamer
         public bool IsReady => _nearZoneStreamer.IsReady;
         public int MidTileRadius => _midElevStreamer.TileRadius;
         public uint FarTerrainTextureId => _farTerrainTexId;
+        public uint FarTerrainMinTextureId => _farTerrainMinTexId;
         public uint FarTerrainNormalTextureId => _farTerrainNormalTexId;
         public uint FarTerrainFeatureTextureId => _farTerrainFeatureTexId;
         public bool IsPyramidSsboReady => _midPyramidMapBuilder.IsGpuReady;
@@ -140,21 +140,30 @@ namespace Terrain.Streamer
                 basePath: _terrainFolder,
                 packReader: _midFeaturePack);
 
-            // 원거리 지형(높이맵, 법선맵, 피처맵)을 가져온다.
-            _farTerrainTextureFileName = _terrainFolder + "\\overview_rgb3u8_elev.png";
-            _farTerrainNormalTextureFileName = _terrainFolder + "\\overview_rgb3u8_normal.png";
+            // 원거리 지형 텍스처 로드
+            // avg : 일반 렌더링용, min : near 경계 크랙 방지용
+            string avgFile = Path.Combine(_terrainFolder, "overview_rgb3u8_elev_avg.png");
+            string minFile = Path.Combine(_terrainFolder, "overview_rgb3u8_elev_min.png");
+            string normalFile = Path.Combine(_terrainFolder, "overview_rgb3u8_normal.png");
 
-            if (File.Exists(_farTerrainTextureFileName) && File.Exists(_farTerrainNormalTextureFileName))
+            if (File.Exists(avgFile) && File.Exists(minFile) && File.Exists(normalFile))
             {
-                _farTerrainTexId = FarTerrainLoader.LoadFarTerrainHeightPNG(_farTerrainTextureFileName,
-                    out float minHeight, out float maxHeight);
-                _farTerrainNormalTexId = FarTerrainLoader.LoadFarTerrainNormalPNG(_farTerrainNormalTextureFileName);
-                _farTerrainFeatureTexId = FarTerrainLoader.LoadSdfMapRAW(_terrainFolder + "\\region_feature_sdf.raw");
+                _farTerrainTexId = FarTerrainLoader.LoadFarTerrainHeightPNG(avgFile,
+                    out float _, out float _);
+                _farTerrainMinTexId = FarTerrainLoader.LoadFarTerrainHeightPNG(minFile,
+                    out float _, out float _);
+                _farTerrainNormalTexId = FarTerrainLoader.LoadFarTerrainNormalPNG(normalFile);
+                _farTerrainFeatureTexId = FarTerrainLoader.LoadSdfMapRAW(
+                    Path.Combine(_terrainFolder, "region_feature_sdf.raw"));
             }
             else
             {
-                Console.WriteLine("먼 지형 높이맵 텍스처 파일이 존재하지 않습니다: " + _farTerrainTextureFileName);
-                Console.WriteLine("먼 지형 법선맵 텍스처 파일이 존재하지 않습니다: " + _farTerrainNormalTextureFileName);
+                if (!File.Exists(avgFile))
+                    Console.WriteLine("먼 지형 avg 높이맵 없음: " + avgFile);
+                if (!File.Exists(minFile))
+                    Console.WriteLine("먼 지형 min 높이맵 없음: " + minFile);
+                if (!File.Exists(normalFile))
+                    Console.WriteLine("먼 지형 법선맵 없음: " + normalFile);
             }
         }
 

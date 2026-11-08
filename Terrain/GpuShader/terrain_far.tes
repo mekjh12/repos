@@ -7,41 +7,54 @@
 
 layout(quads, equal_spacing, ccw) in;
 
-patch in vec2 patchMin;                     // 패치 최솟값 (월드 XY) — TCS에서 전달
-patch in vec2 patchSize;                    // 패치 크기 (월드 XY) — TCS에서 전달
+patch in vec2 patchMin;
+patch in vec2 patchSize;
+patch in vec4 patchNearRect;    // TCS → uNearRect 전달
 
-uniform uvec2 uHeightHandle;                // 
-uniform mat4  model;                        // 모델 행렬
-uniform vec3  cameraPivot;                  // 카메라 피봇 위치 (지형 중심 기준)
+uniform uvec2 uHeightHandle;        // avg 높이맵
+uniform uvec2 uHeightMinHandle;     // min 높이맵 (near 경계 크랙 방지)
+uniform mat4  model;
+uniform vec3  cameraPivot;
 
-out vec2  mapUV;                            // 전체 맵 기준 UV (FAR_WORLD 좌표계) — 피처맵 샘플링용
-out vec4  fragPos;                          // 월드 공간 위치 (model 적용 후)
-out float viewDepth;                        // 뷰 공간 Z값 — 깊이/안개 계산용
-out vec3  viewPosOut;                       // 뷰 공간 위치 (xyz)
+// near 경계에서 min→avg 전환 거리 (m)
+const float NEAR_BLEND_RANGE = 1024.0;
+
+// near 경계 근처에서 far 높이를 추가로 낮추는 오프셋
+// min 높이맵만으로 크랙이 남을 경우 이 값으로 보완한다
+const float NEAR_EDGE_DEPRESS = 200.0;
+
+out vec2  mapUV;
+out vec4  fragPos;
+out float viewDepth;
+out vec3  viewPosOut;
 
 void main()
 {
-    // 공유 엣지 정점이 두 패치에서 비트 단위로 같도록 precise
     precise vec2 worldXY = patchMin + gl_TessCoord.xy * patchSize;
 
-    // 높이맵 샘플링
-    vec2  uv  = (worldXY - FAR_WORLD_ORIGIN) / FAR_WORLD_SIZE;
-    float height = textureLod(sampler2D(uHeightHandle), uv, 0.0).r;
+    vec2 uv = (worldXY - FAR_WORLD_ORIGIN) / FAR_WORLD_SIZE;
 
-    // 근거리 영역 depression (체비셰프 거리)
-    vec2  offset = worldXY - cameraPivot.xy;
+    float heightAvg = textureLod(sampler2D(uHeightHandle),    uv, 0.0).r;
+    float heightMin = textureLod(sampler2D(uHeightMinHandle), uv, 0.0).r;
 
-    // 지구 곡률 낙차 유도
-    // 피타고라스: R² + d² = (R+h)²  →  d² = 2Rh + h²
-    // h ≪ R 이므로 h² ≈ 0  →  h ≈ d²/2R
-    //
-    // 동치: √(R²+d²) = R·√(1+ε),  ε = d²/R²
-    // 테일러: √(1+ε) = 1 + ε/2 - ε²/8 + ε³/16 - ...  (|ε| ≪ 1)
-    //       ≈ 1 + ε/2                                  (1차 근사)
-    // 따라서: R·(1 + d²/2R²) = R + d²/2R  →  h = d²/2R
+    float height = heightAvg;
+    if (patchNearRect.z > patchNearRect.x)
+    {
+        // near 창 각 경계까지의 거리 (바깥 = 양수)
+        float dLeft   = worldXY.x - patchNearRect.x;
+        float dRight  = patchNearRect.z - worldXY.x;
+        float dBottom = worldXY.y - patchNearRect.y;
+        float dTop    = patchNearRect.w - worldXY.y;
+        float minDist = min(min(dLeft, dRight), min(dBottom, dTop));
+
+        // 경계 근처 → (min - NEAR_EDGE_DEPRESS),  멀어질수록 → avg
+        float t = smoothstep(0.0, NEAR_BLEND_RANGE, minDist);
+        height = mix(heightAvg, heightMin - NEAR_EDGE_DEPRESS, t);
+    }
+
+    vec2 offset = worldXY - cameraPivot.xy;
     vec4 p = vec4(worldXY, height - CurvatureDrop(offset), 1.0);
 
-    // G버퍼 출력
     fragPos      = model * p;
     vec4 viewPos = camera.view * fragPos;
     viewDepth    = viewPos.z;

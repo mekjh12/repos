@@ -77,6 +77,7 @@ namespace Terrain
 
                     // ── 텍스처 ──────────────────────────────────────────
                     _farTerrainShader.LoadHeightHandle(_bindlessTerrainTextures.GetOrCreateHandle(streamer.FarTerrainTextureId));
+                    _farTerrainShader.LoadHeightMinHandle(_bindlessTerrainTextures.GetOrCreateHandle(streamer.FarTerrainMinTextureId));
                     _farTerrainShader.LoadNormalHandle(_bindlessTerrainTextures.GetOrCreateHandle(streamer.FarTerrainNormalTextureId));
                     _farTerrainShader.LoadSdfHandle(_bindlessTerrainTextures.GetOrCreateHandle(streamer.FarTerrainFeatureTextureId));
 

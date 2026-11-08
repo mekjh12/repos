@@ -173,8 +173,8 @@ namespace csgl3d
             _worldAxisRenderer = new WorldAxisRenderer(StrRes.PROJECT_PATH);
 
             //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "TigerCanyon");
-            //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Swiss");
-            _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Reunion");
+            _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "NorwayPart");
+            //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Reunion");
             //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "yangshuo");
             _terrainRenderer = new TerrainRenderer3(_terrainStreamer, _hiZBuffer);
 

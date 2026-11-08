@@ -25,6 +25,7 @@ namespace Terrain
 
         // bindless 핸들 (streamer 소속 — 프레임마다 교체 가능)
         private int _locHeightHandle;
+        private int _locHeightMinHandle;    // min 높이맵 (near 경계 크랙 방지용)
         private int _locNormalHandle;
         private int _locSdfHandle;
 
@@ -46,6 +47,7 @@ namespace Terrain
         {
             // bindless 핸들 (streamer 소속)
             _locHeightHandle = GetUniformLocation("uHeightHandle");
+            _locHeightMinHandle = GetUniformLocation("uHeightMinHandle");
             _locNormalHandle = GetUniformLocation("uNormalHandle");
             _locSdfHandle = GetUniformLocation("uSdfHandle");
 
@@ -67,8 +69,9 @@ namespace Terrain
 
         // ── Load 메서드 ───────────────────────────────────────────
 
-        // streamer 소속 3종 — 프레임마다 핸들 전달
+        // streamer 소속 — 프레임마다 핸들 전달
         public void LoadHeightHandle(ulong h) => LoadUniformHandle(_locHeightHandle, h);
+        public void LoadHeightMinHandle(ulong h) => LoadUniformHandle(_locHeightMinHandle, h);
         public void LoadNormalHandle(ulong h) => LoadUniformHandle(_locNormalHandle, h);
         public void LoadSdfHandle(ulong h) => LoadUniformHandle(_locSdfHandle, h);
 

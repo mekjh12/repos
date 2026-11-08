@@ -11,8 +11,9 @@ in VS_OUT {
     vec2 worldXY;
 } tcs_in[];
 
-patch out vec2 patchMin;    // 패치 최솟값 (월드 XY)
-patch out vec2 patchSize;   // 패치 크기
+patch out vec2 patchMin;        // 패치 최솟값 (월드 XY)
+patch out vec2 patchSize;       // 패치 크기
+patch out vec4 patchNearRect;   // uNearRect 그대로 전달 — TES에서 경계 블렌드에 사용
 
 uniform vec4  uNearRect;    // 근거리 창 (xy=min, zw=max). z<=x 이면 비활성
 uniform vec3  cameraPivot;  // 카메라 피봇 위치
@@ -37,8 +38,9 @@ void main()
     vec2 c2 = tcs_in[2].worldXY;
     vec2 c3 = tcs_in[3].worldXY;
 
-    patchMin  = c0;
-    patchSize = c2 - c0;
+    patchMin      = c0;
+    patchSize     = c2 - c0;
+    patchNearRect = uNearRect;
 
     // 근거리 창 안에 완전히 포함 → 근거리 지형이 덮으므로 생략 ──
     if (uNearRect.z > uNearRect.x

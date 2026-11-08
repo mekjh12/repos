@@ -77,10 +77,10 @@ namespace Terrain.Grass
         private const float GRASS_CELL_SIZE_M = (float)Constants.TERRAIN_ZONE_SIZE / GRASS_CELL_DIM;   // 16m
 
         // ── 런타임 조절값 ────────────────────────────────────────────
-        public float MaxDistance { get; set; } = 100.0f;
+        public float MaxDistance { get; set; } = 200.0f;
         public int PerCellSide { get; set; } = 40;     // 40² = 1600장/셀 ≈ 6.25/m²
         public float Sink { get; set; } = 0.05f;       // 뿌리를 묻는 깊이 (m)
-        public float BladeHeight { get; set; } = 2.50f;
+        public float BladeHeight { get; set; } = 3.50f;
         public float BladeWidth { get; set; } = 0.15f;
         public bool Enabled { get; set; } = true;
         public bool FrustumCull { get; set; } = true;
@@ -92,7 +92,7 @@ namespace Terrain.Grass
 
         // ── P5 LOD ───────────────────────────────────────────────────
         public float Lod1Distance { get; set; } = 30f;   // 이 거리(m)부터 마디 3
-        public float Lod2Distance { get; set; } = 60f;   // 이 거리(m)부터 삼각형 1장
+        public float Lod2Distance { get; set; } = 100f;   // 이 거리(m)부터 삼각형 1장
         public float LodDither { get; set; } = 3f;       // LOD 경계 흔들기 (m) — 경계선 숨김
         public float ShrinkStart { get; set; } = 0.8f;   // 최대 거리의 이 비율부터 높이 → 0 (1 = 끔)
         public bool DebugLod { get; set; } = false;      // LOD 색 보기 (초록 5 / 노랑 3 / 빨강 1)

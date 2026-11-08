@@ -17,6 +17,7 @@ in float viewDepth;
 
 uniform uvec2 uHeightHandle;
 uniform uvec2 uNormalHandle;
+
 void main()
 {
     float height   = textureLod(sampler2D(uHeightHandle), mapUV, 0.0).r;
@@ -58,4 +59,13 @@ void main()
     gPosition = vec4(fragPos.xyz, 1.0);
     gNormal   = vec4(normal, 1.0);
     gDepth    = viewDepth / DEPTH_SCALE;
+
+    // 현재 리전이 몇 번째인지: FAR_WORLD_ORIGIN 기준 리전 인덱스
+    vec2 regionIdx = floor((fragPos.xy - FAR_WORLD_ORIGIN) / REGION_SIZE);
+
+    // 리전 내 로컬 UV (0~1)
+    vec2 localUV = fract((fragPos.xy - FAR_WORLD_ORIGIN) / REGION_SIZE);
+
+    if (localUV.x < 0.001 || localUV.x > 0.999 || localUV.y < 0.001 || localUV.y > 0.999)
+        gAlbedo = vec4(1.0, 0.0, 1.0, 1.0);
 }
