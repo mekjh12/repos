@@ -137,6 +137,9 @@
     </Compile>
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="WindTreeForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <EmbeddedResource Include="FormPackInfo.resx">
       <DependentUpon>FormPackInfo.cs</DependentUpon>
     </EmbeddedResource>
@@ -165,6 +168,9 @@
       <Generator>ResXFileCodeGenerator</Generator>
       <SubType>Designer</SubType>
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
+    </EmbeddedResource>
+    <EmbeddedResource Include="WindTreeForm.resx">
+      <DependentUpon>WindTreeForm.cs</DependentUpon>
     </EmbeddedResource>
     <None Include="packages.config" />
     <None Include="Properties\Settings.settings">
@@ -201,6 +207,10 @@
     <ProjectReference Include="..\FastMath\FastMath.csproj">
       <Project>{2b46b1c7-b698-4cde-9d5e-af2bbdd735be}</Project>
       <Name>FastMath</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Foliage\Foliage.csproj">
+      <Project>{f7cf562d-7872-4007-8f6e-d76398c0f499}</Project>
+      <Name>Foliage</Name>
     </ProjectReference>
     <ProjectReference Include="..\Geometry\Geometry.csproj">
       <Project>{f41bf79d-42ed-43a1-83dd-aedab56023c6}</Project>

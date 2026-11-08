@@ -230,12 +230,6 @@ namespace csgl3d
             _listProfiles.Items.Add(p);
         }
 
-        private void OnRemoveProfile(object s, EventArgs e)
-        {
-            if (_listProfiles.SelectedIndex >= 0)
-                _listProfiles.Items.RemoveAt(_listProfiles.SelectedIndex);
-        }
-
         private void OnProfileDoubleClick(object s, EventArgs e)
         {
             var p = _listProfiles.SelectedItem as PackProfile;
@@ -662,6 +656,7 @@ namespace csgl3d
             _txtTileBytes.Text = "4356";
             _cboMaxTiles.SelectedIndex = 2;
             _cboFileType.SelectedIndex = 0;
+            OnAddProfile(sender, e);
         }
 
         private void button2_Click(object sender, EventArgs e)
@@ -671,6 +666,7 @@ namespace csgl3d
             _txtTileBytes.Text = "4356";
             _cboMaxTiles.Text = "1024";
             _cboFileType.SelectedIndex = 0;
+            OnAddProfile(sender, e);
         }
 
         private void button3_Click(object sender, EventArgs e)
@@ -680,6 +676,7 @@ namespace csgl3d
             _txtTileBytes.Text = "256";
             _cboMaxTiles.Text = "1024";
             _cboFileType.SelectedIndex = 0;
+            OnAddProfile(sender, e);
         }
 
         private void FormTilePack_Load(object sender, EventArgs e)
@@ -694,6 +691,7 @@ namespace csgl3d
             _txtTileBytes.Text = "264196";
             _cboMaxTiles.Text = "1024";
             _cboFileType.SelectedIndex = 0;
+            OnAddProfile(sender, e);
         }
 
         private void button5_Click(object sender, EventArgs e)
@@ -703,6 +701,7 @@ namespace csgl3d
             _txtTileBytes.Text = "264196";
             _cboMaxTiles.Text = "1024";
             _cboFileType.SelectedIndex = 0;
+            OnAddProfile(sender, e);
         }
 
         private void button6_Click(object sender, EventArgs e)
@@ -711,6 +710,7 @@ namespace csgl3d
             _txtSuffix.Text = "meta";
             _cboMaxTiles.Text = "1024";
             _cboFileType.SelectedIndex = 1;
+            OnAddProfile(sender, e);
         }
 
         private void button8_Click(object sender, EventArgs e)
@@ -719,6 +719,7 @@ namespace csgl3d
             _txtSuffix.Text = "meta";
             _cboMaxTiles.Text = "10000";
             _cboFileType.SelectedIndex = 1;
+            OnAddProfile(sender, e);
         }
 
         private void button9_Click(object sender, EventArgs e)
@@ -728,6 +729,7 @@ namespace csgl3d
             _txtTileBytes.Text = "2105352";
             _cboMaxTiles.Text = "1024";
             _cboFileType.SelectedIndex = 0;
+            OnAddProfile(sender, e);
         }
 
         private void button7_Click(object sender, EventArgs e)
@@ -737,6 +739,7 @@ namespace csgl3d
             _txtTileBytes.Text = "264196";
             _cboMaxTiles.Text = "10000";
             _cboFileType.SelectedIndex = 0;
+            OnAddProfile(sender, e);
         }
 
         private void button10_Click(object sender, EventArgs e)
@@ -746,6 +749,7 @@ namespace csgl3d
             _txtTileBytes.Text = "264196";
             _cboMaxTiles.Text = "10000";
             _cboFileType.SelectedIndex = 0;
+            OnAddProfile(sender, e);
         }
 
         private void button11_Click(object sender, EventArgs e)
@@ -755,6 +759,7 @@ namespace csgl3d
             _txtTileBytes.Text = "256";
             _cboMaxTiles.Text = "10000";
             _cboFileType.SelectedIndex = 0;
+            OnAddProfile(sender, e);
         }
 
         private void button12_Click(object sender, EventArgs e)
@@ -764,6 +769,19 @@ namespace csgl3d
             _txtTileBytes.Text = "66049";
             _cboMaxTiles.Text = "10000";
             _cboFileType.SelectedIndex = 0;
+            OnAddProfile(sender, e);
+        }
+
+        private void _btnAllRemove_Click(object sender, EventArgs e)
+        {
+            _listProfiles.Items.Clear();
+        }
+
+
+        private void OnRemoveProfile(object s, EventArgs e)
+        {
+            if (_listProfiles.SelectedIndex >= 0)
+                _listProfiles.Items.RemoveAt(_listProfiles.SelectedIndex);
         }
     }
 }

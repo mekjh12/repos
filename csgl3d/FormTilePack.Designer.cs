@@ -91,6 +91,18 @@
             this._txtOutputFolder = new System.Windows.Forms.TextBox();
             this._btnBrowseOutput = new System.Windows.Forms.Button();
             this.grpConfig = new System.Windows.Forms.GroupBox();
+            this.button12 = new System.Windows.Forms.Button();
+            this.button11 = new System.Windows.Forms.Button();
+            this.button10 = new System.Windows.Forms.Button();
+            this.button9 = new System.Windows.Forms.Button();
+            this.button8 = new System.Windows.Forms.Button();
+            this.button7 = new System.Windows.Forms.Button();
+            this.button6 = new System.Windows.Forms.Button();
+            this.button5 = new System.Windows.Forms.Button();
+            this.button4 = new System.Windows.Forms.Button();
+            this.button3 = new System.Windows.Forms.Button();
+            this.button2 = new System.Windows.Forms.Button();
+            this.button1 = new System.Windows.Forms.Button();
             this.lblTileName = new System.Windows.Forms.Label();
             this._txtTileName = new System.Windows.Forms.TextBox();
             this.lblSuffix = new System.Windows.Forms.Label();
@@ -124,18 +136,7 @@
             this._txtUnpackOutputFolder = new System.Windows.Forms.TextBox();
             this._btnBrowseUnpackOutput = new System.Windows.Forms.Button();
             this._btnUnpack = new System.Windows.Forms.Button();
-            this.button1 = new System.Windows.Forms.Button();
-            this.button2 = new System.Windows.Forms.Button();
-            this.button3 = new System.Windows.Forms.Button();
-            this.button4 = new System.Windows.Forms.Button();
-            this.button5 = new System.Windows.Forms.Button();
-            this.button6 = new System.Windows.Forms.Button();
-            this.button7 = new System.Windows.Forms.Button();
-            this.button8 = new System.Windows.Forms.Button();
-            this.button9 = new System.Windows.Forms.Button();
-            this.button10 = new System.Windows.Forms.Button();
-            this.button11 = new System.Windows.Forms.Button();
-            this.button12 = new System.Windows.Forms.Button();
+            this._btnAllRemove = new System.Windows.Forms.Button();
             this.grpFolder.SuspendLayout();
             this.grpConfig.SuspendLayout();
             this.grpUnpack.SuspendLayout();
@@ -241,6 +242,150 @@
             this.grpConfig.TabIndex = 1;
             this.grpConfig.TabStop = false;
             this.grpConfig.Text = "팩 설정";
+            // 
+            // button12
+            // 
+            this.button12.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(192)))), ((int)(((byte)(64)))), ((int)(((byte)(0)))));
+            this.button12.ForeColor = System.Drawing.Color.White;
+            this.button12.Location = new System.Drawing.Point(300, 241);
+            this.button12.Name = "button12";
+            this.button12.Size = new System.Drawing.Size(137, 24);
+            this.button12.TabIndex = 27;
+            this.button12.Text = "Near_Feature(비동기)";
+            this.button12.UseVisualStyleBackColor = false;
+            this.button12.Click += new System.EventHandler(this.button12_Click);
+            // 
+            // button11
+            // 
+            this.button11.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(192)))), ((int)(((byte)(64)))), ((int)(((byte)(0)))));
+            this.button11.ForeColor = System.Drawing.Color.White;
+            this.button11.Location = new System.Drawing.Point(300, 210);
+            this.button11.Name = "button11";
+            this.button11.Size = new System.Drawing.Size(137, 24);
+            this.button11.TabIndex = 26;
+            this.button11.Text = "Near_Curv(비동기)";
+            this.button11.UseVisualStyleBackColor = false;
+            this.button11.Click += new System.EventHandler(this.button11_Click);
+            // 
+            // button10
+            // 
+            this.button10.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(192)))), ((int)(((byte)(64)))), ((int)(((byte)(0)))));
+            this.button10.ForeColor = System.Drawing.Color.White;
+            this.button10.Location = new System.Drawing.Point(300, 180);
+            this.button10.Name = "button10";
+            this.button10.Size = new System.Drawing.Size(137, 24);
+            this.button10.TabIndex = 25;
+            this.button10.Text = "Near_Norm(비동기)";
+            this.button10.UseVisualStyleBackColor = false;
+            this.button10.Click += new System.EventHandler(this.button10_Click);
+            // 
+            // button9
+            // 
+            this.button9.BackColor = System.Drawing.Color.Fuchsia;
+            this.button9.ForeColor = System.Drawing.Color.White;
+            this.button9.Location = new System.Drawing.Point(157, 210);
+            this.button9.Name = "button9";
+            this.button9.Size = new System.Drawing.Size(137, 24);
+            this.button9.TabIndex = 24;
+            this.button9.Text = "Mid_Feature(비동기)";
+            this.button9.UseVisualStyleBackColor = false;
+            this.button9.Click += new System.EventHandler(this.button9_Click);
+            // 
+            // button8
+            // 
+            this.button8.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(192)))), ((int)(((byte)(64)))), ((int)(((byte)(0)))));
+            this.button8.ForeColor = System.Drawing.Color.White;
+            this.button8.Location = new System.Drawing.Point(300, 271);
+            this.button8.Name = "button8";
+            this.button8.Size = new System.Drawing.Size(137, 24);
+            this.button8.TabIndex = 23;
+            this.button8.Text = "Near_Meta(동기)";
+            this.button8.UseVisualStyleBackColor = false;
+            this.button8.Click += new System.EventHandler(this.button8_Click);
+            // 
+            // button7
+            // 
+            this.button7.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(192)))), ((int)(((byte)(64)))), ((int)(((byte)(0)))));
+            this.button7.ForeColor = System.Drawing.Color.White;
+            this.button7.Location = new System.Drawing.Point(300, 150);
+            this.button7.Name = "button7";
+            this.button7.Size = new System.Drawing.Size(137, 24);
+            this.button7.TabIndex = 22;
+            this.button7.Text = "Near_Elev(비동기)";
+            this.button7.UseVisualStyleBackColor = false;
+            this.button7.Click += new System.EventHandler(this.button7_Click);
+            // 
+            // button6
+            // 
+            this.button6.BackColor = System.Drawing.Color.Fuchsia;
+            this.button6.ForeColor = System.Drawing.Color.White;
+            this.button6.Location = new System.Drawing.Point(14, 241);
+            this.button6.Name = "button6";
+            this.button6.Size = new System.Drawing.Size(137, 24);
+            this.button6.TabIndex = 21;
+            this.button6.Text = "Mid_Meta(동기)";
+            this.button6.UseVisualStyleBackColor = false;
+            this.button6.Click += new System.EventHandler(this.button6_Click);
+            // 
+            // button5
+            // 
+            this.button5.BackColor = System.Drawing.Color.Fuchsia;
+            this.button5.ForeColor = System.Drawing.Color.White;
+            this.button5.Location = new System.Drawing.Point(157, 180);
+            this.button5.Name = "button5";
+            this.button5.Size = new System.Drawing.Size(137, 24);
+            this.button5.TabIndex = 20;
+            this.button5.Text = "Mid_Norm(비동기)";
+            this.button5.UseVisualStyleBackColor = false;
+            this.button5.Click += new System.EventHandler(this.button5_Click);
+            // 
+            // button4
+            // 
+            this.button4.BackColor = System.Drawing.Color.Fuchsia;
+            this.button4.ForeColor = System.Drawing.Color.White;
+            this.button4.Location = new System.Drawing.Point(157, 150);
+            this.button4.Name = "button4";
+            this.button4.Size = new System.Drawing.Size(137, 24);
+            this.button4.TabIndex = 19;
+            this.button4.Text = "Mid_Elev(비동기)";
+            this.button4.UseVisualStyleBackColor = false;
+            this.button4.Click += new System.EventHandler(this.button4_Click);
+            // 
+            // button3
+            // 
+            this.button3.BackColor = System.Drawing.Color.Fuchsia;
+            this.button3.ForeColor = System.Drawing.Color.White;
+            this.button3.Location = new System.Drawing.Point(14, 210);
+            this.button3.Name = "button3";
+            this.button3.Size = new System.Drawing.Size(137, 24);
+            this.button3.TabIndex = 18;
+            this.button3.Text = "Mid_Curv_Low(동기)";
+            this.button3.UseVisualStyleBackColor = false;
+            this.button3.Click += new System.EventHandler(this.button3_Click);
+            // 
+            // button2
+            // 
+            this.button2.BackColor = System.Drawing.Color.Fuchsia;
+            this.button2.ForeColor = System.Drawing.Color.White;
+            this.button2.Location = new System.Drawing.Point(14, 180);
+            this.button2.Name = "button2";
+            this.button2.Size = new System.Drawing.Size(137, 24);
+            this.button2.TabIndex = 17;
+            this.button2.Text = "Mid_Norm_Low(동기)";
+            this.button2.UseVisualStyleBackColor = false;
+            this.button2.Click += new System.EventHandler(this.button2_Click);
+            // 
+            // button1
+            // 
+            this.button1.BackColor = System.Drawing.Color.Fuchsia;
+            this.button1.ForeColor = System.Drawing.Color.White;
+            this.button1.Location = new System.Drawing.Point(14, 150);
+            this.button1.Name = "button1";
+            this.button1.Size = new System.Drawing.Size(137, 24);
+            this.button1.TabIndex = 16;
+            this.button1.Text = "Mid_Elev_Low(동기)";
+            this.button1.UseVisualStyleBackColor = false;
+            this.button1.Click += new System.EventHandler(this.button1_Click);
             // 
             // lblTileName
             // 
@@ -374,18 +519,18 @@
             // 
             // _btnAdd
             // 
-            this._btnAdd.Location = new System.Drawing.Point(258, 414);
+            this._btnAdd.Location = new System.Drawing.Point(186, 414);
             this._btnAdd.Name = "_btnAdd";
-            this._btnAdd.Size = new System.Drawing.Size(110, 24);
+            this._btnAdd.Size = new System.Drawing.Size(110, 35);
             this._btnAdd.TabIndex = 14;
             this._btnAdd.Text = "Add";
             this._btnAdd.Click += new System.EventHandler(this.OnAddProfile);
             // 
             // _btnRemove
             // 
-            this._btnRemove.Location = new System.Drawing.Point(409, 414);
+            this._btnRemove.Location = new System.Drawing.Point(337, 414);
             this._btnRemove.Name = "_btnRemove";
-            this._btnRemove.Size = new System.Drawing.Size(110, 24);
+            this._btnRemove.Size = new System.Drawing.Size(110, 35);
             this._btnRemove.TabIndex = 15;
             this._btnRemove.Text = "Remove";
             this._btnRemove.Click += new System.EventHandler(this.OnRemoveProfile);
@@ -564,155 +709,21 @@
             this._btnUnpack.UseVisualStyleBackColor = false;
             this._btnUnpack.Click += new System.EventHandler(this.OnUnpack);
             // 
-            // button1
+            // _btnAllRemove
             // 
-            this.button1.BackColor = System.Drawing.Color.Fuchsia;
-            this.button1.ForeColor = System.Drawing.Color.White;
-            this.button1.Location = new System.Drawing.Point(14, 150);
-            this.button1.Name = "button1";
-            this.button1.Size = new System.Drawing.Size(137, 24);
-            this.button1.TabIndex = 16;
-            this.button1.Text = "Mid_Elev_Low(동기)";
-            this.button1.UseVisualStyleBackColor = false;
-            this.button1.Click += new System.EventHandler(this.button1_Click);
-            // 
-            // button2
-            // 
-            this.button2.BackColor = System.Drawing.Color.Fuchsia;
-            this.button2.ForeColor = System.Drawing.Color.White;
-            this.button2.Location = new System.Drawing.Point(14, 180);
-            this.button2.Name = "button2";
-            this.button2.Size = new System.Drawing.Size(137, 24);
-            this.button2.TabIndex = 17;
-            this.button2.Text = "Mid_Norm_Low(동기)";
-            this.button2.UseVisualStyleBackColor = false;
-            this.button2.Click += new System.EventHandler(this.button2_Click);
-            // 
-            // button3
-            // 
-            this.button3.BackColor = System.Drawing.Color.Fuchsia;
-            this.button3.ForeColor = System.Drawing.Color.White;
-            this.button3.Location = new System.Drawing.Point(14, 210);
-            this.button3.Name = "button3";
-            this.button3.Size = new System.Drawing.Size(137, 24);
-            this.button3.TabIndex = 18;
-            this.button3.Text = "Mid_Curv_Low(동기)";
-            this.button3.UseVisualStyleBackColor = false;
-            this.button3.Click += new System.EventHandler(this.button3_Click);
-            // 
-            // button4
-            // 
-            this.button4.BackColor = System.Drawing.Color.Fuchsia;
-            this.button4.ForeColor = System.Drawing.Color.White;
-            this.button4.Location = new System.Drawing.Point(157, 150);
-            this.button4.Name = "button4";
-            this.button4.Size = new System.Drawing.Size(137, 24);
-            this.button4.TabIndex = 19;
-            this.button4.Text = "Mid_Elev(비동기)";
-            this.button4.UseVisualStyleBackColor = false;
-            this.button4.Click += new System.EventHandler(this.button4_Click);
-            // 
-            // button5
-            // 
-            this.button5.BackColor = System.Drawing.Color.Fuchsia;
-            this.button5.ForeColor = System.Drawing.Color.White;
-            this.button5.Location = new System.Drawing.Point(157, 180);
-            this.button5.Name = "button5";
-            this.button5.Size = new System.Drawing.Size(137, 24);
-            this.button5.TabIndex = 20;
-            this.button5.Text = "Mid_Norm(비동기)";
-            this.button5.UseVisualStyleBackColor = false;
-            this.button5.Click += new System.EventHandler(this.button5_Click);
-            // 
-            // button6
-            // 
-            this.button6.BackColor = System.Drawing.Color.Fuchsia;
-            this.button6.ForeColor = System.Drawing.Color.White;
-            this.button6.Location = new System.Drawing.Point(14, 241);
-            this.button6.Name = "button6";
-            this.button6.Size = new System.Drawing.Size(137, 24);
-            this.button6.TabIndex = 21;
-            this.button6.Text = "Mid_Meta(동기)";
-            this.button6.UseVisualStyleBackColor = false;
-            this.button6.Click += new System.EventHandler(this.button6_Click);
-            // 
-            // button7
-            // 
-            this.button7.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(192)))), ((int)(((byte)(64)))), ((int)(((byte)(0)))));
-            this.button7.ForeColor = System.Drawing.Color.White;
-            this.button7.Location = new System.Drawing.Point(300, 150);
-            this.button7.Name = "button7";
-            this.button7.Size = new System.Drawing.Size(137, 24);
-            this.button7.TabIndex = 22;
-            this.button7.Text = "Near_Elev(비동기)";
-            this.button7.UseVisualStyleBackColor = false;
-            this.button7.Click += new System.EventHandler(this.button7_Click);
-            // 
-            // button8
-            // 
-            this.button8.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(192)))), ((int)(((byte)(64)))), ((int)(((byte)(0)))));
-            this.button8.ForeColor = System.Drawing.Color.White;
-            this.button8.Location = new System.Drawing.Point(300, 271);
-            this.button8.Name = "button8";
-            this.button8.Size = new System.Drawing.Size(137, 24);
-            this.button8.TabIndex = 23;
-            this.button8.Text = "Near_Meta(동기)";
-            this.button8.UseVisualStyleBackColor = false;
-            this.button8.Click += new System.EventHandler(this.button8_Click);
-            // 
-            // button9
-            // 
-            this.button9.BackColor = System.Drawing.Color.Fuchsia;
-            this.button9.ForeColor = System.Drawing.Color.White;
-            this.button9.Location = new System.Drawing.Point(157, 210);
-            this.button9.Name = "button9";
-            this.button9.Size = new System.Drawing.Size(137, 24);
-            this.button9.TabIndex = 24;
-            this.button9.Text = "Mid_Feature(비동기)";
-            this.button9.UseVisualStyleBackColor = false;
-            this.button9.Click += new System.EventHandler(this.button9_Click);
-            // 
-            // button10
-            // 
-            this.button10.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(192)))), ((int)(((byte)(64)))), ((int)(((byte)(0)))));
-            this.button10.ForeColor = System.Drawing.Color.White;
-            this.button10.Location = new System.Drawing.Point(300, 180);
-            this.button10.Name = "button10";
-            this.button10.Size = new System.Drawing.Size(137, 24);
-            this.button10.TabIndex = 25;
-            this.button10.Text = "Near_Norm(비동기)";
-            this.button10.UseVisualStyleBackColor = false;
-            this.button10.Click += new System.EventHandler(this.button10_Click);
-            // 
-            // button11
-            // 
-            this.button11.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(192)))), ((int)(((byte)(64)))), ((int)(((byte)(0)))));
-            this.button11.ForeColor = System.Drawing.Color.White;
-            this.button11.Location = new System.Drawing.Point(300, 210);
-            this.button11.Name = "button11";
-            this.button11.Size = new System.Drawing.Size(137, 24);
-            this.button11.TabIndex = 26;
-            this.button11.Text = "Near_Curv(비동기)";
-            this.button11.UseVisualStyleBackColor = false;
-            this.button11.Click += new System.EventHandler(this.button11_Click);
-            // 
-            // button12
-            // 
-            this.button12.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(192)))), ((int)(((byte)(64)))), ((int)(((byte)(0)))));
-            this.button12.ForeColor = System.Drawing.Color.White;
-            this.button12.Location = new System.Drawing.Point(300, 241);
-            this.button12.Name = "button12";
-            this.button12.Size = new System.Drawing.Size(137, 24);
-            this.button12.TabIndex = 27;
-            this.button12.Text = "Near_Feature(비동기)";
-            this.button12.UseVisualStyleBackColor = false;
-            this.button12.Click += new System.EventHandler(this.button12_Click);
+            this._btnAllRemove.Location = new System.Drawing.Point(476, 414);
+            this._btnAllRemove.Name = "_btnAllRemove";
+            this._btnAllRemove.Size = new System.Drawing.Size(110, 35);
+            this._btnAllRemove.TabIndex = 16;
+            this._btnAllRemove.Text = "모두 지우기";
+            this._btnAllRemove.Click += new System.EventHandler(this._btnAllRemove_Click);
             // 
             // FormTilePack
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1567, 868);
+            this.Controls.Add(this._btnAllRemove);
             this.Controls.Add(this.grpFolder);
             this.Controls.Add(this.grpConfig);
             this.Controls.Add(this._listProfiles);
@@ -757,5 +768,6 @@
         private System.Windows.Forms.Button button10;
         private System.Windows.Forms.Button button11;
         private System.Windows.Forms.Button button12;
+        private System.Windows.Forms.Button _btnAllRemove;
     }
 }

@@ -64,8 +64,10 @@ void main()
     vec2 regionIdx = floor((fragPos.xy - FAR_WORLD_ORIGIN) / REGION_SIZE);
 
     // 리전 내 로컬 UV (0~1)
-    vec2 localUV = fract((fragPos.xy - FAR_WORLD_ORIGIN) / REGION_SIZE);
+    //vec2 localUV = fract((fragPos.xy - FAR_WORLD_ORIGIN) / REGION_SIZE);
 
-    if (localUV.x < 0.001 || localUV.x > 0.999 || localUV.y < 0.001 || localUV.y > 0.999)
-        gAlbedo = vec4(1.0, 0.0, 1.0, 1.0);
+    //if (localUV.x < 0.001 || localUV.x > 0.999 || localUV.y < 0.001 || localUV.y > 0.999)
+    {
+        //gAlbedo = vec4(1.0, 0.0, 1.0, 1.0);
+    }
 }
