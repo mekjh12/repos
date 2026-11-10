@@ -173,8 +173,8 @@ namespace csgl3d
             _worldAxisRenderer = new WorldAxisRenderer(StrRes.PROJECT_PATH);
 
             //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "TigerCanyon");
-            _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "NorwayPart");
-            //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Reunion");
+            //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "NorwayPart");
+            _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Reunion");
             //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "yangshuo");
             _terrainRenderer = new TerrainRenderer3(_terrainStreamer, _hiZBuffer);
 
@@ -575,18 +575,11 @@ namespace csgl3d
                 case Keys.G:
                     _glControl3.IsVisibleGrid = !_glControl3.IsVisibleGrid;
                     break;
-                case Keys.L:
-                    Console.WriteLine($"[Grass] 앞→뒤 그리기 : {(_terrainRenderer.Grass.ToggleFrontToBack() ? "켬 (거리 고리)" : "끔 (이전 LOD 3개)")}");
-                    //TerrainStreamingManager2.IsVisibleGridLines = !TerrainStreamingManager2.IsVisibleGridLines;
-                    break;
                 case Keys.T:
                     _hudGroup.SetText("culled", $"풀 {(_terrainRenderer.Grass.ToggleEnabled() ? "ON" : "OFF")}");
                     break;
                 case Keys.Y:
                     _hudGroup.SetText("culled", $"풀 프러스텀 컬링 {_terrainRenderer.Grass.ToggleFrustumCull()}");
-                    break;
-                case Keys.U:
-                    Console.WriteLine($"[Grass] 풀잎 묶음 : {_terrainRenderer.Grass.ToggleBladeGroup()}장");
                     break;
                 case Keys.I:
                     _hudGroup.SetText("culled", $"풀 LOD 보기 {_terrainRenderer.Grass.ToggleDebugLod()}");
@@ -594,20 +587,8 @@ namespace csgl3d
                 case Keys.O:
                     _hudGroup.SetText("culled", $"풀밭 지면색 {_terrainRenderer.Grass.ToggleGroundTint()}");
                     break;
-                case Keys.P:
-                    _hudGroup.SetText("culled", $"풀 투과광 {_terrainRenderer.Grass.ToggleTranslucency()}");
-                    break;
                 case Keys.K:
-                    Console.WriteLine($"[Grass] V1 조명 : {(_terrainRenderer.Grass.ToggleNormalUp() ? "켬" : "끔")}");
-                    break;
-                case Keys.N:
-                    Console.WriteLine($"[Grass] 그리기 끄기 : {(_terrainRenderer.Grass.ToggleSkipDraw() ? "켬" : "끔")}");
-                    break;
-                case Keys.M:
-                    Console.WriteLine($"[Grass] 생성 멈추기 : {(_terrainRenderer.Grass.ToggleFreezeGenerate() ? "켬" : "끔")}");
-                    break;
-                case Keys.B:
-                    Console.WriteLine($"[Grass] MRT 줄이기 : {(_terrainRenderer.Grass.ToggleReducedMrt() ? "켬 (2장)" : "끔 (5장)")}");
+                    _hudGroup.SetText("culled", $"풀 뎁스프리 {(_terrainRenderer.Grass.ToggleDepthPrepass() ? "ON" : "OFF")}");
                     break;
                 case Keys.Space:
                     switch (Constants.CAMERA_MOVE_DELTA)

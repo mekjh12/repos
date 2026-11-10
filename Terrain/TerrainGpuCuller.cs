@@ -410,12 +410,12 @@ namespace Terrain
         {
             _allocatedCapacity = Math.Max(newCapacity, _allocatedCapacity * 2);
 
-            CreateSSBOBuffer(ref _aabbSsbo, BINDING_AABB, (uint)(_allocatedCapacity * Marshal.SizeOf<AABB>()), BufferUsage.DynamicDraw);
+            CreateSSBOBuffer(ref _aabbSsbo, BINDING_AABB, (uint)(_allocatedCapacity * Marshal.SizeOf<AABB>()), BufferUsage.StaticDraw);
             CreateSSBOBuffer(ref _visibleIndexSsbo, BINDING_VISIBLE_INDEX, (uint)(_allocatedCapacity * sizeof(uint)), BufferUsage.DynamicCopy);
-            CreateSSBOBuffer(ref _heightMapHandleSsbo, BINDING_HEIGHT_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
-            CreateSSBOBuffer(ref _normalMapHandleSsbo, BINDING_NORMAL_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
-            CreateSSBOBuffer(ref _sdfMapHandleSsbo, BINDING_SDF_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
-            CreateSSBOBuffer(ref _waterMapHandleSsbo, BINDING_WATER_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.DynamicDraw);
+            CreateSSBOBuffer(ref _heightMapHandleSsbo, BINDING_HEIGHT_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.StaticDraw);
+            CreateSSBOBuffer(ref _normalMapHandleSsbo, BINDING_NORMAL_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.StaticDraw);
+            CreateSSBOBuffer(ref _sdfMapHandleSsbo, BINDING_SDF_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.StaticDraw);
+            CreateSSBOBuffer(ref _waterMapHandleSsbo, BINDING_WATER_MAP_HANDLE, (uint)(_allocatedCapacity * sizeof(ulong)), BufferUsage.StaticDraw);
             CreateSSBOBuffer(ref _tileStateSsbo, BINDING_TILE_STATE, (uint)(_allocatedCapacity * sizeof(int)), BufferUsage.DynamicDraw);
         }
 

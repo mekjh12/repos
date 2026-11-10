@@ -50,26 +50,26 @@ namespace Foliage
 
         // ── 파라미터 ─────────────────────────────────────────────────
         private const float TREE_HEIGHT = 8.0f;
-        private const float TRUNK_RADIUS_BOT = 0.25f;
+        private const float TRUNK_RADIUS_BOT = 0.35f;
         private const float TRUNK_RADIUS_TOP = 0.08f;
         private const int TRUNK_SEGS = 8;
         private const int TRUNK_RINGS = 6;
 
-        private const int BRANCH1_COUNT = 7;
+        private const int BRANCH1_COUNT = 27;
         private const float BRANCH1_LENGTH = 2.5f;
         private const float BRANCH1_RADIUS = 0.055f;
         private const int BRANCH1_SEGS = 5;
         private const int BRANCH1_RINGS = 6;     // 2차 분기 지점과 가깝도록 촘촘히
 
-        private const int BRANCH2_PER_BRANCH = 3;
+        private const int BRANCH2_PER_BRANCH = 5;
         private const float BRANCH2_LENGTH = 1.2f;
         private const float BRANCH2_RADIUS = 0.025f;
         private const int BRANCH2_SEGS = 4;
         private const int BRANCH2_RINGS = 3;
 
-        private const int LEAVES_PER_BRANCH2 = 5;
-        private const float LEAF_WIDTH = 0.35f;
-        private const float LEAF_HEIGHT = 0.55f;
+        private const int LEAVES_PER_BRANCH2 = 15;
+        private const float LEAF_WIDTH = 0.25f;
+        private const float LEAF_HEIGHT = 0.35f;
 
         // ── 가지 한 단계의 피벗 정보 ────────────────────────────────
         private class Level
@@ -234,8 +234,9 @@ namespace Foliage
                 float ry = perp[1] * MathF.Cos(ca) + up2[1] * MathF.Sin(ca);
                 float rz = perp[2] * MathF.Cos(ca) + up2[2] * MathF.Sin(ca);
 
-                float hw = LEAF_WIDTH * 0.5f;
-                float hh = LEAF_HEIGHT;
+                float rsize = (float)(_rng.NextDouble() * 0.5f + 0.5f);
+                float hw = LEAF_WIDTH * 0.5f * rsize;
+                float hh = LEAF_HEIGHT * rsize;
 
                 var n = Normalize3(Cross(new float[] { rx, ry, rz }, dir));
 

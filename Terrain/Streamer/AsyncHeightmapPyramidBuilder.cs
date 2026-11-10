@@ -265,7 +265,7 @@ namespace Terrain.Streamer
                 Gl.BufferData(BufferTarget.ShaderStorageBuffer,
                     (uint)(ssboData.Length * sizeof(float)),
                     IntPtr.Zero,
-                    BufferUsage.DynamicDraw);
+                    BufferUsage.StaticDraw);
                 Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
             }
 

@@ -76,7 +76,8 @@ uniform float uGrassBucketEnd[GRASS_BUCKET_MAX];    // 버킷 끝 거리 (m)
 uniform uint  uGrassBucketBase[GRASS_BUCKET_MAX];   // 버킷 구역의 첫 레코드
 uniform uint  uGrassBucketCap[GRASS_BUCKET_MAX];    // 버킷 용량 (넘치면 버림)
 
-uniform uint  uGrassGroup       = 32u;    // 인스턴스 하나에 담는 풀잎 수 (1 = 풀잎마다 인스턴스, 이전 방식)
+//uniform uint  uGrassGroup       = 32u;    // 인스턴스 하나에 담는 풀잎 수 (1 = 풀잎마다 인스턴스, 이전 방식)
+uniform uint  uGrassGroup       = 128u;
 
 uniform float uGrassLodDither   = 3.0;    // 버킷 경계를 풀잎마다 ±이 값(m)만큼 흔든다 → 경계선이 안 보임
 uniform float uGrassShrinkStart = 0.8;    // 최대 거리의 이 비율부터 풀잎 높이를 0까지 줄인다 (1 = 끔)
@@ -91,6 +92,8 @@ uniform float uWindFlutter  = 0.08;   // 풀잎 개별 떨림 세기 (끝점 이
 // ── P3 밀도 마스크 ───────────────────────────────────────────
 // 파라미터는 GrassMaskBlock UBO (inc_grass_density.glsl) 에서 읽는다.
 // 지형 셰이더가 같은 값으로 풀밭 지면색을 칠해야 하므로 개별 유니폼을 두지 않는다.
+
+uniform float uGrassViewLean = 0.35;   // 위에서 볼 때 더 눕히는 양 (높이 비율, 0 = 끔)
 
 // ── 워크그룹 공유 ────────────────────────────────────────────
 shared bool sVisible;
@@ -338,8 +341,13 @@ void main()
         float flutter = sin(time * (2.0 + 1.5 * r1) + r2 * 6.2831853)
                       * uWindFlutter * (0.3 + 0.7 * field);
 
-        // 고정 기울기(lean) + 바람
-        float lean   = 0.12 + 0.40 * r1;
+        // 고정 기울기 + 시선 기울기 : 위에서 내려다볼수록 더 눕힌다
+        // steep = 내려다보는 각의 sin (0 = 수평 시선, 1 = 바로 위)
+        vec3  toBlade  = vec3(worldXY, worldZ) - cameraPos;
+        float steep    = clamp(-toBlade.z / max(length(toBlade), 1e-3), 0.0, 1.0);
+        float viewLean = uGrassViewLean * smoothstep(0.35, 0.9, steep);   // 약 20° ~ 64°
+
+        float lean   = 0.12 + 0.40 * r1 + viewLean;
         vec2  tipOff = facing * (lean * h) + windDir * ((gust + flutter) * h);
 
         // 길이 보존 : 옆으로 민 만큼 높이를 낮춰 뿌리~끝 거리를 h 로 유지한다

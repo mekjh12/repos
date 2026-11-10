@@ -49,7 +49,7 @@ vec3 LeafFlutter(vec3 p)
     vec3  dir   = l2 ? aBranchDir2.xyz  : aBranchDir;
 
     vec3  axis  = safeNormalize(dir, UP);
-    float angle = sin(uTime * 3.5 + aWind.z) * uWindStrength * 0.12 * w;
+    float angle = sin(uTime * 3.5 + aWind.z) * uWindStrength * 40.012 * w;
     return pivot + rotateAxisAngle(p - pivot, axis, angle);
 }
 

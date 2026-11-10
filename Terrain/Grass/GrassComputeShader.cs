@@ -72,6 +72,9 @@ namespace Terrain.Grass
         private int _locWindScale;
         private int _locWindFlutter;
 
+        private int _locViewLean;
+
+
         public GrassComputeShader(string projectPath) : base()
         {
             _name = GetType().Name;
@@ -135,9 +138,13 @@ namespace Terrain.Grass
             _locWindSpeed = GetUniformLocation("uWindSpeed");
             _locWindScale = GetUniformLocation("uWindScale");
             _locWindFlutter = GetUniformLocation("uWindFlutter");
+
+            _locViewLean = GetUniformLocation("uGrassViewLean");
+
         }
 
         // ── 거리 버킷 / LOD ──────────────────────────────────────
+        public void LoadViewLean(float amount) => LoadUniform1f(_locViewLean, amount);
 
         /// <summary>
         /// 버킷 경계 흔들기와 높이 축소 (프레임당 1회).

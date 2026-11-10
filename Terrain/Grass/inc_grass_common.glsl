@@ -15,12 +15,14 @@
 //
 //   LOD | 마디 | 정점 | 인덱스 | 삼각형 | 거리 (기본값)
 //    0  |  5   |  11  |   27   |   9    | ~ 20m
-//    1  |  3   |   7  |   15   |   5    | 20 ~ 40m
-//    2  |  1   |   3  |    3   |   1    | 40m ~
+//    1  |  3   |   7  |   15   |   5    | 20 ~ 35m
+//    2  |  2   |   5  |    9   |   3    | 35 ~ 55m
+//    3  |  1   |   3  |    3   |   1    | 55m ~
 //
 // 마디 수는 드로우마다 유니폼(uGrassSegs)으로 넘긴다. GRASS_SEGS 는 최대값(LOD0)이다.
+// C# GrassRenderer.LOD_SEGS 와 같아야 한다.
 const int GRASS_SEGS      = 5;
-const int GRASS_LOD_COUNT = 3;
+const int GRASS_LOD_COUNT = 4;
 
 // ── 거리 버킷 ─────────────────────────────────────────────────
 // 풀잎은 카메라 거리로 버킷에 나뉘어 담기고, C# 이 버킷 0 (가장 가까움) 부터 차례로 그린다.
@@ -64,7 +66,8 @@ struct GrassDrawCmd
 // 묶으면 인스턴스 수가 1/32 로 줄고 웨이브 하나가 풀잎 여러 장의 정점을 처리한다.
 //   instanceCount = ⌈버킷 풀잎 수 / uGrassGroup⌉ (컴퓨트가 자리 % uGrassGroup == 0 일 때 +1)
 //   마지막 묶음의 빈자리는 정점 셰이더가 grassBladeCount 와 비교해 버린다.
-const int GRASS_GROUP_MAX = 32;
+//const int GRASS_GROUP_MAX = 32;
+const int GRASS_GROUP_MAX = 128;
 
 // 명령 배열 뒤에 버킷별 풀잎 수를 둔다 (오프셋 GRASS_BUCKET_MAX × 20 = 160B).
 // 간접 드로우는 앞쪽 명령만 읽으므로 같은 버퍼에 있어도 상관없다. 새 바인딩이 필요 없다.

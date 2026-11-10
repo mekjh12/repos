@@ -18,8 +18,8 @@ namespace Foliage
         public TreeWindShader(string projectPath)
         {
             _name = "TreeWind";
-            _vertFilename = Path.Combine(projectPath, @"Shader\TreeWind.vert");
-            _fragFilename = Path.Combine(projectPath, @"Shader\TreeWind.frag");
+            _vertFilename = Path.Combine(projectPath, @"Foliage\Shader\TreeWind.vert");
+            _fragFilename = Path.Combine(projectPath, @"Foliage\Shader\TreeWind.frag");
 
             InitCompileShader();
         }

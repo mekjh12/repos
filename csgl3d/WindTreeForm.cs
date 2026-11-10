@@ -61,14 +61,30 @@ namespace csgl3d
         private WorldAxisRenderer _worldAxisRenderer;
         private bool _isVisibleWorldAxis = true;
 
-        // ── 트리 ───────────────────────────────────────────────────────
+        // ── 트리 ─────────────────────────────────────────────────────
         private DateTime _startTime = DateTime.Now;
+
+        // 모드 1: 1차 가지 단일
         private TreeMeshBuilder _treeMesh;
         private TreeWindShader _treeShader;
+
+        // 모드 2: 2차 가지 단일
         private TreeMeshBuilder2 _treeMesh2;
         private TreeWindShader2 _treeShader2;
+
+        // 모드 3: 2차 가지 인스턴스
         private TreeWindInstancedShader _treeWindInstancedShader;
         private TreeInstanceRenderer _treeRenderer;
+
+        // 현재 렌더 모드 (1/2/3)
+        private int _renderMode = 1;
+
+        static readonly string[] MODE_LABELS = {
+            "",
+            "[1] 1차 가지 단일",
+            "[2] 2차 가지 단일",
+            "[3] 2차 가지 인스턴스 (900그루)",
+        };
 
         // ── 생성자 ───────────────────────────────────────────────────
         public WindTreeForm()
@@ -126,8 +142,11 @@ namespace csgl3d
             _hudGroup.Bounds = Rect.Full;
             _hudGroup.AddText("fps", x: 0.5f, y: 0.02f);
             _hudGroup.AddText("info", x: 0.01f, y: 0.02f, initialText: TITLE);
-            _hudGroup.AddText("sun", x: 0.01f, y: 0.06f, fontSize: 0.8f);
-            _hudGroup.AddText("camPos", x: 0.01f, y: 0.09f, fontSize: 0.8f, maxChars: 120);
+            _hudGroup.AddText("mode", x: 0.01f, y: 0.06f, fontSize: 0.9f);
+            _hudGroup.AddText("sun", x: 0.01f, y: 0.10f, fontSize: 0.8f);
+            _hudGroup.AddText("camPos", x: 0.01f, y: 0.13f, fontSize: 0.8f, maxChars: 120);
+            _hudGroup.AddText("hint", x: 0.01f, y: 0.95f, fontSize: 0.75f,
+                initialText: "1=1차단일  2=2차단일  3=인스턴스  ←→↑↓=태양  G=그리드  ?=축  Space=이동속도");
         }
 
         // ── Init3d ───────────────────────────────────────────────────
@@ -163,6 +182,7 @@ namespace csgl3d
             FileHashManager.Finalize();
 
             Constants.CAMERA_MOVE_DELTA = 10.0f;
+            UpdateModeHud();
         }
 
         // ── UpdateFrame ──────────────────────────────────────────────
@@ -204,21 +224,57 @@ namespace csgl3d
             Gl.Enable(EnableCap.CullFace);
             Gl.PolygonMode(MaterialFace.Front, _glControl3.PolygonMode);
 
-            // ── 여기에 나무 렌더링이 들어올 자리 ──────────────────────
+            float time = (float)(DateTime.Now - _startTime).TotalSeconds;
 
-            // 월드축
+            // ── 나무 렌더링 ──────────────────────────────────────────
+            if (_renderMode == 1)
+            {
+                // 모드 1: 1차 가지 단일
+                _treeShader.Bind();
+                _treeShader.UploadMVP(camera.VPMatrix);
+                _treeShader.UploadModel(Matrix4x4f.Identity);
+                _treeShader.UploadTime(time);
+                _treeShader.UploadWind(1f, 0f, 0.5f);
+                _treeShader.UploadSunDir(_sunLight.Direction);
+                _treeShader.UploadTreeHeight(8f);
+                Gl.BindVertexArray(_treeMesh.Vao);
+                Gl.DrawElements(PrimitiveType.Triangles, _treeMesh.IndexCount,
+                    DrawElementsType.UnsignedInt, IntPtr.Zero);
+                Gl.BindVertexArray(0);
+                _treeShader.Unbind();
+            }
+            else if (_renderMode == 2)
+            {
+                // 모드 2: 2차 가지 단일
+                _treeShader2.Bind();
+                _treeShader2.UploadMVP(camera.VPMatrix);
+                _treeShader2.UploadModel(Matrix4x4f.Identity);
+                _treeShader2.UploadTime(time);
+                _treeShader2.UploadWind(1f, 0f, 0.1f);
+                _treeShader2.UploadSunDir(_sunLight.Direction);
+                _treeShader2.UploadTreeHeight(8f);
+                Gl.BindVertexArray(_treeMesh2.Vao);
+                Gl.DrawElements(PrimitiveType.Triangles, _treeMesh2.IndexCount,
+                    DrawElementsType.UnsignedInt, IntPtr.Zero);
+                Gl.BindVertexArray(0);
+                _treeShader2.Unbind();
+            }
+            else // _renderMode == 3
+            {
+                // 모드 3: 2차 가지 인스턴스 900그루
+                _treeWindInstancedShader.Bind();
+                _treeWindInstancedShader.UploadVP(camera.VPMatrix);
+                _treeWindInstancedShader.UploadTime(time);
+                _treeWindInstancedShader.UploadWind(1f, 0f, 0.5f);
+                _treeWindInstancedShader.UploadSunDir(_sunLight.Direction);
+                _treeWindInstancedShader.UploadTreeHeight(8f);
+                _treeRenderer.Draw();
+                _treeWindInstancedShader.Unbind();
+            }
+
+            // ── 월드축 ───────────────────────────────────────────────
             if (_isVisibleWorldAxis)
                 _worldAxisRenderer.Render(camera.VPMatrix);
-
-            // 나무 렌더링
-            _treeWindInstancedShader.Bind();
-            _treeWindInstancedShader.UploadVP(camera.VPMatrix);           // MVP 아닌 VP
-            _treeWindInstancedShader.UploadTime((float)(DateTime.Now - _startTime).TotalSeconds);
-            _treeWindInstancedShader.UploadWind(1f, 0f, 0.5f);
-            _treeWindInstancedShader.UploadSunDir(_sunLight.Direction);
-            _treeWindInstancedShader.UploadTreeHeight(8f);
-            _treeRenderer.Draw();
-            _treeWindInstancedShader.Unbind();
 
             // ── 2D HUD ───────────────────────────────────────────────
             Gl.Disable(EnableCap.DepthTest);
@@ -269,6 +325,12 @@ namespace csgl3d
         {
             switch (e.KeyCode)
             {
+                // ── 렌더 모드 전환 ──────────────────────────────────
+                case Keys.D1: _renderMode = 1; UpdateModeHud(); break;
+                case Keys.D2: _renderMode = 2; UpdateModeHud(); break;
+                case Keys.D3: _renderMode = 3; UpdateModeHud(); break;
+
+                // ── 기타 ────────────────────────────────────────────
                 case Keys.OemQuestion:
                     _isVisibleWorldAxis = !_isVisibleWorldAxis;
                     break;
@@ -282,6 +344,12 @@ namespace csgl3d
                     _hudGroup.SetText("info", $"이동속도 {Constants.CAMERA_MOVE_DELTA} m/s");
                     break;
             }
+        }
+
+        private void UpdateModeHud()
+        {
+            if (_hudGroup == null) return;
+            _hudGroup.SetText("mode", MODE_LABELS[_renderMode]);
         }
 
         public void MouseDnEvent(object sender, MouseEventArgs e)

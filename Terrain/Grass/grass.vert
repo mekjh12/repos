@@ -25,7 +25,8 @@ invariant gl_Position;
 uniform uint uGrassMaxPerLod = 131072u;   // 이번 버킷의 용량
 uniform uint uGrassBladeBase = 0u;        // 이번 버킷의 첫 레코드
 uniform int  uGrassSegs      = 5;         // 이번 버킷의 마디 수 (5 / 3 / 1)
-uniform uint uGrassGroup     = 32u;       // 인스턴스 하나에 담긴 풀잎 수 (컴퓨트와 같은 값)
+//uniform uint uGrassGroup     = 32u;       // 인스턴스 하나에 담긴 풀잎 수 (컴퓨트와 같은 값)
+uniform uint  uGrassGroup       = 128u;
 uniform int  uGrassBucket    = 0;         // 이번 드로우의 버킷 번호 (풀잎 수 grassBladeCount 를 읽는다)
 
 out GRASS_OUT {

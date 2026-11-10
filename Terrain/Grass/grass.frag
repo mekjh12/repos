@@ -48,7 +48,7 @@ in GRASS_OUT {
 } grass_in;
 
 // ── 디버그 ───────────────────────────────────────────────────
-uniform int uGrassDebugLod = 0;   // 1 = LOD 색 보기 (초록 마디5 / 노랑 마디3 / 빨강 삼각형1)
+uniform int uGrassDebugLod = 0;   // 1 = LOD 색 보기 (초록 마디5 / 노랑 마디3 / 주황 마디2 / 빨강 삼각형1)
 
 // ── P6 셰이딩 ────────────────────────────────────────────────
 uniform vec3  uGrassMidColor     = vec3(0.16, 0.27, 0.06);   // 몸통
@@ -99,9 +99,10 @@ void main()
 
     if (uGrassDebugLod != 0)
     {
-        vec3 c = grass_in.segs >= 5 ? vec3(0.10, 0.75, 0.15)
-               : grass_in.segs >= 3 ? vec3(0.85, 0.75, 0.05)
-               :                      vec3(0.90, 0.15, 0.10);
+        vec3 c = grass_in.segs >= 5 ? vec3(0.10, 0.75, 0.15)   // 마디 5 초록
+               : grass_in.segs >= 3 ? vec3(0.85, 0.75, 0.05)   // 마디 3 노랑
+               : grass_in.segs >= 2 ? vec3(0.95, 0.45, 0.05)   // 마디 2 주황
+               :                      vec3(0.90, 0.15, 0.10);  // 마디 1 빨강
         albedo = c * mix(0.4, 1.0, v);
     }
 
