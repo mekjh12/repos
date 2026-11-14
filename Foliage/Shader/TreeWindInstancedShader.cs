@@ -4,34 +4,59 @@ using System.IO;
 
 namespace Foliage
 {
+    /// <summary>GPU-driven 숲의 드로우 버킷.</summary>
+    public enum TreeForestPass
+    {
+        /// <summary>줄기·가지 (불투명, early-Z 유지)</summary>
+        Bark = 0,
+        /// <summary>잎 (알파 테스트 / Alpha-to-Coverage)</summary>
+        Leaf = 1,
+    }
+
     /// <summary>
-    /// GPU Instanced 나무 셰이더.
-    /// Vertex : TreeWindInstanced.vert   (per-instance iModelMatrix, iWindOffset)
-    /// Fragment: TreeWind.frag           (기존 그대로)
+    /// GPU-driven 숲 드로우 셰이더.
+    ///   Vertex  : TreeWindInstanced.vert            (두 버킷 공용)
+    ///   Fragment: TreeWindInstancedBark.frag (줄기) / TreeWindInstanced.frag (잎)
     ///
-    /// uMVP 대신 uVP(View*Projection) 를 받고,
-    /// 모델 행렬은 per-instance attribute 로 넘어온다.
+    /// 인스턴스 데이터는 SSBO(binding 0, 2), 인스턴스 번호는 location 8 (divisor 1).
+    /// 텍스처: 줄기 = 유닛 0, 잎 = 유닛 1 (Texture2dArray, 셰이더에 binding 고정).
+    ///
+    /// 바이너리 캐시가 _name 을 키로 쓰므로 버킷마다 이름이 다르다.
     /// </summary>
     public class TreeWindInstancedShader : ShaderProgramBase
     {
+        public const int BARK_TEXTURE_UNIT = 0;
+        public const int LEAF_TEXTURE_UNIT = 1;
+
+        private readonly TreeForestPass _pass;
+
         private int _locVP;
         private int _locTime;
         private int _locWindDir;
         private int _locWindStrength;
         private int _locSunDir;
-        private int _locTreeHeight;
+        private int _locLeafPass;
+        private int _locAlphaToCoverage;
+        private int _locMipAlphaScale;
+        private int _locDebugLodColor;
 
-        public TreeWindInstancedShader(string projectPath)
+        public TreeForestPass Pass => _pass;
+
+        public TreeWindInstancedShader(string projectPath, TreeForestPass pass)
         {
-            _name = "TreeWindInstanced";
+            _pass = pass;
+            _name = pass == TreeForestPass.Bark ? "TreeWindInstancedBark" : "TreeWindInstancedLeaf";
             _vertFilename = Path.Combine(projectPath, @"Foliage\Shader\TreeWindInstanced.vert");
-            _fragFilename = Path.Combine(projectPath, @"Foliage\Shader\TreeWind.frag");
+            _fragFilename = Path.Combine(projectPath, pass == TreeForestPass.Bark
+                ? @"Foliage\Shader\TreeWindInstancedBark.frag"
+                : @"Foliage\Shader\TreeWindInstanced.frag");
 
             InitCompileShader();
         }
 
         protected override void BindAttributes()
         {
+            // 셰이더에 layout(location) 이 있지만 기존 셰이더들과 같은 방식으로 이름도 연결
             BindAttribute(0, "aPosition");
             BindAttribute(1, "aNormal");
             BindAttribute(2, "aPivot");
@@ -39,13 +64,8 @@ namespace Foliage
             BindAttribute(4, "aWind");
             BindAttribute(5, "aPivot2");
             BindAttribute(6, "aBranchDir2");
-            // loc 7~11 은 인스턴스 VBO에서 직접 바인딩 (VertexAttribDivisor)
-            // BindAttribute 로 이름 연결만 해도 되고, VAO 쪽에서 위치로 처리해도 됨
-            BindAttribute(7, "iModelRow0");
-            BindAttribute(8, "iModelRow1");
-            BindAttribute(9, "iModelRow2");
-            BindAttribute(10, "iModelRow3");
-            BindAttribute(11, "iWindOffset");
+            BindAttribute(7, "aTexCoord");
+            BindAttribute(8, "aInstanceIndex");
         }
 
         protected override void GetAllUniformLocations()
@@ -55,27 +75,37 @@ namespace Foliage
             _locWindDir = GetUniformLocation("uWindDir");
             _locWindStrength = GetUniformLocation("uWindStrength");
             _locSunDir = GetUniformLocation("uSunDir");
-            _locTreeHeight = GetUniformLocation("uTreeHeight");
+            _locLeafPass = GetUniformLocation("uLeafPass");
+            _locAlphaToCoverage = GetUniformLocation("uAlphaToCoverage");
+            _locMipAlphaScale = GetUniformLocation("uMipAlphaScale");
+            _locDebugLodColor = GetUniformLocation("uDebugLodColor");
         }
 
         // ── 업로드 ───────────────────────────────────────────────────
-        /// <summary>camera.VPMatrix = ViewMatrix * ProjectionMatrix</summary>
-        public void UploadVP(Matrix4x4f vp)
-            => LoadUniformMatrix4(_locVP, vp);
+        /// <summary>camera.VPMatrix (모델 행렬은 셰이더에서 인스턴스로 만든다)</summary>
+        public void UploadVP(Matrix4x4f vp) => LoadUniformMatrix4(_locVP, vp);
 
-        public void UploadTime(float time)
-            => LoadUniform1f(_locTime, time);
+        public void UploadTime(float time) => LoadUniform1f(_locTime, time);
 
+        /// <summary>월드 기준 바람 방향과 세기. 인스턴스 회전 보정은 셰이더가 한다.</summary>
         public void UploadWind(float dx, float dy, float strength)
         {
             LoadUniform2f(_locWindDir, new Vertex2f(dx, dy));
             LoadUniform1f(_locWindStrength, strength);
         }
 
-        public void UploadSunDir(Vertex3f dir)
-            => LoadUniform3f(_locSunDir, dir);
+        public void UploadSunDir(Vertex3f dir) => LoadUniform3f(_locSunDir, dir);
 
-        public void UploadTreeHeight(float h)
-            => LoadUniform1f(_locTreeHeight, h);
+        /// <summary>버킷 상수 (버텍스 셰이더의 UV·레이어 분기). Bind 직후 한 번.</summary>
+        public void UploadPass() => LoadUniform1i(_locLeafPass, _pass == TreeForestPass.Leaf ? 1 : 0);
+
+        /// <summary>잎 버킷 전용. 줄기 셰이더에는 유니폼이 없어 자동으로 무시된다.</summary>
+        public void UploadAlphaToCoverage(bool enable) => LoadUniform1i(_locAlphaToCoverage, enable ? 1 : 0);
+
+        /// <summary>잎 버킷 전용. 밉 레벨 하나당 알파 증가율 (0 = 보정 없음).</summary>
+        public void UploadMipAlphaScale(float scale) => LoadUniform1f(_locMipAlphaScale, scale);
+
+        /// <summary>두 버킷 공용 (버텍스 셰이더). LOD0 초록, 1 노랑, 2 빨강, 3 파랑으로 물들인다.</summary>
+        public void UploadDebugLodColor(bool enable) => LoadUniform1i(_locDebugLodColor, enable ? 1 : 0);
     }
 }

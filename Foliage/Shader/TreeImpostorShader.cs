@@ -1,0 +1,74 @@
+﻿using Common;
+using OpenGL;
+using System.IO;
+
+namespace Foliage
+{
+    /// <summary>
+    /// 숲 LOD3 임포스터 셰이더 (TreeImpostor.vert / .frag).
+    ///   속성: location 0 = 사각형 모서리 (vec2), location 8 = visible 버퍼 (uint, divisor 1)
+    ///   SSBO: binding 0 = 인스턴스, 2 = 수종
+    ///   텍스처: 유닛 2 = 기본색 배열, 유닛 3 = 법선·깊이 배열 (Texture2DArray, 셰이더에 binding 고정)
+    /// </summary>
+    public class TreeImpostorShader : ShaderProgramBase
+    {
+        public const int ALBEDO_TEXTURE_UNIT = 2;
+        public const int NORMAL_TEXTURE_UNIT = 3;
+
+        private int _locVP;
+        private int _locCamPos;
+        private int _locSunDir;
+        private int _locDebugLodColor;
+        private int _locYawCount;
+        private int _locPitchCount;
+        private int _locPitchMin;
+        private int _locPitchMax;
+        private int _locAlphaToCoverage;
+        private int _locMipAlphaScale;
+
+        public TreeImpostorShader(string projectPath)
+        {
+            _name = "TreeImpostor";
+            _vertFilename = Path.Combine(projectPath, @"Foliage\Shader\TreeImpostor.vert");
+            _fragFilename = Path.Combine(projectPath, @"Foliage\Shader\TreeImpostor.frag");
+
+            InitCompileShader();
+        }
+
+        protected override void BindAttributes()
+        {
+            BindAttribute(0, "aCorner");
+            BindAttribute(8, "aInstanceIndex");
+        }
+
+        protected override void GetAllUniformLocations()
+        {
+            _locVP = GetUniformLocation("uVP");
+            _locCamPos = GetUniformLocation("uCamPos");
+            _locSunDir = GetUniformLocation("uSunDir");
+            _locDebugLodColor = GetUniformLocation("uDebugLodColor");
+            _locYawCount = GetUniformLocation("uYawCount");
+            _locPitchCount = GetUniformLocation("uPitchCount");
+            _locPitchMin = GetUniformLocation("uPitchMinDeg");
+            _locPitchMax = GetUniformLocation("uPitchMaxDeg");
+            _locAlphaToCoverage = GetUniformLocation("uAlphaToCoverage");
+            _locMipAlphaScale = GetUniformLocation("uMipAlphaScale");
+        }
+
+        public void UploadVP(Matrix4x4f vp) => LoadUniformMatrix4(_locVP, vp);
+        public void UploadCamPos(Vertex3f pos) => LoadUniform3f(_locCamPos, pos);
+        public void UploadSunDir(Vertex3f dir) => LoadUniform3f(_locSunDir, dir);
+        public void UploadDebugLodColor(bool enable) => LoadUniform1i(_locDebugLodColor, enable ? 1 : 0);
+        public void UploadAlphaToCoverage(bool enable) => LoadUniform1i(_locAlphaToCoverage, enable ? 1 : 0);
+        public void UploadMipAlphaScale(float scale) => LoadUniform1f(_locMipAlphaScale, scale);
+
+        /// <summary>아틀라스 배치 (BillBoard.ImpostorSettings 와 같은 값).</summary>
+        public void UploadLayout(int yawCount, int pitchCount, float pitchMinDeg, float pitchMaxDeg)
+        {
+            LoadUniform1i(_locYawCount, yawCount);
+            LoadUniform1i(_locPitchCount, pitchCount);
+            LoadUniform1f(_locPitchMin, pitchMinDeg);
+            LoadUniform1f(_locPitchMax, pitchMaxDeg);
+        }
+    }
+}

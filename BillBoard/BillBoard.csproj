@@ -63,21 +63,23 @@
     <Compile Include="CrossBillboardAtlasGenerator.cs" />
     <Compile Include="CrossBillboardAtlasLayout.cs" />
     <Compile Include="CrossBillboardData.cs" />
-    <Compile Include="ImposterSaver.cs" />
-    <Compile Include="ImpostorAssets.cs" />
-    <Compile Include="ImpostorAtlasGenerator.cs" />
+    <Compile Include="IImpostorBakeSource.cs" />
+    <Compile Include="ImpostorAtlasArray.cs" />
     <Compile Include="ImpostorBaker.cs" />
-    <Compile Include="ImpostorBaseInfo.cs" />
+    <Compile Include="ImpostorCache.cs" />
     <Compile Include="ImpostorData.cs" />
-    <Compile Include="ImpostorManager.cs" />
+    <Compile Include="ImpostorImageIO.cs" />
+    <Compile Include="ImpostorLayout.cs" />
     <Compile Include="ImpostorMetadata.cs" />
     <Compile Include="ImpostorMetadataLoader.cs" />
+    <Compile Include="ImpostorPixels.cs" />
     <Compile Include="ImpostorSettings.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="RenderTarget2D.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
+    <None Include="Shader\ImpostorCommon.glsl" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Common\Common.csproj">
@@ -105,5 +107,6 @@
       <Name>ZetaExt</Name>
     </ProjectReference>
   </ItemGroup>
+  <ItemGroup />
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

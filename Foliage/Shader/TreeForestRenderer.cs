@@ -1,0 +1,887 @@
+﻿using BillBoard;
+using Foliage.LSystem;
+using OpenGL;
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+namespace Foliage
+{
+    // =====================================================================
+    //  GPU-driven 숲 렌더러
+    //
+    //  매 프레임
+    //    ① 간접 명령의 instanceCount 를 0 으로 초기화 (작은 BufferSubData)
+    //    ② 컴퓨트 1회: 프러스텀 컬링 → (수종, LOD) 그룹 구간에 인스턴스 번호 압축
+    //    ③ MultiDrawElementsIndirect 2회 (+ 임포스터가 있으면 1회)
+    //         줄기 버킷 (불투명, early-Z)  — 모든 수종 × 메시 LOD
+    //         잎 버킷   (알파 테스트/A2C) — 모든 수종 × 메시 LOD
+    //         임포스터  (알파 테스트/A2C) — 모든 수종, 사각형 하나 (LOD3)
+    //    ④ 2프레임 전 통계(보이는 나무 수, LOD별 개수) 읽기 → GPU 대기 없음
+    //
+    //  간접 명령 배열: [0, G) 줄기, [G, 2G) 잎, [2G, 2G + S) 임포스터 (수종마다 하나)
+    //  수종·LOD 가 늘어도 드로우 호출은 2~3회 고정.
+    //  인스턴스 번호는 명령의 baseInstance + divisor 1 속성(location 8)으로 전달 (GL 4.3).
+    //  visible 값 = 인스턴스 번호 (하위 28비트) | LOD 번호 (상위 4비트) — LOD 색 디버그용.
+    //
+    //  LOD 선택: 화면에 보이는 나무 높이(px)가 LodScreenPixels 보다 작아지면 다음 LOD.
+    //    SetViewport(focalLength, 높이) 가 투영이 바뀔 때만 전환 거리를 다시 계산한다.
+    //    ForcedLod >= 0 이면 거리와 상관없이 고정 (디버그).
+    // =====================================================================
+
+    /// <summary>숲에 심을 수종 하나.</summary>
+    public sealed class TreeSpeciesSource
+    {
+        /// <summary>LOD 메시. [0] = 가장 자세한 메시. 최대 4개.</summary>
+        public TreeMeshData[] Lods;
+        /// <summary>LOD 전환 거리 (Lods.Length - 1 개: 0→1, 1→2, 2→3). null 이면 LOD0 만.</summary>
+        public float[] LodDistances;
+        /// <summary>이 거리 밖은 그리지 않음. 0 = 무제한.</summary>
+        public float MaxDistance;
+        public string BarkTexturePath;
+        public string LeafTexturePath;
+        public float BarkTileU = 1f;
+        public float BarkTileV = 10f;
+        public float AlphaCutoff = 0.15f;
+        /// <summary>LOD3 임포스터 (LOD0 을 구운 것). null 이면 메시 LOD 까지만.</summary>
+        public ImpostorData Impostor;
+    }
+
+    public sealed class TreeForestRenderer : IDisposable
+    {
+        // ── 배치 설정 (64×64 = 4,096 그루, 그릇 모양: BowlHeightRatio) ──
+        public const int GRID_SIDE = 64;
+        private const int FOREST_SEED = 7;
+        private const float SPACING_RATIO = 3.5f;    // 간격 = 가장 넓은 수관 반지름 × 이 값
+        private const float MIN_SPACING = 2f;
+        private const float JITTER_RATIO = 0.35f;    // 격자 칸 안에서 흔들리는 범위
+        private const float SCALE_MIN = 0.8f, SCALE_MAX = 1.2f;
+
+        // ── 렌더 설정 ────────────────────────────────────────────────
+        private const int MAX_LODS = 4;
+        private const float BOUND_SCALE = 1.15f;     // 바람으로 흔들리는 만큼 바운딩 구 여유
+        private const float MIP_ALPHA_SCALE = 0.25f; // 밉 레벨당 잎 알파 증가율
+        private const int STATS_RING = 3;            // 통계 리드백 지연 프레임 수
+        private const int STATS_COUNT = 1 + MAX_LODS; // [0] = 전체, [1 + lod] = LOD별
+        private const float NO_LOD = 1e30f;
+
+        /// <summary>
+        /// GL_SAMPLE_ALPHA_TO_COVERAGE (0x809E). OpenGL.Net 0.8.4 의 EnableCap 에는 이 이름이 없어서
+        /// 값으로 지정한다 (같은 값이 SampleAlphaToMaskExt 로만 들어 있음).
+        /// </summary>
+        private const EnableCap SAMPLE_ALPHA_TO_COVERAGE = (EnableCap)0x809E;
+
+        // ── 셰이더 ───────────────────────────────────────────────────
+        private readonly TreeForestCullShader _cullShader;
+        private readonly TreeWindInstancedShader _barkShader;
+        private readonly TreeWindInstancedShader _leafShader;
+
+        // ── GPU 리소스 ───────────────────────────────────────────────
+        private readonly TreeMeshAtlas _atlas = new TreeMeshAtlas();
+        private readonly TreeTextureArray _barkArray = new TreeTextureArray(repeat: true, alphaCutout: false);
+        private readonly TreeTextureArray _leafArray = new TreeTextureArray(repeat: false, alphaCutout: true);
+
+        // ── 임포스터 (LOD3) ──────────────────────────────────────────
+        private readonly TreeImpostorShader _impostorShader;          // null 이면 임포스터 사용 안 함
+        private readonly ImpostorAtlasArray _impostorArray = new ImpostorAtlasArray();
+        private uint _quadVao, _quadVbo, _quadIbo;
+        private int _speciesCount;
+
+        private uint _instanceBuffer;
+        private uint _visibleBuffer;
+        private uint _speciesBuffer;
+        private uint _groupBuffer;
+        private uint _commandBuffer;
+        private readonly uint[] _statsBuffers = new uint[STATS_RING];
+
+        // ── CPU 측 ───────────────────────────────────────────────────
+        private GpuInstance[] _instances = new GpuInstance[0];
+        private DrawElementsIndirectCommand[] _commandTemplate = new DrawElementsIndirectCommand[0];
+        private int _groupCount;
+        private int _frame;
+        private bool _isReady;
+        private bool _msaaChecked;
+        private readonly uint[] _statsZero = new uint[STATS_COUNT];
+        private readonly uint[] _statsRead = new uint[STATS_COUNT];
+
+        // ── LOD 전환 거리 (화면 픽셀 기준) ─────────────────────────────
+        private GpuSpecies[] _species = new GpuSpecies[0];   // GPU 수종 테이블의 CPU 사본 (전환 거리 갱신용)
+        private bool[] _speciesFixedDistance = new bool[0];  // LodDistances 를 직접 준 수종은 픽셀 기준 계산 안 함
+        private float _lastFocalLength = -1f;
+        private int _lastViewportHeight = -1;
+        private readonly float[] _lastScreenPixels = new float[MAX_LODS - 1];
+
+        // ── 상태 ─────────────────────────────────────────────────────
+        public bool IsReady => _isReady;
+        public int InstanceCount => _instances.Length;
+        /// <summary>보이는 나무 수 (STATS_RING-1 프레임 전 값).</summary>
+        public int VisibleCount { get; private set; }
+        /// <summary>MSAA 가 있으면 true (첫 Render 에서 판단).</summary>
+        public bool AlphaToCoverage { get; private set; }
+        public int DrawCallsPerFrame => _isReady ? (HasImpostor ? 3 : 2) : 0;
+        /// <summary>임포스터(LOD3)를 그릴 수 있는지 (셰이더 + 하나 이상의 수종에 임포스터).</summary>
+        public bool HasImpostor { get; private set; }
+        public float Spacing { get; private set; }
+        /// <summary>수종별 그루 수 (SetSpecies 목록 순서). 혼합 숲 HUD 용.</summary>
+        public int[] SpeciesInstanceCounts { get; private set; } = new int[0];
+
+        /// <summary>
+        /// 그릇(U자) 배치: 변 가운데 높이 = 숲 반폭 × 이 값 (모서리는 2배). 0 = 평지.
+        /// 가운데에서 바라볼 때 먼 나무가 앞 나무에 가리지 않아 LOD 전환을 관찰하기 좋다.
+        /// 바꾸면 다음 SetTree / SetSpecies 때 반영된다.
+        /// </summary>
+        public float BowlHeightRatio { get; set; } = 0.15f;
+        /// <summary>현재 배치의 변 가운데 높이 [m] (로그·HUD 용).</summary>
+        public float BowlEdgeHeight { get; private set; }
+
+        /// <summary>
+        /// LOD 강제 (디버그). -1 = 거리로 선택, 0 이상 = 모든 나무를 이 LOD로.
+        /// 수종이 가진 LOD 수보다 크면 셰이더에서 마지막 LOD로 맞춘다.
+        /// </summary>
+        public int ForcedLod { get; set; } = -1;
+        /// <summary>첫 수종의 LOD 개수 (1수종 단계용 HUD 표시).</summary>
+        public int LodCount { get; private set; }
+
+        /// <summary>LOD별 보이는 나무 수 (STATS_RING-1 프레임 전 값). [lod]</summary>
+        public int[] LodVisibleCounts { get; } = new int[MAX_LODS];
+
+        /// <summary>LOD별 색으로 물들이기 (0 초록, 1 노랑, 2 빨강, 3 파랑).</summary>
+        public bool DebugLodColor { get; set; }
+
+        /// <summary>
+        /// LOD 전환 기준: 나무가 화면에서 이 높이(px)보다 작아지면 다음 LOD로.
+        /// [0] = LOD0→1, [1] = LOD1→2, [2] = LOD2→3. 0 이하 = 전환 없음.
+        /// 값을 바꾸면 다음 SetViewport 에서 다시 계산된다.
+        /// </summary>
+        public float[] LodScreenPixels { get; } = { 400f, 150f, 120f };
+
+        /// <summary>첫 수종의 현재 전환 거리 [m] (스케일 1 기준). [0] = LOD0→1, [1] = 1→2, [2] = 2→3. 전환 없음 = +∞.</summary>
+        public float[] LodSwitchDistances { get; } = { float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity };
+
+        public TreeForestRenderer(string projectPath)
+        {
+            _cullShader = new TreeForestCullShader(projectPath);
+            _barkShader = new TreeWindInstancedShader(projectPath, TreeForestPass.Bark);
+            _leafShader = new TreeWindInstancedShader(projectPath, TreeForestPass.Leaf);
+
+            _instanceBuffer = Gl.GenBuffer();
+            _visibleBuffer = Gl.GenBuffer();
+            _speciesBuffer = Gl.GenBuffer();
+            _groupBuffer = Gl.GenBuffer();
+            _commandBuffer = Gl.GenBuffer();
+
+            // visible 버퍼는 VAO 속성으로 먼저 연결되므로 최소 크기로 미리 만든다
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _visibleBuffer);
+            GlBuffers.Allocate(BufferTarget.ShaderStorageBuffer, sizeof(uint), BufferUsage.DynamicCopy);
+
+            for (int i = 0; i < STATS_RING; i++)
+            {
+                _statsBuffers[i] = Gl.GenBuffer();
+                Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _statsBuffers[i]);
+                GlBuffers.Data(BufferTarget.ShaderStorageBuffer, _statsZero, STATS_COUNT, BufferUsage.DynamicRead);
+            }
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+
+            // 임포스터: 셰이더가 실패해도 메시 LOD 숲은 동작
+            try
+            {
+                _impostorShader = new TreeImpostorShader(projectPath);
+                CreateQuad();
+            }
+            catch (Exception ex)
+            {
+                _impostorShader = null;
+                Console.WriteLine($"[TreeForest] 임포스터 셰이더 초기화 실패 (LOD3 사용 안 함): {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 임포스터 사각형 VAO: location 0 = 모서리 (-1~1), location 8 = visible 버퍼 (divisor 1).
+        /// visible 버퍼는 크기가 바뀌어도 이름이 같으므로 연결이 유지된다.
+        /// </summary>
+        private void CreateQuad()
+        {
+            float[] corners = { -1f, -1f, 1f, -1f, 1f, 1f, -1f, 1f };
+            uint[] indices = { 0, 1, 2, 0, 2, 3 };
+
+            _quadVao = Gl.GenVertexArray();
+            Gl.BindVertexArray(_quadVao);
+
+            _quadVbo = Gl.GenBuffer();
+            Gl.BindBuffer(BufferTarget.ArrayBuffer, _quadVbo);
+            GlBuffers.Data(BufferTarget.ArrayBuffer, corners, corners.Length, BufferUsage.StaticDraw);
+            Gl.EnableVertexAttribArray(0);
+            Gl.VertexAttribPointer(0, 2, VertexAttribType.Float, false, 2 * sizeof(float), IntPtr.Zero);
+
+            _quadIbo = Gl.GenBuffer();
+            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _quadIbo);   // VAO 에 기록됨
+            GlBuffers.Data(BufferTarget.ElementArrayBuffer, indices, indices.Length, BufferUsage.StaticDraw);
+
+            Gl.BindBuffer(BufferTarget.ArrayBuffer, _visibleBuffer);
+            Gl.EnableVertexAttribArray(QUAD_INSTANCE_LOCATION);
+            Gl.VertexAttribIPointer(QUAD_INSTANCE_LOCATION, 1, VertexAttribType.UnsignedInt, sizeof(uint), IntPtr.Zero);
+            Gl.VertexAttribDivisor(QUAD_INSTANCE_LOCATION, 1);
+
+            Gl.BindVertexArray(0);
+            Gl.BindBuffer(BufferTarget.ArrayBuffer, 0);
+            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, 0);
+        }
+
+        private const uint QUAD_INSTANCE_LOCATION = 8;
+        private const int QUAD_INDEX_COUNT = 6;
+
+        // =================================================================
+        //  설정
+        // =================================================================
+
+        /// <summary>수종 1개 · LOD 1단계.</summary>
+        public void SetTree(TreeMeshData mesh, string barkTexturePath, string leafTexturePath,
+            float barkTileU, float barkTileV)
+            => SetTree(new[] { mesh }, barkTexturePath, leafTexturePath, barkTileU, barkTileV);
+
+        /// <summary>
+        /// 수종 1개 · LOD 여러 개. lods[0] = 가장 자세한 메시.
+        /// 앞에서부터 null 이 아닌 메시만 쓴다 (LOD1·2 생성에 실패하면 LOD0만).
+        /// lodDistances 가 null 이면 화면 픽셀 기준(LodScreenPixels)으로 SetViewport 가 계산한다.
+        /// impostor 가 있으면 LOD3 으로 쓴다.
+        /// </summary>
+        public void SetTree(IList<TreeMeshData> lods, string barkTexturePath, string leafTexturePath,
+            float barkTileU, float barkTileV, float[] lodDistances = null, ImpostorData impostor = null)
+        {
+            var valid = new List<TreeMeshData>();
+            if (lods != null)
+            {
+                foreach (TreeMeshData m in lods)
+                {
+                    if (m == null) break;
+                    valid.Add(m);
+                    if (valid.Count == MAX_LODS) break;
+                }
+            }
+            if (valid.Count == 0) { _isReady = false; return; }
+
+            SetSpecies(new[]
+            {
+                new TreeSpeciesSource
+                {
+                    Lods = valid.ToArray(),
+                    LodDistances = lodDistances,
+                    BarkTexturePath = barkTexturePath,
+                    LeafTexturePath = leafTexturePath,
+                    BarkTileU = barkTileU,
+                    BarkTileV = barkTileV,
+                    Impostor = impostor,
+                }
+            });
+        }
+
+        /// <summary>수종 목록으로 메시·텍스처·테이블·배치를 모두 다시 만든다.</summary>
+        public void SetSpecies(IList<TreeSpeciesSource> list)
+        {
+            _isReady = false;
+            LodCount = 0;
+            if (list == null || list.Count == 0) return;
+
+            // ── ① 메시 아틀라스 (수종 순서 × LOD 순서) ─────────────────
+            var meshes = new List<TreeMeshData>();
+            foreach (TreeSpeciesSource src in list)
+            {
+                if (src.Lods == null || src.Lods.Length == 0)
+                    throw new ArgumentException("수종에 LOD 메시가 없습니다.");
+                if (src.Lods.Length > MAX_LODS)
+                    throw new ArgumentException($"LOD 는 최대 {MAX_LODS}개입니다.");
+                meshes.AddRange(src.Lods);
+            }
+            _atlas.Build(meshes, _visibleBuffer);
+
+            // ── ② 텍스처 배열 ───────────────────────────────────────────
+            var barkPaths = new List<string>();
+            var leafPaths = new List<string>();
+            foreach (TreeSpeciesSource src in list)
+            {
+                barkPaths.Add(src.BarkTexturePath);
+                leafPaths.Add(src.LeafTexturePath);
+            }
+            int[] barkLayers = _barkArray.Build(barkPaths);
+            int[] leafLayers = _leafArray.Build(leafPaths);
+            int[] impostorLayers = BuildImpostorArray(list);
+
+            // ── ③ 배치 (간격 = 가장 넓은 수종 기준) ────────────────────
+            float maxXY = 0f;
+            int entry = 0;
+            foreach (TreeSpeciesSource src in list)
+            {
+                maxXY = Math.Max(maxXY, _atlas.Entries[entry].XYRadius);
+                entry += src.Lods.Length;
+            }
+            Spacing = Math.Max(MIN_SPACING, maxXY * SPACING_RATIO);
+            int[] perSpecies = BuildLayout(list.Count, Spacing);
+            SpeciesInstanceCounts = perSpecies;
+
+            // ── ④ 수종 · 그룹 · 간접 명령 템플릿 ──────────────────────
+            var species = new GpuSpecies[list.Count];
+            var fixedDistance = new bool[list.Count];
+            var groups = new List<GpuGroup>();
+            var groupEntries = new List<TreeMeshEntry>();
+            var groupCapacity = new List<int>();
+            entry = 0;
+
+            for (int s = 0; s < list.Count; s++)
+            {
+                TreeSpeciesSource src = list[s];
+                TreeMeshEntry lod0 = _atlas.Entries[entry];
+                float[] d = src.LodDistances ?? new float[0];
+                fixedDistance[s] = src.LodDistances != null;   // null 이면 SetViewport 가 픽셀 기준으로 채운다
+
+                species[s] = new GpuSpecies
+                {
+                    TreeHeight = lod0.TreeHeight,
+                    BarkTileU = src.BarkTileU,
+                    BarkTileV = src.BarkTileV,
+                    AlphaCutoff = src.AlphaCutoff,
+                    BarkLayer = barkLayers[s],
+                    LeafLayer = leafLayers[s],
+                    FirstGroup = groups.Count,
+                    LodCount = src.Lods.Length,
+                    Lod1 = d.Length > 0 ? d[0] : NO_LOD,
+                    Lod2 = d.Length > 1 ? d[1] : NO_LOD,
+                    Lod3 = d.Length > 2 ? d[2] : NO_LOD,
+                    MaxDistance = Math.Max(0f, src.MaxDistance),
+                    ImpLayer = impostorLayers[s],              // 명령 번호·visible 구간은 아래에서
+                };
+                if (impostorLayers[s] >= 0)
+                {
+                    ImpostorData imp = src.Impostor;
+                    species[s].ImpCx = imp.CenterX;
+                    species[s].ImpCy = imp.CenterY;
+                    species[s].ImpCz = imp.CenterZ;
+                    species[s].ImpRadius = imp.Radius;
+                }
+
+                for (int lod = 0; lod < src.Lods.Length; lod++, entry++)
+                {
+                    TreeMeshEntry e = _atlas.Entries[entry];
+                    groupEntries.Add(e);
+                    groupCapacity.Add(perSpecies[s]);
+                    groups.Add(new GpuGroup
+                    {
+                        Cx = e.BoundSphere.x,
+                        Cy = e.BoundSphere.y,
+                        Cz = e.BoundSphere.z,
+                        Radius = e.BoundSphere.w,
+                    });
+                }
+            }
+
+            _groupCount = groups.Count;
+            _speciesCount = list.Count;
+            _commandTemplate = new DrawElementsIndirectCommand[_groupCount * 2 + _speciesCount];
+            var groupArray = groups.ToArray();
+            uint visibleOffset = 0;
+
+            for (int g = 0; g < _groupCount; g++)
+            {
+                TreeMeshEntry e = groupEntries[g];
+                uint capacity = (uint)groupCapacity[g];
+
+                // [0, G) = 줄기 명령, [G, 2G) = 잎 명령
+                _commandTemplate[g] = new DrawElementsIndirectCommand
+                {
+                    Count = (uint)e.StemIndexCount,
+                    InstanceCount = 0,
+                    FirstIndex = (uint)e.FirstIndexStem,
+                    BaseVertex = e.BaseVertex,
+                    BaseInstance = visibleOffset,
+                };
+                _commandTemplate[_groupCount + g] = new DrawElementsIndirectCommand
+                {
+                    Count = (uint)e.LeafIndexCount,
+                    InstanceCount = 0,
+                    FirstIndex = (uint)e.FirstIndexLeaf,
+                    BaseVertex = e.BaseVertex,
+                    BaseInstance = visibleOffset,
+                };
+
+                groupArray[g].BarkCmd = (uint)g;
+                groupArray[g].LeafCmd = (uint)(_groupCount + g);
+                groupArray[g].VisibleOffset = visibleOffset;
+                groupArray[g].Capacity = capacity;
+
+                visibleOffset += capacity;
+            }
+
+            // [2G, 2G + S) = 임포스터 명령 (수종마다 사각형 하나). 임포스터가 없는 수종은 구간 0.
+            for (int s = 0; s < _speciesCount; s++)
+            {
+                uint capacity = species[s].ImpLayer >= 0 ? (uint)perSpecies[s] : 0u;
+                int cmd = _groupCount * 2 + s;
+                _commandTemplate[cmd] = new DrawElementsIndirectCommand
+                {
+                    Count = QUAD_INDEX_COUNT,
+                    InstanceCount = 0,
+                    FirstIndex = 0,
+                    BaseVertex = 0,
+                    BaseInstance = visibleOffset,
+                };
+                species[s].ImpCmd = cmd;
+                species[s].ImpVisibleOffset = (int)visibleOffset;
+                species[s].ImpCapacity = (int)capacity;
+                visibleOffset += capacity;
+            }
+
+            // ── ⑤ 업로드 ────────────────────────────────────────────────
+            BufferTarget ssbo = BufferTarget.ShaderStorageBuffer;
+
+            Gl.BindBuffer(ssbo, _instanceBuffer);
+            GlBuffers.Data(ssbo, _instances, _instances.Length, BufferUsage.StaticDraw);
+
+            Gl.BindBuffer(ssbo, _speciesBuffer);
+            GlBuffers.Data(ssbo, species, species.Length, BufferUsage.StaticDraw);
+
+            Gl.BindBuffer(ssbo, _groupBuffer);
+            GlBuffers.Data(ssbo, groupArray, groupArray.Length, BufferUsage.StaticDraw);
+
+            Gl.BindBuffer(ssbo, _commandBuffer);
+            GlBuffers.Data(ssbo, _commandTemplate, _commandTemplate.Length, BufferUsage.DynamicDraw);
+
+            Gl.BindBuffer(ssbo, _visibleBuffer);   // 이름이 같으므로 VAO 연결은 유지된다
+            GlBuffers.Allocate(ssbo, (int)Math.Max(1u, visibleOffset) * sizeof(uint), BufferUsage.DynamicCopy);
+
+            Gl.BindBuffer(ssbo, 0);
+
+            VisibleCount = 0;
+            Array.Clear(LodVisibleCounts, 0, LodVisibleCounts.Length);
+            _frame = 0;
+            LodCount = list[0].Lods.Length;
+
+            // 전환 거리는 다음 SetViewport 에서 계산 (강제로 다시 계산하게 캐시 무효화)
+            _species = species;
+            _speciesFixedDistance = fixedDistance;
+            _lastFocalLength = -1f;
+            _lastViewportHeight = -1;
+            UpdateSwitchDistanceReadout();
+            _isReady = _instances.Length > 0;
+
+            Console.WriteLine($"[TreeForest] 수종 {list.Count}  그룹 {_groupCount}  명령 {_commandTemplate.Length}  " +
+                              $"나무 {_instances.Length}  visible {visibleOffset:N0}칸  간격 {Spacing:F1}m  그릇 높이 {BowlEdgeHeight:F1}m  " +
+                              $"정점 {_atlas.TotalVertexCount:N0}  인덱스 {_atlas.TotalIndexCount:N0}  " +
+                              $"임포스터 {(HasImpostor ? $"{_impostorArray.LayerCount}장 ({_impostorArray.Width}x{_impostorArray.Height})" : "없음")}");
+        }
+
+        /// <summary>
+        /// 수종들의 임포스터를 Texture2DArray 로 올린다. 반환값[s] = 레이어 (-1 = 없음).
+        /// 셰이더가 없거나 설정이 서로 다르면 (배열 생성 실패) 모두 -1.
+        /// </summary>
+        private int[] BuildImpostorArray(IList<TreeSpeciesSource> list)
+        {
+            var layers = new int[list.Count];
+            for (int s = 0; s < layers.Length; s++) layers[s] = -1;
+            HasImpostor = false;
+
+            if (_impostorShader == null) { _impostorArray.Build(null); return layers; }
+
+            var items = new ImpostorData[list.Count];
+            bool any = false;
+            for (int s = 0; s < list.Count; s++)
+            {
+                items[s] = list[s].Impostor;
+                any |= items[s] != null;
+            }
+
+            try
+            {
+                int[] built = _impostorArray.Build(any ? items : null);
+                if (built.Length == layers.Length) layers = built;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[TreeForest] 임포스터 배열 생성 실패 (LOD3 사용 안 함): {ex.Message}");
+                _impostorArray.Build(null);
+                return layers;
+            }
+
+            foreach (int l in layers) HasImpostor |= l >= 0;
+            return layers;
+        }
+
+        /// <summary>지터 격자 배치. 반환값[s] = 수종 s 의 그루 수.</summary>
+        private int[] BuildLayout(int speciesCount, float spacing)
+        {
+            var rnd = new Random(FOREST_SEED);
+            int side = GRID_SIDE;
+            float half = (side - 1) * 0.5f * spacing;
+            float jitter = spacing * JITTER_RATIO;
+            int[] perSpecies = new int[speciesCount];
+
+            _instances = new GpuInstance[side * side];
+            for (int iy = 0, k = 0; iy < side; iy++)
+            {
+                for (int ix = 0; ix < side; ix++, k++)
+                {
+                    int sid = speciesCount == 1 ? 0 : rnd.Next(speciesCount);
+                    perSpecies[sid]++;
+
+                    // 난수 순서는 그대로 (x → y → 스케일 → …) — 같은 시드면 같은 배치
+                    float x = ix * spacing - half + Signed(rnd) * jitter;
+                    float y = iy * spacing - half + Signed(rnd) * jitter;
+
+                    _instances[k] = new GpuInstance
+                    {
+                        X = x,
+                        Y = y,
+                        Z = BowlHeight(x, y, half),
+                        Scale = SCALE_MIN + (float)rnd.NextDouble() * (SCALE_MAX - SCALE_MIN),
+                        RotZ = (float)(rnd.NextDouble() * Math.PI * 2.0),
+                        TimeOffset = (float)rnd.NextDouble() * 10f,
+                        WindScale = 0.85f + (float)rnd.NextDouble() * 0.3f,
+                        Species = sid,
+                    };
+                }
+            }
+            BowlEdgeHeight = BowlHeight(half, 0f, half);
+            return perSpecies;
+        }
+
+        /// <summary>
+        /// 그릇(U자) 모양 지면 높이: 가운데 0, 거리의 제곱에 비례해 올라간다.
+        ///   z = BowlHeightRatio × r² ÷ half   → 변 가운데(r = half)에서 half × 비율, 모서리는 그 2배
+        /// </summary>
+        private float BowlHeight(float x, float y, float half)
+            => half > 0f ? BowlHeightRatio * (x * x + y * y) / half : 0f;
+
+        private static float Signed(Random rnd) => (float)(rnd.NextDouble() * 2.0 - 1.0);
+
+        // =================================================================
+        //  LOD 전환 거리 (화면 픽셀 기준)
+        // =================================================================
+
+        /// <summary>
+        /// 카메라 투영이 바뀌었으면 수종별 LOD 전환 거리를 다시 계산해 GPU 수종 테이블에 올린다.
+        /// 매 프레임 Render 전에 불러도 된다 (값이 같으면 아무것도 하지 않음).
+        ///
+        ///   화면 높이(px) = 나무높이 ÷ 거리 × focalLength × (viewportHeight ÷ 2)
+        ///   ⇒ 전환 거리 = 나무높이 × focalLength × viewportHeight ÷ (2 × 기준 px)
+        ///
+        /// 인스턴스 스케일은 셰이더가 (거리 ÷ 스케일) 로 반영한다.
+        /// </summary>
+        /// <param name="focalLength">1 / tan(수직 FOV / 2)  (Camera.FocalLength)</param>
+        /// <param name="viewportHeight">뷰포트 높이 px  (Camera.Height)</param>
+        public void SetViewport(float focalLength, int viewportHeight)
+        {
+            if (!_isReady || viewportHeight <= 0 || focalLength <= 0f) return;
+
+            bool pixelsChanged = false;
+            for (int k = 0; k < _lastScreenPixels.Length; k++)
+            {
+                float px = k < LodScreenPixels.Length ? LodScreenPixels[k] : 0f;
+                if (px != _lastScreenPixels[k]) { _lastScreenPixels[k] = px; pixelsChanged = true; }
+            }
+            if (!pixelsChanged && focalLength == _lastFocalLength && viewportHeight == _lastViewportHeight)
+                return;
+
+            _lastFocalLength = focalLength;
+            _lastViewportHeight = viewportHeight;
+
+            for (int s = 0; s < _species.Length; s++)
+            {
+                if (_speciesFixedDistance[s]) continue;
+
+                float h = _species[s].TreeHeight;
+                _species[s].Lod1 = SwitchDistance(h, focalLength, viewportHeight, _lastScreenPixels[0]);
+                _species[s].Lod2 = SwitchDistance(h, focalLength, viewportHeight, _lastScreenPixels[1]);
+                _species[s].Lod3 = SwitchDistance(h, focalLength, viewportHeight, _lastScreenPixels[2]);
+            }
+
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _speciesBuffer);
+            GlBuffers.SubData(BufferTarget.ShaderStorageBuffer, _species, _species.Length);
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+
+            UpdateSwitchDistanceReadout();
+            Console.WriteLine($"[TreeForest] LOD 전환 거리 (기준 {_lastScreenPixels[0]:F0}/{_lastScreenPixels[1]:F0}px, " +
+                              $"화면 {viewportHeight}px): {FormatDistance(LodSwitchDistances[0])} / {FormatDistance(LodSwitchDistances[1])}");
+        }
+
+        private static float SwitchDistance(float treeHeight, float focalLength, int viewportHeight, float pixels)
+            => pixels > 0f ? treeHeight * focalLength * viewportHeight / (2f * pixels) : NO_LOD;
+
+        /// <summary>첫 수종의 전환 거리를 HUD 표시용 속성으로 복사 (NO_LOD → +∞).</summary>
+        private void UpdateSwitchDistanceReadout()
+        {
+            bool has = _species.Length > 0;
+            LodSwitchDistances[0] = has && _species[0].Lod1 < NO_LOD ? _species[0].Lod1 : float.PositiveInfinity;
+            LodSwitchDistances[1] = has && _species[0].Lod2 < NO_LOD ? _species[0].Lod2 : float.PositiveInfinity;
+            LodSwitchDistances[2] = has && _species[0].Lod3 < NO_LOD ? _species[0].Lod3 : float.PositiveInfinity;
+        }
+
+        private static string FormatDistance(float d) => float.IsInfinity(d) ? "∞" : $"{d:F1}m";
+
+        // =================================================================
+        //  렌더
+        // =================================================================
+
+        /// <summary>
+        /// 숲을 그린다. 상태: DepthTest 켬, Blend 끔, CullFace 끔 (호출 측에서 복구).
+        /// </summary>
+        public void Render(Matrix4x4f vp, Vertex3f camPos, float time,
+            float windX, float windY, float windStrength, Vertex3f sunDir)
+        {
+            if (!_isReady) return;
+
+            if (!_msaaChecked)
+            {
+                Gl.Get(GetPName.Samples, out int samples);
+                AlphaToCoverage = samples > 1;
+                _msaaChecked = true;
+                Console.WriteLine($"[TreeForest] MSAA samples = {samples} → Alpha-to-Coverage {(AlphaToCoverage ? "사용" : "미사용")}");
+            }
+
+            BufferTarget ssbo = BufferTarget.ShaderStorageBuffer;
+            int slot = _frame % STATS_RING;
+
+            // ── ① 명령 · 통계 초기화 ──────────────────────────────────
+            Gl.BindBuffer(ssbo, _commandBuffer);
+            GlBuffers.SubData(ssbo, _commandTemplate, _commandTemplate.Length);
+            Gl.BindBuffer(ssbo, _statsBuffers[slot]);
+            GlBuffers.SubData(ssbo, _statsZero, STATS_COUNT);
+            Gl.BindBuffer(ssbo, 0);
+
+            // ── ② 컬링 (컴퓨트 1회) ───────────────────────────────────
+            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_INSTANCES, _instanceBuffer);
+            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_VISIBLE, _visibleBuffer);
+            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_SPECIES, _speciesBuffer);
+            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_GROUPS, _groupBuffer);
+            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_COMMANDS, _commandBuffer);
+            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_STATS, _statsBuffers[slot]);
+
+            _cullShader.Bind();
+            _cullShader.UploadVP(vp);
+            _cullShader.UploadCamPos(camPos);
+            _cullShader.UploadInstanceCount(_instances.Length);
+            _cullShader.UploadBoundScale(BOUND_SCALE);
+            _cullShader.UploadForcedLod(ForcedLod);
+            Gl.DispatchCompute(TreeForestCullShader.GroupCount(_instances.Length), 1, 1);
+
+            // 컴퓨트 결과 → 간접 명령 / 정점 속성 / 다음 프레임 BufferSubData·리드백
+            Gl.MemoryBarrier(MemoryBarrierMask.CommandBarrierBit
+                           | MemoryBarrierMask.VertexAttribArrayBarrierBit
+                           | MemoryBarrierMask.ShaderStorageBarrierBit
+                           | MemoryBarrierMask.BufferUpdateBarrierBit);
+
+            // ── ③ 드로우 (MDI 2회) ────────────────────────────────────
+            Gl.Enable(EnableCap.DepthTest);
+            Gl.Disable(EnableCap.Blend);
+            Gl.Disable(EnableCap.CullFace);     // 잎 양면 · 기존 한 그루 모드와 동일
+
+            Gl.BindVertexArray(_atlas.VAO);
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _commandBuffer);
+
+            Gl.ActiveTexture(TextureUnit.Texture0 + TreeWindInstancedShader.BARK_TEXTURE_UNIT);
+            Gl.BindTexture(TextureTarget.Texture2dArray, _barkArray.TextureId);
+            Gl.ActiveTexture(TextureUnit.Texture0 + TreeWindInstancedShader.LEAF_TEXTURE_UNIT);
+            Gl.BindTexture(TextureTarget.Texture2dArray, _leafArray.TextureId);
+
+            int cmdSize = Marshal.SizeOf(typeof(DrawElementsIndirectCommand));   // 20
+
+            // 줄기 버킷: [0, G)
+            _barkShader.Bind();
+            UploadCommon(_barkShader, vp, time, windX, windY, windStrength, sunDir, DebugLodColor);
+            Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt,
+                IntPtr.Zero, _groupCount, cmdSize);
+
+            // 잎 버킷: [G, 2G)
+            if (AlphaToCoverage) Gl.Enable(SAMPLE_ALPHA_TO_COVERAGE);
+            _leafShader.Bind();
+            UploadCommon(_leafShader, vp, time, windX, windY, windStrength, sunDir, DebugLodColor);
+            _leafShader.UploadAlphaToCoverage(AlphaToCoverage);
+            _leafShader.UploadMipAlphaScale(MIP_ALPHA_SCALE);
+            Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt,
+                new IntPtr(_groupCount * cmdSize), _groupCount, cmdSize);
+            _leafShader.Unbind();
+
+            // 임포스터 버킷: [2G, 2G + S) — 사각형 VAO, 잎과 같은 알파 처리
+            if (HasImpostor)
+                DrawImpostors(vp, camPos, sunDir, cmdSize);
+
+            if (AlphaToCoverage) Gl.Disable(SAMPLE_ALPHA_TO_COVERAGE);
+
+            // ── 정리 ─────────────────────────────────────────────────
+            Gl.BindVertexArray(0);
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
+            Gl.ActiveTexture(TextureUnit.Texture0 + TreeWindInstancedShader.LEAF_TEXTURE_UNIT);
+            Gl.BindTexture(TextureTarget.Texture2dArray, 0);
+            Gl.ActiveTexture(TextureUnit.Texture0 + TreeWindInstancedShader.BARK_TEXTURE_UNIT);
+            Gl.BindTexture(TextureTarget.Texture2dArray, 0);
+            Gl.ActiveTexture(TextureUnit.Texture0);
+
+            // ── ④ 통계: STATS_RING-1 프레임 전에 쓴 버퍼 읽기 ──────────
+            if (_frame >= STATS_RING - 1)
+            {
+                int readSlot = (_frame + 1) % STATS_RING;
+                Gl.BindBuffer(ssbo, _statsBuffers[readSlot]);
+                GlBuffers.Read(ssbo, _statsRead, STATS_COUNT);
+                Gl.BindBuffer(ssbo, 0);
+                VisibleCount = (int)_statsRead[0];
+                for (int l = 0; l < MAX_LODS; l++) LodVisibleCounts[l] = (int)_statsRead[1 + l];
+            }
+            _frame++;
+        }
+
+        /// <summary>LOD3 임포스터 그리기. DrawIndirectBuffer · SSBO(0, 2) 는 이미 바인딩된 상태.</summary>
+        private void DrawImpostors(Matrix4x4f vp, Vertex3f camPos, Vertex3f sunDir, int cmdSize)
+        {
+            ImpostorSettings layout = _impostorArray.Settings;
+
+            Gl.BindVertexArray(_quadVao);
+            Gl.ActiveTexture(TextureUnit.Texture0 + TreeImpostorShader.ALBEDO_TEXTURE_UNIT);
+            Gl.BindTexture(TextureTarget.Texture2dArray, _impostorArray.AlbedoTexture);
+            Gl.ActiveTexture(TextureUnit.Texture0 + TreeImpostorShader.NORMAL_TEXTURE_UNIT);
+            Gl.BindTexture(TextureTarget.Texture2dArray, _impostorArray.NormalDepthTexture);
+
+            _impostorShader.Bind();
+            _impostorShader.UploadVP(vp);
+            _impostorShader.UploadCamPos(camPos);
+            _impostorShader.UploadSunDir(sunDir);
+            _impostorShader.UploadDebugLodColor(DebugLodColor);
+            _impostorShader.UploadAlphaToCoverage(AlphaToCoverage);
+            _impostorShader.UploadMipAlphaScale(MIP_ALPHA_SCALE);
+            _impostorShader.UploadLayout(layout.YawCount, layout.PitchCount, layout.PitchMinDeg, layout.PitchMaxDeg);
+
+            Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt,
+                new IntPtr(_groupCount * 2 * cmdSize), _speciesCount, cmdSize);
+
+            _impostorShader.Unbind();
+            Gl.ActiveTexture(TextureUnit.Texture0 + TreeImpostorShader.NORMAL_TEXTURE_UNIT);
+            Gl.BindTexture(TextureTarget.Texture2dArray, 0);
+            Gl.ActiveTexture(TextureUnit.Texture0 + TreeImpostorShader.ALBEDO_TEXTURE_UNIT);
+            Gl.BindTexture(TextureTarget.Texture2dArray, 0);
+        }
+
+        private static void UploadCommon(TreeWindInstancedShader shader, Matrix4x4f vp, float time,
+            float windX, float windY, float windStrength, Vertex3f sunDir, bool debugLodColor)
+        {
+            shader.UploadPass();
+            shader.UploadVP(vp);
+            shader.UploadTime(time);
+            shader.UploadWind(windX, windY, windStrength);
+            shader.UploadSunDir(sunDir);
+            shader.UploadDebugLodColor(debugLodColor);
+        }
+
+        // =================================================================
+        //  정리
+        // =================================================================
+
+        public void Dispose()
+        {
+            _isReady = false;
+
+            _cullShader?.Dispose();
+            _barkShader?.Dispose();
+            _leafShader?.Dispose();
+
+            _atlas.Dispose();
+            _barkArray.Dispose();
+            _leafArray.Dispose();
+
+            _impostorShader?.Dispose();
+            _impostorArray.Dispose();
+            if (_quadVao != 0) { Gl.DeleteVertexArrays(_quadVao); _quadVao = 0; }
+            DeleteBuffer(ref _quadVbo);
+            DeleteBuffer(ref _quadIbo);
+            HasImpostor = false;
+
+            DeleteBuffer(ref _instanceBuffer);
+            DeleteBuffer(ref _visibleBuffer);
+            DeleteBuffer(ref _speciesBuffer);
+            DeleteBuffer(ref _groupBuffer);
+            DeleteBuffer(ref _commandBuffer);
+            for (int i = 0; i < STATS_RING; i++) DeleteBuffer(ref _statsBuffers[i]);
+        }
+
+        private static void DeleteBuffer(ref uint buffer)
+        {
+            if (buffer == 0) return;
+            Gl.DeleteBuffers(buffer);
+            buffer = 0;
+        }
+    }
+
+    // =====================================================================
+    //  GPU 구조체 (std430 과 1:1. 필드 순서·크기를 셰이더와 함께 바꿀 것)
+    // =====================================================================
+
+    /// <summary>32 B — TreeInstance</summary>
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    internal struct GpuInstance
+    {
+        public float X, Y, Z, Scale;                        // posScale
+        public float RotZ, TimeOffset, WindScale, Species;  // params (Species 는 float 로 저장)
+    }
+
+    /// <summary>80 B — TreeSpecies (comp · TreeWindInstanced.vert · TreeImpostor.vert 와 같게)</summary>
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    internal struct GpuSpecies
+    {
+        public float TreeHeight, BarkTileU, BarkTileV, AlphaCutoff;   // shape
+        public int BarkLayer, LeafLayer, FirstGroup, LodCount;        // layers
+        public float Lod1, Lod2, Lod3, MaxDistance;                   // lodDist
+        public float ImpCx, ImpCy, ImpCz, ImpRadius;                  // impSphere (모델 공간)
+        public int ImpLayer, ImpCmd, ImpVisibleOffset, ImpCapacity;   // impInfo (레이어 -1 = 없음)
+    }
+
+    /// <summary>32 B — TreeDrawGroup</summary>
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    internal struct GpuGroup
+    {
+        public float Cx, Cy, Cz, Radius;                              // sphere
+        public uint BarkCmd, LeafCmd, VisibleOffset, Capacity;        // info
+    }
+
+    /// <summary>20 B — GL 표준 DrawElementsIndirectCommand</summary>
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    internal struct DrawElementsIndirectCommand
+    {
+        public uint Count;
+        public uint InstanceCount;
+        public uint FirstIndex;
+        public int BaseVertex;
+        public uint BaseInstance;
+    }
+
+    /// <summary>현재 바인딩된 버퍼에 배열을 올리고 읽는 헬퍼 (배열을 고정해서 넘긴다).</summary>
+    internal static class GlBuffers
+    {
+        public static void Allocate(BufferTarget target, int bytes, BufferUsage usage)
+            => Gl.BufferData(target, (uint)Math.Max(4, bytes), IntPtr.Zero, usage);
+
+        public static void Data<T>(BufferTarget target, T[] data, int count, BufferUsage usage) where T : struct
+        {
+            int bytes = count * Marshal.SizeOf(typeof(T));
+            if (bytes <= 0) { Allocate(target, 4, usage); return; }
+
+            GCHandle h = GCHandle.Alloc(data, GCHandleType.Pinned);
+            try { Gl.BufferData(target, (uint)bytes, h.AddrOfPinnedObject(), usage); }
+            finally { h.Free(); }
+        }
+
+        public static void SubData<T>(BufferTarget target, T[] data, int count, int byteOffset = 0) where T : struct
+        {
+            int bytes = count * Marshal.SizeOf(typeof(T));
+            if (bytes <= 0) return;
+
+            GCHandle h = GCHandle.Alloc(data, GCHandleType.Pinned);
+            try { Gl.BufferSubData(target, new IntPtr(byteOffset), (uint)bytes, h.AddrOfPinnedObject()); }
+            finally { h.Free(); }
+        }
+
+        public static void Read<T>(BufferTarget target, T[] dst, int count, int byteOffset = 0) where T : struct
+        {
+            int bytes = count * Marshal.SizeOf(typeof(T));
+            if (bytes <= 0) return;
+
+            GCHandle h = GCHandle.Alloc(dst, GCHandleType.Pinned);
+            try { Gl.GetBufferSubData(target, new IntPtr(byteOffset), (uint)bytes, h.AddrOfPinnedObject()); }
+            finally { h.Free(); }
+        }
+    }
+}

@@ -8,6 +8,7 @@ layout(location = 3) in vec3 aBranchDir;   // 1차 방향
 layout(location = 4) in vec3 aWind;        // x = 1차 가중치, y = 잎 가중치, z = 잎 위상
 layout(location = 5) in vec4 aPivot2;      // xyz = 2차 attach(1차 가지 위), w = 2차 위상
 layout(location = 6) in vec4 aBranchDir2;  // xyz = 2차 방향, w = 2차 가중치
+layout(location = 7) in vec2 aTexCoord;    // u = 둘레, v = 높이(줄기) / 0~1(잎)
 
 // ── 유니폼 ──────────────────────────────────────────────────
 uniform mat4  uMVP;
@@ -16,11 +17,13 @@ uniform float uTime;
 uniform vec2  uWindDir;
 uniform float uWindStrength;
 uniform float uTreeHeight;
+uniform vec2  uBarkTile;   // x=U배수, y=V배수 (잎에는 미적용)
 
-// ── 출력 (TreeWind.frag 그대로 사용) ─────────────────────────
+// ── 출력 ─────────────────────────────────────────────────────
 out vec3  vWorldNormal;
 out vec3  vWorldPos;
 out float vIsLeaf;
+out vec2  vTexCoord;      // ← 추가
 
 const vec3 UP = vec3(0.0, 0.0, 1.0);
 
@@ -49,7 +52,7 @@ vec3 LeafFlutter(vec3 p)
     vec3  dir   = l2 ? aBranchDir2.xyz  : aBranchDir;
 
     vec3  axis  = safeNormalize(dir, UP);
-    float angle = sin(uTime * 3.5 + aWind.z) * uWindStrength * 40.012 * w;
+    float angle = sin(uTime * 3.5 + aWind.z) * uWindStrength * 0.012 * w;
     return pivot + rotateAxisAngle(p - pivot, axis, angle);
 }
 
@@ -65,8 +68,6 @@ vec3 SubBranchSway(vec3 p)
 }
 
 // ── ② 1차 가지 흔들림 : 1차 attach 중심 ──────────────────────
-//    2차 가지/잎은 aWind.x가 '붙은 지점의 1차 가중치'로 고정 →
-//    1차 가지의 그 지점과 정확히 같은 축·같은 각도로 돈다
 vec3 BranchSway(vec3 p)
 {
     float w = aWind.x;
@@ -89,9 +90,6 @@ void main()
 {
     vec3 p = aPosition;
 
-    // 줄기 굽힘 높이 = '줄기에 붙은 높이'
-    //  줄기 정점 : aPivot = (0,0,z)  → 자기 높이
-    //  가지/잎   : aPivot = 줄기 attach → 가지 전체가 붙은 지점과 같은 각도로 실려감
     float zn = clamp(aPivot.z / uTreeHeight, 0.0, 1.0);
 
     // 안쪽 → 바깥쪽
@@ -103,7 +101,18 @@ void main()
     vec4 worldPos = uModel * vec4(p, 1.0);
     vWorldPos     = worldPos.xyz;
     vWorldNormal  = normalize(mat3(uModel) * aNormal);
-    vIsLeaf       = aWind.z > 0.0 ? 1.0 : 0.0;
+    vIsLeaf = aWind.z > 0.0 ? 1.0 : 0.0;
+
+    if (vIsLeaf > 0.5) {
+        // 잎: 타일 없이 그대로 (0~1)
+        vTexCoord = aTexCoord;
+    } else {
+        // 줄기: 높이 정규화 후 타일 배수
+        //   v = 뿌리에서 가지를 따라 잰 길이라 높이를 넘을 수 있음 → clamp 하지 않음 (텍스처 Repeat)
+        float vNorm = aTexCoord.y / uTreeHeight;
+        vTexCoord = vec2(aTexCoord.x * uBarkTile.x,
+                         vNorm        * uBarkTile.y);
+    }
 
     gl_Position = uMVP * vec4(p, 1.0);
 }

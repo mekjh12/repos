@@ -1,302 +1,226 @@
 ﻿using OpenGL;
 using System;
+using System.Runtime.InteropServices;
 
 namespace BillBoard
 {
     /// <summary>
-    /// OpenGL 렌더 타겟용 2D 텍스처 클래스
-    /// <code>
-    /// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    /// 📖 읽기 가이드
-    /// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    /// 
-    /// [진입점]
-    ///   RenderTarget2D() 생성자
-    /// 
-    /// [초기화 흐름]
-    ///   RenderTarget2D()
-    ///   └─► CreateRenderTarget()
-    ///       ├─► 1. FBO 생성              (_frameBuffer)
-    ///       ├─► 2. 컬러 텍스처 생성      (_textureHandle)
-    ///       ├─► 3. 텍스처를 FBO에 연결   (ColorAttachment0)
-    ///       ├─► 4. 깊이 버퍼 생성        (_depthHandle, 옵션)
-    ///       ├─► 5. 깊이 버퍼를 FBO에 연결 (DepthAttachment)
-    ///       └─► 6. 완성도 검증
-    /// 
-    /// [핵심 멤버 변수]
-    ///   _frameBuffer   : 렌더링 대상 FBO (GPU)
-    ///   _textureHandle : 렌더 결과가 저장되는 컬러 텍스처 (GPU)
-    ///   _depthHandle   : 깊이 테스트용 깊이 버퍼 (GPU, 옵션)
-    /// 
-    /// [사용 패턴]
-    ///   1) 생성    : new RenderTarget2D(width, height, ...)
-    ///   2) 바인딩  : Gl.BindFramebuffer(..., rt.FrameBuffer)
-    ///   3) 렌더링  : 원하는 그리기 작업
-    ///   4) 해제    : Gl.BindFramebuffer(..., 0)
-    ///   5) 사용    : Gl.BindTexture(..., rt.TextureHandle)
-    ///   6) 정리    : rt.Dispose()
-    /// 
-    /// [동작 원리]
-    ///   • FBO를 생성하여 화면이 아닌 GPU 메모리에 렌더링
-    ///   • 컬러 텍스처를 FBO의 ColorAttachment0에 연결
-    ///   • (옵션) 깊이 버퍼를 FBO의 DepthAttachment에 연결
-    ///   • 렌더링 결과는 TextureHandle 텍스처에 저장
-    ///   • 이 텍스처를 다른 렌더링에 재사용 가능
-    /// 
-    /// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    /// </code>
+    /// OpenGL 렌더 타겟 (FBO + 컬러 텍스처 N장 + 선택적 깊이 렌더버퍼).
+    /// 기존 BillBoard.RenderTarget2D 를 다시 정리한 것. 바뀐 점:
+    ///   - unsafe 제거 (GCHandle) → AllowUnsafeBlocks 불필요
+    ///   - MRT 첨부별 읽기 ReadColor(index) / 클리어 ClearColor(index), ClearDepth
+    ///   - Bind() 가 FBO · DrawBuffers · 뷰포트를 한 번에 설정
+    ///   - Dispose 후 핸들을 0 으로
+    ///
+    /// 사용 패턴
+    ///   using (var rt = new RenderTarget2D(w, h, false, SurfaceFormat.Color, DepthFormat.Depth24, 2))
+    ///   {
+    ///       rt.Bind(); rt.ClearColor(0, ...); rt.ClearDepth();
+    ///       ... 그리기 ...
+    ///       rt.ReadColor(0, bytes);
+    ///       RenderTarget2D.Unbind();
+    ///   }
     /// </summary>
     public class RenderTarget2D : IDisposable
     {
-        private uint _frameBuffer;          // 프레임버퍼 객체(FBO)
-        private uint[] _colorTextures;      // 다중 컬러 텍스처
-        private int _colorAttachmentCount;  // 컬러 어태치먼트 개수
-        private uint _depthHandle;          // 깊이 버퍼 핸들
-        private bool _hasDepth;             // 깊이 버퍼 사용 여부
+        private uint _frameBuffer;
+        private readonly uint[] _colorTextures;
+        private uint _depthHandle;
 
-        public int Width { get; private set; }
-        public int Height { get; private set; }
-        public SurfaceFormat Format { get; private set; }
-        public DepthFormat DepthFormat { get; private set; }
+        public int Width { get; }
+        public int Height { get; }
+        public SurfaceFormat Format { get; }
+        public DepthFormat DepthFormat { get; }
+        public int ColorAttachmentCount => _colorTextures.Length;
 
-        public uint FrameBuffer
-        {
-            get => _frameBuffer; 
-            set => _frameBuffer = value;
-        }
-
-        public uint TextureHandle
-        {
-            get => _colorTextures[0];  // 기존 호환성
-            set => _colorTextures[0] = value;
-        }
-
+        public uint FrameBuffer => _frameBuffer;
+        /// <summary>첫 번째 컬러 텍스처 (기존 호환).</summary>
+        public uint TextureHandle => _colorTextures[0];
+        public uint DepthHandle => _depthHandle;
         public uint GetColorTexture(int index) => _colorTextures[index];
 
-        public uint DepthHandle
-        {
-            get => _depthHandle;
-            set => _depthHandle = value;
-        }
-
-        /// <summary>
-        /// 렌더 타겟 초기화
-        /// </summary>
         public RenderTarget2D(int width, int height, bool generateMips,
             SurfaceFormat format, DepthFormat depthFormat, int colorAttachmentCount = 1)
         {
-            // 속성 설정
+            if (width <= 0 || height <= 0) throw new ArgumentException($"[RenderTarget2D] 크기 오류: {width}x{height}");
+            if (colorAttachmentCount < 1) throw new ArgumentException("[RenderTarget2D] 컬러 첨부는 1개 이상이어야 합니다.");
+
             Width = width;
             Height = height;
             Format = format;
             DepthFormat = depthFormat;
-            _hasDepth = depthFormat != DepthFormat.None;
-
-            // 컬러 어태치먼트 개수 설정
-            _colorAttachmentCount = colorAttachmentCount;
             _colorTextures = new uint[colorAttachmentCount];
 
-            CreateRenderTarget(generateMips);
+            try
+            {
+                Create(generateMips);
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
-        /// <summary>
-        /// OpenGL 렌더 타겟 생성
-        /// </summary>
-        private void CreateRenderTarget(bool generateMips)
+        private void Create(bool generateMips)
         {
-            // 프레임버퍼 생성 및 바인딩
-            FrameBuffer = Gl.GenFramebuffer();
-            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, FrameBuffer);
+            _frameBuffer = Gl.GenFramebuffer();
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _frameBuffer);
 
-            for (int i = 0; i < _colorAttachmentCount; i++)
+            for (int i = 0; i < _colorTextures.Length; i++)
             {
-                // 컬러 텍스처 생성
                 _colorTextures[i] = Gl.GenTexture();
                 Gl.BindTexture(TextureTarget.Texture2d, _colorTextures[i]);
+                Gl.TexImage2D(TextureTarget.Texture2d, 0, GetInternalFormat(),
+                    Width, Height, 0, GetPixelFormat(), GetPixelType(), IntPtr.Zero);
 
-                InternalFormat internalFormat = GetInternalFormat();
-                PixelFormat pixelFormat = GetPixelFormat();
-                PixelType pixelType = GetPixelType();
-
-                Gl.TexImage2D(TextureTarget.Texture2d, 0, internalFormat,
-                    Width, Height, 0, pixelFormat, pixelType, IntPtr.Zero);
-
-                // 텍스처 파라미터 설정
                 Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter,
                     (int)(generateMips ? TextureMinFilter.LinearMipmapLinear : TextureMinFilter.Linear));
-                Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter,
-                    (int)TextureMagFilter.Linear);
-                Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS,
-                    (int)TextureWrapMode.ClampToEdge);
-                Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapT,
-                    (int)TextureWrapMode.ClampToEdge);
+                Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+                Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
+                Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
+                if (generateMips) Gl.GenerateMipmap(TextureTarget.Texture2d);
 
-                if (generateMips)
-                {
-                    Gl.GenerateMipmap(TextureTarget.Texture2d);
-                }
-
-                // 프레임버퍼에 텍스처 연결
                 Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
-                    FramebufferAttachment.ColorAttachment0 + i,
-                    TextureTarget.Texture2d, _colorTextures[i], 0);
+                    FramebufferAttachment.ColorAttachment0 + i, TextureTarget.Texture2d, _colorTextures[i], 0);
             }
+            Gl.DrawBuffers(DrawBufferList());
 
-            // DrawBuffers 설정 추가
-            int[] drawBuffers = new int[_colorAttachmentCount];
-            for (int i = 0; i < _colorAttachmentCount; i++)
-            {
-                drawBuffers[i] = (int)(FramebufferAttachment.ColorAttachment0 + i);
-            }
-            Gl.DrawBuffers(drawBuffers);
-
-            // 깊이 버퍼 생성 (필요한 경우)
-            if (_hasDepth)
+            if (DepthFormat != DepthFormat.None)
             {
                 _depthHandle = Gl.GenRenderbuffer();
                 Gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _depthHandle);
-
-                InternalFormat depthStorage = GetDepthStorage();
-                Gl.RenderbufferStorage(RenderbufferTarget.Renderbuffer, depthStorage, Width, Height);
-
-                Gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer,
-                    FramebufferAttachment.DepthAttachment,
+                Gl.RenderbufferStorage(RenderbufferTarget.Renderbuffer, GetDepthStorage(), Width, Height);
+                Gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthAttachment,
                     RenderbufferTarget.Renderbuffer, _depthHandle);
-            }
-
-            // 프레임버퍼 완성도 체크
-            FramebufferStatus status = Gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer);
-            if (status != FramebufferStatus.FramebufferComplete)
-            {
-                throw new Exception($"Framebuffer creation failed: {status}");
-            }
-
-            // 바인딩 해제
-            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
-            Gl.BindTexture(TextureTarget.Texture2d, 0);
-            if (_hasDepth)
-            {
                 Gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, 0);
             }
+
+            FramebufferStatus status = Gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer);
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+
+            if (status != FramebufferStatus.FramebufferComplete)
+                throw new InvalidOperationException($"[RenderTarget2D] FBO 생성 실패: {status}");
         }
+
+        private int[] DrawBufferList()
+        {
+            var list = new int[_colorTextures.Length];
+            for (int i = 0; i < list.Length; i++) list[i] = (int)(FramebufferAttachment.ColorAttachment0 + i);
+            return list;
+        }
+
+        // =================================================================
+        //  바인딩 · 클리어
+        // =================================================================
+
+        /// <summary>FBO 바인딩 + 모든 컬러 첨부에 출력 + 뷰포트 = 전체.</summary>
+        public void Bind()
+        {
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _frameBuffer);
+            Gl.DrawBuffers(DrawBufferList());
+            Gl.Viewport(0, 0, Width, Height);
+        }
+
+        /// <summary>기본 프레임버퍼(0)로. 뷰포트는 호출 측이 다시 설정할 것.</summary>
+        public static void Unbind() => Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+
+        /// <summary>컬러 첨부 하나를 지운다 (Bind 이후). rgba 4개.</summary>
+        public void ClearColor(int index, float[] rgba) => Gl.ClearBuffer(OpenGL.Buffer.Color, index, rgba);
+
+        /// <summary>깊이를 지운다 (Bind 이후).</summary>
+        public void ClearDepth(float depth = 1f) => Gl.ClearBuffer(OpenGL.Buffer.Depth, 0, new[] { depth });
+
+        // =================================================================
+        //  읽기
+        // =================================================================
 
         /// <summary>
-        /// 렌더 타겟의 픽셀 데이터를 읽어옴
+        /// 컬러 첨부 하나를 읽는다 (GL 순서: 아래 행부터).
+        /// Color 형식이면 byte[Width×Height×4], Rgba32 형식이면 float[Width×Height×4].
         /// </summary>
-        public unsafe void GetData<T>(T[] data) where T : unmanaged
+        public void ReadColor<T>(int index, T[] dst) where T : struct
         {
-            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, FrameBuffer);
+            if (index < 0 || index >= _colorTextures.Length) throw new ArgumentOutOfRangeException(nameof(index));
+            int need = Width * Height * 4;
+            if (dst == null || dst.Length < need) throw new ArgumentException($"[RenderTarget2D] 배열이 작습니다: {need} 필요");
 
-            PixelFormat format = GetPixelFormat();
-            PixelType type = GetPixelType();
-
-            fixed (void* ptr = data)
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _frameBuffer);
+            Gl.ReadBuffer(ReadBufferMode.ColorAttachment0 + index);
+            GCHandle h = GCHandle.Alloc(dst, GCHandleType.Pinned);
+            try
             {
-                Gl.ReadPixels(0, 0, Width, Height, format, type, (IntPtr)ptr);
+                Gl.ReadPixels(0, 0, Width, Height, GetPixelFormat(), GetPixelType(), h.AddrOfPinnedObject());
             }
-
-            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+            finally { h.Free(); }
         }
 
-        // 내부 포맷 반환
+        /// <summary>기존 호환: 첫 번째 컬러 첨부를 읽고 기본 프레임버퍼로 돌아간다.</summary>
+        public void GetData<T>(T[] data) where T : struct
+        {
+            ReadColor(0, data);
+            Unbind();
+        }
+
+        // =================================================================
+        //  형식
+        // =================================================================
+
         private InternalFormat GetInternalFormat()
         {
             switch (Format)
             {
-                case SurfaceFormat.Color:
-                    return InternalFormat.Rgba8;
-                case SurfaceFormat.Rgba32:
-                    return InternalFormat.Rgba32f;
-                default:
-                    throw new ArgumentException($"Unsupported surface format: {Format}");
+                case SurfaceFormat.Color: return InternalFormat.Rgba8;
+                case SurfaceFormat.Rgba32: return InternalFormat.Rgba32f;
+                default: throw new ArgumentException($"지원하지 않는 형식: {Format}");
             }
         }
 
-        // 픽셀 포맷 반환
-        private PixelFormat GetPixelFormat()
-        {
-            switch (Format)
-            {
-                case SurfaceFormat.Color:
-                case SurfaceFormat.Rgba32:
-                    return PixelFormat.Rgba;
-                default:
-                    throw new ArgumentException($"Unsupported surface format: {Format}");
-            }
-        }
+        private PixelFormat GetPixelFormat() => PixelFormat.Rgba;
 
-        // 픽셀 타입 반환
         private PixelType GetPixelType()
-        {
-            switch (Format)
-            {
-                case SurfaceFormat.Color:
-                    return PixelType.UnsignedByte;
-                case SurfaceFormat.Rgba32:
-                    return PixelType.Float;
-                default:
-                    throw new ArgumentException($"Unsupported surface format: {Format}");
-            }
-        }
+            => Format == SurfaceFormat.Rgba32 ? PixelType.Float : PixelType.UnsignedByte;
 
-        // 깊이 버퍼 저장 포맷 반환
         private InternalFormat GetDepthStorage()
         {
             switch (DepthFormat)
             {
-                case DepthFormat.Depth24:
-                    return InternalFormat.DepthComponent24;
-                case DepthFormat.Depth32:
-                    return InternalFormat.DepthComponent32;
-                default:
-                    throw new ArgumentException($"Unsupported depth format: {DepthFormat}");
+                case DepthFormat.Depth16: return InternalFormat.DepthComponent16;
+                case DepthFormat.Depth24: return InternalFormat.DepthComponent24;
+                case DepthFormat.Depth32: return InternalFormat.DepthComponent32;
+                default: throw new ArgumentException($"지원하지 않는 깊이 형식: {DepthFormat}");
             }
         }
 
-        /// <summary>
-        /// 리소스 해제
-        /// </summary>
         public void Dispose()
         {
-            if (FrameBuffer != 0)
+            if (_frameBuffer != 0) { Gl.DeleteFramebuffers(_frameBuffer); _frameBuffer = 0; }
+            if (_depthHandle != 0) { Gl.DeleteRenderbuffers(_depthHandle); _depthHandle = 0; }
+            for (int i = 0; i < _colorTextures.Length; i++)
             {
-                Gl.DeleteFramebuffers(new uint[] { FrameBuffer });
-                FrameBuffer = 0;
-            }
-
-            if (_depthHandle != 0)
-            {
-                Gl.DeleteRenderbuffers(new uint[] { _depthHandle });
-                _depthHandle = 0;
-            }
-
-            foreach (uint tex in _colorTextures)
-            {
-                if (tex != 0)
-                    Gl.DeleteTextures(new uint[] { tex });
+                if (_colorTextures[i] == 0) continue;
+                Gl.DeleteTextures(_colorTextures[i]);
+                _colorTextures[i] = 0;
             }
         }
     }
 
-    /// <summary>
-    /// 표면 포맷 열거형
-    /// </summary>
+    /// <summary>컬러 첨부 형식.</summary>
     public enum SurfaceFormat
     {
+        /// <summary>RGBA8</summary>
         Color,
+        /// <summary>RGBA32F</summary>
         Rgba32,
-        // 필요한 포맷 추가
     }
 
-    /// <summary>
-    /// 깊이 버퍼 포맷 열거형
-    /// </summary>
+    /// <summary>깊이 렌더버퍼 형식.</summary>
     public enum DepthFormat
     {
         None,
         Depth16,
         Depth24,
         Depth32,
-        // 필요한 포맷 추가
     }
 }

@@ -55,31 +55,69 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="LSystem\Base\ProductionNumber.cs" />
+    <Compile Include="LSystem\GlobalParam.cs" />
+    <Compile Include="LSystem\LoaderLSystem.cs" />
+    <Compile Include="LSystem\LSystemUnif.cs" />
+    <Compile Include="LSystem\Base\MChar.cs" />
+    <Compile Include="LSystem\Base\MString.cs" />
+    <Compile Include="LSystem\Base\PoseExtensions.cs" />
+    <Compile Include="LSystem\Base\StackExtensions.cs" />
+    <Compile Include="LSystem\TreeFile.cs" />
+    <Compile Include="LSystem\TreeLoader.cs" />
+    <Compile Include="LSystem\TreeLoaderOptions.cs" />
+    <Compile Include="LSystem\TreePresets.cs" />
+    <Compile Include="LSystem\Base\Vertex3fExtensions.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Renderer\TreeInstanceRenderer.cs" />
+    <Compile Include="Shader\TreeForestCullShader.cs" />
+    <Compile Include="Shader\TreeForestRenderer.cs" />
+    <Compile Include="Shader\TreeImpostorShader.cs" />
+    <Compile Include="Shader\TreeMeshAtlas.cs" />
+    <Compile Include="Shader\TreeTextureArray.cs" />
     <Compile Include="Shader\TreeWindInstancedShader.cs" />
     <Compile Include="Shader\TreeWindShader2.cs" />
     <Compile Include="Shader\TreeWindShader.cs" />
     <Compile Include="Builder\TreeMeshBuilder2.cs" />
     <Compile Include="Builder\TreeMeshBuilder.cs" />
+    <Compile Include="TreeImpostorBaker.cs" />
+    <Compile Include="Shader\TreeImpostorBakeShader.cs" />
+    <Compile Include="TreeImpostorSource.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
+    <None Include="Shader\TreeForestCull.comp" />
+    <None Include="Shader\TreeImpostor.frag" />
+    <None Include="Shader\TreeImpostor.vert" />
+    <None Include="Shader\TreeImpostorBake.frag" />
+    <None Include="Shader\TreeImpostorBake.vert" />
     <None Include="Shader\TreeWind2.vert" />
     <None Include="Shader\TreeWind.frag" />
     <None Include="Shader\TreeWind.vert" />
     <None Include="Shader\TreeWindInstanced.frag" />
     <None Include="Shader\TreeWindInstanced.vert" />
+    <None Include="Shader\TreeWindInstancedBark.frag" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\BillBoard\BillBoard.csproj">
+      <Project>{d2bfc4e5-3b34-4060-b7aa-d992d6af82b9}</Project>
+      <Name>BillBoard</Name>
+    </ProjectReference>
     <ProjectReference Include="..\Common\Common.csproj">
       <Project>{bab3bc69-5b76-496c-8838-0d7073281c2e}</Project>
       <Name>Common</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Model3d\Model3d.csproj">
+      <Project>{3c2badac-b291-4d36-9f03-6c23507e49ae}</Project>
+      <Name>Model3d</Name>
     </ProjectReference>
     <ProjectReference Include="..\ZetaExt\ZetaExt.csproj">
       <Project>{21d594fb-f58e-49d5-803a-3e18f7fe3d3b}</Project>
       <Name>ZetaExt</Name>
     </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="LSystem\Base\Production.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

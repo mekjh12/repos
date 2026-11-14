@@ -1,0 +1,197 @@
+﻿using Foliage.LSystem;
+using OpenGL;
+using System;
+using System.Collections.Generic;
+
+namespace Foliage
+{
+    /// <summary>메가 버퍼 안의 메시 하나 (수종 × LOD 하나).</summary>
+    public struct TreeMeshEntry
+    {
+        /// <summary>메가 VBO 안에서 이 메시의 첫 정점 (간접 명령 baseVertex)</summary>
+        public int BaseVertex;
+        /// <summary>메가 IBO 안에서 줄기 인덱스 시작 / 개수</summary>
+        public int FirstIndexStem, StemIndexCount;
+        /// <summary>메가 IBO 안에서 잎 인덱스 시작 / 개수</summary>
+        public int FirstIndexLeaf, LeafIndexCount;
+        /// <summary>로컬 바운딩 구 (xyz = 중심, w = 반지름). 바람 여유는 포함하지 않음.</summary>
+        public Vertex4f BoundSphere;
+        /// <summary>줄기 축(Z)에서 가장 먼 정점까지의 수평 거리 → 배치 간격 기준</summary>
+        public float XYRadius;
+        public float TreeHeight;
+    }
+
+    /// <summary>
+    /// 여러 나무 메시를 VBO 하나 / IBO 하나 / VAO 하나로 합친다.
+    /// 간접 명령은 baseVertex · firstIndex 로 구간만 다르게 지정한다.
+    ///
+    /// VAO 속성
+    ///   0~7 : TreeLoader 레이아웃 (stride 26 float, 인터리브)
+    ///   8   : 인스턴스 번호 — visible 버퍼를 divisor 1 로 읽음 (정수 속성, uint)
+    /// </summary>
+    public sealed class TreeMeshAtlas : IDisposable
+    {
+        public const int STRIDE_FLOATS = 26;
+        public const uint INSTANCE_INDEX_LOCATION = 8;
+        private static readonly int[] EXPECTED_SPLIT = { 3, 3, 4, 3, 3, 4, 4, 2 };
+
+        private uint _vao, _vbo, _ibo;
+        private readonly List<TreeMeshEntry> _entries = new List<TreeMeshEntry>();
+
+        public uint VAO => _vao;
+        public IReadOnlyList<TreeMeshEntry> Entries => _entries;
+        public int TotalVertexCount { get; private set; }
+        public int TotalIndexCount { get; private set; }
+
+        /// <summary>
+        /// 메시들을 합쳐 GPU에 올린다. 결과 Entries 순서 = meshes 순서.
+        /// </summary>
+        /// <param name="instanceIndexBuffer">visible 버퍼 (속성 8). 크기는 나중에 바뀌어도 된다.</param>
+        public void Build(IList<TreeMeshData> meshes, uint instanceIndexBuffer)
+        {
+            if (meshes == null || meshes.Count == 0)
+                throw new ArgumentException("메시가 없습니다.", nameof(meshes));
+
+            DeleteBuffers();
+            _entries.Clear();
+
+            // ── ① 크기 계산 + 검증 ──────────────────────────────────
+            int totalV = 0, totalI = 0;
+            foreach (TreeMeshData m in meshes)
+            {
+                Validate(m);
+                totalV += m.VertexCount;
+                totalI += m.Indices.Length;
+            }
+
+            // ── ② 합치기 (인덱스는 메시 로컬 그대로, baseVertex 로 보정) ─
+            float[] verts = new float[totalV * STRIDE_FLOATS];
+            uint[] indices = new uint[totalI];
+            int vOff = 0, iOff = 0;
+
+            foreach (TreeMeshData m in meshes)
+            {
+                Array.Copy(m.Vertices, 0, verts, vOff * STRIDE_FLOATS, m.Vertices.Length);
+                Array.Copy(m.Indices, 0, indices, iOff, m.Indices.Length);
+
+                int stem = Math.Max(0, Math.Min(m.StemIndexCount, m.Indices.Length));
+                ComputeBounds(m, out Vertex4f sphere, out float xyRadius);
+
+                _entries.Add(new TreeMeshEntry
+                {
+                    BaseVertex = vOff,
+                    FirstIndexStem = iOff,
+                    StemIndexCount = stem,
+                    FirstIndexLeaf = iOff + stem,
+                    LeafIndexCount = m.Indices.Length - stem,
+                    BoundSphere = sphere,
+                    XYRadius = xyRadius,
+                    TreeHeight = m.TreeHeight > 1e-3f ? m.TreeHeight : 1f,
+                });
+
+                vOff += m.VertexCount;
+                iOff += m.Indices.Length;
+            }
+
+            TotalVertexCount = totalV;
+            TotalIndexCount = totalI;
+
+            // ── ③ GPU 업로드 ────────────────────────────────────────
+            _vao = Gl.GenVertexArray();
+            Gl.BindVertexArray(_vao);
+
+            _vbo = Gl.GenBuffer();
+            Gl.BindBuffer(BufferTarget.ArrayBuffer, _vbo);
+            GlBuffers.Data(BufferTarget.ArrayBuffer, verts, verts.Length, BufferUsage.StaticDraw);
+
+            int strideBytes = STRIDE_FLOATS * sizeof(float);
+            int offset = 0;
+            for (uint loc = 0; loc < EXPECTED_SPLIT.Length; loc++)
+            {
+                int comps = EXPECTED_SPLIT[loc];
+                Gl.EnableVertexAttribArray(loc);
+                Gl.VertexAttribPointer(loc, comps, VertexAttribType.Float, false,
+                    strideBytes, new IntPtr(offset * sizeof(float)));
+                offset += comps;
+            }
+
+            _ibo = Gl.GenBuffer();
+            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _ibo);     // VAO 에 기록됨
+            GlBuffers.Data(BufferTarget.ElementArrayBuffer, indices, indices.Length, BufferUsage.StaticDraw);
+
+            // ── ④ 인스턴스 번호 (visible 버퍼, divisor 1) ───────────
+            //   명령의 baseInstance 가 이 속성의 시작 오프셋이 된다 (GL 4.2+)
+            Gl.BindBuffer(BufferTarget.ArrayBuffer, instanceIndexBuffer);
+            Gl.EnableVertexAttribArray(INSTANCE_INDEX_LOCATION);
+            Gl.VertexAttribIPointer(INSTANCE_INDEX_LOCATION, 1, VertexAttribType.UnsignedInt,
+                sizeof(uint), IntPtr.Zero);
+            Gl.VertexAttribDivisor(INSTANCE_INDEX_LOCATION, 1);
+
+            Gl.BindVertexArray(0);
+            Gl.BindBuffer(BufferTarget.ArrayBuffer, 0);
+            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, 0);
+        }
+
+        private static void Validate(TreeMeshData m)
+        {
+            if (m == null || m.Vertices == null || m.Indices == null)
+                throw new ArgumentException("TreeMeshData 가 비어 있습니다.");
+
+            int[] split = m.SplitOpt;
+            bool same = split != null && split.Length == EXPECTED_SPLIT.Length;
+            for (int i = 0; same && i < split.Length; i++)
+                same = split[i] == EXPECTED_SPLIT[i];
+            if (!same)
+                throw new NotSupportedException(
+                    "정점 레이아웃이 TreeLoader 기본값(3,3,4,3,3,4,4,2)과 다릅니다.");
+        }
+
+        private static void ComputeBounds(TreeMeshData m, out Vertex4f sphere, out float xyRadius)
+        {
+            float[] v = m.Vertices;
+            int n = m.VertexCount;
+            if (n == 0) { sphere = new Vertex4f(0, 0, 0, 1); xyRadius = 1f; return; }
+
+            float minX = float.MaxValue, minY = float.MaxValue, minZ = float.MaxValue;
+            float maxX = float.MinValue, maxY = float.MinValue, maxZ = float.MinValue;
+            float maxXY2 = 0f;
+
+            for (int i = 0; i < n; i++)
+            {
+                int b = i * STRIDE_FLOATS;
+                float x = v[b], y = v[b + 1], z = v[b + 2];
+                if (x < minX) minX = x; if (x > maxX) maxX = x;
+                if (y < minY) minY = y; if (y > maxY) maxY = y;
+                if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+                float xy2 = x * x + y * y;
+                if (xy2 > maxXY2) maxXY2 = xy2;
+            }
+
+            float cx = (minX + maxX) * 0.5f, cy = (minY + maxY) * 0.5f, cz = (minZ + maxZ) * 0.5f;
+            float r2 = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                int b = i * STRIDE_FLOATS;
+                float dx = v[b] - cx, dy = v[b + 1] - cy, dz = v[b + 2] - cz;
+                float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 > r2) r2 = d2;
+            }
+
+            sphere = new Vertex4f(cx, cy, cz, Math.Max((float)Math.Sqrt(r2), 1e-3f));
+            xyRadius = Math.Max((float)Math.Sqrt(maxXY2), 1e-3f);
+        }
+
+        private void DeleteBuffers()
+        {
+            if (_vao != 0) { Gl.DeleteVertexArrays(_vao); _vao = 0; }
+            if (_vbo != 0) { Gl.DeleteBuffers(_vbo); _vbo = 0; }
+            if (_ibo != 0) { Gl.DeleteBuffers(_ibo); _ibo = 0; }
+        }
+
+        public void Dispose()
+        {
+            DeleteBuffers();
+            _entries.Clear();
+        }
+    }
+}

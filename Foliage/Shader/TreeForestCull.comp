@@ -1,0 +1,164 @@
+#version 430 core
+
+// =====================================================================
+//  TreeForestCull.comp — GPU-driven 숲 컬링
+//
+//  인스턴스 하나당 스레드 하나:
+//    1) LOD 선택: (거리 ÷ 인스턴스 스케일) 을 수종의 전환 거리와 비교
+//       (전환 거리는 CPU가 화면 픽셀 기준으로 계산. 최대 거리 밖이면 버림)
+//       uForcedLod >= 0 이면 그 LOD로 고정
+//    2) 바운딩 구 vs 프러스텀 6면
+//    3) 보이면 (수종, LOD) 그룹 구간에 기록
+//       값 = 인스턴스 번호 (하위 28비트) | LOD 번호 (상위 4비트) → 디버그 색에 사용
+//       → 그 그룹의 줄기·잎 간접 명령 instanceCount 를 1씩 증가
+//    4) 통계: stats[0] = 전체, stats[1 + lod] = LOD별
+//
+//  CPU는 결과를 읽지 않는다. 명령 버퍼가 그대로 MultiDrawElementsIndirect 로 들어간다.
+// =====================================================================
+
+layout(local_size_x = 64) in;
+
+// ── 구조체 (C# GpuInstance / GpuSpecies / GpuGroup 와 1:1, std430) ──
+struct TreeInstance
+{
+    vec4 posScale;      // xyz = 월드 위치, w = 균일 스케일
+    vec4 params;        // x = Z축 회전(rad), y = 바람 시간 위상, z = 바람 세기 배수, w = 수종 번호
+};
+
+struct TreeSpecies      // 80 B — TreeWindInstanced.vert · TreeImpostor.vert 와 같게
+{
+    vec4  shape;        // x = 나무 높이, y = 껍질 U 반복, z = 껍질 V 반복, w = 알파 컷오프
+    ivec4 layers;       // x = 껍질 레이어, y = 잎 레이어, z = 첫 그룹 번호, w = 메시 LOD 개수
+    vec4  lodDist;      // x/y/z = LOD 0→1, 1→2, 2→3 전환 거리, w = 최대 거리 (0 = 무제한)
+    vec4  impSphere;    // 임포스터 바운딩 구 (모델 공간): xyz = 중심, w = 반지름
+    ivec4 impInfo;      // x = 임포스터 레이어 (-1 = 없음), y = 임포스터 명령 번호, z = visible 구간 시작, w = 구간 크기
+};
+
+struct TreeDrawGroup
+{
+    vec4  sphere;       // 로컬 바운딩 구: xyz = 중심, w = 반지름
+    uvec4 info;         // x = 줄기 명령 번호, y = 잎 명령 번호, z = visible 구간 시작, w = 구간 크기
+};
+
+layout(std430, binding = 0) readonly  buffer Instances { TreeInstance  instances[]; };
+layout(std430, binding = 1) writeonly buffer Visible   { uint          visible[];   };
+layout(std430, binding = 2) readonly  buffer Species   { TreeSpecies   species[];   };
+layout(std430, binding = 3) readonly  buffer Groups    { TreeDrawGroup groups[];    };
+layout(std430, binding = 4)           buffer Commands  { uint          cmds[];      };  // DrawElementsIndirectCommand × N (uint 5개씩)
+layout(std430, binding = 5)           buffer Stats     { uint          stats[];     };  // [0] = 보이는 나무 수, [1 + lod] = LOD별
+
+uniform mat4  uVP;
+uniform vec3  uCamPos;
+uniform int   uInstanceCount;
+uniform float uBoundScale;      // 바람 흔들림 여유 (반지름 배수)
+uniform int   uForcedLod;       // -1 = 거리로 선택, 0 이상 = 모든 나무를 이 LOD로 (디버그)
+
+const uint CMD_STRIDE         = 5u;   // count, instanceCount, firstIndex, baseVertex, baseInstance
+const uint CMD_INSTANCE_COUNT = 1u;
+
+// visible 값 패킹 (TreeWindInstanced.vert 와 같게)
+const uint INDEX_MASK = 0x0FFFFFFFu;  // 인스턴스 번호: 2억 6천만 그루까지
+const uint LOD_SHIFT  = 28u;          // LOD 번호: 0~15
+
+vec4 RowOf(int r)
+{
+    // GLSL mat4 는 column-major: m[col][row]
+    return vec4(uVP[0][r], uVP[1][r], uVP[2][r], uVP[3][r]);
+}
+
+bool SphereInFrustum(vec3 c, float r)
+{
+    vec4 r0 = RowOf(0);
+    vec4 r1 = RowOf(1);
+    vec4 r2 = RowOf(2);
+    vec4 r3 = RowOf(3);
+
+    // Gribb-Hartmann: 좌, 우, 하, 상, 근, 원
+    vec4 planes[6] = vec4[6](r3 + r0, r3 - r0, r3 + r1, r3 - r1, r3 + r2, r3 - r2);
+
+    for (int i = 0; i < 6; i++)
+    {
+        vec4 p = planes[i];
+        // 정규화하지 않은 평면: dot(n, c) + d < -r * |n|  ⇔  정규화 거리 < -r
+        if (dot(p.xyz, c) + p.w < -r * length(p.xyz))
+            return false;
+    }
+    return true;
+}
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= uint(uInstanceCount)) return;
+
+    TreeInstance inst = instances[i];
+    TreeSpecies  sp   = species[int(inst.params.w + 0.5)];
+
+    // ── ① LOD 선택 ───────────────────────────────────────────
+    float dist = distance(uCamPos, inst.posScale.xyz);
+    if (sp.lodDist.w > 0.0 && dist > sp.lodDist.w) return;
+
+    int lod = 0;
+    if (uForcedLod >= 0)
+    {
+        lod = uForcedLod;                   // 디버그: 거리 무시
+    }
+    else
+    {
+        // 큰 나무(스케일 1.2)는 더 먼 거리까지 높은 LOD를 유지: 화면 크기 ∝ 스케일 ÷ 거리
+        float d = dist / max(inst.posScale.w, 1e-3);
+        if (d > sp.lodDist.x) lod = 1;
+        if (d > sp.lodDist.y) lod = 2;
+        if (d > sp.lodDist.z) lod = 3;
+    }
+    // LOD 3 = 임포스터. 임포스터가 없는 수종은 마지막 메시 LOD 로.
+    bool hasImpostor = sp.impInfo.x >= 0;
+    if (lod >= 3 && hasImpostor) lod = 3;
+    else lod = clamp(lod, 0, sp.layers.w - 1);   // 수종이 가진 메시 LOD 수를 넘지 않게
+
+    // ── ② 바운딩 구 (메시 그룹 또는 임포스터) ───────────────
+    TreeDrawGroup g;
+    vec4 sphere;
+    if (lod == 3)
+    {
+        sphere = sp.impSphere;
+    }
+    else
+    {
+        g = groups[sp.layers.z + lod];
+        sphere = g.sphere;
+    }
+
+    // ── ③ 프러스텀 컬링 (로컬 구 → 월드: 스케일 → Z회전 → 이동) ──
+    float s  = inst.posScale.w;
+    float cr = cos(inst.params.x);
+    float sr = sin(inst.params.x);
+    vec3  lc = sphere.xyz * s;
+    vec3  wc = inst.posScale.xyz + vec3(cr * lc.x - sr * lc.y,
+                                        sr * lc.x + cr * lc.y,
+                                        lc.z);
+    float wr = sphere.w * s * uBoundScale;
+
+    if (!SphereInFrustum(wc, wr)) return;
+
+    // ── ④ 압축 기록 + 간접 명령 갱신 ─────────────────────────
+    uint packed = (i & INDEX_MASK) | (uint(lod) << LOD_SHIFT);
+    if (lod == 3)
+    {
+        // 임포스터: 수종마다 명령 하나 (사각형)
+        uint slot = atomicAdd(cmds[uint(sp.impInfo.y) * CMD_STRIDE + CMD_INSTANCE_COUNT], 1u);
+        if (slot < uint(sp.impInfo.w))
+            visible[uint(sp.impInfo.z) + slot] = packed;
+    }
+    else
+    {
+        // 메시: 줄기·잎 명령 두 개 (같은 visible 구간을 공유)
+        uint slot = atomicAdd(cmds[g.info.x * CMD_STRIDE + CMD_INSTANCE_COUNT], 1u);
+        atomicAdd(cmds[g.info.y * CMD_STRIDE + CMD_INSTANCE_COUNT], 1u);
+        if (slot < g.info.w)
+            visible[g.info.z + slot] = packed;
+    }
+
+    atomicAdd(stats[0], 1u);
+    atomicAdd(stats[1 + lod], 1u);
+}

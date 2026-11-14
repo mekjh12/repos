@@ -153,8 +153,8 @@ void main()
 
     // ── 곡률 기반 Inner 보정 ──────────────────────────────────────────────
     uint curv = GetCurvature(tdx, tdy, cx, cy);
-    if      ((curv & 0x04u) != 0u)  innerVal = clamp(innerVal, 8.0, 16.0);  // 절벽
-    else if ((curv & 0x02u) != 0u)  innerVal = 2.0;                          // 평탄
+    if      ((curv & 0x04u) != 0u)  innerVal = clamp(innerVal, 8.0, 16.0);   // 절벽
+    else if ((curv & 0x02u) != 0u)  innerVal = 2.0;                         // 평탄
     else                            innerVal = clamp(innerVal, 2.0, 16.0);  // 일반
 
     gl_TessLevelInner[0] = innerVal;

@@ -126,7 +126,7 @@ namespace csgl3d
 
             _treeShader = new TreeWindShader(StrRes.PROJECT_PATH);
             _treeShader2 = new TreeWindShader2(StrRes.PROJECT_PATH);
-            _treeWindInstancedShader = new TreeWindInstancedShader(StrRes.PROJECT_PATH);
+            //_treeWindInstancedShader = new TreeWindInstancedShader(StrRes.PROJECT_PATH);
         }
 
         // ── Init2d ───────────────────────────────────────────────────
@@ -267,7 +267,7 @@ namespace csgl3d
                 _treeWindInstancedShader.UploadTime(time);
                 _treeWindInstancedShader.UploadWind(1f, 0f, 0.5f);
                 _treeWindInstancedShader.UploadSunDir(_sunLight.Direction);
-                _treeWindInstancedShader.UploadTreeHeight(8f);
+                //_treeWindInstancedShader.UploadTreeHeight(8f);
                 _treeRenderer.Draw();
                 _treeWindInstancedShader.Unbind();
             }

@@ -657,10 +657,10 @@ namespace csgl3d
 
         private void CleanupTempShaderFiles()
         {
-            const string shaderPath = @"C:\csgl3d\Terrain\GpuShader";
+            const string shaderPath = @"C:\csgl3d\Terrain\";
             try
             {
-                foreach (var file in Directory.GetFiles(shaderPath, "*.tmp"))
+                foreach (var file in Directory.GetFiles(shaderPath, "*.tmp", SearchOption.AllDirectories))
                 {
                     try { File.Delete(file); }
                     catch { /* 개별 파일 삭제 실패는 무시 */ }

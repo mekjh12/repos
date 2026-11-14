@@ -3,61 +3,81 @@
 // ── 정점 속성 ────────────────────────────────────────────────
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
-layout(location = 2) in vec4 aPivot;      // xyz=가지 attach점, w=가지위상
-layout(location = 3) in vec3 aBranchDir;
-layout(location = 4) in vec3 aWind;       // x=가지가중치, y=잎가중치, z=잎위상
+layout(location = 2) in vec4 aPivot;       // xyz = 1차 attach(줄기 위), w = 1차 위상
+layout(location = 3) in vec3 aBranchDir;   // 1차 방향
+layout(location = 4) in vec3 aWind;        // x = 1차 가중치, y = 잎 가중치, z = 잎 위상
+layout(location = 5) in vec4 aPivot2;      // xyz = 2차 attach(1차 가지 위), w = 2차 위상
+layout(location = 6) in vec4 aBranchDir2;  // xyz = 2차 방향, w = 2차 가중치
+layout(location = 7) in vec2 aTexCoord;    // u = 둘레/폭, v = 높이/잎 길이
 
 // ── 유니폼 ──────────────────────────────────────────────────
 uniform mat4  uMVP;
 uniform mat4  uModel;
 uniform float uTime;
-uniform vec2  uWindDir;        // 바람 방향 (xy 평면, 단위벡터)
-uniform float uWindStrength;   // 바람 세기 (0~1)
-uniform float uTreeHeight;     // 나무 전체 높이
+uniform vec2  uWindDir;
+uniform float uWindStrength;
+uniform float uTreeHeight;    // 월드 단위 나무 높이 (v 좌표 정규화용)
 
-// ── 출력 ────────────────────────────────────────────────────
+// ── 출력 ─────────────────────────────────────────────────────
 out vec3  vWorldNormal;
 out vec3  vWorldPos;
 out float vIsLeaf;
+out vec2  vTexCoord;          // 프래그먼트로 전달
 
-// ── 헬퍼 ────────────────────────────────────────────────────
+const vec3 UP = vec3(0.0, 0.0, 1.0);
+
 vec3 rotateAxisAngle(vec3 p, vec3 axis, float angle)
 {
     float c = cos(angle), s = sin(angle);
     return p * c + cross(axis, p) * s + axis * dot(axis, p) * (1.0 - c);
 }
 
-// normalize(0)은 NaN/정의되지 않음 → 길이 검사를 먼저 한다
 vec3 safeNormalize(vec3 v, vec3 fallback)
 {
     float len = length(v);
     return len > 1e-4 ? v / len : fallback;
 }
 
-// ── ③ 잎 떨림 : 가지 축을 중심으로 카드 바깥쪽만 떨림 ────────
+bool HasLevel2() { return dot(aBranchDir2.xyz, aBranchDir2.xyz) > 1e-6; }
+
+// ── ④ 잎 떨림 : 잎이 붙은 가지(가장 안쪽 가지)의 축 기준 ─────
 vec3 LeafFlutter(vec3 p)
 {
     float w = aWind.y;
     if (w <= 0.0) return p;
 
-    vec3  axis  = safeNormalize(aBranchDir, vec3(0.0, 0.0, 1.0));
-    float angle = sin(uTime * 3.5 + aWind.z) * uWindStrength * 0.12 * w;
-    return aPivot.xyz + rotateAxisAngle(p - aPivot.xyz, axis, angle);
+    bool  l2    = HasLevel2();
+    vec3  pivot = l2 ? aPivot2.xyz      : aPivot.xyz;
+    vec3  dir   = l2 ? aBranchDir2.xyz  : aBranchDir;
+
+    vec3  axis  = safeNormalize(dir, UP);
+    float angle = sin(uTime * 3.5 + aWind.z) * uWindStrength * 0.012 * w;
+    return pivot + rotateAxisAngle(p - pivot, axis, angle);
 }
 
-// ── ② 가지 흔들림 : 피벗 중심 회전 ──────────────────────────
+// ── ③ 2차 가지 흔들림 : 2차 attach 중심 ──────────────────────
+vec3 SubBranchSway(vec3 p)
+{
+    float w = aBranchDir2.w;
+    if (w <= 0.0 || !HasLevel2()) return p;
+
+    vec3  axis  = safeNormalize(cross(aBranchDir2.xyz, UP), vec3(1.0, 0.0, 0.0));
+    float angle = sin(uTime * 2.3 + aPivot2.w) * uWindStrength * 0.22 * pow(w, 1.5);
+    return aPivot2.xyz + rotateAxisAngle(p - aPivot2.xyz, axis, angle);
+}
+
+// ── ② 1차 가지 흔들림 : 1차 attach 중심 ──────────────────────
 vec3 BranchSway(vec3 p)
 {
     float w = aWind.x;
     if (w <= 0.0) return p;
 
-    vec3  axis  = safeNormalize(cross(aBranchDir, vec3(0.0, 0.0, 1.0)), vec3(1.0, 0.0, 0.0));
+    vec3  axis  = safeNormalize(cross(aBranchDir, UP), vec3(1.0, 0.0, 0.0));
     float angle = sin(uTime * 1.5 + aPivot.w) * uWindStrength * 0.18 * pow(w, 1.5);
     return aPivot.xyz + rotateAxisAngle(p - aPivot.xyz, axis, angle);
 }
 
-// ── ① 줄기 굽힘 : 뿌리 중심 회전, 높이² 가중치 ──────────────
-//    zn은 반드시 '원래 높이'로 계산 → 같은 높이의 줄기/가지 뿌리가 같은 각도로 돈다
+// ── ① 줄기 굽힘 : 뿌리 중심 ──────────────────────────────────
 vec3 MainBend(vec3 p, float zn)
 {
     vec3  axis  = safeNormalize(vec3(-uWindDir.y, uWindDir.x, 0.0), vec3(1.0, 0.0, 0.0));
@@ -67,20 +87,27 @@ vec3 MainBend(vec3 p, float zn)
 
 void main()
 {
-    vec3  p  = aPosition;
-    float zn = clamp(aPosition.z / uTreeHeight, 0.0, 1.0);
+    vec3 p = aPosition;
 
-    // 합성 순서 : 안쪽(잎) → 가지 → 줄기(바깥)
-    // 각 층은 '휴지 상태'의 피벗을 기준으로 돌기 때문에,
-    // 바깥 층이 나중에 적용되어야 안쪽 층 결과를 통째로 실어 나른다.
+    float zn = clamp(aPivot.z / uTreeHeight, 0.0, 1.0);
+
+    // 안쪽 → 바깥쪽
     p = LeafFlutter(p);
+    p = SubBranchSway(p);
     p = BranchSway(p);
     p = MainBend(p, zn);
 
     vec4 worldPos = uModel * vec4(p, 1.0);
     vWorldPos     = worldPos.xyz;
     vWorldNormal  = normalize(mat3(uModel) * aNormal);
-    vIsLeaf       = aWind.z > 0.0 ? 1.0 : 0.0;   // 잎만 leafPhase > 0
+    vIsLeaf       = aWind.z > 0.0 ? 1.0 : 0.0;
 
+    // UV: 줄기는 v가 월드 높이 누적값 → uTreeHeight로 나눠 0~1 정규화
+    //     잎은 v가 이미 0~1 이므로 vIsLeaf로 분기
+    float vNorm = (vIsLeaf > 0.5)
+        ? aTexCoord.y                            // 잎: 그대로 사용
+        : clamp(aTexCoord.y / uTreeHeight, 0.0, 1.0); // 줄기: 정규화
+    vTexCoord = vec2(aTexCoord.x, vNorm);
+    
     gl_Position = uMVP * vec4(p, 1.0);
 }

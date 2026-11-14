@@ -90,6 +90,12 @@
     <Compile Include="Form1.Designer.cs">
       <DependentUpon>Form1.cs</DependentUpon>
     </Compile>
+    <Compile Include="FormLSystemTree.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="FormLSystemTree.Designer.cs">
+      <DependentUpon>FormLSystemTree.cs</DependentUpon>
+    </Compile>
     <Compile Include="FormPackInfo.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -140,6 +146,9 @@
     <Compile Include="WindTreeForm.cs">
       <SubType>Form</SubType>
     </Compile>
+    <EmbeddedResource Include="FormLSystemTree.resx">
+      <DependentUpon>FormLSystemTree.cs</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="FormPackInfo.resx">
       <DependentUpon>FormPackInfo.cs</DependentUpon>
     </EmbeddedResource>

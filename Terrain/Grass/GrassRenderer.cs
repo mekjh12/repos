@@ -26,7 +26,7 @@ namespace Terrain.Grass
     {
         // ── LOD (inc_grass_common.glsl 과 같아야 한다) ───────────────
         public const int LOD_COUNT = 4;
-        private static readonly int[] LOD_SEGS = { 5, 3, 2, 1 };
+        private static readonly int[] LOD_SEGS = { 4, 3, 2, 1 };
 
         // ── 버킷 · 버퍼 ──────────────────────────────────────────────
         public const int BUCKET_MAX = 8;                     // GRASS_BUCKET_MAX
@@ -67,7 +67,7 @@ namespace Terrain.Grass
         // ── 기본 ─────────────────────────────────────────────────────
         public bool Enabled { get; set; } = true;
         public bool FrustumCull { get; set; } = true;
-        public float MaxDistance { get; set; } = 100.0f;
+        public float MaxDistance { get; set; } = 150.0f;
         public int PerCellSide { get; set; } = 32;           // 셀(16m)당 한 변 풀잎 수 → 40² = 1600장/셀
         public float Sink { get; set; } = 0.05f;             // 뿌리 묻는 깊이 (m)
         public float BladeHeight { get; set; } = 3.5f;
@@ -82,9 +82,9 @@ namespace Terrain.Grass
         public float WidthCompMax { get; set; } = 2.0f;      // 솎아낸 만큼 폭 넓히기 상한
 
         // ── LOD ──────────────────────────────────────────────────────
-        public float Lod1Distance { get; set; } = 20f;       // 여기부터 마디 3
-        public float Lod2Distance { get; set; } = 40f;       // 여기부터 마디 2
-        public float Lod3Distance { get; set; } = 70f;       // 여기부터 마디 1
+        public float Lod1Distance { get; set; } = 30f;       // 여기부터 마디 3
+        public float Lod2Distance { get; set; } = 60f;       // 여기부터 마디 2
+        public float Lod3Distance { get; set; } = 90f;       // 여기부터 마디 1
         public float LodDither { get; set; } = 3f;           // 경계 흔들기 (m)
         public float ShrinkStart { get; set; } = 0.8f;       // MaxDistance 의 이 비율부터 높이 → 0
         public bool DebugLod { get; set; } = false;          // 초록 5 / 노랑 3 / 주황 2 / 빨강 1

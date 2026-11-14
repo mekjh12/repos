@@ -5,7 +5,14 @@ using System.IO;
 namespace csgl3d
 {
     /// <summary>
-    /// TreeMeshBuilder2(2단계 분기)용 셰이더. 버텍스는 TreeWind2.vert, 프래그먼트는 TreeWind.frag 공용.
+    /// TreeMeshBuilder2(2단계 분기)용 셰이더.
+    /// 버텍스: TreeWind2.vert  /  프래그먼트: TreeWind.frag
+    ///
+    /// 텍스처 사용법:
+    ///   1) Gl.ActiveTexture(TextureUnit.Texture0)
+    ///   2) Gl.BindTexture(TextureTarget.Texture2d, barkOrLeafTextureId)
+    ///   3) UploadTex(0, true)   ← 슬롯 번호와 활성화 여부
+    ///   텍스처 ID가 0이면 UploadTex(0, false) 로 단색 fallback.
     /// </summary>
     public class TreeWindShader2 : ShaderProgramBase
     {
@@ -16,6 +23,9 @@ namespace csgl3d
         private int _locWindStrength;
         private int _locSunDir;
         private int _locTreeHeight;
+        private int _locTex;
+        private int _locUseTex;
+        private int _locBarkTile;
 
         public TreeWindShader2(string projectPath)
         {
@@ -35,6 +45,7 @@ namespace csgl3d
             BindAttribute(4, "aWind");
             BindAttribute(5, "aPivot2");
             BindAttribute(6, "aBranchDir2");
+            BindAttribute(7, "aTexCoord");
         }
 
         protected override void GetAllUniformLocations()
@@ -46,6 +57,9 @@ namespace csgl3d
             _locWindStrength = GetUniformLocation("uWindStrength");
             _locSunDir = GetUniformLocation("uSunDir");
             _locTreeHeight = GetUniformLocation("uTreeHeight");
+            _locTex = GetUniformLocation("uTex");
+            _locUseTex = GetUniformLocation("uUseTex");
+            _locBarkTile = GetUniformLocation("uBarkTile");
         }
 
         public void UploadMVP(Matrix4x4f mvp) => LoadUniformMatrix4(_locMVP, mvp);
@@ -58,6 +72,22 @@ namespace csgl3d
         {
             LoadUniform2f(_locWindDir, new Vertex2f(dx, dy));
             LoadUniform1f(_locWindStrength, strength);
+        }
+
+        public void UploadBarkTile(float tileX, float tileY)
+        {
+            LoadUniform2f(_locBarkTile, new Vertex2f(tileX, tileY));
+        }
+
+        /// <summary>
+        /// 텍스처 슬롯을 셰이더에 알린다.
+        /// </summary>
+        /// <param name="slot">GL 텍스처 슬롯 번호 (0 = Texture0)</param>
+        /// <param name="use">true = 텍스처 샘플링, false = 단색 fallback</param>
+        public void UploadTex(int slot, bool use)
+        {
+            LoadUniform1i(_locTex, slot);
+            LoadUniform1i(_locUseTex, use ? 1 : 0);
         }
     }
 }
