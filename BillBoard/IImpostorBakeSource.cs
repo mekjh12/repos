@@ -31,6 +31,23 @@ namespace BillBoard
         void EndBake();
     }
 
+    /// <summary>
+    /// CPU 로 구울 수 있는 물체. ImpostorBaker 는 이 인터페이스가 있으면 GPU 대신 이것을 쓴다
+    /// (OpenGL 을 쓰지 않으므로 GL 상태·드라이버와 무관). 출력 규칙은 IImpostorBakeSource 의 셰이더 규칙과 같다.
+    /// </summary>
+    public interface IImpostorCpuBakeSource : IImpostorBakeSource
+    {
+        /// <summary>
+        /// 칸 하나를 그린다. 여러 스레드에서 동시에 호출되므로 공유 상태를 바꾸면 안 된다.
+        /// 버퍼는 베이커가 이미 지워 두었다 (albedo 0, normalDepth (128,128,128,255), depth = float.MaxValue).
+        /// </summary>
+        /// <param name="size">버퍼 한 변 픽셀 수</param>
+        /// <param name="albedo">RGBA8, 아래 행부터 (y 위쪽이 +), size × size × 4</param>
+        /// <param name="normalDepth">RGBA8, 같은 배치</param>
+        /// <param name="depth">깊이 테스트용 (작을수록 가까움), size × size</param>
+        void RasterizeForBake(in ImpostorBakeView view, int size, byte[] albedo, byte[] normalDepth, float[] depth);
+    }
+
     /// <summary>칸 하나를 그릴 때 필요한 값.</summary>
     public struct ImpostorBakeView
     {

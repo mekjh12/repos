@@ -15,8 +15,8 @@ namespace Foliage
     //    ② 컴퓨트 1회: 프러스텀 컬링 → (수종, LOD) 그룹 구간에 인스턴스 번호 압축
     //    ③ MultiDrawElementsIndirect 2회 (+ 임포스터가 있으면 1회)
     //         줄기 버킷 (불투명, early-Z)  — 모든 수종 × 메시 LOD
-    //         잎 버킷   (알파 테스트/A2C) — 모든 수종 × 메시 LOD
-    //         임포스터  (알파 테스트/A2C) — 모든 수종, 사각형 하나 (LOD3)
+    //         잎 버킷   (알파 테스트) — 모든 수종 × 메시 LOD
+    //         임포스터  (알파 테스트) — 모든 수종, 사각형 하나 (LOD3)
     //    ④ 2프레임 전 통계(보이는 나무 수, LOD별 개수) 읽기 → GPU 대기 없음
     //
     //  간접 명령 배열: [0, G) 줄기, [G, 2G) 잎, [2G, 2G + S) 임포스터 (수종마다 하나)
@@ -622,17 +622,20 @@ namespace Foliage
         /// <summary>
         /// 숲을 그린다. 상태: DepthTest 켬, Blend 끔, CullFace 끔 (호출 측에서 복구).
         /// </summary>
-        public void Render(Matrix4x4f vp, Vertex3f camPos, float time,
+        public void Render(Matrix4x4f vp, Matrix4x4f view, Vertex3f camPos, float time,
             float windX, float windY, float windStrength, Vertex3f sunDir)
         {
             if (!_isReady) return;
 
             if (!_msaaChecked)
             {
+                // G버퍼 출력: A2C 사용 안 함.
+                //   MRT 에서 A2C 는 location 0 (albedo) 의 알파를 덮임으로 쓰는데, 그 자리는 금속도(0)라
+                //   켜면 잎이 전부 사라진다. 셰이더에서도 A2C 분기를 뺐다 (알파 테스트만).
                 Gl.Get(GetPName.Samples, out int samples);
-                AlphaToCoverage = samples > 1;
+                AlphaToCoverage = false;
                 _msaaChecked = true;
-                Console.WriteLine($"[TreeForest] MSAA samples = {samples} → Alpha-to-Coverage {(AlphaToCoverage ? "사용" : "미사용")}");
+                Console.WriteLine($"[TreeForest] MSAA samples = {samples} → G버퍼 출력이라 Alpha-to-Coverage 미사용");
             }
 
             BufferTarget ssbo = BufferTarget.ShaderStorageBuffer;
@@ -684,14 +687,14 @@ namespace Foliage
 
             // 줄기 버킷: [0, G)
             _barkShader.Bind();
-            UploadCommon(_barkShader, vp, time, windX, windY, windStrength, sunDir, DebugLodColor);
+            UploadCommon(_barkShader, vp, view, camPos, time, windX, windY, windStrength, sunDir, DebugLodColor);
             Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt,
                 IntPtr.Zero, _groupCount, cmdSize);
 
             // 잎 버킷: [G, 2G)
             if (AlphaToCoverage) Gl.Enable(SAMPLE_ALPHA_TO_COVERAGE);
             _leafShader.Bind();
-            UploadCommon(_leafShader, vp, time, windX, windY, windStrength, sunDir, DebugLodColor);
+            UploadCommon(_leafShader, vp, view, camPos, time, windX, windY, windStrength, sunDir, DebugLodColor);
             _leafShader.UploadAlphaToCoverage(AlphaToCoverage);
             _leafShader.UploadMipAlphaScale(MIP_ALPHA_SCALE);
             Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt,
@@ -700,7 +703,7 @@ namespace Foliage
 
             // 임포스터 버킷: [2G, 2G + S) — 사각형 VAO, 잎과 같은 알파 처리
             if (HasImpostor)
-                DrawImpostors(vp, camPos, sunDir, cmdSize);
+                DrawImpostors(vp, view, camPos, sunDir, cmdSize);
 
             if (AlphaToCoverage) Gl.Disable(SAMPLE_ALPHA_TO_COVERAGE);
 
@@ -727,7 +730,7 @@ namespace Foliage
         }
 
         /// <summary>LOD3 임포스터 그리기. DrawIndirectBuffer · SSBO(0, 2) 는 이미 바인딩된 상태.</summary>
-        private void DrawImpostors(Matrix4x4f vp, Vertex3f camPos, Vertex3f sunDir, int cmdSize)
+        private void DrawImpostors(Matrix4x4f vp, Matrix4x4f view, Vertex3f camPos, Vertex3f sunDir, int cmdSize)
         {
             ImpostorSettings layout = _impostorArray.Settings;
 
@@ -740,6 +743,7 @@ namespace Foliage
             _impostorShader.Bind();
             _impostorShader.UploadVP(vp);
             _impostorShader.UploadCamPos(camPos);
+            _impostorShader.UploadView(view);
             _impostorShader.UploadSunDir(sunDir);
             _impostorShader.UploadDebugLodColor(DebugLodColor);
             _impostorShader.UploadAlphaToCoverage(AlphaToCoverage);
@@ -756,11 +760,13 @@ namespace Foliage
             Gl.BindTexture(TextureTarget.Texture2dArray, 0);
         }
 
-        private static void UploadCommon(TreeWindInstancedShader shader, Matrix4x4f vp, float time,
+        private static void UploadCommon(TreeWindInstancedShader shader, Matrix4x4f vp, Matrix4x4f view, Vertex3f camPos, float time,
             float windX, float windY, float windStrength, Vertex3f sunDir, bool debugLodColor)
         {
             shader.UploadPass();
             shader.UploadVP(vp);
+            shader.UploadCamPos(camPos);
+            shader.UploadView(view);
             shader.UploadTime(time);
             shader.UploadWind(windX, windY, windStrength);
             shader.UploadSunDir(sunDir);

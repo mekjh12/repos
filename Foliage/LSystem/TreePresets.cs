@@ -75,7 +75,7 @@ namespace Foliage.LSystem
                     o.Taper = 1f;               // Taper 비활성화
                     o.LeavesPerNode = 10;       // 노드당 잎 수
                     o.LeafLength = 14f;         // 잎 길이
-                    o.LeafWidth = 0.06f;        // 잎 너비
+                    o.LeafWidth = 0.36f;        // 잎 너비
                     o.LeafSpan = 1.0f;          // 잎 퍼짐 구간 비율
                     o.LeafTilt = 70f;           // 잎 각도 (바깥으로 벌어짐)
                     o.LeafSizeJitter = 0.15f;   // 잎 크기 랜덤 편차

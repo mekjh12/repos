@@ -71,7 +71,7 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Renderer\TreeInstanceRenderer.cs" />
     <Compile Include="Shader\TreeForestCullShader.cs" />
-    <Compile Include="Shader\TreeForestRenderer.cs" />
+    <Compile Include="Renderer\TreeForestRenderer.cs" />
     <Compile Include="Shader\TreeImpostorShader.cs" />
     <Compile Include="Shader\TreeMeshAtlas.cs" />
     <Compile Include="Shader\TreeTextureArray.cs" />

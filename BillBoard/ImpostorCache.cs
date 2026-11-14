@@ -71,6 +71,7 @@ namespace BillBoard
             data.Validate();
             string key = data.Key;
 
+            System.IO.Directory.CreateDirectory(Directory);   // 실행 중에 폴더를 지웠어도 다시 만든다
             WriteBinary(data, BinaryPath(key));
             File.WriteAllText(MetadataPath(key),
                 JsonConvert.SerializeObject(ImpostorMetadata.From(data), Formatting.Indented), Encoding.UTF8);

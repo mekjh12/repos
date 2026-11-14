@@ -5,8 +5,10 @@
 //
 //  4칸을 이중선형 가중치로 섞는다. 색·법선은 알파로 가중 평균 (투명 부분의 색이 섞이지 않게).
 //  칸 밖(uv < 0 또는 > 1)은 그 칸의 기여를 0 으로.
-//  법선 = 모델 공간 → 인스턴스 Z회전 → 월드. 조명 공식은 숲 셰이더와 같다.
-//  알파: 잎 셰이더와 같이 밉 알파 보정 + 알파 테스트 / Alpha-to-Coverage.
+//  법선 = 모델 공간 → 인스턴스 Z회전 → 월드.
+//  알파: 잎 셰이더와 같이 밉 알파 보정 + 알파 테스트.
+//  출력: G버퍼 (레이아웃은 TreeWindInstancedBark.frag 설명 참고). 조명은 디퍼드 셰이더.
+//  위치·깊이(뷰 공간 / 10km)는 빌보드 평면 기준 (깊이 아틀라스로 보정하지 않음 — 필요하면 다음 단계).
 // =====================================================================
 
 in vec4 vUV01;
@@ -18,17 +20,24 @@ flat in int   vLayer;
 flat in vec2  vRot;
 flat in float vAlphaCutoff;
 flat in vec4  vTint;
+in vec3       vWorldPos;
 
 layout(binding = 2) uniform sampler2DArray uImpAlbedo;        // 텍스처 유닛 2: 기본색 + 덮임
 layout(binding = 3) uniform sampler2DArray uImpNormalDepth;   // 텍스처 유닛 3: 법선 + 깊이
 
 uniform int   uYawCount;
 uniform int   uPitchCount;
-uniform vec3  uSunDir;
-uniform int   uAlphaToCoverage;
 uniform float uMipAlphaScale;
+uniform mat4 uView;                     // 뷰 행렬 (선형 깊이용)
+const float MAX_DEPTH = 10000.0;        // terrain_depth.frag 와 반드시 같은 값
 
-out vec4 fragColor;
+const float LEAF_TRANSLUCENCY = 0.6;   // 잎 셰이더와 같은 값 (법선 w = 2 + 투과율)
+
+layout(location = 0) out vec4  gAlbedo;
+layout(location = 1) out vec4  gPosition;
+layout(location = 2) out vec4  gNormal;
+layout(location = 3) out float gDepth;
+layout(location = 4) out vec4  gStructure;
 
 vec2 AtlasUV(ivec2 frame, vec2 localUV)
 {
@@ -71,28 +80,21 @@ void main()
     float mip   = textureQueryLod(uImpAlbedo, AtlasUV(vFrame01.xy, vUV01.xy)).x;
     float alpha = alphaSum * (1.0 + max(mip, 0.0) * uMipAlphaScale);
     if (alphaSum <= 1e-4) discard;
+    if (alpha < vAlphaCutoff) discard;
 
     vec3 baseColor = colorSum / alphaSum;
     baseColor = mix(baseColor, vTint.rgb, vTint.a);
 
-    // ── 조명: 모델 공간 법선 → 월드 (Z회전) ──────────────────
+    // ── 법선: 모델 공간 → 월드 (Z회전) ──────────────────────
     vec3 nM = normalSum / alphaSum;
     vec3 N  = vec3(vRot.x * nM.x - vRot.y * nM.y,
                    vRot.y * nM.x + vRot.x * nM.y,
                    nM.z);
     N = dot(N, N) > 1e-8 ? normalize(N) : vec3(0.0, 0.0, 1.0);
-    float diff  = max(dot(N, normalize(uSunDir)), 0.0);
-    float light = 0.25 + diff * 0.75;
 
-    if (uAlphaToCoverage == 1)
-    {
-        alpha = (alpha - vAlphaCutoff) / max(fwidth(alpha), 1e-4) + 0.5;
-        if (alpha <= 0.0) discard;
-        fragColor = vec4(baseColor * light, clamp(alpha, 0.0, 1.0));
-    }
-    else
-    {
-        if (alpha < vAlphaCutoff) discard;
-        fragColor = vec4(baseColor * light, 1.0);
-    }
+    gAlbedo      = vec4(baseColor, 0.0);
+    gPosition    = vec4(vWorldPos, 1.0);
+    gNormal      = vec4(N, 2.0 + LEAF_TRANSLUCENCY);
+    gDepth       = clamp((uView * vec4(vWorldPos, 1.0)).z / MAX_DEPTH, 0.0, 1.0);
+    gStructure   = vec4(0.0);
 }

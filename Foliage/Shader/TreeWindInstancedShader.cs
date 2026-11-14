@@ -9,7 +9,7 @@ namespace Foliage
     {
         /// <summary>줄기·가지 (불투명, early-Z 유지)</summary>
         Bark = 0,
-        /// <summary>잎 (알파 테스트 / Alpha-to-Coverage)</summary>
+        /// <summary>잎 (알파 테스트)</summary>
         Leaf = 1,
     }
 
@@ -35,6 +35,8 @@ namespace Foliage
         private int _locWindDir;
         private int _locWindStrength;
         private int _locSunDir;
+        private int _locCamPos;
+        private int _locView;
         private int _locLeafPass;
         private int _locAlphaToCoverage;
         private int _locMipAlphaScale;
@@ -75,6 +77,8 @@ namespace Foliage
             _locWindDir = GetUniformLocation("uWindDir");
             _locWindStrength = GetUniformLocation("uWindStrength");
             _locSunDir = GetUniformLocation("uSunDir");
+            _locCamPos = GetUniformLocation("uCamPos");
+            _locView = GetUniformLocation("uView");
             _locLeafPass = GetUniformLocation("uLeafPass");
             _locAlphaToCoverage = GetUniformLocation("uAlphaToCoverage");
             _locMipAlphaScale = GetUniformLocation("uMipAlphaScale");
@@ -94,7 +98,14 @@ namespace Foliage
             LoadUniform1f(_locWindStrength, strength);
         }
 
+        /// <summary>G버퍼 출력 후로는 셰이더가 쓰지 않는다 (조명은 디퍼드 셰이더). 위치 -1 → 무시.</summary>
         public void UploadSunDir(Vertex3f dir) => LoadUniform3f(_locSunDir, dir);
+
+        /// <summary>카메라 위치. 지금 셰이더는 쓰지 않는다 (위치 -1 → 무시). 거리 기반 효과용 예약.</summary>
+        public void UploadCamPos(Vertex3f pos) => LoadUniform3f(_locCamPos, pos);
+
+        /// <summary>camera.ViewMatrix. G버퍼 선형 깊이 (뷰 공간 깊이 / 10km) 에 쓴다.</summary>
+        public void UploadView(Matrix4x4f view) => LoadUniformMatrix4(_locView, view);
 
         /// <summary>버킷 상수 (버텍스 셰이더의 UV·레이어 분기). Bind 직후 한 번.</summary>
         public void UploadPass() => LoadUniform1i(_locLeafPass, _pass == TreeForestPass.Leaf ? 1 : 0);

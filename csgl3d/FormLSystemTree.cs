@@ -43,6 +43,17 @@ namespace csgl3d
         private LightingManager _lightingManager;
         private SunLight _sunLight;
 
+        // ── G버퍼 / 디퍼드 (FormTerrain2 와 같은 구성) ───────────────
+        //   숲은 G버퍼에 그리고 DeferredRenderer 가 조명. F3=4분할  F5=알베도  F6=위치  F7=법선  F8=깊이
+        //   한 그루 모드(블렌딩)는 디퍼드 합성 뒤 화면에 포워드로 그린다 → G버퍼 보기에는 안 나온다.
+        private GBuffer _gbuffer;
+        private DeferredRenderer _deferredRenderer;
+        private DeferredShadingShader _deferredShadingShader;
+        private RenderDepthBufferShader _renderDepthShader;
+        private SkyLutShader _skyLutShader;
+        private bool _isVisibleGbuffer = false;
+        private GlControl3.GBufferDebugMode _gBufferDebugMode = GlControl3.GBufferDebugMode.Split4;
+
         // ── 월드축 ───────────────────────────────────────────────────
         private WorldAxisRenderer _worldAxisRenderer;
         private bool _isVisibleWorldAxis = true;
@@ -112,7 +123,7 @@ namespace csgl3d
         // ── 혼합 숲 (N 키: 숲 모드에서 현재 나무 한 종 ↔ 여러 수종) ────
         //   수종마다 권장 세대로 L-System → LOD0~2 메시 → LOD3 임포스터. 처음 켤 때 한 번만 만든다.
         //   수종을 늘리려면 MIX_PRESETS 에 프리셋 번호만 추가하면 된다.
-        private static readonly int[] MIX_PRESETS = { 1, 2, 3, 6 };
+        private static readonly int[] MIX_PRESETS = { 1, 2 };   // Palm, Bamboo
         private bool _forestMixed;              // N 키로 고른 상태
         private MixSpecies[] _mixSpecies;       // 만든 수종 (지연 생성, 캐시)
         private MixSpecies[] _forestMixShown;   // 지금 숲에 올라가 있는 수종 (null = 한 종 숲)
@@ -140,7 +151,7 @@ namespace csgl3d
 
             _glControl3 = new GlControl3(TITLE, Application.StartupPath,
                 StrRes.FONT_RESOURCES_FILENAME, @"\Res\",
-                useUi2dScreen: false, useGBuffer: false, autoBlitToScreen: true,
+                useUi2dScreen: false, useGBuffer: true, autoBlitToScreen: false,
                 winMouseUsed: true, isEnableMouse: true);
 
             _glControl3.Init += (w, h) => Init(w, h);
@@ -148,6 +159,7 @@ namespace csgl3d
             _glControl3.Init2d += (w, h) => Init2d(w, h);
             _glControl3.UpdateFrame = (dt, w, h, cam) => UpdateFrame(dt, w, h, cam);
             _glControl3.RenderFrame = (dt, w, h, bg, cam) => RenderFrame(dt, bg, cam);
+            _glControl3.BlitToScreen = (dt, cam) => BlitToScreen(dt, cam);
             _glControl3.MouseDown += (s, e) => MouseDnEvent(s, e);
             _glControl3.MouseUp += (s, e) => MouseUpEvent(s, e);
             _glControl3.KeyDown += (s, e) => KeyDownEvent(s, e);
@@ -172,7 +184,14 @@ namespace csgl3d
             Rand.InitSeed(42);
 
             ShaderManager.Instance.AddShader(new ColorShader(StrRes.PROJECT_PATH));
+            ShaderManager.Instance.AddShader(new DeferredShadingShader(StrRes.PROJECT_PATH));
+            ShaderManager.Instance.AddShader(new RenderDepthBufferShader(StrRes.PROJECT_PATH));
+            ShaderManager.Instance.AddShader(new SkyLutShader(StrRes.PROJECT_PATH));
+
             _colorShader = ShaderManager.Instance.GetShader<ColorShader>();
+            _deferredShadingShader = ShaderManager.Instance.GetShader<DeferredShadingShader>();
+            _renderDepthShader = ShaderManager.Instance.GetShader<RenderDepthBufferShader>();
+            _skyLutShader = ShaderManager.Instance.GetShader<SkyLutShader>();
             _treeShader = new TreeWindShader2(StrRes.PROJECT_PATH);
         }
 
@@ -195,14 +214,15 @@ namespace csgl3d
             _hudGroup.AddText("camPos", x: 0.01f, y: 0.17f, fontSize: 0.8f, maxChars: 120);
             _hudGroup.AddText("forest", x: 0.01f, y: 0.20f, fontSize: 0.8f, maxChars: 120);
             _hudGroup.AddText("lod", x: 0.01f, y: 0.23f, fontSize: 0.8f, maxChars: 120);
-            _hudGroup.AddText("hint", x: 0.01f, y: 0.95f, fontSize: 0.75f, maxChars: 120,
-                initialText: "1~8=프리셋  +/-=세대  ←→↑↓=태양  ?=축  G=그리드  Space=이동속도  M=숲  T/Y/U/I=LOD0~3 고정  P=LOD자동  L=LOD색  N=혼합숲");
+            _hudGroup.AddText("hint", x: 0.01f, y: 0.95f, fontSize: 0.75f, maxChars: 140,
+                initialText: "1~8=프리셋  +/-=세대  ←→↑↓=태양  ?=축  G=그리드  Space=이동속도  M=숲  T/Y/U/I=LOD0~3 고정  P=LOD자동  L=LOD색  N=혼합숲  F3/F5~F8=G버퍼");
         }
 
         // ── Init3d ───────────────────────────────────────────────────
         public void Init3d(int width, int height)
         {
             _glControl3.InitGridShader(StrRes.PROJECT_PATH);
+            _glControl3.BackClearColor = new Vertex3f(0.1f, 0.3f, 0.6f); // 단일 나무 모드 배경색 (파란색)
             _worldAxisRenderer = new WorldAxisRenderer(StrRes.PROJECT_PATH);
 
             float azimuth = float.Parse(IniFile.GetPrivateProfileString("sunlight", "Azimuth", "30"));
@@ -211,6 +231,10 @@ namespace csgl3d
 
             _lightingManager = new LightingManager();
             _lightingManager.SetSunDirection(_sunLight.Direction);
+
+            _deferredShadingShader.Bind();
+            _deferredShadingShader.UploadAtmosphere(BuildAtmosphereData());
+            _deferredShadingShader.Unbind();
 
             BuildTree();
 
@@ -685,6 +709,9 @@ namespace csgl3d
             ShaderManager.PrintCompileMessages();
             FileHashManager.Finalize();
 
+            _gbuffer = _glControl3.GBuffer;
+            _deferredRenderer = new DeferredRenderer(_gbuffer, _deferredShadingShader);
+
             Constants.CAMERA_MOVE_DELTA = 10.0f;
             UpdatePresetHud();
             UpdateForestHud();
@@ -726,8 +753,33 @@ namespace csgl3d
             }
         }
 
-        // ── RenderFrame ──────────────────────────────────────────────
+        // ── RenderFrame: G버퍼 패스 ──────────────────────────────────
         public void RenderFrame(double deltaTime, Vertex4f backcolor, Camera camera)
+        {
+            if (!_isLoaded || !_isStarted) return;
+
+            int w = _glControl3.Width;
+            int h = _glControl3.Height;
+
+            _gbuffer.Bind();
+            Gl.Disable(EnableCap.Blend);
+            Gl.Viewport(0, 0, w, h);
+            Gl.ClearColor(1.0f, 0.0f, 0.0f, 0.0f);     // FormTerrain2 와 같은 값 (빈 픽셀 = 하늘)
+            Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit | ClearBufferMask.StencilBufferBit);
+            Gl.Enable(EnableCap.DepthTest);
+            Gl.DepthMask(true);
+            Gl.Enable(EnableCap.CullFace);
+            Gl.PolygonMode(MaterialFace.Front, _glControl3.PolygonMode);
+
+            // ── 숲 (M 키). 한 그루 모드는 BlitToScreen 에서 포워드로 ──
+            if (_isForestMode && _forest != null)
+                RenderForest(camera, ElapsedSeconds);
+
+            _gbuffer.Unbind();
+        }
+
+        // ── BlitToScreen: 디퍼드 합성 (또는 G버퍼 보기) → 포워드 요소 → HUD ──
+        private void BlitToScreen(int deltaTime, Camera camera)
         {
             if (!_isLoaded || !_isStarted) return;
 
@@ -736,21 +788,48 @@ namespace csgl3d
 
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
             Gl.Viewport(0, 0, w, h);
-            Gl.ClearColor(0.18f, 0.20f, 0.24f, 1.0f);
-            Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
-            Gl.Enable(EnableCap.DepthTest);
-            Gl.Enable(EnableCap.CullFace);
-            Gl.PolygonMode(MaterialFace.Front, _glControl3.PolygonMode);
 
-            float time = (float)(DateTime.Now - _startTime).TotalSeconds;
+            bool isSingleTree = !(_isForestMode && _forest != null);
 
-            // ── 나무 렌더링: M 키로 한 그루 ↔ 숲 ──────────────────────
-            if (_isForestMode && _forest != null)
-                RenderForest(camera, time);
+            if (_isVisibleGbuffer)
+            {
+                Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
+                _glControl3.BlitDebugView(w, h, _renderDepthShader, _gBufferDebugMode);
+            }
+            else if (!isSingleTree)
+            {
+                // ── 숲 모드: 디퍼드 조명 (하늘 LUT → 합성) ─────────────
+                //   UBO: 0 카메라(GlControl3) · 1 조명(LightingManager) · 2 대기 (다른 렌더러가 덮을 수 있어 매번 다시 연결)
+                Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
+                _deferredShadingShader.RebindAtmosphereUBO();
+                _skyLutShader.Dispatch(_sunLight.Direction, camera.PivotPosition.z);
+                _deferredShadingShader.Bind();
+                _deferredShadingShader.LoadSkyLut(_skyLutShader.LutTexture);
+                _deferredShadingShader.Unbind();
+                _deferredRenderer.Render(w, h);
+
+                // ── G버퍼 깊이 → 화면 (포워드 요소가 숲에 가려지게) ─────
+                Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _gbuffer.FramebufferId);
+                Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
+                Gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, ClearBufferMask.DepthBufferBit, BlitFramebufferFilter.Nearest);
+                Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+                Gl.Viewport(0, 0, w, h);
+            }
             else
-                RenderSingleTree(camera, time);
+            {
+                // ── 한 그루 모드: 엔진 배경색으로 클리어 후 나무만 렌더 ──
+                Vertex3f bg = _glControl3.BackClearColor;
+                Gl.ClearColor(bg.x, bg.y, bg.z, 1.0f);
+                Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
+                Gl.Enable(EnableCap.DepthTest);
+                Gl.DepthMask(true);
+                Gl.Enable(EnableCap.CullFace);
+                Gl.PolygonMode(MaterialFace.Front, _glControl3.PolygonMode);
+                RenderSingleTree(camera, ElapsedSeconds);
+            }
 
-            // ── 월드축 ───────────────────────────────────────────────
+            // ── 월드축 · 피벗 ────────────────────────────────────────
+            Gl.Enable(EnableCap.DepthTest);
             if (_isVisibleWorldAxis)
                 _worldAxisRenderer.Render(camera.VPMatrix);
 
@@ -767,6 +846,66 @@ namespace csgl3d
             Gl.Enable(EnableCap.DepthTest);
         }
 
+        /// <summary>바람 애니메이션 시간 (초)</summary>
+        private float ElapsedSeconds => (float)(DateTime.Now - _startTime).TotalSeconds;
+
+        /// <summary>디퍼드 대기 산란 상수 (FormTerrain2 와 같은 값)</summary>
+        private DeferredShadingShader.AtmosphereData BuildAtmosphereData()
+        {
+            const float EARTH_RADIUS = 6_356_000f;
+            const float ATMO_TOP = EARTH_RADIUS * 0.025f;   // ≈158.9km, O'Neil 다항식 전제 (outer = inner × 1.025)
+            const float Kr = 0.0025f;
+            const float Km = 0.0010f;
+            const float ESun = 15.0f;
+            const float ScaleDepth = 0.25f;
+            const float G = -0.990f;
+            const float Exposure = 2.0f;
+            const int Samples = 10;
+
+            var iw = new Vertex3f(
+                (float)Math.Pow(1.0 / 0.650, 4),
+                (float)Math.Pow(1.0 / 0.570, 4),
+                (float)Math.Pow(1.0 / 0.475, 4));
+
+            float innerR = EARTH_RADIUS;
+            float outerR = EARTH_RADIUS + ATMO_TOP;
+            float scale = 1.0f / (outerR - innerR);
+
+            return new DeferredShadingShader.AtmosphereData
+            {
+                InvWavelength = new Vertex4f(iw.x, iw.y, iw.z, 0f),
+                EarthCenter = new Vertex4f(0f, 0f, -EARTH_RADIUS, 0f),
+                InnerRadius = innerR,
+                OuterRadius = outerR,
+                KrESun = Kr * ESun,
+                KmESun = Km * ESun,
+                Kr4PI = Kr * 4f * MathF.Pi,
+                Km4PI = Km * 4f * MathF.Pi,
+                Scale = scale,
+                ScaleDepth = ScaleDepth,
+                ScaleOverScaleDepth = scale / ScaleDepth,
+                SamplesF = Samples,
+                G = G,
+                G2 = G * G,
+                Exposure = Exposure,
+            };
+        }
+
+        /// <summary>G버퍼 보기 토글. 같은 모드를 다시 누르면 끈다.</summary>
+        private void ToggleGBufferView(GlControl3.GBufferDebugMode mode, string label)
+        {
+            if (_isVisibleGbuffer && _gBufferDebugMode == mode)
+                _isVisibleGbuffer = false;
+            else
+            {
+                _isVisibleGbuffer = true;
+                _gBufferDebugMode = mode;
+            }
+            _hudGroup.SetText("info", _isVisibleGbuffer
+                ? $"G버퍼 보기: {label}" + (_isForestMode ? "" : "  (한 그루 모드는 포워드라 안 보임 — M=숲)")
+                : "G버퍼 보기 끔 (디퍼드 합성)");
+        }
+
         // ── 숲 (GPU-driven, 4,096그루) ───────────────────────────────
         private void RenderForest(Camera camera, float time)
         {
@@ -778,7 +917,7 @@ namespace csgl3d
             _forest.ForcedLod = _forestAutoLod ? -1 : _selectedLod;
             _forest.DebugLodColor = _forestDebugLodColor;
 
-            _forest.Render(camera.VPMatrix, camera.Position, time,
+            _forest.Render(camera.VPMatrix, camera.ViewMatrix, camera.Position, time,
                 WIND_DIR_X, WIND_DIR_Y, WIND_STRENGTH, _sunLight.Direction);
 
             Gl.Enable(EnableCap.CullFace);      // 숲 렌더러가 끈 상태 복구
@@ -1001,7 +1140,9 @@ namespace csgl3d
             }
             finally
             {
-                Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+                // 굽기는 RenderFrame(G버퍼 바인딩) 안에서 일어난다 → G버퍼로 되돌린다
+                if (_gbuffer != null) _gbuffer.Bind();
+                else Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
                 Gl.Viewport(0, 0, _glControl3.Width, _glControl3.Height);
                 Gl.Enable(EnableCap.DepthTest);
                 Gl.DepthMask(true);
@@ -1019,7 +1160,6 @@ namespace csgl3d
 
             if (model != null)
             {
-                Gl.Disable(EnableCap.CullFace);
                 Gl.Enable(EnableCap.Blend);
                 Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
 
@@ -1034,7 +1174,8 @@ namespace csgl3d
 
                 Gl.BindVertexArray(model.VAO);
 
-                // ── ① 줄기·가지 (BarkTexture) ────────────────────────
+                // ── ① 줄기·가지 (BarkTexture) — 단면 컬링 ────────────
+                Gl.Enable(EnableCap.CullFace);
                 bool hasBark = _treeOptions.BarkTexture != 0;
                 if (hasBark)
                 {
@@ -1047,10 +1188,11 @@ namespace csgl3d
                 Gl.DrawElements(PrimitiveType.Triangles,
                     stemCount, DrawElementsType.UnsignedInt, IntPtr.Zero);
 
-                // ── ② 잎 (LeafTexture) ───────────────────────────────
+                // ── ② 잎 (LeafTexture) — 양면 (알파 클리핑) ──────────
                 int leafCount = model.IndexCount - stemCount;
                 if (leafCount > 0)
                 {
+                    Gl.Disable(EnableCap.CullFace);
                     bool hasLeaf = _treeOptions.LeafTexture != 0;
                     if (hasLeaf)
                     {
@@ -1121,7 +1263,7 @@ namespace csgl3d
                 case Keys.D8: _presetIndex = 8; BuildTree(); break;
                 case Keys.D9: _presetIndex = 9; BuildTree(); break;
                 case Keys.D0:
-                    _glControl3.Camera.Position = new Vertex3f(0, 0, 0);
+                    _glControl3.Camera.PivotPosition = new Vertex3f(0, 0, 0);
                     break;
 
                 // ── 세대 수 조절 ─────────────────────────────────────
@@ -1157,6 +1299,13 @@ namespace csgl3d
                 case Keys.P: if (e.Modifiers == Keys.None) ToggleForestAutoLod(); break;
                 case Keys.L: if (e.Modifiers == Keys.None) ToggleForestLodColor(); break;
                 case Keys.N: if (e.Modifiers == Keys.None) ToggleForestMix(); break;
+
+                // ── G버퍼 보기 (FormTerrain2 와 같은 키) ──────────────
+                case Keys.F3: ToggleGBufferView(GlControl3.GBufferDebugMode.Split4, "4분할"); break;
+                case Keys.F5: ToggleGBufferView(GlControl3.GBufferDebugMode.Albedo, "알베도"); break;
+                case Keys.F6: ToggleGBufferView(GlControl3.GBufferDebugMode.Position, "위치"); break;
+                case Keys.F7: ToggleGBufferView(GlControl3.GBufferDebugMode.Normal, "법선"); break;
+                case Keys.F8: ToggleGBufferView(GlControl3.GBufferDebugMode.Depth, "깊이"); break;
 
                 case Keys.Space:
                     if (Constants.CAMERA_MOVE_DELTA == 1f) Constants.CAMERA_MOVE_DELTA = 2f;

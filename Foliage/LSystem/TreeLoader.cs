@@ -268,8 +268,10 @@ namespace Foliage.LSystem
                             lu[i], lv[i]);
                     }
 
-                    leafIdx.Add(si + 0); leafIdx.Add(si + 1); leafIdx.Add(si + 2);
-                    leafIdx.Add(si + 0); leafIdx.Add(si + 2); leafIdx.Add(si + 3);
+                    // 감는 순서를 법선과 맞춘다: S × L = -norm 이므로 0-2-1 / 0-3-2 (반시계 앞면 = +norm 쪽)
+                    // 순서가 반대면 gl_FrontFacing 뒤집기가 거꾸로 되어, 보이는 잎 법선이 모두 카메라 반대쪽을 향한다.
+                    leafIdx.Add(si + 0); leafIdx.Add(si + 2); leafIdx.Add(si + 1);
+                    leafIdx.Add(si + 0); leafIdx.Add(si + 3); leafIdx.Add(si + 2);
                 }
             }
         }

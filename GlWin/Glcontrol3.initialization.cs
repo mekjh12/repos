@@ -363,11 +363,11 @@ namespace GlWindow
                 }
                 else if (e.KeyCode == Keys.D0)
                 {
-                    _camera.Position = Vertex3f.Zero;
-                    if (_camera is OrbitCamera)
-                    {
-                        (_camera as OrbitCamera).Distance = 1.0f;
-                    }
+                    //_camera.Position = Vertex3f.Zero;
+                    //if (_camera is OrbitCamera)
+                    //{
+                        //(_camera as OrbitCamera).Distance = 1.0f;
+                    //}
                 }
                 else if (e.KeyCode == Keys.F12)
                 {

@@ -1,38 +1,50 @@
 #version 430 core
 
 // =====================================================================
-//  TreeImpostorBake.frag — 나무 임포스터 굽기
+//  TreeWindInstancedBark.frag — 숲 줄기 버킷 (불투명) → G버퍼
+//  discard 가 없으므로 early-Z 가 그대로 동작한다.
+//  조명은 디퍼드 셰이더(DeferredShadingShader)가 한다. 여기서는 표면 정보만 쓴다.
 //
-//  location 0 : 조명 없는 기본색, a = 1 (잎은 알파 테스트로 discard)
-//  location 1 : 모델 공간 법선 × 0.5 + 0.5 (뒷면이면 뒤집음), a = 깊이 0~1
+//  G버퍼 레이아웃 (GlWindow.GBuffer 와 같은 순서)
+//    0 RGBA8   : rgb 기본색, a 금속도 (나무 = 0)
+//    1 RGBA16F : 월드 위치 xyz, w = 1 (기하 있음)
+//    2 RGBA16F : 월드 법선 xyz, w = 1 (줄기) / 2 + 투과율 (잎·임포스터, 디퍼드의 식생 투과광 규칙)
+//    3 R32F    : 선형 깊이 = 뷰 공간 깊이 / MAX_DEPTH(10km), [0,1] (terrain_depth.frag 와 같은 규칙)
+//                디퍼드는 > 0.9999 를 하늘로 본다 (클리어 값 1.0)
+//    4 RGBA16F : 구조 버퍼 (지형 전용) → 0
 // =====================================================================
 
-in vec3  vNormal;
+in vec3  vWorldNormal;
+in vec3  vWorldPos;
 in vec2  vTexCoord;
-in float vDepth;
+flat in int   vLayer;
+flat in float vAlphaCutoff;
+flat in vec4  vTint;            // LOD 디버그 색 (a = 0 이면 원래 색)
 
-layout(binding = 0) uniform sampler2D uTex;   // 텍스처 유닛 0 (줄기 / 잎)
+layout(binding = 0) uniform sampler2DArray uBarkTex;   // 텍스처 유닛 0
 
-uniform int   uHasTex;          // 0 = 텍스처 없음 → 단색
-uniform int   uLeafPass;
-uniform float uAlphaCutoff;
+uniform mat4 uView;                     // 뷰 행렬 (선형 깊이용)
+const float MAX_DEPTH = 10000.0;        // terrain_depth.frag 와 반드시 같은 값
 
-layout(location = 0) out vec4 outAlbedo;
-layout(location = 1) out vec4 outNormalDepth;
+layout(location = 0) out vec4  gAlbedo;
+layout(location = 1) out vec4  gPosition;
+layout(location = 2) out vec4  gNormal;
+layout(location = 3) out float gDepth;
+layout(location = 4) out vec4  gStructure;
 
 void main()
 {
-    vec4 c;
-    if (uHasTex == 1)
-        c = texture(uTex, vTexCoord);
-    else
-        c = uLeafPass == 1 ? vec4(0.18, 0.52, 0.12, 1.0) : vec4(0.45, 0.30, 0.15, 1.0);   // 숲 셰이더와 같은 단색
+    vec3 N = normalize(vWorldNormal);
+    if (!gl_FrontFacing) N = -N;
 
-    if (uLeafPass == 1 && c.a < uAlphaCutoff) discard;
+    vec3 baseColor = (vLayer >= 0)
+        ? texture(uBarkTex, vec3(vTexCoord, float(vLayer))).rgb
+        : vec3(0.45, 0.30, 0.15);                   // 텍스처 없을 때 단색
+    baseColor = mix(baseColor, vTint.rgb, vTint.a);
 
-    vec3 n = normalize(vNormal);
-    if (!gl_FrontFacing) n = -n;          // 잎 뒷면: 카메라 쪽 법선
-
-    outAlbedo      = vec4(c.rgb, 1.0);
-    outNormalDepth = vec4(n * 0.5 + 0.5, vDepth);
+    gAlbedo      = vec4(baseColor, 0.0);
+    gPosition    = vec4(vWorldPos, 1.0);
+    gNormal      = vec4(N, 1.0);
+    gDepth       = clamp(-(uView * vec4(vWorldPos, 1.0)).z / MAX_DEPTH, 0.0, 1.0);
+    gStructure   = vec4(0.0);
 }

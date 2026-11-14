@@ -60,7 +60,7 @@ namespace Foliage
             int[] layers = new int[paths.Count];
             for (int i = 0; i < paths.Count; i++)
             {
-                byte[] px = LoadResized(paths[i]);
+                byte[] px = LoadPixels(paths[i], _repeat, _alphaCutout);
                 if (px == null) { layers[i] = -1; continue; }
                 layers[i] = pixels.Count;
                 pixels.Add(px);
@@ -118,8 +118,13 @@ namespace Foliage
             return levels;
         }
 
-        // ── 이미지 → LAYER_SIZE² BGRA 바이트 ─────────────────────────
-        private byte[] LoadResized(string path)
+        /// <summary>
+        /// 이미지 → LAYER_SIZE² BGRA 바이트 (첫 행 = v 0). 실패하면 null.
+        /// 숲의 텍스처 배열과 임포스터 CPU 굽기가 같은 픽셀을 쓰도록 공개한다 (GL 을 쓰지 않는다).
+        /// </summary>
+        /// <param name="repeat">true = 껍질 (반복), false = 잎</param>
+        /// <param name="alphaCutout">true = 투명 픽셀 색 번짐 처리 (잎)</param>
+        public static byte[] LoadPixels(string path, bool repeat, bool alphaCutout)
         {
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
@@ -141,7 +146,7 @@ namespace Foliage
                         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                         g.SmoothingMode = SmoothingMode.None;
                         // 가장자리 샘플: 껍질은 반복, 잎은 거울 (테두리 번짐 방지)
-                        attr.SetWrapMode(_repeat ? WrapMode.Tile : WrapMode.TileFlipXY);
+                        attr.SetWrapMode(repeat ? WrapMode.Tile : WrapMode.TileFlipXY);
                         g.DrawImage(src, new Rectangle(0, 0, S, S),
                             0, 0, src.Width, src.Height, GraphicsUnit.Pixel, attr);
                     }
@@ -158,7 +163,7 @@ namespace Foliage
                     }
                     finally { dst.UnlockBits(data); }
 
-                    if (_alphaCutout) DilateTransparentColor(px, S, DILATE_PASSES);
+                    if (alphaCutout) DilateTransparentColor(px, S, DILATE_PASSES);
                     return px;
                 }
             }

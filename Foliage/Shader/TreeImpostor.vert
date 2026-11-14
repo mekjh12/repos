@@ -53,6 +53,7 @@ flat out int   vLayer;
 flat out vec2  vRot;            // (cos, sin) — 법선을 월드로
 flat out float vAlphaCutoff;
 flat out vec4  vTint;
+out vec3       vWorldPos;       // 빌보드 평면 위의 월드 위치 (G버퍼 위치·선형 깊이)
 
 // ── 칸 계산 (ImpostorCommon.glsl 과 같음) ─────────────────────
 vec2 DirToFrame(vec3 dir)
@@ -125,7 +126,8 @@ void main()
     vec3 rightW, upW;
     FrameBasis(dirW, rightW, upW);
     vec3 offsetW = (aCorner.x * rightW + aCorner.y * upW) * Rw;
-    gl_Position  = uVP * vec4(centerW + offsetW, 1.0);
+    vWorldPos    = centerW + offsetW;
+    gl_Position  = uVP * vec4(vWorldPos, 1.0);
 
     // ── ③ 모델 공간 시선 → 4칸 + 가중치 ─────────────────────
     vec3 dirM = vec3( cr * dirW.x + sr * dirW.y,

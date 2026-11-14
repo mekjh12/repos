@@ -17,6 +17,7 @@ namespace Foliage
 
         private int _locVP;
         private int _locCamPos;
+        private int _locView;
         private int _locSunDir;
         private int _locDebugLodColor;
         private int _locYawCount;
@@ -45,6 +46,7 @@ namespace Foliage
         {
             _locVP = GetUniformLocation("uVP");
             _locCamPos = GetUniformLocation("uCamPos");
+            _locView = GetUniformLocation("uView");
             _locSunDir = GetUniformLocation("uSunDir");
             _locDebugLodColor = GetUniformLocation("uDebugLodColor");
             _locYawCount = GetUniformLocation("uYawCount");
@@ -57,6 +59,8 @@ namespace Foliage
 
         public void UploadVP(Matrix4x4f vp) => LoadUniformMatrix4(_locVP, vp);
         public void UploadCamPos(Vertex3f pos) => LoadUniform3f(_locCamPos, pos);
+        /// <summary>camera.ViewMatrix. G버퍼 선형 깊이 (뷰 공간 깊이 / 10km) 에 쓴다.</summary>
+        public void UploadView(Matrix4x4f view) => LoadUniformMatrix4(_locView, view);
         public void UploadSunDir(Vertex3f dir) => LoadUniform3f(_locSunDir, dir);
         public void UploadDebugLodColor(bool enable) => LoadUniform1i(_locDebugLodColor, enable ? 1 : 0);
         public void UploadAlphaToCoverage(bool enable) => LoadUniform1i(_locAlphaToCoverage, enable ? 1 : 0);

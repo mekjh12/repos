@@ -18,6 +18,9 @@ namespace Foliage
         /// <summary>잎 알파 테스트 기준 (숲 렌더러 TreeSpeciesSource.AlphaCutoff 와 같게).</summary>
         public const float LEAF_ALPHA_CUTOFF = 0.15f;
 
+        /// <summary>굽는 방식이 바뀌면 올린다 → 캐시 키가 바뀌어 예전 캐시를 쓰지 않는다. (cpu1 = CPU 굽기)</summary>
+        private const string BAKE_VERSION = "cpu1";
+
         private readonly TreeImpostorBakeShader _shader;
 
         public ImpostorCache Cache { get; }
@@ -33,7 +36,7 @@ namespace Foliage
 
         /// <summary>
         /// 캐시에 있으면 불러오고, 없으면 구워서 저장한다.
-        /// 굽기는 GL 상태(FBO·뷰포트·깊이·블렌드·컬링)를 바꾸므로 호출 측이 다음 렌더 전에 다시 설정할 것.
+        /// 기본은 CPU 굽기라 GL 상태를 건드리지 않는다 (ImpostorBaker.PreferCpu = false 면 GPU 굽기 → GL 상태가 바뀜).
         /// </summary>
         public ImpostorData BakeOrLoad(string name, TreeMeshData mesh, uint vao,
             uint barkTexture, uint leafTexture, string barkTexturePath, string leafTexturePath,
@@ -50,8 +53,13 @@ namespace Foliage
                 return cached;
             }
 
+            // CPU 굽기용 픽셀: 숲의 텍스처 배열과 같은 불러오기 (없거나 못 열면 null → 단색, 숲과 같은 동작)
+            byte[] barkPixels = string.IsNullOrEmpty(barkTexturePath) ? null : TreeTextureArray.LoadPixels(barkTexturePath, true, false);
+            byte[] leafPixels = string.IsNullOrEmpty(leafTexturePath) ? null : TreeTextureArray.LoadPixels(leafTexturePath, false, true);
+
             var source = new TreeImpostorSource(name, _shader, mesh, vao,
-                barkTexture, leafTexture, barkTileU, barkTileV, LEAF_ALPHA_CUTOFF);
+                barkTexture, leafTexture, barkTileU, barkTileV, LEAF_ALPHA_CUTOFF,
+                barkPixels, leafPixels, TreeTextureArray.LAYER_SIZE);
             ImpostorData data = ImpostorBaker.Bake(source, settings, key);
 
             long bakeMs = watch.ElapsedMilliseconds;
@@ -82,7 +90,7 @@ namespace Foliage
             h = Mix(h, (uint)mesh.StemIndexCount);
 
             string extra = $"{NormalizePath(barkPath)}|{NormalizePath(leafPath)}|{barkTileU:R}|{barkTileV:R}|" +
-                           $"{LEAF_ALPHA_CUTOFF:R}|{settings}";
+                           $"{LEAF_ALPHA_CUTOFF:R}|{settings}|{BAKE_VERSION}";
             foreach (byte b in Encoding.UTF8.GetBytes(extra)) h = MixByte(h, b);
 
             return $"{ImpostorCache.SafeKey(string.IsNullOrEmpty(name) ? "tree" : name)}_{h:X16}";
