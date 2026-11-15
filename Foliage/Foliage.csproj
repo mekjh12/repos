@@ -57,6 +57,7 @@
   <ItemGroup>
     <Compile Include="LSystem\Base\ProductionNumber.cs" />
     <Compile Include="LSystem\GlobalParam.cs" />
+    <Compile Include="LSystem\GrassPresets.cs" />
     <Compile Include="LSystem\LoaderLSystem.cs" />
     <Compile Include="LSystem\LSystemUnif.cs" />
     <Compile Include="LSystem\Base\MChar.cs" />

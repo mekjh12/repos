@@ -16,6 +16,8 @@
 
 in vec3  vWorldNormal;
 in vec3  vWorldPos;
+in vec3  vCrownVec;             // (월드 위치 − 수관 중심) / 수관 반지름 (vert가 항상 출력)
+in float vHeight01;             // rest-pose 높이 [0,1] (뿌리 AO용)
 in vec2  vTexCoord;
 flat in int   vLayer;
 flat in float vAlphaCutoff;
@@ -40,11 +42,22 @@ void main()
     vec3 baseColor = (vLayer >= 0)
         ? texture(uBarkTex, vec3(vTexCoord, float(vLayer))).rgb
         : vec3(0.45, 0.30, 0.15);                   // 텍스처 없을 때 단색
+
+    // ── 수관 내부 AO (가지가 잎 덮개 안쪽에 있을수록 어둡게) ──
+    //   수관 반지름 바깥(len > 1)은 AO 없음. 중심에서 최솟값 0.5.
+    float crownAo = mix(0.50, 1.0, clamp(length(vCrownVec), 0.0, 1.0));
+
+    // ── 뿌리 AO (줄기 밑동을 살짝 어둡게) ───────────────────
+    //   height 0~0.12 구간에서 0.65 → 1.0 으로 올라옴
+    float baseAo  = mix(0.65, 1.0, smoothstep(0.0, 0.12, vHeight01));
+
+    baseColor *= crownAo * baseAo;
+
     baseColor = mix(baseColor, vTint.rgb, vTint.a);
 
     gAlbedo      = vec4(baseColor, 0.0);
     gPosition    = vec4(vWorldPos, 1.0);
     gNormal      = vec4(N, 1.0);
-    gDepth       = clamp((uView * vec4(vWorldPos, 1.0)).z / MAX_DEPTH, 0.0, 1.0);
+    gDepth       = clamp((uView * vec4(vWorldPos, 1.0)).z / MAX_DEPTH, 0.0, 1.0);  // 엔진 뷰는 +Z 전방, 부호 없음
     gStructure   = vec4(0.0);
 }

@@ -34,6 +34,12 @@ namespace Foliage.LSystem
         /// </summary>
         public uint LeafTexture = 0;
 
+        /// <summary>열매(K)에 사용할 OpenGL 텍스처 오브젝트 ID. 0이면 텍스처 없음. 알파 PNG 권장.</summary>
+        public uint FruitTexture = 0;
+
+        /// <summary>꽃(B)에 사용할 OpenGL 텍스처 오브젝트 ID. 0이면 텍스처 없음. 알파 PNG 권장.</summary>
+        public uint FlowerTexture = 0;
+
         // ── 줄기 (windDepth 0) ───────────────────────────────────────
         /// <summary>줄기 둘레 분할 수.</summary>
         public int TrunkSegs = 8;
@@ -83,6 +89,26 @@ namespace Foliage.LSystem
         public int LeafRotCount = 1;
         /// <summary>잎 롤 랜덤 편차 (±) [deg].</summary>
         public float LeafRollJitter = 20f;
+
+        // ── 열매 (K) ─────────────────────────────────────────────────
+        //  K(s) : 현재 위치에서 월드 -Z(중력) 방향으로 매달린 세로 쿼드. s = 크기 배율 (생략 시 1).
+        /// <summary>열매 생성 여부.</summary>
+        public bool Fruits = true;
+        /// <summary>열매 쿼드 한 변 [LS] (정사각형). K(s)의 s를 곱한다.</summary>
+        public float FruitSize = 6f;
+        /// <summary>열매 크기 랜덤 편차 (±) [ratio].</summary>
+        public float FruitSizeJitter = 0.15f;
+        /// <summary>열매를 Z축 둘레로 겹치는 면 수 (1=단면, 2=십자).</summary>
+        public int FruitRotCount = 2;
+
+        // ── 꽃 (B) ───────────────────────────────────────────────────
+        //  B(s) : 직전 F 마디 방향(H)을 법선으로 하는 쿼드 (가지 끝에서 정면으로 핀 꽃). s = 크기 배율.
+        /// <summary>꽃 생성 여부.</summary>
+        public bool Flowers = true;
+        /// <summary>꽃 쿼드 한 변 [LS] (정사각형). B(s)의 s를 곱한다.</summary>
+        public float FlowerSize = 8f;
+        /// <summary>꽃 크기 랜덤 편차 (±) [ratio].</summary>
+        public float FlowerSizeJitter = 0.15f;
 
         /// <summary>bark 텍스처 U(둘레) 타일 배수. 기본 1 = 1회 감쌈.</summary>
         public float BarkURepeat { get; set; } = 1f;

@@ -16,6 +16,9 @@ namespace Foliage
         public int FirstIndexLeaf, LeafIndexCount;
         /// <summary>로컬 바운딩 구 (xyz = 중심, w = 반지름). 바람 여유는 포함하지 않음.</summary>
         public Vertex4f BoundSphere;
+        /// <summary>수관 구 = 잎 정점만의 바운딩 구 (xyz = 중심, w = 반지름). 잎이 없으면 BoundSphere.
+        /// 잎 노말을 수관 중심에서 바깥으로 향하게 섞는 데 쓴다.</summary>
+        public Vertex4f CrownSphere;
         /// <summary>줄기 축(Z)에서 가장 먼 정점까지의 수평 거리 → 배치 간격 기준</summary>
         public float XYRadius;
         public float TreeHeight;
@@ -76,6 +79,7 @@ namespace Foliage
 
                 int stem = Math.Max(0, Math.Min(m.StemIndexCount, m.Indices.Length));
                 ComputeBounds(m, out Vertex4f sphere, out float xyRadius);
+                Vertex4f crown = ComputeCrownSphere(m, stem, sphere);
 
                 _entries.Add(new TreeMeshEntry
                 {
@@ -85,6 +89,7 @@ namespace Foliage
                     FirstIndexLeaf = iOff + stem,
                     LeafIndexCount = m.Indices.Length - stem,
                     BoundSphere = sphere,
+                    CrownSphere = crown,
                     XYRadius = xyRadius,
                     TreeHeight = m.TreeHeight > 1e-3f ? m.TreeHeight : 1f,
                 });
@@ -179,6 +184,48 @@ namespace Foliage
 
             sphere = new Vertex4f(cx, cy, cz, Math.Max((float)Math.Sqrt(r2), 1e-3f));
             xyRadius = Math.Max((float)Math.Sqrt(maxXY2), 1e-3f);
+        }
+
+        /// <summary>
+        /// 잎 인덱스(stem 이후)가 가리키는 정점만으로 바운딩 구를 구한다.
+        /// 중심 = 잎 AABB 중심, 반지름 = 중심에서 가장 먼 잎 정점까지. 잎이 없으면 fallback.
+        /// </summary>
+        private static Vertex4f ComputeCrownSphere(TreeMeshData m, int stemIndexCount, Vertex4f fallback)
+        {
+            float[] v = m.Vertices;
+            uint[] idx = m.Indices;
+            int n = m.VertexCount;
+            if (stemIndexCount >= idx.Length) return fallback;
+
+            float minX = float.MaxValue, minY = float.MaxValue, minZ = float.MaxValue;
+            float maxX = float.MinValue, maxY = float.MinValue, maxZ = float.MinValue;
+            int used = 0;
+
+            for (int k = stemIndexCount; k < idx.Length; k++)
+            {
+                int i = (int)idx[k];
+                if (i >= n) continue;
+                int b = i * STRIDE_FLOATS;
+                float x = v[b], y = v[b + 1], z = v[b + 2];
+                if (x < minX) minX = x; if (x > maxX) maxX = x;
+                if (y < minY) minY = y; if (y > maxY) maxY = y;
+                if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+                used++;
+            }
+            if (used == 0) return fallback;
+
+            float cx = (minX + maxX) * 0.5f, cy = (minY + maxY) * 0.5f, cz = (minZ + maxZ) * 0.5f;
+            float r2 = 0f;
+            for (int k = stemIndexCount; k < idx.Length; k++)
+            {
+                int i = (int)idx[k];
+                if (i >= n) continue;
+                int b = i * STRIDE_FLOATS;
+                float dx = v[b] - cx, dy = v[b + 1] - cy, dz = v[b + 2] - cz;
+                float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 > r2) r2 = d2;
+            }
+            return new Vertex4f(cx, cy, cz, Math.Max((float)Math.Sqrt(r2), 1e-3f));
         }
 
         private void DeleteBuffers()

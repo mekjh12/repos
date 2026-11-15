@@ -98,6 +98,8 @@
     <Compile Include="Loader2\ZoneCachedTile.cs" />
     <Compile Include="Loader2\ZoneFormat.cs" />
     <Compile Include="Streamer\TilePackReader.cs" />
+    <Compile Include="Streamer\TreeStreamer.cs" />
+    <Compile Include="Streamer\TreeTile.cs" />
     <Compile Include="Streamer\WaterTileStreamer.cs" />
     <Compile Include="Streamer\ZoneStreamer.Async.cs" />
     <Compile Include="Streamer\ZoneStreamer.cs" />

@@ -29,7 +29,7 @@ namespace Foliage.LSystem
     //    VFMT *  정점 레이아웃 (속성별 location / 성분 수 / 의미)
     //    VBUF *  정점 버퍼 float32 × (vertexCount × stride)   ← 바람 데이터 포함
     //    IBUF *  인덱스 버퍼 (u16 또는 u32)
-    //    SUBM *  서브메시 (줄기/잎 구간 + 재질 번호)
+    //    SUBM *  서브메시 (줄기/잎/열매/꽃 구간 + 재질 번호)   ← 1.1 부터 열매·꽃 종류 추가
     //    MATL    재질 (텍스처 번호, 알파 컷오프, 양면, UV 반복, 색조)
     //    TEXR    텍스처 원본 파일 바이트 (PNG/JPG/DDS/TGA/BMP 그대로)
     //    LSYS    L-System 문자열 (다시 생성·편집용)
@@ -46,9 +46,36 @@ namespace Foliage.LSystem
         public uint[] Indices;
         /// <summary>속성별 float 수 (location 0..7). GpuLoader.LoadData에 그대로 넘긴다.</summary>
         public int[] SplitOpt = { 3, 3, 4, 3, 3, 4, 4, 2 };
-        /// <summary>[0, StemIndexCount) = 줄기, 이후 = 잎.</summary>
+        // ── 인덱스 구간 (이 순서로 이어져 있다) ───────────────────────
+        //   [0, Stem)                      줄기
+        //   [LeafIndexStart,   + Leaf)     잎   (A)
+        //   [FruitIndexStart,  + Fruit)    열매 (K)
+        //   [FlowerIndexStart, + Flower)   꽃   (B)
+        //  예전 메시처럼 Leaf/Fruit/Flower가 모두 0이면 "줄기 이후 = 잎"으로 본다 (EffectiveLeafIndexCount).
+        /// <summary>줄기 인덱스 수. [0, StemIndexCount) = 줄기.</summary>
         public int StemIndexCount;
+        /// <summary>잎(A) 인덱스 수.</summary>
+        public int LeafIndexCount;
+        /// <summary>열매(K) 인덱스 수.</summary>
+        public int FruitIndexCount;
+        /// <summary>꽃(B) 인덱스 수.</summary>
+        public int FlowerIndexCount;
         public float TreeHeight;
+
+        public int LeafIndexStart => StemIndexCount;
+        public int FruitIndexStart => StemIndexCount + EffectiveLeafIndexCount;
+        public int FlowerIndexStart => FruitIndexStart + FruitIndexCount;
+
+        /// <summary>잎 인덱스 수. 구간 정보가 없는 예전 메시면 줄기 이후 전부.</summary>
+        public int EffectiveLeafIndexCount
+        {
+            get
+            {
+                if (LeafIndexCount > 0 || FruitIndexCount > 0 || FlowerIndexCount > 0) return LeafIndexCount;
+                int total = Indices == null ? 0 : Indices.Length;
+                return Math.Max(0, total - StemIndexCount);
+            }
+        }
 
         public int Stride { get { int s = 0; foreach (int c in SplitOpt) s += c; return s; } }
         public int VertexCount => Vertices == null ? 0 : Vertices.Length / Stride;
@@ -60,6 +87,9 @@ namespace Foliage.LSystem
             Console.WriteLine($"- Vertex Count: {VertexCount} (Stride: {Stride})");
             Console.WriteLine($"- Index Count: {(Indices != null ? Indices.Length : 0)}");
             Console.WriteLine($"- Stem Index Count: {StemIndexCount}");
+            Console.WriteLine($"- Leaf Index Count: {EffectiveLeafIndexCount}");
+            Console.WriteLine($"- Fruit Index Count: {FruitIndexCount}");
+            Console.WriteLine($"- Flower Index Count: {FlowerIndexCount}");
             Console.WriteLine($"- SplitOpt: [{string.Join(", ", SplitOpt)}]");
         }
     }
@@ -79,7 +109,7 @@ namespace Foliage.LSystem
     }
 
     public enum TextureEncoding : byte { Png = 0, Jpeg = 1, Dds = 2, Tga = 3, Bmp = 4, Unknown = 255 }
-    public enum SubmeshKind : byte { Bark = 0, Leaf = 1 }
+    public enum SubmeshKind : byte { Bark = 0, Leaf = 1, Fruit = 2, Flower = 3 }
 
     public class TreeTexture
     {
@@ -162,7 +192,8 @@ namespace Foliage.LSystem
     public static class TreeFile
     {
         public const ushort VersionMajor = 1;
-        public const ushort VersionMinor = 0;
+        /// <summary>1 : SubmeshKind.Fruit / Flower 추가 (청크 구조는 1.0과 같음).</summary>
+        public const ushort VersionMinor = 1;
         private const uint FLAG_DEFLATE = 1;
 
         // 기본 레이아웃(TreeLoader stride 26)의 속성 의미
@@ -177,11 +208,12 @@ namespace Foliage.LSystem
         // =================================================================
 
         /// <summary>
-        /// 메시 + 텍스처 파일 경로로 기본 구성(줄기/잎 서브메시, 재질 2개, 텍스처 내장)을 만든다.
+        /// 메시 + 텍스처 파일 경로로 기본 구성(줄기/잎/열매/꽃 서브메시, 재질, 텍스처 내장)을 만든다.
         /// 텍스처 경로가 null/없는 파일이면 해당 재질은 텍스처 없음.
+        /// 열매·꽃 서브메시와 재질은 메시에 해당 구간이 있을 때만 추가된다.
         /// </summary>
         public static TreeFileData Create(TreeMeshData mesh, string barkTexturePath, string leafTexturePath,
-            TreeLoaderOptions opt = null)
+            TreeLoaderOptions opt = null, string fruitTexturePath = null, string flowerTexturePath = null)
         {
             var d = new TreeFileData { Mesh = mesh };
             if (opt != null)
@@ -211,14 +243,64 @@ namespace Foliage.LSystem
                 AlphaCutoff = 0.5f,
             });
 
+            // ── 서브메시 구간: 줄기 → 잎 → 열매 → 꽃 (전체 인덱스 수를 넘지 않게 자른다) ──
             int total = mesh.Indices.Length;
-            int stem = Math.Max(0, Math.Min(mesh.StemIndexCount, total));
+            int cursor = 0;
+            int stem = Take(ref cursor, mesh.StemIndexCount, total);
+            int leaf = Take(ref cursor, mesh.EffectiveLeafIndexCount, total);
+            int fruit = Take(ref cursor, mesh.FruitIndexCount, total);
+            int flower = Take(ref cursor, mesh.FlowerIndexCount, total);
+
             d.Submeshes.Add(new TreeSubmesh { Kind = SubmeshKind.Bark, Material = 0, IndexStart = 0, IndexCount = stem });
-            if (total > stem)
-                d.Submeshes.Add(new TreeSubmesh { Kind = SubmeshKind.Leaf, Material = 1, IndexStart = stem, IndexCount = total - stem });
+            if (leaf > 0)
+                d.Submeshes.Add(new TreeSubmesh { Kind = SubmeshKind.Leaf, Material = 1, IndexStart = stem, IndexCount = leaf });
+
+            if (fruit > 0)
+            {
+                d.Materials.Add(new TreeMaterial
+                {
+                    Name = "Fruit",
+                    DiffuseTexture = AddTexture(d, fruitTexturePath),
+                    TwoSided = true,
+                    AlphaCutoff = 0.5f,
+                });
+                d.Submeshes.Add(new TreeSubmesh
+                {
+                    Kind = SubmeshKind.Fruit,
+                    Material = d.Materials.Count - 1,
+                    IndexStart = stem + leaf,
+                    IndexCount = fruit,
+                });
+            }
+
+            if (flower > 0)
+            {
+                d.Materials.Add(new TreeMaterial
+                {
+                    Name = "Flower",
+                    DiffuseTexture = AddTexture(d, flowerTexturePath),
+                    TwoSided = true,
+                    AlphaCutoff = 0.5f,
+                });
+                d.Submeshes.Add(new TreeSubmesh
+                {
+                    Kind = SubmeshKind.Flower,
+                    Material = d.Materials.Count - 1,
+                    IndexStart = stem + leaf + fruit,
+                    IndexCount = flower,
+                });
+            }
 
             ComputeBounds(mesh, d.BoundsMin, d.BoundsMax);
             return d;
+        }
+
+        /// <summary>cursor부터 count개를 잡되 total을 넘지 않게 자른다. 잡은 개수를 반환하고 cursor를 옮긴다.</summary>
+        private static int Take(ref int cursor, int count, int total)
+        {
+            int n = Math.Max(0, Math.Min(count, total - cursor));
+            cursor += n;
+            return n;
         }
 
         /// <summary>텍스처 파일을 내장 목록에 추가하고 인덱스를 반환 (같은 이름은 한 번만).</summary>
@@ -617,9 +699,17 @@ namespace Foliage.LSystem
                 throw new InvalidDataException("필수 청크(META/VBUF/IBUF)가 없습니다.");
 
             d.Mesh.TreeHeight = height;
-            // 줄기 인덱스 수 복원 (SUBM의 Bark 구간)
+            // 구간 인덱스 수 복원 (SUBM). 1.0 파일은 Bark/Leaf만 있으므로 열매·꽃은 0.
             foreach (var s in d.Submeshes)
-                if (s.Kind == SubmeshKind.Bark) d.Mesh.StemIndexCount = s.IndexStart + s.IndexCount;
+            {
+                switch (s.Kind)
+                {
+                    case SubmeshKind.Bark: d.Mesh.StemIndexCount = s.IndexStart + s.IndexCount; break;
+                    case SubmeshKind.Leaf: d.Mesh.LeafIndexCount = s.IndexCount; break;
+                    case SubmeshKind.Fruit: d.Mesh.FruitIndexCount = s.IndexCount; break;
+                    case SubmeshKind.Flower: d.Mesh.FlowerIndexCount = s.IndexCount; break;
+                }
+            }
             return d;
         }
 

@@ -25,9 +25,11 @@ namespace Terrain.Streamer
         private readonly TilePackReader _midFeaturePack;
         private readonly TilePackReader _midMetaPack;
         private readonly TilePackReader _waterPack;
-
+        private readonly TilePackReader _nearTreesPack;
+        
         // ── 근거리 지형 ─────────────────────────────────────────────
         private readonly ZoneStreamer _nearZoneStreamer;
+        private readonly TreeStreamer _nearTreeStreamer;
 
         // ── 중거리 지형 ─────────────────────────────────────────────
         private readonly SyncTerrainStreamer _midElevStreamer;
@@ -88,6 +90,7 @@ namespace Terrain.Streamer
             _midMetaPack = OpenPack("mid_meta.pack");
 
             _waterPack = OpenPack("water.pack");
+            _nearTreesPack = OpenPack("near_trees.pack");
 
             // ── 스트리머 생성 ─────────────────────────────────────────
             _nearZoneStreamer = new ZoneStreamer(
@@ -140,6 +143,8 @@ namespace Terrain.Streamer
                 basePath: _terrainFolder,
                 packReader: _midFeaturePack);
 
+            _nearTreeStreamer = new TreeStreamer(_terrainFolder, Constants.TERRAIN_ZONE_SIZE, _nearTreesPack);
+
             // 원거리 지형 텍스처 로드
             // avg : 일반 렌더링용, min : near 경계 크랙 방지용
             string avgFile = Path.Combine(_terrainFolder, "overview_rgb3u8_elev_avg.png");
@@ -183,6 +188,9 @@ namespace Terrain.Streamer
 
             // 3. 근거리 지형 비동기 업데이트
             _nearZoneStreamer.Update(_currentTime, duration, x, y);
+
+            // 4. 근거리 나무 비동기 업데이트
+            _nearTreeStreamer.Update(_currentTime, duration, x, y);
         }
 
         // ── Tile (저해상도) API ────────────────────────────────────────
@@ -260,6 +268,7 @@ namespace Terrain.Streamer
             _midFeatureStreamer?.Dispose();
             _nearZoneStreamer?.Dispose();
             _midWaterTileStreamer?.Dispose();
+            _nearTreeStreamer?.Dispose();
 
             // pack 리더 해제
             _nearElevPack?.Dispose();
@@ -272,6 +281,7 @@ namespace Terrain.Streamer
             _waterPack?.Dispose();
             _midFeaturePack?.Dispose();
             _midMetaPack?.Dispose();
+            _nearTreesPack?.Dispose();
         }
     }
 }

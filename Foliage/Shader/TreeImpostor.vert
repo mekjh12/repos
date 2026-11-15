@@ -22,13 +22,14 @@ struct TreeInstance
     vec4 params;        // x = Z축 회전(rad), y = 바람 위상, z = 바람 배수, w = 수종 번호
 };
 
-struct TreeSpecies      // 80 B — TreeForestCull.comp 와 같게
+struct TreeSpecies      // 96 B — TreeForestCull.comp 와 같게
 {
     vec4  shape;        // w = 알파 컷오프
     ivec4 layers;
     vec4  lodDist;
     vec4  impSphere;    // 모델 공간 중심 xyz, 반지름 w
     ivec4 impInfo;      // x = 임포스터 레이어
+    vec4  crownSphere;  // 수관 구 (모델 공간, 잎 정점만): xyz = 중심, w = 반지름
 };
 
 layout(std430, binding = 0) readonly buffer Instances { TreeInstance instances[]; };

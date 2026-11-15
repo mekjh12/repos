@@ -79,12 +79,12 @@ namespace csgl3d
         private static string BarkTextureFile =>
             StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\a.png";
         private static string LeafTextureFile =>
-            StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\palm-leaf.png";
+            StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\maple_leaf.png";
 
         // 프리셋 목록
         private static readonly string[] PRESET_LABELS =
         {
-            "", "Palm", "Bamboo", "Tamarin", "Vacoa", "Filao", "Badamier", "Fanjan", "Flamboyant"
+            "", "Palm", "Bamboo", "Maple",
         };
         private int _presetIndex = 1;
         private int _generation = 4;
@@ -1323,12 +1323,7 @@ namespace csgl3d
             {
                 case 1: return TreePresets.Kind.Palm;
                 case 2: return TreePresets.Kind.Bamboo;
-                case 3: return TreePresets.Kind.Tamarin;
-                case 4: return TreePresets.Kind.Vacoa;
-                case 5: return TreePresets.Kind.Filao;
-                case 6: return TreePresets.Kind.Badamier;
-                case 7: return TreePresets.Kind.Fanjan;
-                case 8: return TreePresets.Kind.Flamboyant;
+                case 3: return TreePresets.Kind.Broadleaf;
                 case 0:
                 default: return TreePresets.Kind.Palm;
             }

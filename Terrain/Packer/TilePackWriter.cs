@@ -14,12 +14,23 @@ namespace Terrain.Streamer
     ///   suffix 없음 : {tileName}_{gx}_{gy}.raw
     ///   suffix 있음 : {tileName}_{gx}_{gy}_{suffix}.raw
     ///
+    /// [고정 길이 모드 (v1)] variableLength = false
+    ///   모든 타일이 tileBytes 크기. 크기가 다른 파일은 스킵.
+    ///
+    /// [가변 길이 모드 (v2)] variableLength = true
+    ///   파일 크기 그대로 저장, 인덱스에 size 기록.
+    ///   tileBytes 인자는 무시되고, 헤더 TileBytes = 가장 큰 타일 크기.
+    ///   0 바이트 파일:
+    ///     - 신규 빌드 : 스킵
+    ///     - 병합 빌드 : 해당 타일을 팩에서 "삭제" (재굽기 시 빈 타일 정리용)
+    ///
     /// [병합 모드]
     ///   출력 경로에 .pack 파일이 이미 존재하면 기존 타일을 유지한 채,
     ///   소스 파일에 있는 타일만 upsert(추가/덮어쓰기)한다.
-    ///   - 기존 팩의 TileBytes 와 _tileBytes 가 다르면 예외
+    ///   - 기존 팩과 모드(v1/v2)가 다르면 예외
+    ///   - v1: 기존 팩의 TileBytes 와 _tileBytes 가 다르면 예외
     ///   - 병합 후 총 타일 수가 MaxTiles 를 초과하면 예외
-    ///   - 임시 파일에 재기록 후 원본과 원자적으로 교체
+    ///   - 임시 파일에 재기록 후 원본과 교체
     /// </summary>
     public class TilePackWriter
     {
@@ -34,6 +45,7 @@ namespace Terrain.Streamer
         private readonly string _suffix;
         private readonly int _tileBytes;
         private readonly int _maxTiles;
+        private readonly bool _variable;
 
         public TilePackWriter(
             string inputFolder,
@@ -41,7 +53,8 @@ namespace Terrain.Streamer
             string tileName,
             string suffix,
             int tileBytes,
-            int maxTiles = TilePackHeader.DEFAULT_MAX_TILES)
+            int maxTiles = TilePackHeader.DEFAULT_MAX_TILES,
+            bool variableLength = false)
         {
             _inputFolder = inputFolder;
             _outputPath = outputPath;
@@ -49,6 +62,7 @@ namespace Terrain.Streamer
             _suffix = suffix;
             _tileBytes = tileBytes;
             _maxTiles = maxTiles;
+            _variable = variableLength;
         }
 
         // ── 팩 파일명 자동 생성 헬퍼 ─────────────────────────────────
@@ -68,11 +82,22 @@ namespace Terrain.Streamer
         /// </summary>
         public void Build()
         {
-            if (File.Exists(_outputPath))
-                BuildMerge();
+            bool exists = File.Exists(_outputPath);
+            if (_variable)
+            {
+                if (exists) BuildMergeVar();
+                else BuildNewVar();
+            }
             else
-                BuildNew();
+            {
+                if (exists) BuildMerge();
+                else BuildNew();
+            }
         }
+
+        // ════════════════════════════════════════════════════════════
+        //  v1 : 고정 길이
+        // ════════════════════════════════════════════════════════════
 
         // ── 신규 빌드 ────────────────────────────────────────────────
 
@@ -127,6 +152,10 @@ namespace Terrain.Streamer
 
             using (var reader = new TilePackReader(_outputPath))
             {
+                if (reader.IsVariableLength)
+                    throw new InvalidOperationException(
+                        "기존 팩이 가변 길이(v2)입니다. 고정 길이(v1)로 병합할 수 없습니다.");
+
                 // TileBytes 일치 확인
                 if (reader.TileBytes != _tileBytes)
                     throw new InvalidOperationException(
@@ -199,15 +228,7 @@ namespace Terrain.Streamer
                         merged.Count, finalMaxTiles));
 
             // ── 5. 병합된 전체 타일을 정렬된 리스트로 변환 ───────────
-            var finalList = new List<(int gx, int gy, byte[] data)>(merged.Count);
-            foreach (var kv in merged)
-                finalList.Add((kv.Key.Item1, kv.Key.Item2, kv.Value));
-
-            finalList.Sort((a, b) =>
-            {
-                int c = a.gx.CompareTo(b.gx);
-                return c != 0 ? c : a.gy.CompareTo(b.gy);
-            });
+            var finalList = ToSortedList(merged);
 
             // ── 6. 임시 파일에 재기록 ────────────────────────────────
             string tmpPath = _outputPath + ".tmp";
@@ -227,9 +248,7 @@ namespace Terrain.Streamer
             }
 
             // ── 7. 원본과 교체 ───────────────────────────────────────
-            //   .bak 을 남기지 않고 바로 교체
-            File.Delete(_outputPath);
-            File.Move(tmpPath, _outputPath);
+            ReplaceOutput(tmpPath);
 
             Log(string.Format("병합 완료. 최종 타일 수: {0}", merged.Count));
         }
@@ -239,7 +258,7 @@ namespace Terrain.Streamer
         private void WriteMergedHeader(BinaryWriter bw, int tileCount, int maxTiles)
         {
             bw.Write(Encoding.ASCII.GetBytes(TilePackHeader.MAGIC));
-            bw.Write(TilePackHeader.VERSION);
+            bw.Write(TilePackHeader.VERSION_FIXED);
             bw.Write((uint)_tileBytes);
             bw.Write((uint)maxTiles);
             bw.Write((uint)tileCount);
@@ -290,7 +309,7 @@ namespace Terrain.Streamer
         private void WriteHeader(BinaryWriter bw, int tileCount)
         {
             bw.Write(Encoding.ASCII.GetBytes(TilePackHeader.MAGIC));
-            bw.Write(TilePackHeader.VERSION);
+            bw.Write(TilePackHeader.VERSION_FIXED);
             bw.Write((uint)_tileBytes);
             bw.Write((uint)_maxTiles);
             bw.Write((uint)tileCount);
@@ -362,6 +381,245 @@ namespace Terrain.Streamer
             }
         }
 
+        // ════════════════════════════════════════════════════════════
+        //  v2 : 가변 길이
+        // ════════════════════════════════════════════════════════════
+
+        // ── 신규 빌드 ────────────────────────────────────────────────
+
+        private void BuildNewVar()
+        {
+            var files = CollectEntries();
+            var entries = new List<(int gx, int gy, string path, int size)>(files.Count);
+            int maxSize = 0;
+            int skippedEmpty = 0;
+            long totalBytes = 0;
+
+            foreach (var (gx, gy, path) in files)
+            {
+                long len = new FileInfo(path).Length;
+                if (len <= 0) { skippedEmpty++; continue; }
+                if (len > int.MaxValue)
+                    throw new InvalidOperationException(
+                        "타일 파일이 너무 큽니다 (2GB 초과): " + Path.GetFileName(path));
+
+                entries.Add((gx, gy, path, (int)len));
+                if (len > maxSize) maxSize = (int)len;
+                totalBytes += len;
+            }
+
+            if (skippedEmpty > 0)
+                Log(string.Format("  빈 파일 {0}개 스킵", skippedEmpty));
+
+            if (entries.Count == 0)
+            {
+                Log("매칭되는 (비어 있지 않은) raw 파일이 없습니다.");
+                return;
+            }
+
+            if (entries.Count > _maxTiles)
+                throw new InvalidOperationException(
+                    string.Format("타일 수({0})가 MaxTiles({1})를 초과합니다.",
+                        entries.Count, _maxTiles));
+
+            Log(string.Format("[신규·가변] 총 {0}개 타일, 최대 {1} bytes → {2}",
+                entries.Count, maxSize, _outputPath));
+
+            EnsureOutputDir();
+            string tmpPath = _outputPath + ".tmp";
+
+            using (var fs = new FileStream(
+                tmpPath, FileMode.Create, FileAccess.Write, FileShare.None,
+                bufferSize: 1 << 20))
+            using (var bw = new BinaryWriter(fs, Encoding.ASCII))
+            {
+                var keys = new List<(int gx, int gy, int size)>(entries.Count);
+                foreach (var e in entries) keys.Add((e.gx, e.gy, e.size));
+
+                WriteHeaderV2(bw, entries.Count, _maxTiles, maxSize);
+                WriteIndexBlockV2(bw, keys, _maxTiles);
+
+                byte[] buf = new byte[maxSize];
+                int total = entries.Count;
+                for (int i = 0; i < total; i++)
+                {
+                    var e = entries[i];
+                    int read = 0;
+                    using (var src = new FileStream(
+                        e.path, FileMode.Open, FileAccess.Read,
+                        FileShare.Read, 65536, FileOptions.SequentialScan))
+                    {
+                        if (src.Length != e.size)
+                            throw new IOException(
+                                "빌드 중 파일 크기가 바뀌었습니다: " + Path.GetFileName(e.path));
+                        while (read < e.size)
+                        {
+                            int n = src.Read(buf, read, e.size - read);
+                            if (n <= 0) break;
+                            read += n;
+                        }
+                    }
+                    if (read != e.size)
+                        throw new IOException(
+                            string.Format("부분 읽기: {0} ({1}/{2})",
+                                Path.GetFileName(e.path), read, e.size));
+
+                    bw.Write(buf, 0, e.size);
+                    if (OnProgress != null) OnProgress(i + 1, total);
+                }
+            }
+
+            ReplaceOutput(tmpPath);
+
+            Log(string.Format("빌드 완료. {0}개 타일, 데이터 {1:F2} MB, 평균 {2} bytes",
+                entries.Count, totalBytes / (1024.0 * 1024.0), totalBytes / entries.Count));
+        }
+
+        // ── 병합 빌드 ────────────────────────────────────────────────
+
+        private void BuildMergeVar()
+        {
+            var newEntries = CollectEntries();
+            if (newEntries.Count == 0)
+            {
+                Log("매칭되는 raw 파일이 없습니다. 기존 팩을 그대로 유지합니다.");
+                return;
+            }
+
+            Log(string.Format("[병합·가변] 소스 {0}개 파일 감지 → 기존 팩 로드 중...", newEntries.Count));
+
+            var merged = new Dictionary<(int, int), byte[]>();
+            int existingMaxTiles;
+
+            using (var reader = new TilePackReader(_outputPath))
+            {
+                if (!reader.IsVariableLength)
+                    throw new InvalidOperationException(
+                        "기존 팩이 고정 길이(v1)입니다. 가변 길이(v2)로 병합할 수 없습니다. " +
+                        "기존 팩을 지우고 새로 빌드하세요.");
+
+                existingMaxTiles = reader.MaxTiles;
+                Log(string.Format("  기존 팩: {0}개 타일 (MaxTiles={1}, 최대 {2} bytes)",
+                    reader.TileCount, existingMaxTiles, reader.TileBytes));
+
+                byte[] tmp = new byte[reader.TileBytes];
+                foreach (var (gx, gy) in reader.GetAllTileKeys())
+                {
+                    if (reader.TryRead(gx, gy, tmp, out int len))
+                    {
+                        byte[] data = new byte[len];
+                        Buffer.BlockCopy(tmp, 0, data, 0, len);
+                        merged[(gx, gy)] = data;
+                    }
+                    else
+                    {
+                        Log(string.Format("  [경고] 기존 타일 ({0},{1}) 읽기 실패 — 스킵", gx, gy));
+                    }
+                }
+            }
+
+            // upsert / 0 바이트 = 삭제
+            int added = 0, replaced = 0, removed = 0;
+            foreach (var (gx, gy, path) in newEntries)
+            {
+                long len = new FileInfo(path).Length;
+                if (len <= 0)
+                {
+                    if (merged.Remove((gx, gy))) removed++;
+                    continue;
+                }
+                if (len > int.MaxValue)
+                    throw new InvalidOperationException(
+                        "타일 파일이 너무 큽니다 (2GB 초과): " + Path.GetFileName(path));
+
+                byte[] data = File.ReadAllBytes(path);
+                bool isReplace = merged.ContainsKey((gx, gy));
+                merged[(gx, gy)] = data;
+                if (isReplace) replaced++; else added++;
+            }
+
+            Log(string.Format("  upsert 결과: 추가 {0}개, 덮어쓰기 {1}개, 삭제 {2}개  →  합계 {3}개",
+                added, replaced, removed, merged.Count));
+
+            int finalMaxTiles = Math.Max(existingMaxTiles, _maxTiles);
+            if (merged.Count > finalMaxTiles)
+                throw new InvalidOperationException(
+                    string.Format("병합 후 타일 수({0})가 MaxTiles({1})를 초과합니다.",
+                        merged.Count, finalMaxTiles));
+
+            var finalList = ToSortedList(merged);
+
+            int maxSize = 1;   // 빈 팩이어도 헤더 TileBytes > 0 유지
+            foreach (var e in finalList)
+                if (e.data.Length > maxSize) maxSize = e.data.Length;
+
+            string tmpPath = _outputPath + ".tmp";
+            Log(string.Format("  임시 파일 재기록: {0}", tmpPath));
+            EnsureOutputDir();
+
+            using (var fs = new FileStream(
+                tmpPath, FileMode.Create, FileAccess.Write, FileShare.None,
+                bufferSize: 1 << 20))
+            using (var bw = new BinaryWriter(fs, Encoding.ASCII))
+            {
+                var keys = new List<(int gx, int gy, int size)>(finalList.Count);
+                foreach (var e in finalList) keys.Add((e.gx, e.gy, e.data.Length));
+
+                WriteHeaderV2(bw, finalList.Count, finalMaxTiles, maxSize);
+                WriteIndexBlockV2(bw, keys, finalMaxTiles);
+
+                int total = finalList.Count;
+                for (int i = 0; i < total; i++)
+                {
+                    bw.Write(finalList[i].data);
+                    if (OnProgress != null) OnProgress(i + 1, total);
+                }
+            }
+
+            ReplaceOutput(tmpPath);
+
+            Log(string.Format("병합 완료. 최종 타일 수: {0}, 최대 {1} bytes", merged.Count, maxSize));
+        }
+
+        // ── v2 헤더/인덱스 기록 ─────────────────────────────────────
+
+        private static void WriteHeaderV2(BinaryWriter bw, int tileCount, int maxTiles, int maxTileBytes)
+        {
+            bw.Write(Encoding.ASCII.GetBytes(TilePackHeader.MAGIC));
+            bw.Write(TilePackHeader.VERSION_VAR);
+            bw.Write((uint)maxTileBytes);
+            bw.Write((uint)maxTiles);
+            bw.Write((uint)tileCount);
+            bw.Write(0L);   // padding
+        }
+
+        /// <summary>인덱스 순서 = 데이터 기록 순서. 호출자가 같은 순서로 데이터를 써야 한다.</summary>
+        private static void WriteIndexBlockV2(BinaryWriter bw,
+            List<(int gx, int gy, int size)> entries, int maxTiles)
+        {
+            long cursor = TilePackHeader.DataBlockOffset(maxTiles, TilePackHeader.VERSION_VAR);
+
+            foreach (var e in entries)
+            {
+                bw.Write(e.gx);
+                bw.Write(e.gy);
+                bw.Write(cursor);
+                bw.Write(e.size);
+                bw.Write(0);     // reserved
+                cursor += e.size;
+            }
+
+            int unused = maxTiles - entries.Count;
+            for (int i = 0; i < unused; i++)
+            {
+                bw.Write(TilePackHeader.UNUSED_SENTINEL);
+                bw.Write(0);
+                bw.Write(0L);
+                bw.Write(0);
+                bw.Write(0);
+            }
+        }
+
         // ── 공통 헬퍼 ────────────────────────────────────────────────
 
         private List<(int gx, int gy, string path)> CollectEntries()
@@ -392,6 +650,28 @@ namespace Terrain.Streamer
             });
 
             return result;
+        }
+
+        private static List<(int gx, int gy, byte[] data)> ToSortedList(
+            Dictionary<(int, int), byte[]> merged)
+        {
+            var list = new List<(int gx, int gy, byte[] data)>(merged.Count);
+            foreach (var kv in merged)
+                list.Add((kv.Key.Item1, kv.Key.Item2, kv.Value));
+
+            list.Sort((a, b) =>
+            {
+                int c = a.gx.CompareTo(b.gx);
+                return c != 0 ? c : a.gy.CompareTo(b.gy);
+            });
+            return list;
+        }
+
+        /// <summary>임시 파일로 원본 교체 (.bak 없이).</summary>
+        private void ReplaceOutput(string tmpPath)
+        {
+            if (File.Exists(_outputPath)) File.Delete(_outputPath);
+            File.Move(tmpPath, _outputPath);
         }
 
         private void EnsureOutputDir()

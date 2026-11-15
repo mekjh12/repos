@@ -50,9 +50,9 @@ namespace Foliage
     public sealed class TreeForestRenderer : IDisposable
     {
         // ── 배치 설정 (64×64 = 4,096 그루, 그릇 모양: BowlHeightRatio) ──
-        public const int GRID_SIDE = 64;
+        public const int GRID_SIDE = 164;
         private const int FOREST_SEED = 7;
-        private const float SPACING_RATIO = 3.5f;    // 간격 = 가장 넓은 수관 반지름 × 이 값
+        private const float SPACING_RATIO = 2.5f;    // 간격 = 가장 넓은 수관 반지름 × 이 값
         private const float MIN_SPACING = 2f;
         private const float JITTER_RATIO = 0.35f;    // 격자 칸 안에서 흔들리는 범위
         private const float SCALE_MIN = 0.8f, SCALE_MAX = 1.2f;
@@ -153,7 +153,7 @@ namespace Foliage
         /// [0] = LOD0→1, [1] = LOD1→2, [2] = LOD2→3. 0 이하 = 전환 없음.
         /// 값을 바꾸면 다음 SetViewport 에서 다시 계산된다.
         /// </summary>
-        public float[] LodScreenPixels { get; } = { 400f, 150f, 120f };
+        public float[] LodScreenPixels { get; } = { 400f, 150f, 60f };
 
         /// <summary>첫 수종의 현재 전환 거리 [m] (스케일 1 기준). [0] = LOD0→1, [1] = 1→2, [2] = 2→3. 전환 없음 = +∞.</summary>
         public float[] LodSwitchDistances { get; } = { float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity };
@@ -348,6 +348,10 @@ namespace Foliage
                     Lod3 = d.Length > 2 ? d[2] : NO_LOD,
                     MaxDistance = Math.Max(0f, src.MaxDistance),
                     ImpLayer = impostorLayers[s],              // 명령 번호·visible 구간은 아래에서
+                    CrownCx = lod0.CrownSphere.x,              // 수관 구는 LOD0 기준 (LOD 사이 음영이 같게)
+                    CrownCy = lod0.CrownSphere.y,
+                    CrownCz = lod0.CrownSphere.z,
+                    CrownRadius = lod0.CrownSphere.w,
                 };
                 if (impostorLayers[s] >= 0)
                 {
@@ -824,7 +828,7 @@ namespace Foliage
         public float RotZ, TimeOffset, WindScale, Species;  // params (Species 는 float 로 저장)
     }
 
-    /// <summary>80 B — TreeSpecies (comp · TreeWindInstanced.vert · TreeImpostor.vert 와 같게)</summary>
+    /// <summary>96 B — TreeSpecies (comp · TreeWindInstanced.vert · TreeImpostor.vert 와 같게)</summary>
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     internal struct GpuSpecies
     {
@@ -833,6 +837,7 @@ namespace Foliage
         public float Lod1, Lod2, Lod3, MaxDistance;                   // lodDist
         public float ImpCx, ImpCy, ImpCz, ImpRadius;                  // impSphere (모델 공간)
         public int ImpLayer, ImpCmd, ImpVisibleOffset, ImpCapacity;   // impInfo (레이어 -1 = 없음)
+        public float CrownCx, CrownCy, CrownCz, CrownRadius;          // crownSphere (모델 공간, 잎 노말 블렌딩용)
     }
 
     /// <summary>32 B — TreeDrawGroup</summary>

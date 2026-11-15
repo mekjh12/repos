@@ -15,7 +15,11 @@ namespace csgl3d
     public partial class FormTilePack : Form
     {
         // ── 파일 형식 ─────────────────────────────────────────────────
-        private enum TileFileType { Raw, MetaTxt }
+        //   Raw     : 고정 길이 raw → v1 팩
+        //   MetaTxt : _meta.txt → 13바이트 → v1 팩
+        //   RawVar  : 가변 길이 raw → v2 팩 (TileBytes 무시, 최대 크기 자동)
+        private enum TileFileType { Raw, MetaTxt, RawVar }
+        private const string FILE_TYPE_RAWVAR_LABEL = "RawVar (가변 길이)";
 
         // ── 메타 데이터 구조 (13바이트) ───────────────────────────────
         //   [0]      version      : uint8
@@ -60,7 +64,9 @@ namespace csgl3d
                 string label = string.IsNullOrWhiteSpace(Suffix)
                     ? TileName
                     : TileName + " / " + Suffix;
-                string tag = FileType == TileFileType.MetaTxt ? "[meta] " : "";
+                string tag = FileType == TileFileType.MetaTxt ? "[meta] "
+                           : FileType == TileFileType.RawVar ? "[var] "
+                           : "";
                 return tag + label + "  →  " + PackFile;
             }
         }
@@ -72,8 +78,20 @@ namespace csgl3d
         public FormTilePack()
         {
             InitializeComponent();
+            EnsureFileTypeItems();
             LoadSettings();
             this.Load += delegate (object ls, EventArgs le) { RefreshPackFileList(); };
+        }
+
+        /// <summary>
+        /// 디자이너 콤보에 Raw / MetaTxt 만 있으면 RawVar 항목을 덧붙인다.
+        /// (콤보 인덱스 = TileFileType 값)
+        /// </summary>
+        private void EnsureFileTypeItems()
+        {
+            if (_cboFileType.Items.Count == 0) _cboFileType.Items.Add("Raw");
+            if (_cboFileType.Items.Count == 1) _cboFileType.Items.Add("MetaTxt");
+            if (_cboFileType.Items.Count == 2) _cboFileType.Items.Add(FILE_TYPE_RAWVAR_LABEL);
         }
 
         // ── 설정 저장/불러오기 ────────────────────────────────────────
@@ -153,6 +171,12 @@ namespace csgl3d
                 _txtTileBytes.Text = META_TILE_BYTES.ToString();
                 _txtTileBytes.Enabled = false;
             }
+            else if (_cboFileType.SelectedIndex == (int)TileFileType.RawVar)
+            {
+                // 가변 길이: 최대 크기는 빌드 시 자동 계산
+                _txtTileBytes.Text = "0";
+                _txtTileBytes.Enabled = false;
+            }
             else
             {
                 _txtTileBytes.Enabled = true;
@@ -214,8 +238,12 @@ namespace csgl3d
         {
             if (string.IsNullOrWhiteSpace(_txtTileName.Text)) { Warn("TileName 을 입력하세요."); return; }
             if (string.IsNullOrWhiteSpace(_txtPackFile.Text)) { Warn("PackFile 을 입력하세요."); return; }
+            var fileType = (TileFileType)Math.Max(0, _cboFileType.SelectedIndex);
             int tb, mt;
-            if (!int.TryParse(_txtTileBytes.Text, out tb)) { Warn("TileBytes 가 유효하지 않습니다."); return; }
+            if (fileType == TileFileType.RawVar)
+                tb = 0;   // 가변 길이: 빌드 시 자동
+            else if (!int.TryParse(_txtTileBytes.Text, out tb) || tb <= 0)
+            { Warn("TileBytes 가 유효하지 않습니다."); return; }
             if (!TryGetMaxTiles(out mt)) { Warn("MaxTiles 가 유효하지 않습니다."); return; }
 
             var p = new PackProfile
@@ -225,7 +253,7 @@ namespace csgl3d
                 PackFile = _txtPackFile.Text.Trim(),
                 TileBytes = tb,
                 MaxTiles = mt,
-                FileType = (TileFileType)_cboFileType.SelectedIndex,
+                FileType = fileType,
             };
             _listProfiles.Items.Add(p);
         }
@@ -345,7 +373,8 @@ namespace csgl3d
                             var writer = new TilePackWriter(
                                 effectiveInput, outPath,
                                 p.TileName, p.Suffix,
-                                p.TileBytes, p.MaxTiles);
+                                p.TileBytes, p.MaxTiles,
+                                variableLength: p.FileType == TileFileType.RawVar);
 
                             writer.OnLog += delegate (string msg) { AppendLog("  " + msg); };
                             writer.OnProgress += delegate (int cur, int total)
@@ -454,31 +483,41 @@ namespace csgl3d
         {
             using (var reader = new TilePackReader(packPath))
             {
-                bool isMeta = reader.TileBytes == META_TILE_BYTES;
+                bool isVar = reader.IsVariableLength;
+                bool isMeta = !isVar && reader.TileBytes == META_TILE_BYTES;
                 string ext = isMeta ? ".txt" : ".raw";
                 int written = 0;
 
-                AppendLog($"  TileBytes={reader.TileBytes}  →  {(isMeta ? "MetaTxt" : "Raw")} 복원");
+                AppendLog($"  v{reader.Version}  TileBytes={reader.TileBytes}{(isVar ? " (최대)" : "")}" +
+                          $"  →  {(isMeta ? "MetaTxt" : isVar ? "RawVar" : "Raw")} 복원");
+                if (reader.InvalidEntryCount > 0)
+                    AppendLog($"  [경고] 무효 인덱스 {reader.InvalidEntryCount}개 제외됨");
+
+                string baseName = Path.GetFileNameWithoutExtension(packPath);
+                byte[] buf = new byte[reader.TileBytes];
 
                 foreach (var (tx, ty) in reader.GetAllTileKeys())
                 {
-                    byte[] buf = new byte[reader.TileBytes];
-
-                    if (!reader.TryRead(tx, ty, buf))
+                    if (!reader.TryRead(tx, ty, buf, out int length))
                     {
                         AppendLog($"  [skip] ({tx},{ty}) 읽기 실패");
                         continue;
                     }
 
-                    string baseName = Path.GetFileNameWithoutExtension(packPath);
                     string fileName = $"{baseName}_{tx}_{ty}{ext}";
                     string outPath = Path.Combine(outputFolder, fileName);
 
                     if (isMeta)
+                    {
                         File.WriteAllText(outPath, MetaBytesToTxt(buf),
                             System.Text.Encoding.UTF8);
+                    }
                     else
-                        File.WriteAllBytes(outPath, buf);
+                    {
+                        // 실제 길이만큼만 기록 (v2 는 타일마다 다름)
+                        using (var fs = new FileStream(outPath, FileMode.Create, FileAccess.Write))
+                            fs.Write(buf, 0, length);
+                    }
 
                     written++;
                 }
@@ -769,6 +808,19 @@ namespace csgl3d
             _txtTileBytes.Text = "66049";
             _cboMaxTiles.Text = "10000";
             _cboFileType.SelectedIndex = 0;
+            OnAddProfile(sender, e);
+        }
+
+        /// <summary>
+        /// near / trees 가변 길이 프리셋.
+        /// 디자이너에 버튼을 하나 추가하고 Click 이벤트를 이 메서드에 연결할 것.
+        /// </summary>
+        private void buttonTrees_Click(object sender, EventArgs e)
+        {
+            _txtTileName.Text = "near";
+            _txtSuffix.Text = "trees";
+            _cboMaxTiles.Text = "10000";
+            _cboFileType.SelectedIndex = (int)TileFileType.RawVar;
             OnAddProfile(sender, e);
         }
 

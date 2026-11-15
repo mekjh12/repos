@@ -28,10 +28,35 @@ layout(binding = 3) uniform sampler2DArray uImpNormalDepth;   // 텍스처 유�
 uniform int   uYawCount;
 uniform int   uPitchCount;
 uniform float uMipAlphaScale;
+uniform vec3  uSunDir;                  // 해를 향하는 방향 (디퍼드 lighting.lightDirection 과 같은 값)
 uniform mat4 uView;                     // 뷰 행렬 (선형 깊이용)
 const float MAX_DEPTH = 10000.0;        // terrain_depth.frag 와 반드시 같은 값
 
 const float LEAF_TRANSLUCENCY = 0.6;   // 잎 셰이더와 같은 값 (법선 w = 2 + 투과율)
+
+// ── 잎 확산 투과 (디퍼드 셰이더는 그대로 두고 노말로 표현) ──────────
+//  디퍼드 조명은 h(x) = ((x+1)/2)^2 (x = N·L). 해 반대쪽(x < 0)에서
+//  목표 밝기 T = h(x) + k·투과율·(-x) 가 나오도록 x' = 2√T − 1 을 구하고,
+//  방위(L 에 수직인 성분)는 유지한 채 N·L = x' 이 되게 노말을 해 쪽으로 돌린다.
+//  해가 비추는 쪽(x ≥ 0)은 바뀌지 않는다. 결과: 디퍼드 출력 = 기존 조명 + 확산 투과 (정확히).
+const float LEAF_DIFFUSE_TRANS = 0.3;   // k: 뒷면으로 빠져나오는 빛의 비율 (0 = 끔)
+
+vec3 ApplyLeafTransmission(vec3 N, vec3 L, float trans)
+{
+    float x = dot(N, L);
+    if (x >= 0.0) return N;
+
+    float h  = (x + 1.0) * 0.5;
+    h *= h;
+    float T  = min(h + LEAF_DIFFUSE_TRANS * trans * (-x), 1.0);
+    float x2 = 2.0 * sqrt(T) - 1.0;                     // h(x2) = T
+
+    vec3  perp = N - x * L;                             // L 에 수직인 성분
+    float pl   = length(perp);
+    vec3  P    = pl > 1e-4 ? perp / pl
+               : (abs(L.z) < 0.9 ? normalize(cross(L, vec3(0.0, 0.0, 1.0))) : vec3(1.0, 0.0, 0.0));
+    return x2 * L + sqrt(max(1.0 - x2 * x2, 0.0)) * P;
+}
 
 layout(location = 0) out vec4  gAlbedo;
 layout(location = 1) out vec4  gPosition;
@@ -91,10 +116,11 @@ void main()
                    vRot.y * nM.x + vRot.x * nM.y,
                    nM.z);
     N = dot(N, N) > 1e-8 ? normalize(N) : vec3(0.0, 0.0, 1.0);
+    N = ApplyLeafTransmission(N, normalize(uSunDir), LEAF_TRANSLUCENCY);   // 잎 셰이더와 같은 투과
 
     gAlbedo      = vec4(baseColor, 0.0);
     gPosition    = vec4(vWorldPos, 1.0);
     gNormal      = vec4(N, 2.0 + LEAF_TRANSLUCENCY);
-    gDepth       = clamp((uView * vec4(vWorldPos, 1.0)).z / MAX_DEPTH, 0.0, 1.0);
+    gDepth       = clamp((uView * vec4(vWorldPos, 1.0)).z / MAX_DEPTH, 0.0, 1.0);  // 엔진 뷰는 +Z 전방, 부호 없음
     gStructure   = vec4(0.0);
 }

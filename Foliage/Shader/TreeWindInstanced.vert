@@ -36,13 +36,14 @@ struct TreeInstance
     vec4 params;        // x = Z축 회전(rad), y = 바람 시간 위상, z = 바람 세기 배수, w = 수종 번호
 };
 
-struct TreeSpecies      // 80 B — TreeForestCull.comp 와 같게 (std430 배열 간격)
+struct TreeSpecies      // 96 B — TreeForestCull.comp 와 같게 (std430 배열 간격)
 {
     vec4  shape;        // x = 나무 높이, y = 껍질 U 반복, z = 껍질 V 반복, w = 알파 컷오프
     ivec4 layers;       // x = 껍질 레이어, y = 잎 레이어, z = 첫 그룹 번호, w = 메시 LOD 개수
     vec4  lodDist;
     vec4  impSphere;    // 임포스터 바운딩 구 (모델 공간)
     ivec4 impInfo;      // x = 임포스터 레이어 (-1 = 없음), y = 명령 번호, z = visible 시작, w = 크기
+    vec4  crownSphere;  // 수관 구 (모델 공간, 잎 정점만): xyz = 중심, w = 반지름
 };
 
 layout(std430, binding = 0) readonly buffer Instances { TreeInstance instances[]; };
@@ -59,7 +60,9 @@ uniform int   uDebugLodColor;   // 1 = LOD별 색으로 물들임
 // ── 출력 ────────────────────────────────────────────────────────
 out vec3  vWorldNormal;
 out vec3  vWorldPos;
+out vec3  vCrownVec;            // 잎: (월드 위치 − 수관 중심) / 수관 반지름. 면 노말과 섞을 구형 노말 방향
 out vec2  vTexCoord;
+out float vHeight01;
 flat out int   vLayer;          // 텍스처 배열 레이어 (-1 = 텍스처 없음 → 단색)
 flat out float vAlphaCutoff;
 flat out vec4  vTint;           // rgb = 디버그 색, a = 섞는 양 (0 = 원래 색)
@@ -171,6 +174,14 @@ void main()
 
     vWorldPos    = world;
     vWorldNormal = safeNormalize(n, UP);
+    vHeight01 = clamp(aPosition.z / treeHeight, 0.0, 1.0);
+
+    // 수관 중심 (모델 → 월드, 바람 변형 없음 — 중심은 고정)
+    vec3 cs = spc.crownSphere.xyz * inst.posScale.w;
+    vec3 crownCenter = inst.posScale.xyz + vec3(cr * cs.x - sr * cs.y,
+                                                sr * cs.x + cr * cs.y,
+                                                cs.z);
+    vCrownVec = (world - crownCenter) / max(spc.crownSphere.w * inst.posScale.w, 1e-3);
     vAlphaCutoff = spc.shape.w;
     vTint        = uDebugLodColor == 1 ? vec4(LOD_COLORS[lod], LOD_TINT_AMOUNT) : vec4(1.0, 1.0, 1.0, 0.0);
 

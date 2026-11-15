@@ -192,8 +192,15 @@ namespace Foliage.LSystem
             Vertex3f segStart, float segLen, float segRadius,
             BranchLevel lv1, float w1End, BranchLevel lv2, float w2End,
             float vCoord, uint aIdx,
-            List<float> leafVerts, List<uint> leafIdx)
+            List<float> leafVerts, List<uint> leafIdx,
+            float flatDroop = float.NaN)
         {
+            // flatDroop: '~(deg)' 상태. NaN이면 꺼짐.
+            //   켜지면 잎 너비를 수평(Z⊥)으로 맞추고, 너비축을 중심으로 deg만큼 잎 끝을 아래로 숙인다.
+            bool flat = !float.IsNaN(flatDroop);
+            float dRad = flat ? flatDroop * (float)Math.PI / 180f : 0f;
+            float dc = (float)Math.Cos(dRad), ds = (float)Math.Sin(dRad);
+
             const float GOLDEN_ANGLE = 137.5f;
             float s = opt.Scale;
 
@@ -230,7 +237,7 @@ namespace Foliage.LSystem
                 float len = opt.LeafLength * sizeMul;
                 float hw = len * opt.LeafWidth;
                 float w2Top = Math.Min(1f, w2 + len / tot2);
-                float roll = baseRoll + GOLDEN_ANGLE * k;
+                float roll = 0;// baseRoll + GOLDEN_ANGLE * k;
 
                 for (int n = 0; n < rotCount; n++)
                 {
@@ -244,6 +251,28 @@ namespace Foliage.LSystem
                     Vertex3f N0 = U0 * cs - S0 * sn;
                     Vertex3f L = H * tc + N0 * ts;
                     Vertex3f norm = N0 * tc - H * ts;
+
+                    if (flat)
+                    {
+                        // 너비 = Z × L (수평). 잎이 거의 수직이면 외적이 0 → 기존 방식 유지
+                        Vertex3f Sf = Vertex3f.UnitZ.Cross(L);
+                        if (Sf.Norm() > 1e-3f)
+                        {
+                            Sf = Sf.Normalized;
+                            // UV 좌/우가 뒤집히지 않도록 기존 S와 같은 쪽으로
+                            if (Sf.x * S.x + Sf.y * S.y + Sf.z * S.z < 0f) Sf = Sf * -1f;
+
+                            // P: L에 수직인 연직면 위쪽 방향
+                            Vertex3f P = L.Cross(Sf).Normalized;
+                            if (P.z < 0f) P = P * -1f;
+
+                            // 너비축(Sf) 중심 회전 → 끝이 아래로, 너비는 계속 수평
+                            L = (L * dc - P * ds).Normalized;
+                            S = Sf;
+                            norm = L.Cross(S).Normalized;   // S × L = -norm (감는 순서와 일치)
+                        }
+                    }
+
                     Vertex3f attach = axisPt + N0 * (segRadius * opt.LeafAttachRadius);
 
                     Vertex3f[] corners = {
@@ -416,6 +445,7 @@ namespace Foliage.LSystem
             // tip/mid 상태 스택
             var isTipStack = new Stack<bool>();
             var parentRadiusAtBranchStack = new Stack<float>();
+            var leafFlatStack = new Stack<float>();   // '~' 잎 수평 상태 (NaN = 꺼짐)
 
             // ── 초기 상태 ─────────────────────────────────────────────
             Pose pose = new Pose(Vertex3f.UnitX.Rotate(-90f), Vertex3f.Zero);
@@ -428,6 +458,7 @@ namespace Foliage.LSystem
             // 현재 가지의 tip 여부와 부모 반지름
             bool curIsTip = false;
             float curParentRadius = 0f;
+            float leafFlat = float.NaN;   // '~(deg)' : 이후 A 잎의 너비를 수평으로, deg만큼 처짐
 
             // ── 줄기 UV 기준 둘레 (밑둥 링) ──────────────────────────
             _rootCirc = PolyCirc(thick, curRes);
@@ -580,7 +611,7 @@ namespace Foliage.LSystem
                         float w2N = Math.Min(1f, curLv2.CurLen / (curLv2.TotalLen > 0 ? curLv2.TotalLen : 1f));
                         CreateLeaves(opt, pose, lastSegStart, lastSegLen, lastSegRadius,
                             curLv1, w1N, curLv2, w2N, vCoord, aIdx,
-                            leafVerts, leafIndices);
+                            leafVerts, leafIndices, leafFlat);
                     }
                 }
                 else if (c.Alphabet == "+") pose.Quaternion = up.Rotate(angle).Concatenate(pose.Quaternion);
@@ -593,10 +624,15 @@ namespace Foliage.LSystem
                 {
                     Vertex3f V = Vertex3f.UnitZ;
                     Vertex3f Hv = pose.ToMatrix4x4f().ForwardVector.Normalized;
-                    Vertex3f L1 = V.Cross(Hv).Normalized;
-                    Vertex3f U1 = Hv.Cross(L1).Normalized;
-                    pose.Quaternion = Matrix3x3f.Identity.ToQuaternionFromTNB(Hv, L1, U1);
+                    Vertex3f L1 = V.Cross(Hv);
+                    if (L1.Norm() > 1e-4f)   // 진행 방향이 거의 수직이면 수평 Left를 정할 수 없음 → 그대로 둔다
+                    {
+                        L1 = L1.Normalized;
+                        Vertex3f U1 = Hv.Cross(L1).Normalized;
+                        pose.Quaternion = Matrix3x3f.Identity.ToQuaternionFromTNB(Hv, L1, U1);
+                    }
                 }
+                else if (c.Alphabet == "~") leafFlat = angle;   // 파라미터 없으면 0° (처짐 없음)
                 else if (c.Alphabet == "!") thick = c[0];
                 else if (c.Alphabet == "[")
                 {
@@ -612,6 +648,7 @@ namespace Foliage.LSystem
                     // tip/mid 상태 저장 후 갱신
                     isTipStack.Push(curIsTip);
                     parentRadiusAtBranchStack.Push(curParentRadius);
+                    leafFlatStack.Push(leafFlat);
                     curIsTip = tipBranches[idx];       // 이 '[' 가 tip 가지인지
                     curParentRadius = lastSegRadius;   // 부모의 마지막 링 반지름
 
@@ -665,6 +702,7 @@ namespace Foliage.LSystem
                     // tip/mid 상태 복원
                     curIsTip = isTipStack.Pop();
                     curParentRadius = parentRadiusAtBranchStack.Pop();
+                    leafFlat = leafFlatStack.Pop();
                 }
             }
 

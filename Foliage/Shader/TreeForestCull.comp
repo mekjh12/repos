@@ -25,13 +25,14 @@ struct TreeInstance
     vec4 params;        // x = Z축 회전(rad), y = 바람 시간 위상, z = 바람 세기 배수, w = 수종 번호
 };
 
-struct TreeSpecies      // 80 B — TreeWindInstanced.vert · TreeImpostor.vert 와 같게
+struct TreeSpecies      // 96 B — TreeWindInstanced.vert · TreeImpostor.vert 와 같게
 {
     vec4  shape;        // x = 나무 높이, y = 껍질 U 반복, z = 껍질 V 반복, w = 알파 컷오프
     ivec4 layers;       // x = 껍질 레이어, y = 잎 레이어, z = 첫 그룹 번호, w = 메시 LOD 개수
     vec4  lodDist;      // x/y/z = LOD 0→1, 1→2, 2→3 전환 거리, w = 최대 거리 (0 = 무제한)
     vec4  impSphere;    // 임포스터 바운딩 구 (모델 공간): xyz = 중심, w = 반지름
     ivec4 impInfo;      // x = 임포스터 레이어 (-1 = 없음), y = 임포스터 명령 번호, z = visible 구간 시작, w = 구간 크기
+    vec4  crownSphere;  // 수관 구 (모델 공간, 잎 정점만): xyz = 중심, w = 반지름
 };
 
 struct TreeDrawGroup
