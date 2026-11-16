@@ -93,6 +93,9 @@ void main()
     if (i >= uint(uInstanceCount)) return;
 
     TreeInstance inst = instances[i];
+
+    // 빈 슬롯 (스트리밍 모드: 스케일 0 = 나무 없음) → 건너뜀
+    if (inst.posScale.w <= 0.0) return;
     TreeSpecies  sp   = species[int(inst.params.w + 0.5)];
 
     // ── ① LOD 선택 ───────────────────────────────────────────

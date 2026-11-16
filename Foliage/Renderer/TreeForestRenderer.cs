@@ -101,6 +101,11 @@ namespace Foliage
         private int _frame;
         private bool _isReady;
         private bool _msaaChecked;
+
+        // ── 스트리밍 슬롯 (변경: 타일 하나 = 슬롯 하나, 고정 용량) ─────
+        private int _slotCount, _slotSize;
+        private GpuInstance[] _slotScratch;
+
         private readonly uint[] _statsZero = new uint[STATS_COUNT];
         private readonly uint[] _statsRead = new uint[STATS_COUNT];
 
@@ -113,6 +118,10 @@ namespace Foliage
 
         // ── 상태 ─────────────────────────────────────────────────────
         public bool IsReady => _isReady;
+        // 변경: 스트리밍 슬롯 속성
+        public int SlotCount => _slotCount;
+        public int SlotSize => _slotSize;
+        public bool IsStreaming => _slotCount > 0;
         public int InstanceCount => _instances.Length;
         /// <summary>보이는 나무 수 (STATS_RING-1 프레임 전 값).</summary>
         public int VisibleCount { get; private set; }
@@ -280,31 +289,12 @@ namespace Foliage
         {
             _isReady = false;
             LodCount = 0;
+            _slotCount = 0;     // 변경: 데모 배치 경로는 스트리밍 모드 해제
+            _slotSize = 0;
+            _slotScratch = null;
             if (list == null || list.Count == 0) return;
 
-            // ── ① 메시 아틀라스 (수종 순서 × LOD 순서) ─────────────────
-            var meshes = new List<TreeMeshData>();
-            foreach (TreeSpeciesSource src in list)
-            {
-                if (src.Lods == null || src.Lods.Length == 0)
-                    throw new ArgumentException("수종에 LOD 메시가 없습니다.");
-                if (src.Lods.Length > MAX_LODS)
-                    throw new ArgumentException($"LOD 는 최대 {MAX_LODS}개입니다.");
-                meshes.AddRange(src.Lods);
-            }
-            _atlas.Build(meshes, _visibleBuffer);
-
-            // ── ② 텍스처 배열 ───────────────────────────────────────────
-            var barkPaths = new List<string>();
-            var leafPaths = new List<string>();
-            foreach (TreeSpeciesSource src in list)
-            {
-                barkPaths.Add(src.BarkTexturePath);
-                leafPaths.Add(src.LeafTexturePath);
-            }
-            int[] barkLayers = _barkArray.Build(barkPaths);
-            int[] leafLayers = _leafArray.Build(leafPaths);
-            int[] impostorLayers = BuildImpostorArray(list);
+            BuildAtlas(list);   // 변경: ① 은 BuildAtlas 로 분리 (간격 계산이 아틀라스 반지름을 쓰므로 BuildCore 앞에 필요)
 
             // ── ③ 배치 (간격 = 가장 넓은 수종 기준) ────────────────────
             float maxXY = 0f;
@@ -318,13 +308,52 @@ namespace Foliage
             int[] perSpecies = BuildLayout(list.Count, Spacing);
             SpeciesInstanceCounts = perSpecies;
 
+            BuildCore(list, perSpecies, BufferUsage.StaticDraw);   // 변경: ②④⑤ 공용 처리
+        }
+
+        /// <summary>변경: 검증 + ① 메시 아틀라스 (SetSpecies · SetSpeciesStreaming 공용).</summary>
+        private void BuildAtlas(IList<TreeSpeciesSource> list)
+        {
+            // ── ① 메시 아틀라스 (수종 순서 × LOD 순서) ─────────────────
+            var meshes = new List<TreeMeshData>();
+            foreach (TreeSpeciesSource src in list)
+            {
+                if (src.Lods == null || src.Lods.Length == 0)
+                    throw new ArgumentException("수종에 LOD 메시가 없습니다.");
+                if (src.Lods.Length > MAX_LODS)
+                    throw new ArgumentException($"LOD 는 최대 {MAX_LODS}개입니다.");
+                meshes.AddRange(src.Lods);
+            }
+            _atlas.Build(meshes, _visibleBuffer);
+        }
+
+        /// <summary>
+        /// 변경: ② 텍스처 배열 · ④ 수종/그룹/명령 템플릿 · ⑤ 업로드 (SetSpecies · SetSpeciesStreaming 공용).
+        /// 아틀라스(BuildAtlas)가 먼저 만들어져 있어야 한다.
+        /// </summary>
+        /// <param name="capacityPerSpecies">수종별 그룹·임포스터 visible 용량 (그루 수)</param>
+        /// <param name="instanceUsage">인스턴스 버퍼 사용 힌트 (스트리밍 = DynamicDraw)</param>
+        private void BuildCore(IList<TreeSpeciesSource> list, int[] capacityPerSpecies, BufferUsage instanceUsage)
+        {
+            // ── ② 텍스처 배열 ───────────────────────────────────────────
+            var barkPaths = new List<string>();
+            var leafPaths = new List<string>();
+            foreach (TreeSpeciesSource src in list)
+            {
+                barkPaths.Add(src.BarkTexturePath);
+                leafPaths.Add(src.LeafTexturePath);
+            }
+            int[] barkLayers = _barkArray.Build(barkPaths);
+            int[] leafLayers = _leafArray.Build(leafPaths);
+            int[] impostorLayers = BuildImpostorArray(list);
+
             // ── ④ 수종 · 그룹 · 간접 명령 템플릿 ──────────────────────
             var species = new GpuSpecies[list.Count];
             var fixedDistance = new bool[list.Count];
             var groups = new List<GpuGroup>();
             var groupEntries = new List<TreeMeshEntry>();
             var groupCapacity = new List<int>();
-            entry = 0;
+            int entry = 0;   // 변경: BuildCore 로 옮기면서 지역 변수 선언
 
             for (int s = 0; s < list.Count; s++)
             {
@@ -366,7 +395,7 @@ namespace Foliage
                 {
                     TreeMeshEntry e = _atlas.Entries[entry];
                     groupEntries.Add(e);
-                    groupCapacity.Add(perSpecies[s]);
+                    groupCapacity.Add(capacityPerSpecies[s]);   // 변경: perSpecies → capacityPerSpecies
                     groups.Add(new GpuGroup
                     {
                         Cx = e.BoundSphere.x,
@@ -417,7 +446,7 @@ namespace Foliage
             // [2G, 2G + S) = 임포스터 명령 (수종마다 사각형 하나). 임포스터가 없는 수종은 구간 0.
             for (int s = 0; s < _speciesCount; s++)
             {
-                uint capacity = species[s].ImpLayer >= 0 ? (uint)perSpecies[s] : 0u;
+                uint capacity = species[s].ImpLayer >= 0 ? (uint)capacityPerSpecies[s] : 0u;   // 변경
                 int cmd = _groupCount * 2 + s;
                 _commandTemplate[cmd] = new DrawElementsIndirectCommand
                 {
@@ -437,7 +466,7 @@ namespace Foliage
             BufferTarget ssbo = BufferTarget.ShaderStorageBuffer;
 
             Gl.BindBuffer(ssbo, _instanceBuffer);
-            GlBuffers.Data(ssbo, _instances, _instances.Length, BufferUsage.StaticDraw);
+            GlBuffers.Data(ssbo, _instances, _instances.Length, instanceUsage);   // 변경: 사용 힌트 인자화
 
             Gl.BindBuffer(ssbo, _speciesBuffer);
             GlBuffers.Data(ssbo, species, species.Length, BufferUsage.StaticDraw);
@@ -471,6 +500,70 @@ namespace Foliage
                               $"정점 {_atlas.TotalVertexCount:N0}  인덱스 {_atlas.TotalIndexCount:N0}  " +
                               $"임포스터 {(HasImpostor ? $"{_impostorArray.LayerCount}장 ({_impostorArray.Width}x{_impostorArray.Height})" : "없음")}");
         }
+
+        // =================================================================
+        //  스트리밍 모드 (변경: 타일 슬롯)
+        // =================================================================
+
+        /// <summary>
+        /// 스트리밍 숲 준비: 인스턴스 버퍼를 slotCount × slotSize 칸으로 만들고 전부 비운다 (Scale 0 = 빈 칸).
+        /// 수종·LOD·임포스터 테이블은 SetSpecies 와 동일하며, 그룹 용량은 전체 칸 수.
+        /// 타일 데이터는 UploadSlot / ClearSlot 으로 올린다.
+        /// </summary>
+        public void SetSpeciesStreaming(IList<TreeSpeciesSource> list, int slotCount, int slotSize)
+        {
+            _isReady = false;
+            LodCount = 0;
+            _slotCount = 0;
+            _slotSize = 0;
+            _slotScratch = null;
+            if (list == null || list.Count == 0) return;
+            if (slotCount <= 0 || slotSize <= 0)
+                throw new ArgumentOutOfRangeException(nameof(slotCount), "슬롯 수·크기는 1 이상이어야 합니다.");
+
+            BuildAtlas(list);
+
+            int total = slotCount * slotSize;
+            _instances = new GpuInstance[total];   // 전부 0 → Scale 0 = 빈 칸 (컴퓨트가 건너뜀)
+            Spacing = 0f;
+            BowlEdgeHeight = 0f;
+
+            var capacity = new int[list.Count];
+            for (int s = 0; s < capacity.Length; s++) capacity[s] = total;
+            SpeciesInstanceCounts = capacity;
+
+            BuildCore(list, capacity, BufferUsage.DynamicDraw);
+
+            _slotScratch = new GpuInstance[slotSize];
+            _slotCount = slotCount;
+            _slotSize = slotSize;
+        }
+
+        /// <summary>슬롯 하나에 나무 count 그루를 올린다. 나머지 칸은 0 (빈 칸)으로 지운다.</summary>
+        public void UploadSlot(int slot, GpuInstance[] data, int count)
+        {
+            if (_slotCount <= 0 || (uint)slot >= (uint)_slotCount)
+                throw new ArgumentOutOfRangeException(nameof(slot));
+            if (count < 0 || count > _slotSize)
+                throw new ArgumentOutOfRangeException(nameof(count));
+            if (count > 0 && (data == null || data.Length < count))
+                throw new ArgumentOutOfRangeException(nameof(data));
+
+            if (count > 0) Array.Copy(data, 0, _slotScratch, 0, count);
+            Array.Clear(_slotScratch, count, _slotSize - count);
+
+            int stride = Marshal.SizeOf(typeof(GpuInstance));
+            BufferTarget ssbo = BufferTarget.ShaderStorageBuffer;
+            Gl.BindBuffer(ssbo, _instanceBuffer);
+            GlBuffers.SubData(ssbo, _slotScratch, _slotSize, slot * _slotSize * stride);
+            Gl.BindBuffer(ssbo, 0);
+
+            // CPU 사본도 같게 유지
+            Array.Copy(_slotScratch, 0, _instances, slot * _slotSize, _slotSize);
+        }
+
+        /// <summary>슬롯을 비운다.</summary>
+        public void ClearSlot(int slot) => UploadSlot(slot, null, 0);
 
         /// <summary>
         /// 수종들의 임포스터를 Texture2DArray 로 올린다. 반환값[s] = 레이어 (-1 = 없음).
@@ -822,7 +915,7 @@ namespace Foliage
 
     /// <summary>32 B — TreeInstance</summary>
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
-    internal struct GpuInstance
+    public struct GpuInstance   // 변경: internal → public (ForestTileBinder 에서 슬롯 데이터를 만들기 위해)
     {
         public float X, Y, Z, Scale;                        // posScale
         public float RotZ, TimeOffset, WindScale, Species;  // params (Species 는 float 로 저장)

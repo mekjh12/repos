@@ -55,6 +55,8 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="ForestTileBinder.cs" />
+    <Compile Include="FtreeSpeciesLoader.cs" />
     <Compile Include="LSystem\Base\ProductionNumber.cs" />
     <Compile Include="LSystem\GlobalParam.cs" />
     <Compile Include="LSystem\GrassPresets.cs" />
@@ -111,6 +113,10 @@
     <ProjectReference Include="..\Model3d\Model3d.csproj">
       <Project>{3c2badac-b291-4d36-9f03-6c23507e49ae}</Project>
       <Name>Model3d</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Terrain\Terrain.csproj">
+      <Project>{7b835010-9096-4dd3-bcc9-45eb1b5d45d8}</Project>
+      <Name>Terrain</Name>
     </ProjectReference>
     <ProjectReference Include="..\ZetaExt\ZetaExt.csproj">
       <Project>{21d594fb-f58e-49d5-803a-3e18f7fe3d3b}</Project>

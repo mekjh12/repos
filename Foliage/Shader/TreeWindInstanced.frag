@@ -80,7 +80,7 @@ void main()
     }
     if (alpha < vAlphaCutoff) discard;
 
-    baseColor = mix(baseColor, vTint.rgb, vTint.a);
+    // 변경: 첫 번째 tint 적용 삭제 (AO 뒤의 두 번째 tint 만 사용)
     // 수관 내부 AO
     float ao = mix(CROWN_AO_MIN, 1.0, clamp(length(vCrownVec), 0.0, 1.0));
     baseColor *= ao;                // ← 추가 (tint 적용 전)

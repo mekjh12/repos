@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Abstractions;
 using FastMath;
+using Foliage;   // 변경: TreeForestRenderer · TreeImpostorBaker
 using Geometry;
 using GlWindow;
 using Light;
@@ -89,6 +90,30 @@ namespace csgl3d
         WeatherTexture _weatherTexture;
         VolumetricCloudRenderer _cloudRenderer;
 
+        // ── 숲 (GPU-driven 나무, 스트리밍 슬롯) ──────────────────────
+        // 변경: .ftree 한 종을 TreeStreamer 타일 데이터로 심는다. 경로가 비었거나 파일이 없으면 숲 전체를 건너뜀.
+        private const string FOREST_FTREE_PATH = "C:\\csgl3d\\csgl3d\\bin\\Debug\\Res\\Foliage\\palm.ftree";  
+        // TODO: 사용자가 지정 (.ftree 경로)
+
+        // 나무 투영 클립: TerrainRenderer3 의 NEAR_PASS_CLIP_NEAR / FAR 와 반드시 같아야
+        // 나무 깊이가 near 패스 지형 깊이와 맞는다.
+        // 알려진 한계: camera.Distance >= 1000 이면 mid 패스가 500~100km 클립을 쓰므로
+        // mid 지형 위의 나무는 깊이 테스트가 틀릴 수 있다 (2단계에서 처리).
+        private const float TREE_CLIP_NEAR = 0.1f;
+        private const float TREE_CLIP_FAR = 10_000f;
+
+        // 바람
+        private const float WIND_DIR_X = 1f;
+        private const float WIND_DIR_Y = 0f;
+        private const float WIND_STRENGTH = 0.1f;
+
+        private TreeForestRenderer _forest;
+        private ForestTileBinder _forestBinder;
+        private TreeImpostorBaker _impostorBaker;
+        private float _treeTime;
+        private readonly int[] _treeHudLast = { -1, -1, -1, -1, -1, -1, -1, -1, -1 };   // HUD 값이 바뀔 때만 갱신
+        private readonly int[] _treeHudNow = new int[9];   // 변경: HUD 값 버퍼 (매 프레임 재사용)
+
         // ── 생성자 ───────────────────────────────────────────────────
         public FormTerrain2()
         {
@@ -162,7 +187,8 @@ namespace csgl3d
             _hudGroup.AddText("culled",
                 initialText: $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도",
                 x: 0.7f, y: 0.92f, fontSize: 0.8f);
-            _hudGroup.AddText("camPos", x: 0.6f, y: 0.95f, fontSize: 0.8f, maxChars: 100);            
+            _hudGroup.AddText("camPos", x: 0.6f, y: 0.95f, fontSize: 0.8f, maxChars: 100);
+            _hudGroup.AddText("trees", x: 0.01f, y: 0.90f, fontSize: 0.7f, maxChars: 100);   // 변경: 숲 통계
         }
 
         // ── Init3d ───────────────────────────────────────────────────
@@ -221,7 +247,7 @@ namespace csgl3d
 
             bool supported = Gl.CurrentExtensions.BindlessTexture_ARB;
             Console.WriteLine($"Bindless Texture 지원: {supported}");
-            
+
             _isLoaded = true;
         }
 
@@ -234,8 +260,10 @@ namespace csgl3d
             _gbuffer = _glControl3.GBuffer;
             _deferredRenderer = new DeferredRenderer(_gbuffer, _deferredShadingShader);
 
-            _terrainRenderer.IsRenderFarTerrain 
-                = IniFile.GetPrivateProfileString("render_zone", "far", "True") == "True" ? true: false;
+            InitForest();   // 변경: 숲 (실패·경로 없음이면 건너뜀)
+
+            _terrainRenderer.IsRenderFarTerrain
+                = IniFile.GetPrivateProfileString("render_zone", "far", "True") == "True" ? true : false;
             _terrainRenderer.IsRenderMidTerrain
                 = IniFile.GetPrivateProfileString("render_zone", "mid", "True") == "True" ? true : false;
             _terrainRenderer.IsRenderNearTerrain
@@ -261,6 +289,10 @@ namespace csgl3d
 
             _lightingManager.Update();
             _terrainStreamer.Update(duration, worldX, worldY);
+
+            // 변경: 나무 타일 → 슬롯 (높이가 준비된 타일부터 굽기)
+            _treeTime += duration;
+            _forestBinder?.Update();
 
             {
                 _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera);
@@ -298,6 +330,8 @@ namespace csgl3d
                 $"카메라 피봇 위치 " +
                 $"({camera.PivotPosition.x:F1}, {camera.PivotPosition.y:F1}, {camera.PivotPosition.z:F1}), " +
                 $"Dist={camera.Distance}m");
+
+            UpdateForestHud();   // 변경
         }
 
         // ── RenderFrame ──────────────────────────────────────────────
@@ -320,12 +354,119 @@ namespace csgl3d
             }
             GpuTimerManager.End("GBuffer_Terrain");
 
+            // 변경: 숲 (G버퍼에 이어서 그림)
+            GpuTimerManager.Begin("GBuffer_Trees");
+            using (PerfTimer.Measure("_forest.Render"))
+            {
+                RenderForest(camera);
+            }
+            GpuTimerManager.End("GBuffer_Trees");
+
             GpuTimerManager.Begin("GBuffer_Unbind");
             using (PerfTimer.Measure("GBuffer_Unbind"))
             {
                 _gbuffer.Unbind();
             }
             GpuTimerManager.End("GBuffer_Unbind");
+        }
+
+        // ── 숲 (변경) ────────────────────────────────────────────────
+        private void InitForest()
+        {
+            if (string.IsNullOrEmpty(FOREST_FTREE_PATH) || !File.Exists(FOREST_FTREE_PATH))
+            {
+                Console.WriteLine($"[Forest] .ftree 경로가 없거나 파일이 없어 숲을 건너뜁니다: '{FOREST_FTREE_PATH}'");
+                return;
+            }
+
+            // 임포스터 굽기 (실패해도 메시 LOD 숲은 동작)
+            try
+            {
+                _impostorBaker = new TreeImpostorBaker(StrRes.PROJECT_PATH,
+                    Path.Combine(Application.StartupPath, @"Res\Impostor"));
+            }
+            catch (Exception ex)
+            {
+                _impostorBaker = null;
+                Console.WriteLine($"[Forest] 임포스터 초기화 실패: {ex.Message}");
+            }
+
+            TreeSpeciesSource src;
+            try
+            {
+                src = FtreeSpeciesLoader.Load(
+                    FOREST_FTREE_PATH,
+                    _impostorBaker,
+                    optionsScale: 0.05f,
+                    defaultBarkPath: @"C:\csgl3d\csgl3d\bin\Debug\Res\Foliage\BarkDecidious0194_7_S.png",
+                    defaultLeafPath: @"C:\csgl3d\csgl3d\bin\Debug\Res\Foliage\palm-leaf.png"
+                );
+            }
+            finally
+            {
+                // 굽기가 바꾼 뷰포트 복구
+                Gl.Viewport(0, 0, _glControl3.Width, _glControl3.Height);
+            }
+            if (src == null) return;
+
+            try
+            {
+                _forest = new TreeForestRenderer(StrRes.PROJECT_PATH);
+                _forest.SetSpeciesStreaming(new[] { src }, ForestTileBinder.SLOT_COUNT, TreeTile.SLOT_CAPACITY);
+                _forestBinder = new ForestTileBinder(_forest, _terrainStreamer, 1);
+            }
+            catch (Exception ex)
+            {
+                _forestBinder = null;
+                _forest?.Dispose();
+                _forest = null;
+                Console.WriteLine($"[Forest] 초기화 실패: {ex.Message}");
+            }
+        }
+
+        private void RenderForest(Camera camera)
+        {
+            if (_forest == null || !_forest.IsReady) return;
+
+            // 나무는 near 패스 지형과 같은 클립으로 그려야 깊이가 맞는다
+            float oldNear = camera.NEAR, oldFar = camera.FAR;
+            camera.NEAR = TREE_CLIP_NEAR;
+            camera.FAR = TREE_CLIP_FAR;
+            Matrix4x4f vp = camera.VPMatrix;
+            Matrix4x4f view = camera.ViewMatrix;
+            camera.NEAR = oldNear;
+            camera.FAR = oldFar;
+            _ = camera.VPMatrix;   // 캐시된 역 VP 를 원래 클립으로 갱신 (TerrainRenderer3.SetClip 과 같은 패턴)
+
+            int viewportHeight = camera.Height > 0 ? (int)camera.Height : _glControl3.Height;
+            _forest.SetViewport(camera.FocalLength, viewportHeight);
+            _forest.Render(vp, view, camera.Position, _treeTime, WIND_DIR_X, WIND_DIR_Y, WIND_STRENGTH, _sunLight.Direction);
+
+            Gl.Enable(EnableCap.CullFace);   // 숲은 컬링을 끄고 그린다 → 복구
+        }
+
+        private void UpdateForestHud()
+        {
+            if (_forestBinder == null || _forest == null) return;
+
+            int[] lod = _forest.LodVisibleCounts;
+            int[] v = _treeHudNow;   // 매 프레임 할당하지 않도록 재사용
+            v[0] = _forestBinder.ActiveSlotCount; v[1] = _forestBinder.PendingCount; v[2] = _forestBinder.LowResSlotCount;
+            v[3] = _forestBinder.TotalTrees; v[4] = _forest.VisibleCount;
+            v[5] = lod[0]; v[6] = lod[1]; v[7] = lod[2]; v[8] = lod[3];
+
+            bool changed = false;
+            for (int i = 0; i < v.Length; i++)
+            {
+                if (_treeHudLast[i] == v[i]) continue;
+                _treeHudLast[i] = v[i];
+                changed = true;
+            }
+            if (!changed) return;
+
+            _hudGroup.SetText("trees",
+                $"나무 슬롯 {v[0]}/{ForestTileBinder.SLOT_COUNT} 대기 {v[1]} 저해상도 {v[2]} 그루 {v[3]} " +
+                $"보임 {v[4]} LOD {v[5]}/{v[6]}/{v[7]}/{v[8]}");
         }
 
         // ── BlitToScreen ─────────────────────────────────────────────
@@ -590,6 +731,13 @@ namespace csgl3d
                 case Keys.K:
                     _hudGroup.SetText("culled", $"풀 뎁스프리 {(_terrainRenderer.Grass.ToggleDepthPrepass() ? "ON" : "OFF")}");
                     break;
+                case Keys.L:   // 변경: 나무 LOD 색 보기
+                    if (_forest != null)
+                    {
+                        _forest.DebugLodColor = !_forest.DebugLodColor;
+                        _hudGroup.SetText("culled", $"나무 LOD 색 {(_forest.DebugLodColor ? "ON" : "OFF")}");
+                    }
+                    break;
                 case Keys.Space:
                     switch (Constants.CAMERA_MOVE_DELTA)
                     {
@@ -651,6 +799,11 @@ namespace csgl3d
             IniFile.WritePrivateProfileString("sunlight", "Elevation", _sunLight.Elevation);
 
             _cloudRenderer?.Dispose();
+            _forestBinder = null;                 // 변경: 숲 정리
+            _forest?.Dispose();
+            _forest = null;
+            _impostorBaker?.Dispose();
+            _impostorBaker = null;
             _hudGroup?.Dispose();
             CleanupTempShaderFiles();
         }

@@ -26,7 +26,7 @@ namespace Terrain.Streamer
         private readonly TilePackReader _midMetaPack;
         private readonly TilePackReader _waterPack;
         private readonly TilePackReader _nearTreesPack;
-        
+
         // ── 근거리 지형 ─────────────────────────────────────────────
         private readonly ZoneStreamer _nearZoneStreamer;
         private readonly TreeStreamer _nearTreeStreamer;
@@ -63,6 +63,7 @@ namespace Terrain.Streamer
         public uint CurvatureSsboId => _midCurvatureStreamer.SsboId;
         public bool IsMidReady => _midFeatureStreamer.IsGpuReady && _midPyramidMapBuilder.IsGpuReady;
         public ZoneStreamer NearZoneStreamer => _nearZoneStreamer;
+        public TreeStreamer NearTreeStreamer => _nearTreeStreamer;   // 변경: 숲 렌더러가 활성 타일을 읽기 위해 노출
         public FeatureSdfStreamer FeatureSdfStreamer => _midFeatureStreamer;
         public WaterTileStreamer MidWaterTileStreamer => _midWaterTileStreamer;
 
