@@ -41,6 +41,7 @@ const int   CELL_SAMPLE = 16;                       // 셀 한 변 = 레벨 16 �
 const int   ZONE_SAMPLE = CELL_DIM * CELL_SAMPLE;   // 256
 const int   LEVEL_COUNT = 4;                        // 검사 레벨 1, 2, 4, 8
 const float ERROR_EPS   = 0.15;                     // 허용 높이 오차 (m)
+const float FLOOR_EPS   = 0.50;                     // 하한용 느슨한 기준
 const float NO_CAP      = 16.0;                     // 상한 없음
 
 shared float sH[CELL_SAMPLE + 1][CELL_SAMPLE + 1];
@@ -49,10 +50,10 @@ shared uint  sBottomErr[LEVEL_COUNT];
 shared uint  sLeftErr  [LEVEL_COUNT];
 
 // 오차가 허용치 안에 드는 가장 작은 레벨
-float PickLevel(uint errBits[LEVEL_COUNT])
+float PickLevel(uint errBits[LEVEL_COUNT], float eps)
 {
     for (int L = 0; L < LEVEL_COUNT; L++)
-        if (uintBitsToFloat(errBits[L]) < ERROR_EPS) return float(1 << L);
+        if (uintBitsToFloat(errBits[L]) < eps) return float(1 << L);
     return NO_CAP;
 }
 
@@ -124,9 +125,10 @@ void main()
     bool bottomValid = cell.x < CELL_DIM && cell.y > 0 && cell.y < CELL_DIM;   // 존 경계 가로변 제외
     bool leftValid   = cell.y < CELL_DIM && cell.x > 0 && cell.x < CELL_DIM;   // 존 경계 세로변 제외
 
-    float capInner  = innerValid  ? PickLevel(sInnerErr)  : NO_CAP;
-    float capBottom = bottomValid ? PickLevel(sBottomErr) : NO_CAP;
-    float capLeft   = leftValid   ? PickLevel(sLeftErr)   : NO_CAP;
+    float capInner  = innerValid  ? PickLevel(sInnerErr,  ERROR_EPS) : NO_CAP;
+    float capBottom = bottomValid ? PickLevel(sBottomErr, ERROR_EPS) : NO_CAP;
+    float capLeft   = leftValid   ? PickLevel(sLeftErr,   ERROR_EPS) : NO_CAP;
+    float floorInner = innerValid ? PickLevel(sInnerErr,  FLOOR_EPS) : 1.0;
 
-    imageStore(uErrorMap, cell, vec4(capInner, capBottom, capLeft, NO_CAP) / NO_CAP);
+    imageStore(uErrorMap, cell, vec4(capInner, capBottom, capLeft, floorInner) / NO_CAP);
 }

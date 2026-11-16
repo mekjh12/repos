@@ -143,13 +143,13 @@ void main()
     if (!SphereInFrustum(wc, wr)) return;
 
     // ── ④ 압축 기록 + 간접 명령 갱신 ─────────────────────────
-    uint packed = (i & INDEX_MASK) | (uint(lod) << LOD_SHIFT);
+    uint packed0 = (i & INDEX_MASK) | (uint(lod) << LOD_SHIFT);
     if (lod == 3)
     {
         // 임포스터: 수종마다 명령 하나 (사각형)
         uint slot = atomicAdd(cmds[uint(sp.impInfo.y) * CMD_STRIDE + CMD_INSTANCE_COUNT], 1u);
         if (slot < uint(sp.impInfo.w))
-            visible[uint(sp.impInfo.z) + slot] = packed;
+            visible[uint(sp.impInfo.z) + slot] = packed0;
     }
     else
     {
@@ -157,7 +157,7 @@ void main()
         uint slot = atomicAdd(cmds[g.info.x * CMD_STRIDE + CMD_INSTANCE_COUNT], 1u);
         atomicAdd(cmds[g.info.y * CMD_STRIDE + CMD_INSTANCE_COUNT], 1u);
         if (slot < g.info.w)
-            visible[g.info.z + slot] = packed;
+            visible[g.info.z + slot] = packed0;
     }
 
     atomicAdd(stats[0], 1u);

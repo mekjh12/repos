@@ -6,22 +6,23 @@
 // ══════════════════════════════════════════════════════════════
 //  근거리(존) 엣지 레벨 맵 빌드 — 컴퓨트 셰이더
 //
-//  존 내부 공유 변(16×16 셀 경계)마다 양쪽 셀 오차를 합산해
-//  더 거친 쪽(더 낮은 레벨)을 16×16 RGBA8 에 기록한다.
+//  존 내부 공유 변(16×16 셀 경계)마다 변 위 1D 보간 오차를
+//  두 가지 기준으로 계산해 16×16 RGBA8 에 기록한다.
 //
 //  텍셀 (ex, ey)  — ex, ey : 0 ~ 15
-//    R : 가로 공유변  셀(ex,ey) 위변 = 셀(ex,ey+1) 아래변
-//    G : 세로 공유변  셀(ex,ey) 오른변 = 셀(ex+1,ey) 왼변
-//    BA : 미사용(1.0)
+//    R : 가로 공유변 상한  (ERROR_EPS 기준, 정밀)   셀(ex,ey) 위변 = 셀(ex,ey+1) 아래변
+//    G : 세로 공유변 상한  (ERROR_EPS 기준, 정밀)   셀(ex,ey) 오른변 = 셀(ex+1,ey) 왼변
+//    B : 가로 공유변 하한  (FLOOR_EPS 기준, 느슨)
+//    A : 세로 공유변 하한  (FLOOR_EPS 기준, 느슨)
 //
 //  인코딩 : 레벨 / 16  (오차 맵과 동일)
 //
-//  ※ 존 경계 외곽 변(ex==15 의 G, ey==15 의 R)은 1 을 기록하고 TCS 도 읽지 않는다.
-//    16 은 "레벨 16 필요" 라는 실제 값이다.
+//  ※ 존 경계 외곽 변(ex==15 의 G/A, ey==15 의 R/B)은
+//    상한 = NO_LEVEL(1.0), 하한 = 1(1/16) 을 기록.
+//    TCS 도 읽지 않는다.
 //
-//  TCS 사용법:
-//    oOuter = max(distLevel, DecodeLevel(texelFetch(edgeHandle, ...).r))
-//    엣지 레벨을 Outer 하한으로만 쓰고, 거리 레벨이 더 높으면 거리 레벨 우선.
+//  TCS 사용법 (Inner 와 동일 논리):
+//    oOuter = clamp(distLevel, 하한(B or A), 상한(R or G))
 //
 //  디스패치 : (16, 16, 1)  워크그룹 1개 = 교차점 (ex, ey) 1개
 //             로컬 (17, 1) — 17개 샘플을 1스레드씩 처리
@@ -37,7 +38,8 @@ const int   CELL_DIM    = 16;
 const int   CELL_SAMPLE = 16;
 const int   ZONE_SAMPLE = CELL_DIM * CELL_SAMPLE;   // 256
 const int   LEVEL_COUNT = 4;                        // 레벨 1, 2, 4, 8
-const float ERROR_EPS   = 0.15;
+const float ERROR_EPS   = 0.15;                     // 상한용 정밀 기준
+const float FLOOR_EPS   = 0.50;                     // 하한용 느슨한 기준
 const float NO_LEVEL    = 16.0;
 
 // 가로변 샘플: y = (ey+1)*CELL_SAMPLE 행, x = ex*CELL_SAMPLE + 0..16
@@ -47,10 +49,11 @@ shared float sV[17];            // 세로변 고도
 shared uint  sHErr[LEVEL_COUNT];
 shared uint  sVErr[LEVEL_COUNT];
 
-float PickLevel(uint errBits[LEVEL_COUNT])
+// 오차가 eps 안에 드는 가장 작은 레벨
+float PickLevel(uint errBits[LEVEL_COUNT], float eps)
 {
     for (int L = 0; L < LEVEL_COUNT; L++)
-        if (uintBitsToFloat(errBits[L]) < ERROR_EPS) return float(1 << L);
+        if (uintBitsToFloat(errBits[L]) < eps) return float(1 << L);
     return NO_LEVEL;
 }
 
@@ -106,12 +109,16 @@ void main()
     if (i != 0) return;
 
     // ── 레벨 결정 & 기록 ────────────────────────────────────
-    // 존 내부 변만 유효. 경계 외곽 텍셀은 TCS 가 읽지 않지만 안전하게 1(하한 없음)을 쓴다.
-    // ※ 16 은 "레벨 16 이 필요" 라는 뜻이므로 센티널로 쓰면 안 된다.
+    // 존 내부 변만 유효. 경계 외곽은 상한 = NO_LEVEL, 하한 = 1.
     // 가로변: ey <= 14,  세로변: ex <= 14
-    float hLevel = (ex_ey.y < CELL_DIM - 1) ? PickLevel(sHErr) : 1.0;
-    float vLevel = (ex_ey.x < CELL_DIM - 1) ? PickLevel(sVErr) : 1.0;
+    bool hValid = (ex_ey.y < CELL_DIM - 1);
+    bool vValid = (ex_ey.x < CELL_DIM - 1);
+
+    float hCap   = hValid ? PickLevel(sHErr, ERROR_EPS) : NO_LEVEL;
+    float vCap   = vValid ? PickLevel(sVErr, ERROR_EPS) : NO_LEVEL;
+    float hFloor = hValid ? PickLevel(sHErr, FLOOR_EPS) : 1.0;
+    float vFloor = vValid ? PickLevel(sVErr, FLOOR_EPS) : 1.0;
 
     imageStore(uEdgeMap, ex_ey,
-        vec4(hLevel, vLevel, NO_LEVEL, NO_LEVEL) / NO_LEVEL);
+        vec4(hCap, vCap, hFloor, vFloor) / NO_LEVEL);
 }
