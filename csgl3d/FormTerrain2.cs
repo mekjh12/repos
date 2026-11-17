@@ -11,6 +11,7 @@ using OpenGL;
 using Renderer;
 using Shader;
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
@@ -40,7 +41,8 @@ namespace csgl3d
         private UiText2.Panel _hudGroup;
 
         // 토글
-        private bool _isVisibleWorldAxis = true;
+        private bool _isVisibleWorldAxis = false;
+        private bool _isVisibleTrees = false;
 
         // HiZ버퍼
         HierarchyZBuffer _hiZBuffer;                        // 계층적 Z 버퍼
@@ -91,10 +93,22 @@ namespace csgl3d
         VolumetricCloudRenderer _cloudRenderer;
 
         // ── 숲 (GPU-driven 나무, 스트리밍 슬롯) ──────────────────────
-        // 변경: .ftree 한 종을 TreeStreamer 타일 데이터로 심는다. 경로가 비었거나 파일이 없으면 숲 전체를 건너뜀.
-        private const string FOREST_FTREE_PATH = "C:\\csgl3d\\csgl3d\\bin\\Debug\\Res\\Foliage\\palm.ftree";  
-        // TODO: 사용자가 지정 (.ftree 경로)
+        // 변경: 다수종. 카탈로그의 .ftree 들을 한 렌더러에 올리고, 타일 레코드의 수종 번호로 고른다.
+        //   불러오기에 실패한 수종은 건너뛰고, 그 수종을 가리키던 데이터 번호는 첫 수종으로 대체한다.
+        private static readonly string FOLIAGE_DIR = Path.Combine(Application.StartupPath, @"Res\Foliage");
 
+        /// <summary>수종 카탈로그. 순서 = 카탈로그 번호.</summary>
+        private static readonly ForestSpeciesEntry[] FOREST_SPECIES =
+        {
+            new ForestSpeciesEntry("tree_p1_g4.ftree", "BarkDecidious0194_7_S.png", "palm-leaf.png", 0.05f, 1.8f, 3.2f),
+            new ForestSpeciesEntry("tree_p2_g4.ftree", "a.png", "kisspng-leaf.png", 0.05f, 1.6f, 2.2f),
+        };
+
+        /// <summary>
+        /// 타일 레코드 수종 번호(u8) → 카탈로그 번호. [데이터 번호] = 카탈로그 번호.
+        /// 표 밖의 번호는 (번호 % 표 길이) 로 접힌다. 지금 굽기 데이터는 0~3.
+        /// </summary>
+        private static readonly int[] DATA_SPECIES_TO_CATALOG = { 0, 1, 0, 1 };
         // 나무 투영 클립: TerrainRenderer3 의 NEAR_PASS_CLIP_NEAR / FAR 와 반드시 같아야
         // 나무 깊이가 near 패스 지형 깊이와 맞는다.
         // 알려진 한계: camera.Distance >= 1000 이면 mid 패스가 500~100km 클립을 쓰므로
@@ -113,6 +127,15 @@ namespace csgl3d
         private float _treeTime;
         private readonly int[] _treeHudLast = { -1, -1, -1, -1, -1, -1, -1, -1, -1 };   // HUD 값이 바뀔 때만 갱신
         private readonly int[] _treeHudNow = new int[9];   // 변경: HUD 값 버퍼 (매 프레임 재사용)
+        private int _treeHudSpeciesVersion = -1;            // 변경: 수종별 그루 수 HUD 갱신 판단
+
+        // 숲 통계 로그: true 면 1초마다 [ForestStat] (굽기·높이 샘플·LOD 개수)를 콘솔에 찍는다.
+        // 나무 타일 굽기나 LOD 문제를 다시 볼 때 켠다 (ForestTileBinder.LogFailures 와 함께).
+        private static readonly bool FOREST_STATS_LOG = false;
+        private float _statElapsed;
+        private int _statFrames;
+        private double _statMsSum, _statMsMax;
+        private long _statTryBake, _statFail, _statSamples, _statBaked, _statRebaked;
 
         // ── 생성자 ───────────────────────────────────────────────────
         public FormTerrain2()
@@ -237,16 +260,22 @@ namespace csgl3d
 
             _cloudRenderer = new VolumetricCloudRenderer(StrRes.PROJECT_PATH, _cloudNoise, _weatherTexture);
 
-            _deferredShadingShader.Bind();
-            _deferredShadingShader.UploadAtmosphere(BuildAtmosphereData());
-            _deferredShadingShader.Unbind();
-
             CharacterTextureAtlas.Initialize();
             TextBillboardShader.Initialize();
             SimpleColorShader.Initialize();
 
             bool supported = Gl.CurrentExtensions.BindlessTexture_ARB;
             Console.WriteLine($"Bindless Texture 지원: {supported}");
+
+            // 셰이더에 대기 데이터 업로드 (한 번만)
+            _deferredShadingShader.Bind();
+            _deferredShadingShader.UploadAtmosphere(BuildAtmosphereData());
+            _deferredShadingShader.Unbind();
+
+            // 라이팅 매니저에 태양 방향과 고도각을 반영 (한 번만)
+            _lightingManager.SetSunDirection(_sunLight.Direction);
+            _lightingManager.Lighting.UpdateByElevation(_sunLight.Elevation);
+            _lightingManager.SetDirty();
 
             _isLoaded = true;
         }
@@ -293,6 +322,7 @@ namespace csgl3d
             // 변경: 나무 타일 → 슬롯 (높이가 준비된 타일부터 굽기)
             _treeTime += duration;
             _forestBinder?.Update();
+            if (FOREST_STATS_LOG) LogForestStats(duration);
 
             {
                 _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera);
@@ -354,28 +384,35 @@ namespace csgl3d
             }
             GpuTimerManager.End("GBuffer_Terrain");
 
-            // 변경: 숲 (G버퍼에 이어서 그림)
-            GpuTimerManager.Begin("GBuffer_Trees");
-            using (PerfTimer.Measure("_forest.Render"))
+            // 숲 (G버퍼에 이어서 그림)
+            if (_isVisibleTrees)
             {
-                RenderForest(camera);
+                GpuTimerManager.Begin("GBuffer_Trees");
+                using (PerfTimer.Measure("_forest.Render"))
+                {
+                    RenderForest(camera);
+                }
+                GpuTimerManager.End("GBuffer_Trees");
             }
-            GpuTimerManager.End("GBuffer_Trees");
 
-            GpuTimerManager.Begin("GBuffer_Unbind");
-            using (PerfTimer.Measure("GBuffer_Unbind"))
-            {
-                _gbuffer.Unbind();
-            }
-            GpuTimerManager.End("GBuffer_Unbind");
+            _gbuffer.Unbind();
         }
 
         // ── 숲 (변경) ────────────────────────────────────────────────
         private void InitForest()
         {
-            if (string.IsNullOrEmpty(FOREST_FTREE_PATH) || !File.Exists(FOREST_FTREE_PATH))
+            // ── 카탈로그 파일 확인 (하나도 없으면 숲 전체를 건너뜀) ──
+            var ftreePaths = new string[FOREST_SPECIES.Length];
+            int existing = 0;
+            for (int c = 0; c < FOREST_SPECIES.Length; c++)
             {
-                Console.WriteLine($"[Forest] .ftree 경로가 없거나 파일이 없어 숲을 건너뜁니다: '{FOREST_FTREE_PATH}'");
+                ftreePaths[c] = FoliagePath(FOREST_SPECIES[c].FtreeFile);
+                if (File.Exists(ftreePaths[c])) existing++;
+                else Console.WriteLine($"[Forest] 수종 {c} .ftree 없음: '{ftreePaths[c]}'");
+            }
+            if (existing == 0)
+            {
+                Console.WriteLine("[Forest] 불러올 .ftree 가 없어 숲을 건너뜁니다.");
                 return;
             }
 
@@ -391,29 +428,65 @@ namespace csgl3d
                 Console.WriteLine($"[Forest] 임포스터 초기화 실패: {ex.Message}");
             }
 
-            TreeSpeciesSource src;
-            try
+            // ── 수종별 불러오기 → 렌더러 목록 (실패한 수종은 빠짐) ──
+            var sources = new List<TreeSpeciesSource>();
+            var scaleMin = new List<float>();
+            var scaleMax = new List<float>();
+            var catalogToRenderer = new int[FOREST_SPECIES.Length];
+
+            for (int c = 0; c < FOREST_SPECIES.Length; c++)
             {
-                src = FtreeSpeciesLoader.Load(
-                    FOREST_FTREE_PATH,
-                    _impostorBaker,
-                    optionsScale: 0.05f,
-                    defaultBarkPath: @"C:\csgl3d\csgl3d\bin\Debug\Res\Foliage\BarkDecidious0194_7_S.png",
-                    defaultLeafPath: @"C:\csgl3d\csgl3d\bin\Debug\Res\Foliage\palm-leaf.png"
-                );
+                catalogToRenderer[c] = -1;
+                if (!File.Exists(ftreePaths[c])) continue;
+
+                ForestSpeciesEntry e = FOREST_SPECIES[c];
+                TreeSpeciesSource src = null;
+                try
+                {
+                    src = FtreeSpeciesLoader.Load(ftreePaths[c], _impostorBaker,
+                        optionsScale: e.OptionsScale,
+                        defaultBarkPath: FoliagePath(e.BarkFile),
+                        defaultLeafPath: FoliagePath(e.LeafFile));
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[Forest] 수종 {c} 불러오기 실패 '{e.FtreeFile}': {ex.Message}");
+                }
+                finally
+                {
+                    // 굽기가 바꾼 뷰포트 복구
+                    Gl.Viewport(0, 0, _glControl3.Width, _glControl3.Height);
+                }
+                if (src == null) continue;
+
+                catalogToRenderer[c] = sources.Count;
+                sources.Add(src);
+                scaleMin.Add(e.ScaleMin);
+                scaleMax.Add(e.ScaleMax);
             }
-            finally
+            if (sources.Count == 0) return;
+
+            // ── 데이터 수종 번호 → 렌더러 수종 번호 ──────────────────
+            var dataToRenderer = new int[DATA_SPECIES_TO_CATALOG.Length];
+            for (int id = 0; id < dataToRenderer.Length; id++)
             {
-                // 굽기가 바꾼 뷰포트 복구
-                Gl.Viewport(0, 0, _glControl3.Width, _glControl3.Height);
+                int c = DATA_SPECIES_TO_CATALOG[id];
+                int r = (c >= 0 && c < catalogToRenderer.Length) ? catalogToRenderer[c] : -1;
+                if (r < 0)
+                {
+                    Console.WriteLine($"[Forest] 데이터 수종 {id} → 카탈로그 {c} 를 쓸 수 없어 렌더러 수종 0 으로 대체");
+                    r = 0;
+                }
+                dataToRenderer[id] = r;
             }
-            if (src == null) return;
+            Console.WriteLine($"[Forest] 수종 {sources.Count}/{FOREST_SPECIES.Length}  데이터→렌더러 [{string.Join(", ", dataToRenderer)}]");
 
             try
             {
                 _forest = new TreeForestRenderer(StrRes.PROJECT_PATH);
-                _forest.SetSpeciesStreaming(new[] { src }, ForestTileBinder.SLOT_COUNT, TreeTile.SLOT_CAPACITY);
-                _forestBinder = new ForestTileBinder(_forest, _terrainStreamer, 1);
+                _forest.SetSpeciesStreaming(sources, ForestTileBinder.SLOT_COUNT, TreeTile.SLOT_CAPACITY);
+                _forestBinder = new ForestTileBinder(_forest, _terrainStreamer,
+                    dataToRenderer, scaleMin.ToArray(), scaleMax.ToArray());
             }
             catch (Exception ex)
             {
@@ -422,6 +495,50 @@ namespace csgl3d
                 _forest = null;
                 Console.WriteLine($"[Forest] 초기화 실패: {ex.Message}");
             }
+        }
+
+        /// <summary>파일 이름이면 Res\Foliage 기준 경로로, 전체 경로면 그대로.</summary>
+        /// <summary>숲 통계 (FOREST_STATS_LOG). 매 프레임 누적, 1초마다 한 줄.</summary>
+        private void LogForestStats(float duration)
+        {
+            ForestTileBinder b = _forestBinder;
+            if (b == null) return;
+
+            _statFrames++;
+            _statMsSum += b.StatUpdateMs;
+            if (b.StatUpdateMs > _statMsMax) _statMsMax = b.StatUpdateMs;
+            _statTryBake += b.StatTryBake;
+            _statFail += b.StatFail;
+            _statSamples += b.StatSamples;
+            _statBaked += b.StatBaked;
+            _statRebaked += b.StatRebaked;
+
+            _statElapsed += duration;
+            if (_statElapsed < 1f) return;
+
+            string lod = "";
+            if (_forest != null && _isVisibleTrees)
+            {
+                int[] l = _forest.LodVisibleCounts;
+                lod = $" | 보임 {_forest.VisibleCount} [LOD0 {l[0]} / LOD1 {l[1]} / LOD2 {l[2]} / 임포스터 {l[3]}]" +
+                      (_forest.ForcedLod >= 0 ? $" 강제 LOD {_forest.ForcedLod}" : "");
+            }
+            Console.WriteLine(
+                $"[ForestStat] {_statFrames}프레임  Binder 평균 {_statMsSum / _statFrames:F2}ms 최대 {_statMsMax:F2}ms | " +
+                $"대기 {b.PendingCount} 활성 {b.ActiveSlotCount} 저해상도 {b.LowResSlotCount} | " +
+                $"TryBake {_statTryBake} (실패 {_statFail}) 굽기 {_statBaked} 다시굽기 {_statRebaked} | " +
+                $"SampleHeight {_statSamples}{lod}");
+
+            _statElapsed = 0f;
+            _statFrames = 0;
+            _statMsSum = _statMsMax = 0;
+            _statTryBake = _statFail = _statSamples = _statBaked = _statRebaked = 0;
+        }
+
+        private static string FoliagePath(string file)
+        {
+            if (string.IsNullOrEmpty(file)) return null;
+            return Path.IsPathRooted(file) ? file : Path.Combine(FOLIAGE_DIR, file);
         }
 
         private void RenderForest(Camera camera)
@@ -444,7 +561,6 @@ namespace csgl3d
 
             Gl.Enable(EnableCap.CullFace);   // 숲은 컬링을 끄고 그린다 → 복구
         }
-
         private void UpdateForestHud()
         {
             if (_forestBinder == null || _forest == null) return;
@@ -455,7 +571,8 @@ namespace csgl3d
             v[3] = _forestBinder.TotalTrees; v[4] = _forest.VisibleCount;
             v[5] = lod[0]; v[6] = lod[1]; v[7] = lod[2]; v[8] = lod[3];
 
-            bool changed = false;
+            bool changed = _treeHudSpeciesVersion != _forestBinder.SpeciesCountsVersion;
+            _treeHudSpeciesVersion = _forestBinder.SpeciesCountsVersion;
             for (int i = 0; i < v.Length; i++)
             {
                 if (_treeHudLast[i] == v[i]) continue;
@@ -465,8 +582,11 @@ namespace csgl3d
             if (!changed) return;
 
             _hudGroup.SetText("trees",
-                $"나무 슬롯 {v[0]}/{ForestTileBinder.SLOT_COUNT} 대기 {v[1]} 저해상도 {v[2]} 그루 {v[3]} " +
-                $"보임 {v[4]} LOD {v[5]}/{v[6]}/{v[7]}/{v[8]}");
+                $"🌲 [ 나무 현황 ]\n" +
+                $"• 슬롯: {v[0]} / {ForestTileBinder.SLOT_COUNT}  (대기: {v[1]}, 저해상도: {v[2]})\n" +
+                $"• 전체: {v[3]} 그루  |  화면 보임: {v[4]} 그루\n" +
+                $"• LOD 단계: [{v[5]} / {v[6]} / {v[7]} / {v[8]}]\n" +
+                $"• 수종별: [{string.Join(" / ", _forestBinder.SpeciesTreeCounts)}]");
         }
 
         // ── BlitToScreen ─────────────────────────────────────────────
@@ -512,13 +632,15 @@ namespace csgl3d
                 Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
                 GpuTimerManager.End("Blit_DepthCopy");
 
+                /*
                 GpuTimerManager.Begin("Blit_Cloud");
                 using (PerfTimer.Measure("_cloudRenderer.Render"))
                 {
                     // 수정이 필요함 (속도개선 및)
-                    //_cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
+                    _cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
                 }
                 GpuTimerManager.End("Blit_Cloud");
+                */
             }
 
             if (_isVisibleWorldAxis)
@@ -616,8 +738,8 @@ namespace csgl3d
             if (needUpdate)
             {
                 _lightingManager.SetSunDirection(_sunLight.Direction);
-                _lightingManager.Lighting.UpdateByElevation(_sunLight.Elevation);  // ★ 추가
-                _lightingManager.SetDirty();                                        // ★ 추가
+                _lightingManager.Lighting.UpdateByElevation(_sunLight.Elevation);
+                _lightingManager.SetDirty();
                 _hudGroup.SetText("culled", $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도");
             }
         }
@@ -716,6 +838,10 @@ namespace csgl3d
                 case Keys.G:
                     _glControl3.IsVisibleGrid = !_glControl3.IsVisibleGrid;
                     break;
+                case Keys.R:
+                    _isVisibleTrees = !_isVisibleTrees;
+                    _hudGroup.SetText("culled", $"나무렌더링 {(_isVisibleTrees ? "ON" : "OFF")}");
+                    break;
                 case Keys.T:
                     _hudGroup.SetText("culled", $"풀 {(_terrainRenderer.Grass.ToggleEnabled() ? "ON" : "OFF")}");
                     break;
@@ -736,6 +862,15 @@ namespace csgl3d
                     {
                         _forest.DebugLodColor = !_forest.DebugLodColor;
                         _hudGroup.SetText("culled", $"나무 LOD 색 {(_forest.DebugLodColor ? "ON" : "OFF")}");
+                    }
+                    break;
+                case Keys.P:   // 나무 LOD 강제 (자동 → 0 → 1 → 2 → 3 임포스터 → 자동)
+                    if (_forest != null)
+                    {
+                        int next = _forest.ForcedLod + 1;
+                        _forest.ForcedLod = next > 3 ? -1 : next;
+                        string label = _forest.ForcedLod < 0 ? "자동" : (_forest.ForcedLod == 3 ? "3 (임포스터)" : _forest.ForcedLod.ToString());
+                        _hudGroup.SetText("culled", $"나무 LOD {label}");
                     }
                     break;
                 case Keys.Space:
@@ -777,7 +912,9 @@ namespace csgl3d
             this.StartPosition = FormStartPosition.Manual;
         }
 
-        private void FormTerrain2_Load(object sender, EventArgs e) { }
+        private void FormTerrain2_Load(object sender, EventArgs e)
+        {
+        }
 
         private void FormTerrain2_Resize(object sender, EventArgs e)
         {
@@ -799,27 +936,15 @@ namespace csgl3d
             IniFile.WritePrivateProfileString("sunlight", "Elevation", _sunLight.Elevation);
 
             _cloudRenderer?.Dispose();
-            _forestBinder = null;                 // 변경: 숲 정리
+            _forestBinder = null;
             _forest?.Dispose();
             _forest = null;
             _impostorBaker?.Dispose();
             _impostorBaker = null;
             _hudGroup?.Dispose();
-            CleanupTempShaderFiles();
-        }
 
-        private void CleanupTempShaderFiles()
-        {
-            const string shaderPath = @"C:\csgl3d\Terrain\";
-            try
-            {
-                foreach (var file in Directory.GetFiles(shaderPath, "*.tmp", SearchOption.AllDirectories))
-                {
-                    try { File.Delete(file); }
-                    catch { /* 개별 파일 삭제 실패는 무시 */ }
-                }
-            }
-            catch { /* 폴더 접근 실패도 무시 */ }
+            // 임시 쉐이더 파일 정리
+            ShaderManager.CleanupTempShaderFiles();
         }
     }
 }

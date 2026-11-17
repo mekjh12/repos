@@ -79,12 +79,12 @@ namespace csgl3d
         private static string BarkTextureFile =>
             StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\a.png";
         private static string LeafTextureFile =>
-            StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\maple_leaf.png";
+            StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\palm-leaf.png";
 
-        // 프리셋 목록
+        // 프리셋 목록 (인덱스 0 = 미사용, 1~8 = PlantPresets.Kind 순서)
         private static readonly string[] PRESET_LABELS =
         {
-            "", "Palm", "Bamboo", "Maple",
+            "", "Palm", "Bamboo", "Broadleaf", "Fern", "HorseTail", "Grass", "Sedge", "Shrub",
         };
         private int _presetIndex = 1;
         private int _generation = 4;
@@ -269,15 +269,15 @@ namespace csgl3d
         {
             LSystemUnif lsys = new LSystemUnif(new Random(LSYSTEM_SEED));
 
-            TreePresets.Kind kind = GetKind(_presetIndex);
+            PlantPresets.Kind kind = GetKind(_presetIndex);
 
-            MString sentence = TreePresets.Build(lsys, kind, _generation);
+            MString sentence = PlantPresets.Build(lsys, kind, _generation);
 
             // 저장/불러오기를 위해 보관
             _currentSentence = sentence;
             _currentGlobalParam = lsys.GlobalParameter;
 
-            _treeOptions = TreePresets.Options(kind, _scaled);
+            _treeOptions = PlantPresets.Options(kind, _scaled);
             _treeOptions.BarkURepeat = 1f;
             _treeOptions.BarkVRepeat = 10f;
 
@@ -522,9 +522,9 @@ namespace csgl3d
                 }
 
                 // ── 프리셋 옵션 복원 ───────────────────────────────────
-                TreePresets.Kind kind = GetKind(_presetIndex);
+                PlantPresets.Kind kind = GetKind(_presetIndex);
 
-                _treeOptions = TreePresets.Options(kind, _scaled);
+                _treeOptions = PlantPresets.Options(kind, _scaled);
                 _treeOptions.BarkURepeat = 1f;
                 _treeOptions.BarkVRepeat = 10f;
 
@@ -589,7 +589,7 @@ namespace csgl3d
 
                 try
                 {
-                    TreePresets.Kind kind = GetKind(_presetIndex);
+                    PlantPresets.Kind kind = GetKind(_presetIndex);
                     TreeFileData data = TreeFile.Create(_currentMesh, _barkTexturePath, _leafTexturePath, _treeOptions);
                     data.PresetKind = (int)kind;
                     data.PresetName = kind.ToString();
@@ -643,8 +643,8 @@ namespace csgl3d
                     _generation = data.Generations;
 
                 // ── 옵션: 프리셋 기본값 위에 저장 당시 값 덮어쓰기 ─────
-                TreePresets.Kind kind = GetKind(_presetIndex);
-                _treeOptions = TreePresets.Options(kind, _scaled);
+                PlantPresets.Kind kind = GetKind(_presetIndex);
+                _treeOptions = PlantPresets.Options(kind, _scaled);
                 TreeFile.ApplyOptions(data.Options, _treeOptions);
                 _treeOptions.BarkTexture = 0;       // GL 텍스처 ID는 파일에 없음 → 아래에서 새로 만든다
                 _treeOptions.LeafTexture = 0;
@@ -1031,14 +1031,14 @@ namespace csgl3d
         /// <summary>수종 하나: 권장 세대 L-System → LOD0~2 메시 → LOD3 임포스터 (캐시 우선).</summary>
         private MixSpecies BuildMixSpecies(int preset)
         {
-            TreePresets.Kind kind = GetKind(preset);
-            int gen = TreePresets.RecommendedGenerations(kind);
+            PlantPresets.Kind kind = GetKind(preset);
+            int gen = PlantPresets.RecommendedGenerations(kind);
 
             var lsys = new LSystemUnif(new Random(LSYSTEM_SEED));
-            MString sentence = TreePresets.Build(lsys, kind, gen);
+            MString sentence = PlantPresets.Build(lsys, kind, gen);
             GlobalParam g = lsys.GlobalParameter;
 
-            TreeLoaderOptions opt = TreePresets.Options(kind, _scaled);
+            TreeLoaderOptions opt = PlantPresets.Options(kind, _scaled);
             opt.BarkURepeat = 1f;
             opt.BarkVRepeat = 10f;
             opt.BarkTexture = _treeOptions.BarkTexture;     // 텍스처 공유 (BuildTree 에서 이미 올림)
@@ -1107,7 +1107,7 @@ namespace csgl3d
             _treeImpostor = null;
             if (_impostorBaker == null) return;
 
-            string name = $"{GetKind(_presetIndex)}_g{_generation}";
+            string name = $"{GetKind(_presetIndex).ToString()}_g{_generation}";
             _treeImpostor = BakeImpostor(name, _currentMesh, _treeModel, _treeOptions, out bool fromCache);
 
             _hudGroup?.SetText("info", _treeImpostor == null
@@ -1317,15 +1317,21 @@ namespace csgl3d
         }
 
         // ── 헬퍼 ─────────────────────────────────────────────────────
-        private static TreePresets.Kind GetKind(int presetIndex)
+        private static PlantPresets.Kind GetKind(int presetIndex)
         {
             switch (presetIndex)
             {
-                case 1: return TreePresets.Kind.Palm;
-                case 2: return TreePresets.Kind.Bamboo;
-                case 3: return TreePresets.Kind.Broadleaf;
+                case 1: return PlantPresets.Kind.Palm;
+                case 2: return PlantPresets.Kind.Bamboo;
+                case 3: return PlantPresets.Kind.Broadleaf;
+                case 4: return PlantPresets.Kind.Fern;
+                case 5: return PlantPresets.Kind.HorseTail;
+                case 6: return PlantPresets.Kind.Grass;
+                case 7: return PlantPresets.Kind.Sedge;
+                case 8: return PlantPresets.Kind.Shrub;
+
                 case 0:
-                default: return TreePresets.Kind.Palm;
+                default: return PlantPresets.Kind.Palm;
             }
         }
 

@@ -1,6 +1,7 @@
 ﻿using Common;
 using Common.Abstractions;
 using System;
+using System.IO;
 using System.Collections.Generic;
 
 namespace Common
@@ -42,23 +43,62 @@ namespace Common
 
             foreach (var msg in _compileMessages)
             {
-                // 메시지 내용에 따라 접두사를 붙이거나 정렬할 수 있습니다.
                 Console.WriteLine($"  LOG      | {msg}");
             }
             Console.WriteLine(new string('=', 60) + "\n");
 
-            // 컴파일 메시지를 출력한 후에는 리스트를 비워서 중복 출력을 방지할 수 있습니다.
             Console.WriteLine("\n" + new string('=', 60));
             Console.WriteLine("{0, -10} | {1}", "유형", "셰이더 링크된 파일 현황");
             Console.WriteLine(new string('-', 60));
             foreach (var msg in _linkedFiles)
             {
-                // 메시지 내용에 따라 접두사를 붙이거나 정렬할 수 있습니다.
                 Console.WriteLine($"  Linked      | {msg}");
             }
             Console.WriteLine(new string('=', 60) + "\n");
 
             _isPrintedCompileMessages = true;
+        }
+
+        /// <summary>
+        /// 지정된 프로젝트 경로에서 임시 셰이더 파일(*.tmp)을 삭제하고 결과를 콘솔에 출력합니다.
+        /// </summary>
+        public static void CleanupTempShaderFiles()
+        {
+            string shaderPath = StrRes.PROJECT_PATH;
+
+            try
+            {
+                if (!Directory.Exists(shaderPath))
+                {
+                    Console.WriteLine($"[ShaderCleanup] 대상 경로가 존재하지 않습니다: {shaderPath}");
+                    return;
+                }
+
+                var files = Directory.GetFiles(shaderPath, "*.tmp", SearchOption.AllDirectories);
+                int successCount = 0;
+                int failCount = 0;
+
+                foreach (var file in files)
+                {
+                    try
+                    {
+                        File.Delete(file);
+                        Console.WriteLine($"[ShaderCleanup] 삭제 성공: {file}");
+                        successCount++;
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[ShaderCleanup] 삭제 실패 ({file}): {ex.Message}");
+                        failCount++;
+                    }
+                }
+
+                Console.WriteLine($"[ShaderCleanup] 임시 파일 정리 완료 - 성공: {successCount}개, 실패: {failCount}개");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[ShaderCleanup] 폴더 접근 실패 ({shaderPath}): {ex.Message}");
+            }
         }
 
         public static ShaderManager Instance

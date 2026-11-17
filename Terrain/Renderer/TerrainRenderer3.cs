@@ -240,6 +240,19 @@ namespace Terrain
             SyncTerrainParams();
             _terrainParams.Rebind();
 
+            // ── 패스 0 (변경): 원거리를 가장 먼저 그리고 깊이만 지운다 ──
+            // 원거리 패스는 500m~200km 클립이라 다른 패스와 깊이 비교가 맞지 않는다.
+            // 원거리는 항상 근·중거리(그리고 그 위의 나무)보다 뒤에 있으므로
+            // 먼저 그린 뒤 깊이를 지우면, 뒤에 그리는 것들이 깊이 비교 없이 원거리를 덮는다.
+            // (스텐실은 아직 0 이라 원거리 패스의 Equal 0 테스트는 전부 통과)
+            // 주의: 이후 하드웨어 깊이 버퍼에서 원거리 픽셀 값은 1.0 (G버퍼 위치·선형깊이는 그대로)
+            if (IsRenderFarTerrain)
+            {
+                Gl.Enable(EnableCap.StencilTest);
+                RenderFarPass(camera, cameraUBO, baseNear, baseFar);   // 끝에서 StencilTest 를 끈다
+                Gl.Clear(ClearBufferMask.DepthBufferBit);
+            }
+
             Gl.Enable(EnableCap.StencilTest);
 
             // ── 패스 1: 근거리 존 → HIGH 비트 쓰기 ─────────────────
@@ -279,9 +292,7 @@ namespace Terrain
                 _streamingManager.UnbindCurvatureSSBO(8);
             }
 
-            // ── 패스 3: HIGH·LOW 둘 다 0인 곳만 원거리 ─────────────
-            if (IsRenderFarTerrain)
-                RenderFarPass(camera, cameraUBO, baseNear, baseFar);
+            // (변경) 원거리 패스는 맨 앞(패스 0)으로 옮김
 
             // ── 정리 ─────────────────────────────────────────────────
             Gl.StencilMask(0xFF);

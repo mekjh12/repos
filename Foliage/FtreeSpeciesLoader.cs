@@ -17,12 +17,12 @@ namespace Foliage
     /// </summary>
     public static class FtreeSpeciesLoader
     {
-        /// <summary>LoadFtree 의 프리셋 개수 (PRESET_LABELS.Length - 1 = Palm, Bamboo, Maple).</summary>
-        private const int PRESET_COUNT = 3;
+        /// <summary>LoadFtree 의 프리셋 개수 (Palm, Bamboo, Broadleaf, Fern, HorseTail, Grass, Sedge, Shrub).</summary>
+        private const int PRESET_COUNT = 8;
 
         /// <param name="ftreePath">.ftree 경로</param>
         /// <param name="baker">임포스터 굽기/캐시 (null 이면 임포스터 없음)</param>
-        /// <param name="optionsScale">TreePresets.Options 스케일 (FormLSystemTree._scaled = 0.05f)</param>
+        /// <param name="optionsScale">PlantPresets.Options 스케일 (FormLSystemTree._scaled = 0.05f)</param>
         /// <param name="defaultBarkPath">파일에 줄기 텍스처가 없을 때 쓸 기본 경로 (null = FormLSystemTree 기본값)</param>
         /// <param name="defaultLeafPath">파일에 잎 텍스처가 없을 때 쓸 기본 경로 (null = FormLSystemTree 기본값)</param>
         /// <returns>실패하면 null</returns>
@@ -54,8 +54,8 @@ namespace Foliage
                 if (data.PresetKind >= 0 && data.PresetKind < PRESET_COUNT)
                     presetIndex = data.PresetKind + 1;
 
-                TreePresets.Kind kind = GetKind(presetIndex);
-                TreeLoaderOptions opt = TreePresets.Options(kind, optionsScale);
+                PlantPresets.Kind kind = GetKind(presetIndex);
+                TreeLoaderOptions opt = PlantPresets.Options(kind, optionsScale);
                 TreeFile.ApplyOptions(data.Options, opt);
                 opt.BarkTexture = 0;       // GL 텍스처 ID 는 파일에 없음 → 아래에서 새로 만든다
                 opt.LeafTexture = 0;
@@ -94,6 +94,10 @@ namespace Foliage
                 }
 
                 // ── 텍스처: 내장 원본을 임시 폴더로 꺼내 기존 로더로 올림 ──
+                // TextureStorage.Add 는 NullTextureFileName 이 없으면 예외를 던지므로 루프 전에 지정한다
+                TextureStorage.NullTextureFileName =
+                    StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\tree.png";
+
                 string barkPath = null, leafPath = null;
                 string texDir = Path.Combine(Path.GetTempPath(), "ftree_textures",
                     Path.GetFileNameWithoutExtension(ftreePath));
@@ -119,8 +123,6 @@ namespace Foliage
                 // 파일에 텍스처가 없으면 기본 텍스처 (EnsureTextures 와 같게)
                 if (opt.BarkTexture == 0)
                 {
-                    TextureStorage.NullTextureFileName =
-                        StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\tree.png";
                     barkPath = defaultBarkPath ?? (StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\a.png");
                     opt.BarkTexture = TextureStorage.Add(barkPath).TextureID;
                 }
@@ -178,15 +180,20 @@ namespace Foliage
         }
 
         // FormLSystemTree.GetKind 와 같게
-        private static TreePresets.Kind GetKind(int presetIndex)
+        private static PlantPresets.Kind GetKind(int presetIndex)
         {
             switch (presetIndex)
             {
-                case 1: return TreePresets.Kind.Palm;
-                case 2: return TreePresets.Kind.Bamboo;
-                case 3: return TreePresets.Kind.Broadleaf;
+                case 1: return PlantPresets.Kind.Palm;
+                case 2: return PlantPresets.Kind.Bamboo;
+                case 3: return PlantPresets.Kind.Broadleaf;
+                case 4: return PlantPresets.Kind.Fern;
+                case 5: return PlantPresets.Kind.HorseTail;
+                case 6: return PlantPresets.Kind.Grass;
+                case 7: return PlantPresets.Kind.Sedge;
+                case 8: return PlantPresets.Kind.Shrub;
                 case 0:
-                default: return TreePresets.Kind.Palm;
+                default: return PlantPresets.Kind.Palm;
             }
         }
     }

@@ -24,6 +24,10 @@ namespace Foliage
     //  인스턴스 번호는 명령의 baseInstance + divisor 1 속성(location 8)으로 전달 (GL 4.3).
     //  visible 값 = 인스턴스 번호 (하위 28비트) | LOD 번호 (상위 4비트) — LOD 색 디버그용.
     //
+    //  버퍼 사용 힌트 (중요): 매 프레임 GPU 가 읽거나 원자 연산하는 버퍼(인스턴스·명령·통계)는
+    //    StaticDraw / DynamicCopy 로 만든다. DynamicDraw / DynamicRead 로 만들면 AMD OpenGL 드라이버가
+    //    시스템 메모리에 두어, 컬링 컴퓨트가 PCIe 로 읽고 원자 연산해서 고정 비용이 약 5ms 들었다 (RX 580).
+    //
     //  LOD 선택: 화면에 보이는 나무 높이(px)가 LodScreenPixels 보다 작아지면 다음 LOD.
     //    SetViewport(focalLength, 높이) 가 투영이 바뀔 때만 전환 거리를 다시 계산한다.
     //    ForcedLod >= 0 이면 거리와 상관없이 고정 (디버그).
@@ -101,6 +105,7 @@ namespace Foliage
         private int _frame;
         private bool _isReady;
         private bool _msaaChecked;
+        private int _culledFrame = -1;   // Cull() 을 부른 프레임 (Render 에서 다시 하지 않게)
 
         // ── 스트리밍 슬롯 (변경: 타일 하나 = 슬롯 하나, 고정 용량) ─────
         private int _slotCount, _slotSize;
@@ -187,7 +192,9 @@ namespace Foliage
             {
                 _statsBuffers[i] = Gl.GenBuffer();
                 Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _statsBuffers[i]);
-                GlBuffers.Data(BufferTarget.ShaderStorageBuffer, _statsZero, STATS_COUNT, BufferUsage.DynamicRead);
+                // DynamicCopy: GPU 가 원자 연산으로 쓰고 가끔 읽는 버퍼 → VRAM 에 둔다.
+                // (DynamicRead 이면 AMD 드라이버가 시스템 메모리에 두어 원자 연산마다 PCIe 왕복)
+                GlBuffers.Data(BufferTarget.ShaderStorageBuffer, _statsZero, STATS_COUNT, BufferUsage.DynamicCopy);
             }
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
 
@@ -332,7 +339,7 @@ namespace Foliage
         /// 아틀라스(BuildAtlas)가 먼저 만들어져 있어야 한다.
         /// </summary>
         /// <param name="capacityPerSpecies">수종별 그룹·임포스터 visible 용량 (그루 수)</param>
-        /// <param name="instanceUsage">인스턴스 버퍼 사용 힌트 (스트리밍 = DynamicDraw)</param>
+        /// <param name="instanceUsage">인스턴스 버퍼 사용 힌트 (GPU 가 매 프레임 읽으므로 StaticDraw 권장)</param>
         private void BuildCore(IList<TreeSpeciesSource> list, int[] capacityPerSpecies, BufferUsage instanceUsage)
         {
             // ── ② 텍스처 배열 ───────────────────────────────────────────
@@ -474,8 +481,10 @@ namespace Foliage
             Gl.BindBuffer(ssbo, _groupBuffer);
             GlBuffers.Data(ssbo, groupArray, groupArray.Length, BufferUsage.StaticDraw);
 
+            // StaticDraw: 매 프레임 작은 SubData 로 초기화하지만 컴퓨트가 원자 연산하고 간접 드로우가 읽으므로 VRAM 에 둔다.
+            // (DynamicDraw 이면 AMD 드라이버가 시스템 메모리에 둘 수 있다 → 컬링 고정 비용 약 5ms 였음)
             Gl.BindBuffer(ssbo, _commandBuffer);
-            GlBuffers.Data(ssbo, _commandTemplate, _commandTemplate.Length, BufferUsage.DynamicDraw);
+            GlBuffers.Data(ssbo, _commandTemplate, _commandTemplate.Length, BufferUsage.StaticDraw);
 
             Gl.BindBuffer(ssbo, _visibleBuffer);   // 이름이 같으므로 VAO 연결은 유지된다
             GlBuffers.Allocate(ssbo, (int)Math.Max(1u, visibleOffset) * sizeof(uint), BufferUsage.DynamicCopy);
@@ -485,6 +494,7 @@ namespace Foliage
             VisibleCount = 0;
             Array.Clear(LodVisibleCounts, 0, LodVisibleCounts.Length);
             _frame = 0;
+            _culledFrame = -1;
             LodCount = list[0].Lods.Length;
 
             // 전환 거리는 다음 SetViewport 에서 계산 (강제로 다시 계산하게 캐시 무효화)
@@ -532,7 +542,9 @@ namespace Foliage
             for (int s = 0; s < capacity.Length; s++) capacity[s] = total;
             SpeciesInstanceCounts = capacity;
 
-            BuildCore(list, capacity, BufferUsage.DynamicDraw);
+            // 인스턴스 버퍼는 타일이 바뀔 때만 UploadSlot 으로 갱신하고, 컬링 컴퓨트는 매 프레임 전체를 읽는다
+            // → StaticDraw 로 VRAM 에 둔다 (DynamicDraw 이면 시스템 메모리에 놓여 매 프레임 4.8MB 를 PCIe 로 읽었음)
+            BuildCore(list, capacity, BufferUsage.StaticDraw);
 
             _slotScratch = new GpuInstance[slotSize];
             _slotCount = slotCount;
@@ -717,6 +729,55 @@ namespace Foliage
         // =================================================================
 
         /// <summary>
+        /// ① 명령·통계 초기화 + ② 컬링 컴퓨트.
+        /// Render 가 알아서 부르지만, 그리기 전에 따로 불러도 된다 (같은 프레임이면 Render 에서 다시 하지 않는다).
+        /// </summary>
+        public void Cull(Matrix4x4f vp, Vertex3f camPos)
+        {
+            if (!_isReady) return;
+
+            BufferTarget ssbo = BufferTarget.ShaderStorageBuffer;
+            int slot = _frame % STATS_RING;
+
+            // ── ① 명령 · 통계 초기화 ──────────────────────────────────
+            Gl.BindBuffer(ssbo, _commandBuffer);
+            GlBuffers.SubData(ssbo, _commandTemplate, _commandTemplate.Length);
+            Gl.BindBuffer(ssbo, _statsBuffers[slot]);
+            GlBuffers.SubData(ssbo, _statsZero, STATS_COUNT);
+            Gl.BindBuffer(ssbo, 0);
+
+            // ── ② 컬링 (컴퓨트 1회) ───────────────────────────────────
+            BindAllSsbo(slot);
+
+            _cullShader.Bind();
+            _cullShader.UploadVP(vp);
+            _cullShader.UploadCamPos(camPos);
+            _cullShader.UploadInstanceCount(_instances.Length);
+            _cullShader.UploadBoundScale(BOUND_SCALE);
+            _cullShader.UploadForcedLod(ForcedLod);
+            Gl.DispatchCompute(TreeForestCullShader.GroupCount(_instances.Length), 1, 1);
+
+            // 컴퓨트 결과 → 간접 명령 / 정점 속성 / 다음 프레임 BufferSubData·리드백
+            Gl.MemoryBarrier(MemoryBarrierMask.CommandBarrierBit
+                           | MemoryBarrierMask.VertexAttribArrayBarrierBit
+                           | MemoryBarrierMask.ShaderStorageBarrierBit
+                           | MemoryBarrierMask.BufferUpdateBarrierBit);
+
+            _culledFrame = _frame;
+        }
+
+        private void BindAllSsbo(int slot)
+        {
+            BufferTarget ssbo = BufferTarget.ShaderStorageBuffer;
+            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_INSTANCES, _instanceBuffer);
+            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_VISIBLE, _visibleBuffer);
+            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_SPECIES, _speciesBuffer);
+            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_GROUPS, _groupBuffer);
+            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_COMMANDS, _commandBuffer);
+            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_STATS, _statsBuffers[slot]);
+        }
+
+        /// <summary>
         /// 숲을 그린다. 상태: DepthTest 켬, Blend 끔, CullFace 끔 (호출 측에서 복구).
         /// </summary>
         public void Render(Matrix4x4f vp, Matrix4x4f view, Vertex3f camPos, float time,
@@ -736,36 +797,13 @@ namespace Foliage
             }
 
             BufferTarget ssbo = BufferTarget.ShaderStorageBuffer;
-            int slot = _frame % STATS_RING;
 
-            // ── ① 명령 · 통계 초기화 ──────────────────────────────────
-            Gl.BindBuffer(ssbo, _commandBuffer);
-            GlBuffers.SubData(ssbo, _commandTemplate, _commandTemplate.Length);
-            Gl.BindBuffer(ssbo, _statsBuffers[slot]);
-            GlBuffers.SubData(ssbo, _statsZero, STATS_COUNT);
-            Gl.BindBuffer(ssbo, 0);
+            // ── ①② 초기화 + 컬링 (이번 프레임에 Cull() 을 이미 불렀으면 건너뜀) ──
+            if (_culledFrame != _frame) Cull(vp, camPos);
 
-            // ── ② 컬링 (컴퓨트 1회) ───────────────────────────────────
-            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_INSTANCES, _instanceBuffer);
-            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_VISIBLE, _visibleBuffer);
-            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_SPECIES, _speciesBuffer);
-            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_GROUPS, _groupBuffer);
-            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_COMMANDS, _commandBuffer);
-            Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_STATS, _statsBuffers[slot]);
-
-            _cullShader.Bind();
-            _cullShader.UploadVP(vp);
-            _cullShader.UploadCamPos(camPos);
-            _cullShader.UploadInstanceCount(_instances.Length);
-            _cullShader.UploadBoundScale(BOUND_SCALE);
-            _cullShader.UploadForcedLod(ForcedLod);
-            Gl.DispatchCompute(TreeForestCullShader.GroupCount(_instances.Length), 1, 1);
-
-            // 컴퓨트 결과 → 간접 명령 / 정점 속성 / 다음 프레임 BufferSubData·리드백
-            Gl.MemoryBarrier(MemoryBarrierMask.CommandBarrierBit
-                           | MemoryBarrierMask.VertexAttribArrayBarrierBit
-                           | MemoryBarrierMask.ShaderStorageBarrierBit
-                           | MemoryBarrierMask.BufferUpdateBarrierBit);
+            // 드로우도 SSBO(0 인스턴스, 2 수종 …)를 쓴다. Cull 과 Render 사이에 다른 패스(지형 등)가
+            // 바인딩을 바꿨을 수 있으므로 다시 묶는다.
+            BindAllSsbo(_frame % STATS_RING);
 
             // ── ③ 드로우 (MDI 2회) ────────────────────────────────────
             Gl.Enable(EnableCap.DepthTest);

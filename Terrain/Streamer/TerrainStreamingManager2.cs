@@ -262,6 +262,7 @@ namespace Terrain.Streamer
 
         public void Dispose()
         {
+            // 스트리머 해제
             _midPyramidMapBuilder?.Dispose();
             _midElevStreamer?.Dispose();
             _midNormalStreamer?.Dispose();

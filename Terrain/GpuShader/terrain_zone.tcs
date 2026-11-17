@@ -123,6 +123,7 @@ void main()
     if (IsValid(ch))
     {
         vec4 cMain = texelFetch(sampler2D(ch), ivec2(cx, cy), 0);
+        // 하한(A) = cMain.a, 상한(R) = cMain.r
         innerVal = clamp(innerVal, DecodeCap(cMain.a), DecodeCap(cMain.r));
     }
 

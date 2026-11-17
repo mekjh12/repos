@@ -126,9 +126,11 @@ void main()
     bool leftValid   = cell.y < CELL_DIM && cell.x > 0 && cell.x < CELL_DIM;   // 존 경계 세로변 제외
 
     float capInner  = innerValid  ? PickLevel(sInnerErr,  ERROR_EPS) : NO_CAP;
+
+    // 16.0은 너무 세밀, 4.0은 너무 거칠다. 8.0 정도가 근거리의 가까운 곳과 먼곳의 굴곡을 잘 표현
+    float floorInner = innerValid ? min(PickLevel(sInnerErr, FLOOR_EPS), 8.0f) : 1.0f;
     float capBottom = bottomValid ? PickLevel(sBottomErr, ERROR_EPS) : NO_CAP;
     float capLeft   = leftValid   ? PickLevel(sLeftErr,   ERROR_EPS) : NO_CAP;
-    float floorInner = innerValid ? PickLevel(sInnerErr,  FLOOR_EPS) : 1.0;
 
     imageStore(uErrorMap, cell, vec4(capInner, capBottom, capLeft, floorInner) / NO_CAP);
 }

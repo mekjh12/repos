@@ -103,13 +103,15 @@ namespace Terrain.Streamer
                 || tile.CpuData == null) return null;
 
             int size = (int)_format.TileSize;
-            float texelX = localX - 0.5f;
-            float texelY = localY - 0.5f;
-            if (texelX < 0 || texelY < 0 || texelX >= size - 1 || texelY >= size - 1)
-                return null;
+            if (size < 2) return null;
 
-            int ix = (int)Math.Floor(texelX);
-            int iy = (int)Math.Floor(texelY);
+            // 가장자리 반 텍셀은 GPU 텍스처(CLAMP_TO_EDGE)와 같게 가장자리 텍셀로 고정한다.
+            // (예전: null 을 돌려줘서 타일 경계 ±반 텍셀 띠의 높이를 구할 수 없었음)
+            float texelX = ClampSampleTexel(localX - 0.5f, 0f, size - 1);
+            float texelY = ClampSampleTexel(localY - 0.5f, 0f, size - 1);
+
+            int ix = Math.Min((int)Math.Floor(texelX), size - 2);   // 오른쪽/아래 끝은 마지막 칸의 s=1
+            int iy = Math.Min((int)Math.Floor(texelY), size - 2);
             float s = texelX - ix;
             float t = texelY - iy;
 
@@ -121,6 +123,9 @@ namespace Terrain.Streamer
             return (h00 * (1 - s) + h10 * s) * (1 - t)
                  + (h01 * (1 - s) + h11 * s) * t;
         }
+
+        private static float ClampSampleTexel(float v, float lo, float hi)
+            => v < lo ? lo : (v > hi ? hi : v);
 
         public void GetTileCoord(float worldX, float worldY, out int tileX, out int tileY)
         {

@@ -638,15 +638,17 @@ namespace Terrain.Streamer
             if (!TryGetZone((zx, zy), out var tile) || tile.ElevCpuData == null) return null;
 
             int size = (int)_elevFormat.TileSize;
+            if (size < 2) return null;
             float localX = (worldX - zx * _worldZoneSize) / _worldZoneSize * size;
             float localY = (worldY - zy * _worldZoneSize) / _worldZoneSize * size;
 
-            float texelX = localX - 0.5f;
-            float texelY = localY - 0.5f;
-            if (texelX < 0 || texelY < 0 || texelX >= size - 1 || texelY >= size - 1) return null;
+            // 가장자리 반 텍셀은 GPU 텍스처(CLAMP_TO_EDGE)와 같게 가장자리 텍셀로 고정한다.
+            // (예전: null 을 돌려줘서 존 경계 ±반 텍셀 띠의 높이를 구할 수 없었음)
+            float texelX = ClampSampleTexel(localX - 0.5f, 0f, size - 1);
+            float texelY = ClampSampleTexel(localY - 0.5f, 0f, size - 1);
 
-            int ix = (int)Math.Floor(texelX);
-            int iy = (int)Math.Floor(texelY);
+            int ix = Math.Min((int)Math.Floor(texelX), size - 2);   // 오른쪽/아래 끝은 마지막 칸의 s=1
+            int iy = Math.Min((int)Math.Floor(texelY), size - 2);
             float s = texelX - ix;
             float t = texelY - iy;
 
@@ -658,6 +660,9 @@ namespace Terrain.Streamer
             return (h00 * (1 - s) + h10 * s) * (1 - t)
                  + (h01 * (1 - s) + h11 * s) * t;
         }
+
+        private static float ClampSampleTexel(float v, float lo, float hi)
+            => v < lo ? lo : (v > hi ? hi : v);
 
         /// <summary>월드 좌표를 Zone 좌표로 변환한다.</summary>
         public void GetZoneCoord(float worldX, float worldY, out int zoneX, out int zoneY)

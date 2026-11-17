@@ -30,7 +30,7 @@ uniform int   uPitchCount;
 uniform float uMipAlphaScale;
 uniform vec3  uSunDir;                  // 해를 향하는 방향 (디퍼드 lighting.lightDirection 과 같은 값)
 uniform mat4 uView;                     // 뷰 행렬 (선형 깊이용)
-const float MAX_DEPTH = 10000.0;        // terrain_depth.frag 와 반드시 같은 값
+const float MAX_DEPTH = 100000.0;        // terrain_depth.frag 와 반드시 같은 값
 
 const float LEAF_TRANSLUCENCY = 0.6;   // 잎 셰이더와 같은 값 (법선 w = 2 + 투과율)
 

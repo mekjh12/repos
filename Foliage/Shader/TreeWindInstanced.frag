@@ -26,11 +26,11 @@ layout(binding = 1) uniform sampler2DArray uLeafTex;   // 텍스처 유닛 1
 uniform float uMipAlphaScale;      // 밉 레벨 하나당 알파 증가율
 uniform vec3  uSunDir;                  // 해를 향하는 방향 (디퍼드 lighting.lightDirection 과 같은 값)
 uniform mat4 uView;                     // 뷰 행렬 (선형 깊이용)
-const float MAX_DEPTH = 10000.0;        // terrain_depth.frag 와 반드시 같은 값
+const float MAX_DEPTH = 100000.0;        // terrain_depth.frag 와 반드시 같은 값
 
 const float CROWN_NORMAL_BLEND = 0.7;  // 0 = 잎 면 노말만, 1 = 수관 구형 노말만
 const float LEAF_TRANSLUCENCY = 0.6;   // 법선 w = 2 + 투과율 (디퍼드의 식생 투과광, 지금은 꺼져 있음)
-const float CROWN_AO_MIN = 0.45;   // ← 추가 (튜닝 가능)
+const float CROWN_AO_MIN = 0.95;   // ← 추가 (튜닝 가능)
 
 // ── 잎 확산 투과 (디퍼드 셰이더는 그대로 두고 노말로 표현) ──────────
 //  디퍼드 조명은 h(x) = ((x+1)/2)^2 (x = N·L). 해 반대쪽(x < 0)에서

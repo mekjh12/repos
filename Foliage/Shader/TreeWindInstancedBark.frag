@@ -26,7 +26,7 @@ flat in vec4  vTint;            // LOD 디버그 색 (a = 0 이면 원래 색)
 layout(binding = 0) uniform sampler2DArray uBarkTex;   // 텍스처 유닛 0
 
 uniform mat4 uView;                     // 뷰 행렬 (선형 깊이용)
-const float MAX_DEPTH = 10000.0;        // terrain_depth.frag 와 반드시 같은 값
+const float MAX_DEPTH = 100000.0;        // terrain_depth.frag 와 반드시 같은 값
 
 layout(location = 0) out vec4  gAlbedo;
 layout(location = 1) out vec4  gPosition;
