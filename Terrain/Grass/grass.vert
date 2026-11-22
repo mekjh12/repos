@@ -34,7 +34,6 @@ out GRASS_OUT {
     vec3  normal;
     float v;
     float viewDepth;
-    vec3  viewPos;
     flat int segs;      // LOD 디버그 색 (grass.frag)
     flat float dry;     // 마른 정도 0~1 (grass.frag 색 변주)
 } grass_out;
@@ -58,7 +57,6 @@ void main()
         grass_out.normal   = vec3(0.0, 0.0, 1.0);
         grass_out.v        = 0.0;
         grass_out.viewDepth = 0.0;
-        grass_out.viewPos  = vec3(0.0);
         grass_out.segs     = uGrassSegs;
         grass_out.dry      = 0.0;
         return;
@@ -129,7 +127,6 @@ void main()
     grass_out.normal    = n;
     grass_out.v         = v;
     grass_out.viewDepth = viewPos.z;
-    grass_out.viewPos   = viewPos.xyz;
     grass_out.segs      = S;
     grass_out.dry       = c.w;
 

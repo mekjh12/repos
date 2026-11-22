@@ -18,7 +18,7 @@ namespace GlWindow
         //                              초기화 및 시작/정지
         // ==================================================================================
         // 예: 5초마다 출력 (60 FPS 기준 300프레임)
-        public const int PRINT_INTERVAL_FRAMES = 30000;
+        public const int PRINT_INTERVAL_FRAMES = 10_000;
 
         /// <summary>
         /// 엔진 시작
@@ -126,6 +126,8 @@ namespace GlWindow
         {
             // 전체화면을 설정한다.
             Form frm = (Form)Parent;
+            _prevWidth = frm.Width;
+            _prevHeight = frm.Height;
             if (isFullScreen)
             {
                 SetResolution(Screen.PrimaryScreen.Bounds.Size.Width, Screen.PrimaryScreen.Bounds.Size.Height);
@@ -140,7 +142,7 @@ namespace GlWindow
             // 창모드로 전환한다.
             else
             {
-                SetResolution(_width, _height);
+                SetResolution(_prevWidth, _prevHeight);
                 Parent.Location = _prevLocation;
                 Parent.Size = _prevSize;
                 frm.ControlBox = true;

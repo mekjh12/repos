@@ -42,7 +42,6 @@ in GRASS_OUT {
     vec3  normal;
     float v;
     float viewDepth;
-    vec3  viewPos;
     flat int segs;
     flat float dry;
 } grass_in;
@@ -91,8 +90,9 @@ void main()
     float dry = grass_in.dry * uGrassDryAmount * mix(0.6, 1.0, v);
     albedo = mix(albedo, uGrassDryColor * mix(0.7, 1.0, v), dry);
 
-    // ── 뿌리 AO ──────────────────────────────────────────────
-    albedo *= mix(1.0 - uGrassAO, 1.0, pow(v, 0.6));
+    // ── 뿌리 AO (pow 대신 sqrt 사용) ────────────────────────
+    float aoCurve = sqrt(clamp(v, 0.0, 1.0));
+    albedo *= mix(1.0 - uGrassAO, 1.0, aoCurve);
 
     // ── 디버그 ───────────────────────────────────────────────
     if (uDebugMode == MODE_LIT) albedo = vec3(0.5);   // 라이팅 결과 모드 : 지형과 같은 회색

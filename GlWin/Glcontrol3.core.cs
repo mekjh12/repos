@@ -60,6 +60,8 @@ namespace GlWindow
         private bool _isVisibleDebug = false;
         private bool _isFullscreen = false;
         private bool _enableUi2dScreen = false;
+        private int _prevWidth = 0;
+        private int _prevHeight = 0;
 
         // ==================================================================================
         //                              멤버 변수 - 렌더링 설정

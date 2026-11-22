@@ -31,7 +31,6 @@ namespace Terrain.Grass
         // ── 버킷 · 버퍼 ──────────────────────────────────────────────
         public const int BUCKET_MAX = 8;                     // GRASS_BUCKET_MAX
         public const int GROUP_MAX = 32;                     // GRASS_GROUP_MAX (인스턴스 하나 = 풀잎 32장)
-        //public const int GROUP_MAX = 128;                     // GRASS_GROUP_MAX (인스턴스 하나 = 풀잎 32장)
         public const uint TOTAL_CAPACITY = 4 * 131072;       // 블레이드 버퍼 전체 (×48B ≈ 25MB)
         private const uint MIN_BUCKET_CAP = 4096;
 
@@ -128,7 +127,7 @@ namespace Terrain.Grass
         public float Translucency { get; set; } = 0.6f;      // gNormal.a = 2 + 투과
 
         // ── 토글 ─────────────────────────────────────────────────────
-        public bool DepthPrepass { get; set; } = false;
+        public bool DepthPrepass { get; set; } = false;// 효과가 별로 없음.
         /// <summary>뎁스 프리패스를 적용할 마지막 버킷 번호 (포함). -1 = 전체. 기본 0 = LOD0 버킷만.</summary>
         public int DepthPrepassBuckets { get; set; } = 0;
 
@@ -139,7 +138,14 @@ namespace Terrain.Grass
         public bool ToggleTranslucency() { Translucency = Translucency > 0f ? 0f : 0.6f; return Translucency > 0f; }
         public bool ToggleDepthPrepass() => DepthPrepass = !DepthPrepass;
 
-        public GrassProfiler Profiler => _profiler;
+        // ── 측정용 ───────────────────────────────────────────────────
+        /// <summary>
+        /// 생성 고정 (실험용). 켜면 첫 생성 결과를 그대로 다시 그린다 → 오른 fps = 컴퓨트 몫.
+        /// 카메라를 움직이면 풀이 어긋나고 바람도 멈춘다 (바람은 생성 때 굽기 때문).
+        /// </summary>
+        public bool FreezeGenerate { get; set; } = false;
+        public bool ToggleFreezeGenerate() => FreezeGenerate = !FreezeGenerate;
+        private bool _hasGenerated;
 
         // ══════════════════════════════════════════════════════════════
         //  리소스
@@ -148,7 +154,6 @@ namespace Terrain.Grass
         private readonly GrassComputeShader _genShader;
         private readonly GrassDepthShader _depthShader;
         private readonly GrassDrawShader _drawShader;
-        private readonly GrassProfiler _profiler;
         private readonly GrassMaskBlock _maskBlock;
 
         private uint _cmdBuffer;
@@ -195,7 +200,6 @@ namespace Terrain.Grass
             _genShader = new GrassComputeShader(StrRes.PROJECT_PATH);
             _depthShader = new GrassDepthShader(StrRes.PROJECT_PATH);
             _drawShader = new GrassDrawShader(StrRes.PROJECT_PATH);
-            _profiler = new GrassProfiler(BUCKET_MAX);
             _maskBlock = new GrassMaskBlock();
 
             CreateBuffers();
@@ -274,7 +278,10 @@ namespace Terrain.Grass
         {
             if (!Enabled) return;
 
-            _profiler.BeginGenerate();
+            // 생성 고정 : 블레이드 버퍼·명령 버퍼를 지난 결과 그대로 둔다
+            if (FreezeGenerate && _hasGenerated)
+                return;
+
             _cameraPos = camera.Position;
 
             UpdateBuckets();
@@ -328,8 +335,7 @@ namespace Terrain.Grass
             _genShader.Unbind();
 
             Gl.MemoryBarrier(MemoryBarrierMask.ShaderStorageBarrierBit | MemoryBarrierMask.CommandBarrierBit);
-
-            _profiler.EndGenerate();
+            _hasGenerated = true;
         }
 
         private void DispatchZone(int zx, int zy)
@@ -446,8 +452,6 @@ namespace Terrain.Grass
             Gl.DrawBuffers(MRT_FULL);
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
             Gl.BindVertexArray(0);
-
-            _profiler.EndDraw(_cmdBuffer);
         }
 
         // ══════════════════════════════════════════════════════════════
@@ -555,7 +559,6 @@ namespace Terrain.Grass
             Gl.BufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, (uint)CMD_BUFFER_BYTES, _cmdInit);
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
 
-            // 프로파일러 표시
             float s0 = 0f;
             for (int b = 0; b < n; b++)
             {
@@ -563,7 +566,6 @@ namespace Terrain.Grass
                 _bkLabel[b] = $"{range}(마디{_bkSegs[b]})";
                 s0 = _bkEnd[b];
             }
-            _profiler.SetBuckets(n, _bkCap, _bkLabel);
 
             Console.WriteLine("[Grass] 버킷 : " + string.Join(" / ", BucketSummary(n)));
         }
@@ -633,7 +635,6 @@ namespace Terrain.Grass
             if (_indexBuffer != 0) Gl.DeleteBuffers(_indexBuffer);
             if (_vao != 0) Gl.DeleteVertexArrays(_vao);
 
-            _profiler?.Dispose();
             _maskBlock?.Dispose();
             _genShader?.Dispose();
             _depthShader?.Dispose();

@@ -81,6 +81,7 @@ uniform uint  uGrassGroup       = 128u;
 
 uniform float uGrassLodDither   = 3.0;    // 버킷 경계를 풀잎마다 ±이 값(m)만큼 흔든다 → 경계선이 안 보임
 uniform float uGrassShrinkStart = 0.8;    // 최대 거리의 이 비율부터 풀잎 높이를 0까지 줄인다 (1 = 끔)
+uniform float uGrassNearShrink  = 1.2;    // 카메라 근접 소멸 반경 (m), 0 = 끔
 
 // ── P4 바람 ──────────────────────────────────────────────────
 uniform float uWindAngle    = 0.5;    // 바람이 불어 가는 방향 (라디안, +X 기준 반시계)
@@ -308,6 +309,18 @@ void main()
         // 솎아내기만 하면 듬성해지다 뚝 끊기지만, 높이를 줄이면 경계가 보이지 않는다.
         // 화면 면적도 같이 줄어 먼 풀잎의 프래그먼트 비용이 내려간다.
         h *= 1.0 - smoothstep(uGrassMaxDist * uGrassShrinkStart, uGrassMaxDist, d);
+
+        // ── 높이 축소 : 카메라 근접 ──────────────────────────
+        // XY 평면 거리(d)가 아닌 3D 거리를 쓴다.
+        // 위에서 내려다볼 때 발밑 풀(d ≈ 0)도 렌즈를 덮으므로 3D 거리로 걸러야 한다.
+        // uGrassNearShrink 거리에서 완전 소멸, 그 30% 거리부터 감소 시작.
+        // uGrassNearShrink = 0 으로 설정하면 이 처리를 완전히 끌 수 있다.
+        if (uGrassNearShrink > 0.0)
+        {
+            float d3d = distance(vec3(worldXY, worldZ), cameraPos);
+            h *= smoothstep(uGrassNearShrink * 0.3, uGrassNearShrink, d3d);
+        }
+
         if (h < 0.02) continue;
 
         // ── 거리 버킷 ────────────────────────────────────────

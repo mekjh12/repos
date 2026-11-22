@@ -100,8 +100,8 @@ namespace csgl3d
         /// <summary>수종 카탈로그. 순서 = 카탈로그 번호.</summary>
         private static readonly ForestSpeciesEntry[] FOREST_SPECIES =
         {
-            new ForestSpeciesEntry("tree_p1_g4.ftree", "BarkDecidious0194_7_S.png", "palm-leaf.png", 0.05f, 1.8f, 3.2f),
-            new ForestSpeciesEntry("tree_p2_g4.ftree", "a.png", "kisspng-leaf.png", 0.05f, 1.6f, 2.2f),
+            new ForestSpeciesEntry("Broadleaf_g6_s1234.ftree", "BarkDecidious0194_7_S.png", "palm-leaf.png", 0.05f, 1.8f, 3.2f),
+            new ForestSpeciesEntry("tree_p3_g2.ftree", "a.png", "kisspng-leaf.png", 0.05f, 1.6f, 2.2f),
         };
 
         /// <summary>

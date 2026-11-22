@@ -360,7 +360,7 @@ namespace Foliage
             var groups = new List<GpuGroup>();
             var groupEntries = new List<TreeMeshEntry>();
             var groupCapacity = new List<int>();
-            int entry = 0;   // 변경: BuildCore 로 옮기면서 지역 변수 선언
+            int entry = 0;
 
             for (int s = 0; s < list.Count; s++)
             {
