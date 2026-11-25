@@ -108,6 +108,6 @@ void main()
         ? aTexCoord.y                            // 잎: 그대로 사용
         : clamp(aTexCoord.y / uTreeHeight, 0.0, 1.0); // 줄기: 정규화
     vTexCoord = vec2(aTexCoord.x, vNorm);
-    
+
     gl_Position = uMVP * vec4(p, 1.0);
 }

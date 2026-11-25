@@ -35,10 +35,9 @@ namespace Renderer
             _shader.Bind();
             Gl.Disable(EnableCap.Blend);   // 추가
 
-            // G-Buffer 텍스처 바인딩
+            // G-Buffer 텍스처 바인딩 (알베도 / 법선 / 깊이)
             _shader.LoadGBufferTextures(
                 _gbuffer.AlbedoTextureId,
-                _gbuffer.PositionTextureId,
                 _gbuffer.NormalTextureId,
                 _gbuffer.DepthTextureId
             );

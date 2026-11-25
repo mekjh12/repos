@@ -4,12 +4,13 @@
 #include "inc_sdf_feature.glsl"
 #include "inc_terrain_blend.glsl"
 #include "inc_water_normal.glsl"
+#include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 인코딩 (팔면체 법선, 셰이딩 모델, 깊이)
 
-// ── G-Buffer 출력 ─────────────────────────────────────────────
+// ── G-Buffer 출력 (inc_gbuffer.glsl) ─────────────────────────
+// 월드 위치는 쓰지 않는다 (위치는 깊이로 복원).
 layout(location = 0) out vec4  gAlbedo;
-layout(location = 1) out vec4  gPosition;
-layout(location = 2) out vec4  gNormal;
-layout(location = 3) out float gDepth;
+layout(location = 1) out vec4  gNormal;     // 팔면체 법선 + 셰이딩 모델(GM_OPAQUE)
+layout(location = 2) out float gDepth;      // 선형 깊이
 
 in vec2  mapUV;
 in vec4  fragPos;
@@ -55,10 +56,9 @@ void main()
     if (worldPos.z < 1) finalColor = vec4(0.30, 0.65, 0.85, 1.0);
 
     // ── G-Buffer 출력 ─────────────────────────────────────────
-    gAlbedo   = vec4(finalColor.rgb, 1.0);
-    gPosition = vec4(fragPos.xyz, 1.0);
-    gNormal   = vec4(normal, 1.0);
-    gDepth    = viewDepth / DEPTH_SCALE;
+    gAlbedo = vec4(finalColor.rgb, 1.0);
+    gNormal = GBufPackNormal(normal, GM_OPAQUE, 0.0);
+    gDepth  = GBufEncodeDepth(viewDepth);
 
     // 현재 리전이 몇 번째인지: FAR_WORLD_ORIGIN 기준 리전 인덱스
     vec2 regionIdx = floor((fragPos.xy - FAR_WORLD_ORIGIN) / REGION_SIZE);

@@ -127,9 +127,11 @@ namespace Shader
             base.LoadUniform3f(loc_uFogColor, color);
         }
 
+        /// <summary>
+        /// G-버퍼 3장을 텍스처 유닛 0~2 에 바인딩한다. (위치 텍스처는 없다 — 필요하면 깊이로 복원)
+        /// </summary>
         public void LoadGBufferTextures(
             uint albedoTexture,
-            uint positionTexture,
             uint normalTexture,
             uint depthTexture)
         {
@@ -137,16 +139,12 @@ namespace Shader
             Gl.ActiveTexture(TextureUnit.Texture0);
             Gl.BindTexture(TextureTarget.Texture2d, albedoTexture);
 
-            SetInt("gPosition", 1);
+            SetInt("gNormal", 1);
             Gl.ActiveTexture(TextureUnit.Texture1);
-            Gl.BindTexture(TextureTarget.Texture2d, positionTexture);
-
-            SetInt("gNormal", 2);
-            Gl.ActiveTexture(TextureUnit.Texture2);
             Gl.BindTexture(TextureTarget.Texture2d, normalTexture);
 
-            SetInt("gDepth", 3);
-            Gl.ActiveTexture(TextureUnit.Texture3);
+            SetInt("gDepth", 2);
+            Gl.ActiveTexture(TextureUnit.Texture2);
             Gl.BindTexture(TextureTarget.Texture2d, depthTexture);
         }
 

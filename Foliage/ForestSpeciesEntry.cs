@@ -17,7 +17,7 @@
         /// <summary>인스턴스 스케일 범위 (레코드 scale 0~255 → ScaleMin~ScaleMax)</summary>
         public readonly float ScaleMin, ScaleMax;
 
-        public ForestSpeciesEntry(string ftreeFile, string barkFile, string leafFile,
+        public ForestSpeciesEntry(string ftreeFile, string barkFile = "", string leafFile = "",
             float optionsScale = 0.05f, float scaleMin = 0.8f, float scaleMax = 1.2f)
         {
             FtreeFile = ftreeFile;

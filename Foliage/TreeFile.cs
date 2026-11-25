@@ -34,65 +34,18 @@ namespace Foliage.LSystem
     //    TEXR    텍스처 원본 파일 바이트 (PNG/JPG/DDS/TGA/BMP 그대로)
     //    LSYS    L-System 문자열 (다시 생성·편집용)
     //    OPTS    TreeLoaderOptions 값 (key → float)
+    //    LTEX    (웹 편집기 전용) 생성 텍스처 파라미터 — 여기서는 건너뛴다
+    //
+    //  LOD1 이상 (웹 편집기가 LOD0·1·2 를 한 파일에 담는다. flags bit8~11 = LOD 번호 1..15)
+    //    LVBF  정점 버퍼 (VBUF 와 같은 내용)       LIBF  인덱스 버퍼 (IBUF 와 같은 내용)
+    //    LSUB  서브메시 (SUBM 와 같은 내용)        LMAT  재질 (MATL, 선택 — 없으면 LOD0 재질)
+    //    LTXR  추가 텍스처 (TEXR, 선택)            VFMT·META 는 LOD0 것을 함께 쓴다.
+    //    LMAT 의 텍스처 번호 = [LOD0 TEXR 목록] + [이 LOD 의 LTXR 목록] 을 이은 목록의 번호.
+    //    예전 로더는 이 청크를 건너뛰고 LOD0 만 읽는다.
     //
     //  모든 숫자는 little-endian. 문자열 = u16 바이트 길이 + UTF-8.
     // =====================================================================
 
-    /// <summary>CPU측 나무 메시 (GPU 업로드 전 데이터).</summary>
-    public class TreeMeshData
-    {
-        /// <summary>정점 배열. 한 정점 = SplitOpt 합계(기본 26) float.</summary>
-        public float[] Vertices;
-        public uint[] Indices;
-        /// <summary>속성별 float 수 (location 0..7). GpuLoader.LoadData에 그대로 넘긴다.</summary>
-        public int[] SplitOpt = { 3, 3, 4, 3, 3, 4, 4, 2 };
-        // ── 인덱스 구간 (이 순서로 이어져 있다) ───────────────────────
-        //   [0, Stem)                      줄기
-        //   [LeafIndexStart,   + Leaf)     잎   (A)
-        //   [FruitIndexStart,  + Fruit)    열매 (K)
-        //   [FlowerIndexStart, + Flower)   꽃   (B)
-        //  예전 메시처럼 Leaf/Fruit/Flower가 모두 0이면 "줄기 이후 = 잎"으로 본다 (EffectiveLeafIndexCount).
-        /// <summary>줄기 인덱스 수. [0, StemIndexCount) = 줄기.</summary>
-        public int StemIndexCount;
-        /// <summary>잎(A) 인덱스 수.</summary>
-        public int LeafIndexCount;
-        /// <summary>열매(K) 인덱스 수.</summary>
-        public int FruitIndexCount;
-        /// <summary>꽃(B) 인덱스 수.</summary>
-        public int FlowerIndexCount;
-        public float TreeHeight;
-
-        public int LeafIndexStart => StemIndexCount;
-        public int FruitIndexStart => StemIndexCount + EffectiveLeafIndexCount;
-        public int FlowerIndexStart => FruitIndexStart + FruitIndexCount;
-
-        /// <summary>잎 인덱스 수. 구간 정보가 없는 예전 메시면 줄기 이후 전부.</summary>
-        public int EffectiveLeafIndexCount
-        {
-            get
-            {
-                if (LeafIndexCount > 0 || FruitIndexCount > 0 || FlowerIndexCount > 0) return LeafIndexCount;
-                int total = Indices == null ? 0 : Indices.Length;
-                return Math.Max(0, total - StemIndexCount);
-            }
-        }
-
-        public int Stride { get { int s = 0; foreach (int c in SplitOpt) s += c; return s; } }
-        public int VertexCount => Vertices == null ? 0 : Vertices.Length / Stride;
-        /// <summary>TreeMeshData의 구성 정보를 콘솔에 출력한다.</summary>
-        public void PrintDebugInfo()
-        {
-            Console.WriteLine("=== TreeMeshData Info ===");
-            Console.WriteLine($"- Tree Height: {TreeHeight:F2}m");
-            Console.WriteLine($"- Vertex Count: {VertexCount} (Stride: {Stride})");
-            Console.WriteLine($"- Index Count: {(Indices != null ? Indices.Length : 0)}");
-            Console.WriteLine($"- Stem Index Count: {StemIndexCount}");
-            Console.WriteLine($"- Leaf Index Count: {EffectiveLeafIndexCount}");
-            Console.WriteLine($"- Fruit Index Count: {FruitIndexCount}");
-            Console.WriteLine($"- Flower Index Count: {FlowerIndexCount}");
-            Console.WriteLine($"- SplitOpt: [{string.Join(", ", SplitOpt)}]");
-        }
-    }
 
     /// <summary>정점 속성 의미 (VFMT 청크).</summary>
     public enum VertexSemantic : byte
@@ -187,6 +140,40 @@ namespace Foliage.LSystem
         public string LSystem;
         /// <summary>선택: 메시 생성에 쓴 TreeLoaderOptions 값.</summary>
         public Dictionary<string, float> Options;
+
+        /// <summary>
+        /// 파일에 함께 저장된 LOD1 이상 메시 (키 = LOD 번호). 없으면 비어 있다 → 호출 측이 LSystem 으로 다시 만든다.
+        /// LOD0 은 Mesh / Submeshes / Materials / Textures 그대로다.
+        /// </summary>
+        public Dictionary<int, TreeLodData> Lods = new Dictionary<int, TreeLodData>();
+    }
+
+    /// <summary>.ftree 에 함께 저장된 LOD 하나 (LOD1 이상).</summary>
+    public class TreeLodData
+    {
+        public TreeMeshData Mesh = new TreeMeshData();
+        public List<TreeSubmesh> Submeshes = new List<TreeSubmesh>();
+        /// <summary>읽은 뒤: 이 LOD 의 재질 (LMAT 가 없으면 LOD0 재질 목록과 같은 것).</summary>
+        public List<TreeMaterial> Materials = new List<TreeMaterial>();
+        /// <summary>읽은 뒤: 재질의 DiffuseTexture 가 가리키는 목록 = LOD0 텍스처 + 이 LOD 의 추가 텍스처.</summary>
+        public List<TreeTexture> Textures = new List<TreeTexture>();
+
+        // 읽는 중에만 쓰는 값
+        internal List<TreeTexture> ExtraTextures = new List<TreeTexture>();
+        internal bool HasMaterials, HasVbuf, HasIbuf;
+
+        /// <summary>서브메시 종류의 첫 번째 것에 연결된 텍스처 (없으면 null).</summary>
+        public TreeTexture TextureOf(SubmeshKind kind)
+        {
+            foreach (TreeSubmesh sub in Submeshes)
+            {
+                if (sub.Kind != kind) continue;
+                if (sub.Material < 0 || sub.Material >= Materials.Count) return null;
+                int t = Materials[sub.Material].DiffuseTexture;
+                return t >= 0 && t < Textures.Count ? Textures[t] : null;
+            }
+            return null;
+        }
     }
 
     public static class TreeFile
@@ -566,6 +553,7 @@ namespace Foliage.LSystem
 
                 byte[] raw = (flags & FLAG_DEFLATE) != 0 ? Inflate(stored, (int)rawSize) : stored;
                 var pr = new BinaryReader(new MemoryStream(raw), Encoding.UTF8);
+                int lodNo = (int)((flags >> 8) & 0xF);          // LOD1 이상 청크(LVBF…)의 LOD 번호
 
                 switch (id)
                 {
@@ -690,8 +678,29 @@ namespace Foliage.LSystem
                             break;
                         }
 
+                    // ── LOD1 이상 (웹 편집기가 한 파일에 함께 저장) ──
+                    case "LVBF":
+                        if (lodNo >= 1) { TreeLodData ld = GetLod(d, lodNo); ld.Mesh.Vertices = ParseVbuf(raw); ld.HasVbuf = true; }
+                        break;
+
+                    case "LIBF":
+                        if (lodNo >= 1) { TreeLodData ld = GetLod(d, lodNo); ld.Mesh.Indices = ParseIbuf(raw); ld.HasIbuf = true; }
+                        break;
+
+                    case "LSUB":
+                        if (lodNo >= 1) ParseSubm(pr, GetLod(d, lodNo).Submeshes);
+                        break;
+
+                    case "LMAT":
+                        if (lodNo >= 1) { TreeLodData ld = GetLod(d, lodNo); ParseMatl(pr, ld.Materials); ld.HasMaterials = true; }
+                        break;
+
+                    case "LTXR":
+                        if (lodNo >= 1) ParseTexr(pr, GetLod(d, lodNo).ExtraTextures);
+                        break;
+
                     default:
-                        break;   // 모르는 청크: 무시 (상위 버전 호환)
+                        break;   // 모르는 청크(LTEX 포함): 무시 (상위 버전 호환)
                 }
             }
 
@@ -710,7 +719,115 @@ namespace Foliage.LSystem
                     case SubmeshKind.Flower: d.Mesh.FlowerIndexCount = s.IndexCount; break;
                 }
             }
+            FinishLods(d, height);
             return d;
+        }
+
+        // ── LOD1 이상 읽기 보조 ─────────────────────────────────────────
+
+        private static TreeLodData GetLod(TreeFileData d, int lod)
+        {
+            if (!d.Lods.TryGetValue(lod, out TreeLodData ld)) d.Lods[lod] = ld = new TreeLodData();
+            return ld;
+        }
+
+        private static float[] ParseVbuf(byte[] raw)
+        {
+            int vcount = (int)BitConverter.ToUInt32(raw, 0);
+            int stride = (int)BitConverter.ToUInt32(raw, 4);
+            var verts = new float[vcount * stride];
+            Buffer.BlockCopy(raw, 8, verts, 0, verts.Length * 4);
+            return verts;
+        }
+
+        private static uint[] ParseIbuf(byte[] raw)
+        {
+            int size = raw[0];
+            int count = (int)BitConverter.ToUInt32(raw, 4);
+            var idx = new uint[count];
+            if (size == 2)
+            {
+                var tmp = new ushort[count];
+                Buffer.BlockCopy(raw, 8, tmp, 0, count * 2);
+                for (int i = 0; i < count; i++) idx[i] = tmp[i];
+            }
+            else Buffer.BlockCopy(raw, 8, idx, 0, count * 4);
+            return idx;
+        }
+
+        private static void ParseSubm(BinaryReader pr, List<TreeSubmesh> list)
+        {
+            int n = pr.ReadUInt16();
+            for (int i = 0; i < n; i++)
+            {
+                var s = new TreeSubmesh { Kind = (SubmeshKind)pr.ReadByte() };
+                pr.ReadByte();
+                s.Material = pr.ReadUInt16();
+                s.IndexStart = (int)pr.ReadUInt32();
+                s.IndexCount = (int)pr.ReadUInt32();
+                list.Add(s);
+            }
+        }
+
+        private static void ParseMatl(BinaryReader pr, List<TreeMaterial> list)
+        {
+            int n = pr.ReadUInt16();
+            for (int i = 0; i < n; i++)
+            {
+                var m = new TreeMaterial { Name = ReadStr(pr), DiffuseTexture = pr.ReadInt16() };
+                m.TwoSided = pr.ReadByte() != 0;
+                pr.ReadByte();
+                m.AlphaCutoff = pr.ReadSingle();
+                m.URepeat = pr.ReadSingle();
+                m.VRepeat = pr.ReadSingle();
+                m.Tint = new float[4];
+                for (int k = 0; k < 4; k++) m.Tint[k] = pr.ReadSingle();
+                list.Add(m);
+            }
+        }
+
+        private static void ParseTexr(BinaryReader pr, List<TreeTexture> list)
+        {
+            int n = pr.ReadUInt16();
+            for (int i = 0; i < n; i++)
+            {
+                var t = new TreeTexture { Name = ReadStr(pr), Encoding = (TextureEncoding)pr.ReadByte() };
+                pr.ReadBytes(3);
+                int len = (int)pr.ReadUInt32();
+                t.Data = pr.ReadBytes(len);
+                list.Add(t);
+            }
+        }
+
+        /// <summary>읽은 LOD1+ 데이터를 정리한다: VFMT·높이는 LOD0 것을 쓰고, 재질·텍스처 목록을 채우고, 불완전한 LOD 는 버린다.</summary>
+        private static void FinishLods(TreeFileData d, float height)
+        {
+            if (d.Lods.Count == 0) return;
+
+            var drop = new List<int>();
+            foreach (var kv in d.Lods)
+            {
+                TreeLodData ld = kv.Value;
+                if (!ld.HasVbuf || !ld.HasIbuf || ld.Submeshes.Count == 0) { drop.Add(kv.Key); continue; }
+
+                ld.Mesh.SplitOpt = d.Mesh.SplitOpt;
+                ld.Mesh.TreeHeight = height;
+                foreach (var s in ld.Submeshes)
+                {
+                    switch (s.Kind)
+                    {
+                        case SubmeshKind.Bark: ld.Mesh.StemIndexCount = s.IndexStart + s.IndexCount; break;
+                        case SubmeshKind.Leaf: ld.Mesh.LeafIndexCount = s.IndexCount; break;
+                        case SubmeshKind.Fruit: ld.Mesh.FruitIndexCount = s.IndexCount; break;
+                        case SubmeshKind.Flower: ld.Mesh.FlowerIndexCount = s.IndexCount; break;
+                    }
+                }
+
+                if (!ld.HasMaterials) ld.Materials = d.Materials;              // LMAT 없음 → LOD0 재질
+                ld.Textures = new List<TreeTexture>(d.Textures);               // 번호 = LOD0 텍스처 + 이 LOD 추가분
+                ld.Textures.AddRange(ld.ExtraTextures);
+            }
+            foreach (int k in drop) d.Lods.Remove(k);
         }
 
         // =================================================================

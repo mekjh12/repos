@@ -187,8 +187,8 @@ void main()
 
     if (uLeafPass == 1)
     {
-        // 잎: 타일 없이 그대로 (0~1)
-        vTexCoord = aTexCoord;
+        // 텍스처 배열의 행 순서가 반대일 때만. 잎 전체가 뒤집힌다
+        vTexCoord = vec2(aTexCoord.x, 1.0 - aTexCoord.y);
         vLayer    = spc.layers.y;
     }
     else

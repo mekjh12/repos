@@ -1,9 +1,10 @@
 ﻿#version 430 core
 
+#include "inc_gbuffer.glsl"     // 같은 폴더 (Shader/DeferredShader)
+
 uniform sampler2D gAlbedo;
-uniform sampler2D gPosition;
-uniform sampler2D gNormal;
-uniform sampler2D gDepth;
+uniform sampler2D gNormal;      // RGB10A2 : 팔면체 법선 + 모델별 값 + 셰이딩 모델 (inc_gbuffer.glsl)
+uniform sampler2D gDepth;       // R32F 선형 깊이 (viewZ / GBUF_DEPTH_SCALE)
 
 uniform sampler2DShadow gTerrainShadowMap;
 uniform sampler2DShadow gInstancesShadowMap;
@@ -52,6 +53,25 @@ layout(std140, binding = 2) uniform AtmosphereBlock {
     float exposure;
     float _pad;
 } atmo;
+
+// ════════════════════════════════════════════════════════════
+//  시선 광선 / 위치 복원
+// ════════════════════════════════════════════════════════════
+
+/// 이 픽셀을 지나는 시선 광선 (카메라 → far 평면 위의 점, 정규화하지 않음)
+vec3 ViewRayWorld(vec2 uv)
+{
+    vec4 p = camera.invVp * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+    return p.xyz / p.w - camera.cameraPos.xyz;
+}
+
+// 선형 깊이에서 월드 위치를 복원한다. (수식은 개발노트 참고)
+vec3 ReconstructWorldPos(vec3 ray, float linearDepth)
+{
+    vec3  viewRowZ = vec3(camera.view[0][2], camera.view[1][2], camera.view[2][2]);
+    float viewZ    = GBufDecodeDepth(linearDepth);
+    return camera.cameraPos.xyz + ray * (viewZ / dot(ray, viewRowZ));
+}
 
 // ════════════════════════════════════════════════════════════
 //  스카이 LUT 샘플링
@@ -108,73 +128,64 @@ vec3 SampleSkyLut(vec3 rayDir)
 // ════════════════════════════════════════════════════════════
 void main()
 {
-    vec4  albedo     = texture(gAlbedo,  TexCoord);
-    vec4  normalData = texture(gNormal,  TexCoord);
-    float depth      = texture(gDepth,   TexCoord).r;
-    vec3  normal     = normalize(normalData.xyz);
+    vec4  albedo = texture(gAlbedo, TexCoord);
+    float depth  = texture(gDepth,  TexCoord).r;
 
     // ── 하늘 픽셀 ────────────────────────────────────────────
     if (depth > 0.9999)
     {
-        vec2 ndc    = TexCoord * 2.0 - 1.0;
-        vec4 pWorld = camera.invVp * vec4(ndc, 1.0, 1.0);
-        vec3 rayDir = normalize(pWorld.xyz / pWorld.w - camera.cameraPos.xyz);
-
-        // 지평선 아래: LUT가 ClampToEdge 이므로 별도 처리 없이 자연스럽게 연결
-        // 지평선 아래 방향도 그냥 LUT 샘플링 → 지평선 색으로 클램프됨
-        fragColor = vec4(SampleSkyLut(rayDir), 1.0);
+        // 지평선 아래도 LUT 가 ClampToEdge 라서 지평선 색으로 자연스럽게 이어진다
+        fragColor = vec4(SampleSkyLut(normalize(ViewRayWorld(TexCoord))), 1.0);
         return;
     }
 
-    // ── 지형 조명 ────────────────────────────────────────────
+    // ── G-버퍼 디코드 : 법선 / 셰이딩 모델 / 모델별 값 ───────
+    vec3  normal;
+    int   model;
+    float param;     // 식생(GM_FOLIAGE) 이면 투과 세기 (0~1)
+    GBufUnpackNormal(texture(gNormal, TexCoord), normal, model, param);
+
+    // ── 태양광 (하프 램버트) ─────────────────────────────────
+    // 그림자 맵은 아직 연결하지 않았다 (1.0 고정). 연결할 때는
+    //   vec3 worldPos = ReconstructWorldPos(ViewRayWorld(TexCoord), depth);
+    // 로 위치를 복원해 lightView / lightProj 로 변환한다.
     float shadowTerrain  = 1.0;
     float shadowObjects  = 1.0;
     float combinedShadow = shadowTerrain * shadowObjects;
 
-    vec3  lightDir    = normalize(lighting.lightDirection.xyz);
+    vec3  lightDir    = normalize(lighting.lightDirection.xyz);   // 표면 → 태양
     float nDotL       = dot(normal, lightDir);
     float halfLambert = nDotL * 0.5 + 0.5;
-    halfLambert       = halfLambert * halfLambert;      // pow(x,2.0) → 곱셈
+    halfLambert       = halfLambert * halfLambert;                // pow(x,2.0) → 곱셈
 
     float sunIntensity     = lighting.lightColor.a;
     float ambientIntensity = lighting.ambientColor.a;
     vec3  sunColor         = lighting.lightColor.rgb;
     vec3  ambient          = lighting.ambientColor.rgb;
 
-    vec3 result = (ambient * ambientIntensity
-                 + combinedShadow * halfLambert * sunColor * sunIntensity)
-                 * albedo.rgb;
+    vec3 light = ambient * ambientIntensity
+               + combinedShadow * halfLambert * sunColor * sunIntensity;
 
-    fragColor = vec4(result, 1.0);
-    return;
+    vec3 result = light * albedo.rgb;
 
-    // ── 식생 투과광 (미완성, 추후 활성화) ───────────────────
-    if (normalData.a > 1.5)
+    // ── 식생 투과광 ──────────────────────────────────────────
+    // 태양 쪽을 바라볼 때(역광) 얇은 잎이 노랗게 비친다. 태양이 지평선 아래면 꺼진다.
+    if (model == GM_FOLIAGE)
     {
-        float trans = clamp(normalData.a - 2.0, 0.0, 1.0);
-
-        vec2 ndc    = TexCoord * 2.0 - 1.0;
-        vec4 pWorld = camera.invVp * vec4(ndc, 0.0, 1.0);
-        vec3 rayDir = normalize(pWorld.xyz / pWorld.w - camera.cameraPos.xyz);
-
+        vec3  rayDir   = normalize(ViewRayWorld(TexCoord));
         float backLit  = pow(max(dot(rayDir, lightDir), 0.0), 3.0);
         float sunAbove = smoothstep(-0.05, 0.10, lightDir.z);
 
         result += albedo.rgb * vec3(1.0, 0.95, 0.5) * sunColor * sunIntensity
-                * combinedShadow * backLit * sunAbove * trans * 0.55;
+                * combinedShadow * backLit * sunAbove * param * 0.55;
     }
 
     // ── Aerial Perspective (미완성, 추후 활성화) ─────────────
-    // 활성화 시 depth * DEPTH_SCALE 로 미터 변환 필요
-    // float sceneDist = depth * DEPTH_SCALE;
-    //
-    // vec2  ndc2    = TexCoord * 2.0 - 1.0;
-    // vec4  pWorld2 = camera.invVp * vec4(ndc2, 1.0, 1.0);
-    // vec3  viewDir = normalize(pWorld2.xyz / pWorld2.w - camera.cameraPos.xyz);
-    //
+    // float sceneDist   = GBufDecodeDepth(depth);
+    // vec3  viewDir     = normalize(ViewRayWorld(TexCoord));
     // float aerialDist  = min(sceneDist, 200000.0);
     // float aerialBlend = clamp(1.0 - exp(-aerialDist * 0.000004), 0.0, 0.80);
-    // vec3 aerialColor  = SampleSkyLut(viewDir);   // ← computeAtmosphere 대신 LUT
+    // vec3  aerialColor = SampleSkyLut(viewDir);
     // result = mix(result, aerialColor, aerialBlend);
 
     fragColor = vec4(result, 1.0);

@@ -108,10 +108,9 @@ namespace GlWindow
 
         public enum GBufferDebugMode
         {
-            Split4,   // 4분할
+            Split4,   // 4분할: 알베도 / 법선 / (빈칸) / 깊이
             Albedo,   // 알베도 전체
-            Position, // 위치 전체
-            Normal,   // 법선 전체
+            Normal,   // 법선(옥타헤드럴 인코딩 원본) 전체
             Depth     // 깊이 전체
         }
 
@@ -124,13 +123,7 @@ namespace GlWindow
             if (mode == GBufferDebugMode.Depth)
             {
                 Gl.Viewport(0, 0, screenWidth, screenHeight);
-                depthShader.Bind();
-                depthShader.LoadIsPerspective(true);
-                depthShader.LoadCameraNear(0.1f);
-                depthShader.LoadCameraFar(100000.0f);
-                depthShader.LoadDepthTexture(TextureUnit.Texture0, DepthTextureId);
-                Gl.DrawArrays(PrimitiveType.Points, 0, 1);
-                depthShader.Unbind();
+                DrawDepthView(depthShader);
                 return;
             }
 
@@ -141,8 +134,7 @@ namespace GlWindow
                 switch (mode)
                 {
                     case GBufferDebugMode.Albedo: readBuf = ReadBufferMode.ColorAttachment0; break;
-                    case GBufferDebugMode.Position: readBuf = ReadBufferMode.ColorAttachment1; break;
-                    case GBufferDebugMode.Normal: readBuf = ReadBufferMode.ColorAttachment2; break;
+                    case GBufferDebugMode.Normal: readBuf = ReadBufferMode.ColorAttachment1; break;
                     default: return;
                 }
 
@@ -152,13 +144,12 @@ namespace GlWindow
                 Gl.BlitFramebuffer(
                     0, 0, _width, _height,
                     0, 0, screenWidth, screenHeight,
-                    ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest
-                );
+                    ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
                 Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, 0);
                 return;
             }
 
-            // ── Split4: 4분할 ──
+            // ── Split4: 왼쪽 위 알베도, 오른쪽 위 법선, 오른쪽 아래 깊이 ──
             Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _gbuffer.FramebufferId);
             Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
 
@@ -170,22 +161,20 @@ namespace GlWindow
             Gl.BlitFramebuffer(0, 0, _width, _height, halfW, halfH, screenWidth, screenHeight,
                 ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
 
-            Gl.ReadBuffer(ReadBufferMode.ColorAttachment2);
-            Gl.BlitFramebuffer(0, 0, _width, _height, 0, 0, halfW, halfH,
-                ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
-
             Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, 0);
 
             Gl.Viewport(halfW, 0, halfW, halfH);
+            DrawDepthView(depthShader);
+
+            Gl.Viewport(0, 0, screenWidth, screenHeight);
+        }
+
+        private void DrawDepthView(RenderDepthBufferShader depthShader)
+        {
             depthShader.Bind();
-            depthShader.LoadIsPerspective(true);
-            depthShader.LoadCameraNear(0.1f);
-            depthShader.LoadCameraFar(100000.0f);
             depthShader.LoadDepthTexture(TextureUnit.Texture0, DepthTextureId);
             Gl.DrawArrays(PrimitiveType.Points, 0, 1);
             depthShader.Unbind();
-
-            Gl.Viewport(0, 0, screenWidth, screenHeight);
         }
 
         /// <summary>

@@ -11,18 +11,15 @@ namespace Foliage
 {
     /// <summary>
     /// .ftree 파일을 UI 없이 TreeSpeciesSource 로 읽는다.
-    /// FormLSystemTree 의 LoadFtree + BuildLods + EnsureTextures + BakeImpostor 를 그대로 따른다.
+    /// 파일에 저장된 LOD0·1·2 메시를 그대로 읽는다 (L-System 해석·프리셋 없음).
     /// GL 컨텍스트가 현재인 스레드(메인)에서 호출해야 한다.
     /// 임포스터 굽기가 FBO·뷰포트 등을 바꾸므로, 호출 측에서 뷰포트를 복구할 것.
     /// </summary>
     public static class FtreeSpeciesLoader
     {
-        /// <summary>LoadFtree 의 프리셋 개수 (Palm, Bamboo, Broadleaf, Fern, HorseTail, Grass, Sedge, Shrub).</summary>
-        private const int PRESET_COUNT = 8;
-
         /// <param name="ftreePath">.ftree 경로</param>
         /// <param name="baker">임포스터 굽기/캐시 (null 이면 임포스터 없음)</param>
-        /// <param name="optionsScale">PlantPresets.Options 스케일 (FormLSystemTree._scaled = 0.05f)</param>
+        /// <param name="optionsScale">옵션 Scale 기본값 (파일 OPTS 에 Scale 이 있으면 그 값이 우선)</param>
         /// <param name="defaultBarkPath">파일에 줄기 텍스처가 없을 때 쓸 기본 경로 (null = FormLSystemTree 기본값)</param>
         /// <param name="defaultLeafPath">파일에 잎 텍스처가 없을 때 쓸 기본 경로 (null = FormLSystemTree 기본값)</param>
         /// <returns>실패하면 null</returns>
@@ -49,49 +46,29 @@ namespace Foliage
 
             try
             {
-                // ── 프리셋 → 옵션 (LoadFtree 와 같게: 기본 1 = Palm) ──
-                int presetIndex = 1;
-                if (data.PresetKind >= 0 && data.PresetKind < PRESET_COUNT)
-                    presetIndex = data.PresetKind + 1;
-
-                PlantPresets.Kind kind = GetKind(presetIndex);
-                TreeLoaderOptions opt = PlantPresets.Options(kind, optionsScale);
+                // ── 옵션: 파일의 OPTS 값을 기본 옵션 위에 덮어쓴다 (프리셋 불필요) ──
+                var opt = new TreeLoaderOptions { Scale = optionsScale };
                 TreeFile.ApplyOptions(data.Options, opt);
                 opt.BarkTexture = 0;       // GL 텍스처 ID 는 파일에 없음 → 아래에서 새로 만든다
                 opt.LeafTexture = 0;
 
                 // ── LOD0: 저장된 메시 그대로 (임포스터 굽기용 VAO 도 필요) ──
                 TreeMeshData mesh0 = data.Mesh;
-                RawModel3d model0 = TreeLoader.Upload(mesh0);
+                RawModel3d model0 = TreeMeshUploader.Upload(mesh0);
 
-                // ── LOD1~: L-System 문자열이 있으면 다시 생성 (없으면 LOD0 만) ──
+                // ── LOD1~: 파일에 저장된 LOD 만 쓴다 (웹 편집기가 LOD0·1·2 를 한 파일에 저장) ──
+                //   없는 LOD 에서 멈춘다 (렌더러는 연속된 LOD 만 받음). LOD 가 모자라면 웹에서 다시 저장할 것.
                 var lods = new List<TreeMeshData> { mesh0 };
-                if (!string.IsNullOrEmpty(data.LSystem))
-                {
-                    MString sentence = null;
-                    try { sentence = MString.Parse(data.LSystem, null); }
-                    catch (Exception ex) { Console.WriteLine($"[FtreeLoader] L-System 파싱 실패: {ex.Message}"); }
+                var lodData = new List<TreeLodData> { null };      // lods 와 같은 순서 (LOD0 = null)
 
-                    if (sentence != null)
-                    {
-                        for (int lod = 1; lod < TreeLoaderOptions.MESH_LOD_COUNT; lod++)
-                        {
-                            TreeMeshData lodMesh = null;
-                            try
-                            {
-                                TreeLoader.Load(sentence, opt.ForLod(lod), new GlobalParam(),
-                                    out _, out int stemCount, out lodMesh);
-                            }
-                            catch (Exception ex)
-                            {
-                                Console.WriteLine($"[FtreeLoader] LOD{lod} 생성 실패: {ex.Message}");
-                                lodMesh = null;
-                            }
-                            if (lodMesh == null) break;   // 렌더러는 연속된 LOD 만 받는다
-                            lods.Add(lodMesh);
-                        }
-                    }
+                for (int lod = 1; lod < TreeLoaderOptions.MESH_LOD_COUNT; lod++)
+                {
+                    if (!data.Lods.TryGetValue(lod, out TreeLodData stored) || stored == null) break;
+                    lods.Add(stored.Mesh);
+                    lodData.Add(stored);
                 }
+                if (lods.Count < TreeLoaderOptions.MESH_LOD_COUNT)
+                    Console.WriteLine($"[FtreeLoader] 파일에 LOD {lods.Count}단만 있음 (웹 편집기에서 다시 저장하면 LOD0·1·2 가 담긴다): {ftreePath}");
 
                 // ── 텍스처: 내장 원본을 임시 폴더로 꺼내 기존 로더로 올림 ──
                 // TextureStorage.Add 는 NullTextureFileName 이 없으면 예외를 던지므로 루프 전에 지정한다
@@ -130,6 +107,45 @@ namespace Foliage
                 {
                     leafPath = defaultLeafPath ?? (StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\maple_leaf.png");
                     opt.LeafTexture = TextureStorage.Add(leafPath).TextureID;
+                }
+
+                // ── LOD 별 잎 텍스처가 다르면 (예: LOD2 = 잔가지 텍스처) 한 장으로 합친다 ──
+                //   렌더러는 수종마다 잎 텍스처를 한 장만 받으므로, 잎 텍스처와 잔가지 텍스처를 가로로 붙이고
+                //   메시의 잎 UV 를 반쪽에 맞게 바꾼다 (LOD0·1: u×0.5, 잔가지 LOD: 0.5 + u×0.5).
+                try
+                {
+                    TreeTexture leaf0 = LeafTextureOf(data);
+                    TreeTexture twig = null;
+                    var useTwig = new bool[lods.Count];
+                    for (int i = 1; i < lods.Count; i++)
+                    {
+                        if (lodData[i] == null) continue;
+                        TreeTexture t = lodData[i].TextureOf(SubmeshKind.Leaf);
+                        if (t == null || SameTexture(t, leaf0)) continue;
+                        if (twig == null) twig = t;
+                        else if (!SameTexture(t, twig)) continue;          // 서로 다른 세 번째 텍스처는 지원하지 않음 (LOD0 것으로 대신)
+                        useTwig[i] = true;
+                    }
+
+                    if (twig != null && !string.IsNullOrEmpty(leafPath) && File.Exists(leafPath))
+                    {
+                        string merged = MergeLeafTextures(leafPath, twig, texDir);
+                        uint mergedId = TextureStorage.Add(merged).TextureID;   // 여기까지 성공해야 UV 를 바꾼다
+
+                        var twigLods = new List<int>();
+                        for (int i = 0; i < lods.Count; i++)
+                        {
+                            RemapLeafU(lods[i], useTwig[i] ? 0.5f : 0f, 0.5f);
+                            if (useTwig[i]) twigLods.Add(i);
+                        }
+                        leafPath = merged;
+                        opt.LeafTexture = mergedId;
+                        Console.WriteLine($"[FtreeLoader] 잎 텍스처 합침: {Path.GetFileName(merged)}  (잔가지 LOD: {string.Join(",", twigLods)})");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[FtreeLoader] 잎 텍스처 합치기 실패 (잔가지 LOD 는 잎 텍스처로 그려짐): {ex.Message}");
                 }
 
                 // ── 임포스터: LOD0 을 굽거나 캐시에서 불러온다 (실패해도 메시 LOD 는 동작) ──
@@ -179,22 +195,92 @@ namespace Foliage
             }
         }
 
-        // FormLSystemTree.GetKind 와 같게
-        private static PlantPresets.Kind GetKind(int presetIndex)
+        // =================================================================
+        //  잎 텍스처 합치기 (LOD 별 잎 텍스처가 다를 때)
+        // =================================================================
+
+        /// <summary>LOD0 의 잎 서브메시가 쓰는 텍스처 (없으면 null).</summary>
+        private static TreeTexture LeafTextureOf(TreeFileData data)
         {
-            switch (presetIndex)
+            foreach (TreeSubmesh sub in data.Submeshes)
             {
-                case 1: return PlantPresets.Kind.Palm;
-                case 2: return PlantPresets.Kind.Bamboo;
-                case 3: return PlantPresets.Kind.Broadleaf;
-                case 4: return PlantPresets.Kind.Fern;
-                case 5: return PlantPresets.Kind.HorseTail;
-                case 6: return PlantPresets.Kind.Grass;
-                case 7: return PlantPresets.Kind.Sedge;
-                case 8: return PlantPresets.Kind.Shrub;
-                case 0:
-                default: return PlantPresets.Kind.Palm;
+                if (sub.Kind != SubmeshKind.Leaf) continue;
+                if (sub.Material < 0 || sub.Material >= data.Materials.Count) return null;
+                int t = data.Materials[sub.Material].DiffuseTexture;
+                return t >= 0 && t < data.Textures.Count ? data.Textures[t] : null;
+            }
+            return null;
+        }
+
+        /// <summary>같은 텍스처인가 (null 은 "텍스처 없음" → null 끼리만 같다). 이름과 바이트로 비교.</summary>
+        private static bool SameTexture(TreeTexture a, TreeTexture b)
+        {
+            if (a == null || b == null) return a == b;
+            if (ReferenceEquals(a, b)) return true;
+            if (a.Data == null || b.Data == null || a.Data.Length != b.Data.Length) return false;
+            if (!string.Equals(a.Name, b.Name, StringComparison.OrdinalIgnoreCase)) return false;
+            for (int i = 0; i < a.Data.Length; i++)
+                if (a.Data[i] != b.Data[i]) return false;
+            return true;
+        }
+
+        /// <summary>
+        /// 잎 텍스처(왼쪽)와 다른 텍스처(오른쪽)를 가로로 붙인 PNG 를 만든다.
+        /// 같은 내용이면 같은 파일 이름(내용 해시)이라 다시 쓰지 않는다. 각 칸은 두 텍스처 중 큰 한 변(S)으로 맞춘 S×S.
+        /// </summary>
+        private static string MergeLeafTextures(string leafPath, TreeTexture twig, string directory)
+        {
+            Directory.CreateDirectory(directory);
+
+            byte[] leafBytes = File.ReadAllBytes(leafPath);
+            ulong h = 14695981039346656037UL;
+            unchecked
+            {
+                foreach (byte b in leafBytes) h = (h ^ b) * 1099511628211UL;
+                foreach (byte b in twig.Data) h = (h ^ b) * 1099511628211UL;
+            }
+            string path = Path.Combine(directory, $"leafmerged_{h:X16}.png");
+            if (File.Exists(path)) return path;
+
+            using (var a = new System.Drawing.Bitmap(new MemoryStream(leafBytes, false)))
+            using (var b = new System.Drawing.Bitmap(twig.OpenStream()))
+            {
+                int s = Math.Max(Math.Max(a.Width, a.Height), Math.Max(b.Width, b.Height));
+                using (var merged = new System.Drawing.Bitmap(s * 2, s, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(merged))
+                {
+                    g.Clear(System.Drawing.Color.Transparent);
+                    g.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                    g.DrawImage(a, new System.Drawing.Rectangle(0, 0, s, s));
+                    g.DrawImage(b, new System.Drawing.Rectangle(s, 0, s, s));
+                    merged.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                }
+            }
+            return path;
+        }
+
+        /// <summary>
+        /// 잎 인덱스 구간이 쓰는 정점의 U 를 u × scale + offset 으로 바꾼다 (정점마다 한 번만).
+        /// UV = 정점 속성의 마지막 2 float (TreeImpostorSource 와 같은 규칙).
+        /// </summary>
+        private static void RemapLeafU(TreeMeshData mesh, float offset, float scale)
+        {
+            int stride = mesh.Stride;
+            int uvOffset = stride - mesh.SplitOpt[mesh.SplitOpt.Length - 1];
+            int start = mesh.LeafIndexStart;
+            int end = Math.Min(mesh.Indices.Length, start + mesh.EffectiveLeafIndexCount);
+            var done = new bool[mesh.VertexCount];
+            for (int i = start; i < end; i++)
+            {
+                int v = (int)mesh.Indices[i];
+                if (done[v]) continue;
+                done[v] = true;
+                int o = v * stride + uvOffset;
+                mesh.Vertices[o] = mesh.Vertices[o] * scale + offset;
             }
         }
+
     }
 }

@@ -8,8 +8,11 @@
 //  법선 = 모델 공간 → 인스턴스 Z회전 → 월드.
 //  알파: 잎 셰이더와 같이 밉 알파 보정 + 알파 테스트.
 //  출력: G버퍼 (레이아웃은 TreeWindInstancedBark.frag 설명 참고). 조명은 디퍼드 셰이더.
-//  위치·깊이(뷰 공간 / 10km)는 빌보드 평면 기준 (깊이 아틀라스로 보정하지 않음 — 필요하면 다음 단계).
+//  셰이딩 모델 GM_FOLIAGE, 모델별 값(B) = 투과 세기 (잎 셰이더와 같은 값).
+//  깊이(뷰 공간 Z / GBUF_DEPTH_SCALE)는 빌보드 평면 기준 (깊이 아틀라스로 보정하지 않음 — 필요하면 다음 단계).
 // =====================================================================
+
+#include "./../../Shader/DeferredShader/inc_gbuffer.glsl"
 
 in vec4 vUV01;
 in vec4 vUV23;
@@ -29,10 +32,9 @@ uniform int   uYawCount;
 uniform int   uPitchCount;
 uniform float uMipAlphaScale;
 uniform vec3  uSunDir;                  // 해를 향하는 방향 (디퍼드 lighting.lightDirection 과 같은 값)
-uniform mat4 uView;                     // 뷰 행렬 (선형 깊이용)
-const float MAX_DEPTH = 100000.0;        // terrain_depth.frag 와 반드시 같은 값
+uniform mat4 uView;                     // 뷰 행렬 (선형 깊이용, 엔진 뷰는 +Z 전방)
 
-const float LEAF_TRANSLUCENCY = 0.6;   // 잎 셰이더와 같은 값 (법선 w = 2 + 투과율)
+const float LEAF_TRANSLUCENCY = 0.6;   // 잎 셰이더와 같은 값 (법선 버퍼 B = 투과 세기)
 
 // ── 잎 확산 투과 (디퍼드 셰이더는 그대로 두고 노말로 표현) ──────────
 //  디퍼드 조명은 h(x) = ((x+1)/2)^2 (x = N·L). 해 반대쪽(x < 0)에서
@@ -59,10 +61,8 @@ vec3 ApplyLeafTransmission(vec3 N, vec3 L, float trans)
 }
 
 layout(location = 0) out vec4  gAlbedo;
-layout(location = 1) out vec4  gPosition;
-layout(location = 2) out vec4  gNormal;
-layout(location = 3) out float gDepth;
-layout(location = 4) out vec4  gStructure;
+layout(location = 1) out vec4  gNormal;
+layout(location = 2) out float gDepth;
 
 vec2 AtlasUV(ivec2 frame, vec2 localUV)
 {
@@ -118,9 +118,7 @@ void main()
     N = dot(N, N) > 1e-8 ? normalize(N) : vec3(0.0, 0.0, 1.0);
     N = ApplyLeafTransmission(N, normalize(uSunDir), LEAF_TRANSLUCENCY);   // 잎 셰이더와 같은 투과
 
-    gAlbedo      = vec4(baseColor, 0.0);
-    gPosition    = vec4(vWorldPos, 1.0);
-    gNormal      = vec4(N, 2.0 + LEAF_TRANSLUCENCY);
-    gDepth       = clamp((uView * vec4(vWorldPos, 1.0)).z / MAX_DEPTH, 0.0, 1.0);  // 엔진 뷰는 +Z 전방, 부호 없음
-    gStructure   = vec4(0.0);
+    gAlbedo = vec4(baseColor, 1.0);
+    gNormal = GBufPackNormal(N, GM_FOLIAGE, LEAF_TRANSLUCENCY);
+    gDepth  = clamp(GBufEncodeDepth((uView * vec4(vWorldPos, 1.0)).z), 0.0, 1.0);
 }

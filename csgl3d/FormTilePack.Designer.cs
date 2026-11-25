@@ -137,6 +137,7 @@
             this._btnBrowseUnpackOutput = new System.Windows.Forms.Button();
             this._btnUnpack = new System.Windows.Forms.Button();
             this._btnAllRemove = new System.Windows.Forms.Button();
+            this.button13 = new System.Windows.Forms.Button();
             this.grpFolder.SuspendLayout();
             this.grpConfig.SuspendLayout();
             this.grpUnpack.SuspendLayout();
@@ -210,6 +211,7 @@
             // 
             // grpConfig
             // 
+            this.grpConfig.Controls.Add(this.button13);
             this.grpConfig.Controls.Add(this.button12);
             this.grpConfig.Controls.Add(this.button11);
             this.grpConfig.Controls.Add(this.button10);
@@ -718,6 +720,19 @@
             this._btnAllRemove.Text = "모두 지우기";
             this._btnAllRemove.Click += new System.EventHandler(this._btnAllRemove_Click);
             // 
+            // button13
+            // 
+            this.button13.BackColor = System.Drawing.Color.DarkSlateBlue;
+            this.button13.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.button13.ForeColor = System.Drawing.Color.White;
+            this.button13.Location = new System.Drawing.Point(443, 150);
+            this.button13.Name = "button13";
+            this.button13.Size = new System.Drawing.Size(141, 24);
+            this.button13.TabIndex = 8;
+            this.button13.Text = "ｓ";
+            this.button13.UseVisualStyleBackColor = false;
+            this.button13.Click += new System.EventHandler(this.button13_Click);
+            // 
             // FormTilePack
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 12F);
@@ -769,5 +784,6 @@
         private System.Windows.Forms.Button button11;
         private System.Windows.Forms.Button button12;
         private System.Windows.Forms.Button _btnAllRemove;
+        private System.Windows.Forms.Button button13;
     }
 }

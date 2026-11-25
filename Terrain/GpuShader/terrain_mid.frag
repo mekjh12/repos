@@ -4,19 +4,18 @@
 #include "inc_heightmap.glsl"
 #include "inc_terrain_blend.glsl"
 #include "inc_far_surface.glsl"
-#include "inc_structure.glsl"
 #include "inc_sdf_near.glsl"
 #include "inc_water_normal.glsl"
 #include "inc_lod_normal.glsl"
 #include "inc_terrain_debug.glsl"
 #include "./../Grass/inc_grass_density.glsl"   // GrassGroundCover(), ApplyGrassGround() — 풀잎·near 지형과 같은 밀도
+#include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 인코딩 (팔면체 법선, 셰이딩 모델, 깊이)
 
-// ── G-Buffer 출력 ─────────────────────────────────────────────
+// ── G-Buffer 출력 (inc_gbuffer.glsl) ─────────────────────────
+// 월드 위치와 Structure 는 쓰지 않는다 (위치는 깊이로 복원).
 layout(location = 0) out vec4  gAlbedo;
-layout(location = 1) out vec4  gPosition;
-layout(location = 2) out vec4  gNormal;
-layout(location = 3) out float gDepth;
-layout(location = 4) out vec4  gStructure;
+layout(location = 1) out vec4  gNormal;     // 팔면체 법선 + 셰이딩 모델(GM_OPAQUE)
+layout(location = 2) out float gDepth;      // 선형 깊이
 
 // ── SSBO : 타일별 바인드리스 핸들 ────────────────────────────
 layout(std430, binding = 5) readonly buffer NormalMapHandles { uvec2 normalHandles[]; };
@@ -62,11 +61,9 @@ bool ApplyDebugMode(vec2 uv, vec3 worldPos, vec3 normal, uvec2 nh)
 
     if (uDebugMode == MODE_LIT)
     {
-        gAlbedo   = vec4(0.5);
-        gPosition = vec4(worldPos, 1.0);
-        gNormal   = vec4(normal, 1.0);
-        gDepth    = frag_in.viewDepth / DEPTH_SCALE;
-        gStructure = CalculateStructureOutput(frag_in.viewPosOut.z);
+        gAlbedo = vec4(0.5);
+        gNormal = GBufPackNormal(normal, GM_OPAQUE, 0.0);
+        gDepth  = GBufEncodeDepth(frag_in.viewDepth);
         return true;
     }
 
@@ -76,11 +73,9 @@ bool ApplyDebugMode(vec2 uv, vec3 worldPos, vec3 normal, uvec2 nh)
                                    gHasSdf, nh,
                                    gMaskWater, gMaskMotorway,
                                    gMaskRoad, gMaskPath, gMaskRiverBank);
-    gAlbedo    = vec4(debugAlbedo, 1.0);
-    gPosition  = vec4(worldPos, 1.0);
-    gNormal    = vec4(0.0, 0.0, 1.0, 1.0);
-    gDepth     = frag_in.viewDepth / DEPTH_SCALE;
-    gStructure = CalculateStructureOutput(frag_in.viewPosOut.z);
+    gAlbedo = vec4(debugAlbedo, 1.0);
+    gNormal = GBufPackNormal(vec3(0.0, 0.0, 1.0), GM_OPAQUE, 0.0);
+    gDepth  = GBufEncodeDepth(frag_in.viewDepth);
     return true;
 }
 
@@ -138,11 +133,9 @@ void main()
     }
 
     // ── G-Buffer 출력 ────────────────────────────────────────
-    gAlbedo    = vec4(albedo, 1.0);
-    gPosition  = vec4(worldPos, 1.0);
-    gNormal    = vec4(normal, 1.0);
-    gDepth     = frag_in.viewDepth / DEPTH_SCALE;
-    gStructure = CalculateStructureOutput(frag_in.viewPosOut.z);
+    gAlbedo = vec4(albedo, 1.0);
+    gNormal = GBufPackNormal(normal, GM_OPAQUE, 0.0);
+    gDepth  = GBufEncodeDepth(frag_in.viewDepth);
 
 
     // 강제 바다색 (추후 수정)

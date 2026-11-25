@@ -9,9 +9,12 @@
 //  - 그 법선을 수관 구형 노말(수관 중심 → 잎)과 섞는다: 앞/뒷면과 무관하게 수관이 덩어리로 음영지게
 //  - 해 반대쪽은 확산 투과만큼 노말을 해 쪽으로 돌린다 (ApplyLeafTransmission)
 //  - 조명은 디퍼드 셰이더가 한다. 레이아웃은 TreeWindInstancedBark.frag 설명 참고.
-//  - Alpha-to-Coverage 는 쓰지 않는다: MRT 에서 A2C 는 location 0 의 알파를 덮임으로 쓰는데
-//    그 자리는 금속도라 맞지 않는다 (G버퍼도 MSAA 가 아니다).
+//  - 셰이딩 모델 GM_FOLIAGE, 모델별 값(B) = 투과 세기 → 디퍼드가 역광 투과광을 더한다 (풀과 같은 규칙)
+//  - Alpha-to-Coverage 는 쓰지 않는다: G버퍼가 MSAA 가 아니다.
+//  - 블렌딩은 꺼져 있어야 한다 (법선 버퍼 A = 셰이딩 모델이라 섞이면 깨진다).
 // =====================================================================
+
+#include "./../../Shader/DeferredShader/inc_gbuffer.glsl"
 
 in vec3  vWorldNormal;
 in vec3  vWorldPos;
@@ -25,11 +28,10 @@ layout(binding = 1) uniform sampler2DArray uLeafTex;   // 텍스처 유닛 1
 
 uniform float uMipAlphaScale;      // 밉 레벨 하나당 알파 증가율
 uniform vec3  uSunDir;                  // 해를 향하는 방향 (디퍼드 lighting.lightDirection 과 같은 값)
-uniform mat4 uView;                     // 뷰 행렬 (선형 깊이용)
-const float MAX_DEPTH = 100000.0;        // terrain_depth.frag 와 반드시 같은 값
+uniform mat4 uView;                     // 뷰 행렬 (선형 깊이용, 엔진 뷰는 +Z 전방)
 
 const float CROWN_NORMAL_BLEND = 0.7;  // 0 = 잎 면 노말만, 1 = 수관 구형 노말만
-const float LEAF_TRANSLUCENCY = 0.6;   // 법선 w = 2 + 투과율 (디퍼드의 식생 투과광, 지금은 꺼져 있음)
+const float LEAF_TRANSLUCENCY = 0.6;   // 투과 세기 → 법선 버퍼 B (디퍼드의 식생 역광 투과광)
 const float CROWN_AO_MIN = 0.95;   // ← 추가 (튜닝 가능)
 
 // ── 잎 확산 투과 (디퍼드 셰이더는 그대로 두고 노말로 표현) ──────────
@@ -57,10 +59,8 @@ vec3 ApplyLeafTransmission(vec3 N, vec3 L, float trans)
 }
 
 layout(location = 0) out vec4  gAlbedo;
-layout(location = 1) out vec4  gPosition;
-layout(location = 2) out vec4  gNormal;
-layout(location = 3) out float gDepth;
-layout(location = 4) out vec4  gStructure;
+layout(location = 1) out vec4  gNormal;
+layout(location = 2) out float gDepth;
 
 void main()
 {
@@ -99,9 +99,7 @@ void main()
 
     N = ApplyLeafTransmission(N, normalize(uSunDir), LEAF_TRANSLUCENCY);
 
-    gAlbedo      = vec4(baseColor, 0.0);
-    gPosition    = vec4(vWorldPos, 1.0);
-    gNormal      = vec4(N, 2.0 + LEAF_TRANSLUCENCY);
-    gDepth       = clamp((uView * vec4(vWorldPos, 1.0)).z / MAX_DEPTH, 0.0, 1.0);  // 엔진 뷰는 +Z 전방, 부호 없음
-    gStructure   = vec4(0.0);
+    gAlbedo = vec4(baseColor, 1.0);
+    gNormal = GBufPackNormal(N, GM_FOLIAGE, LEAF_TRANSLUCENCY);
+    gDepth  = clamp(GBufEncodeDepth((uView * vec4(vWorldPos, 1.0)).z), 0.0, 1.0);
 }

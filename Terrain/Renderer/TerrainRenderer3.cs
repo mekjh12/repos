@@ -265,11 +265,12 @@ namespace Terrain
                 SetClip(camera, NEAR_PASS_CLIP_NEAR, NEAR_PASS_CLIP_FAR);
                 cameraUBO.UpdateCameraUbo(camera);
 
+                _grassRenderer.Generate(camera);
+                _grassRenderer.Draw();
+
                 // 존 CPU 컬링도 근거리 패스 클립으로 만든 프러스텀을 쓴다
                 _nearRenderer.SetFrustumPlanes(ViewFrustum.BuildFrustumPolyhedron(camera).Planes);
                 _nearRenderer.Render(camera, cameraUBO);
-                _grassRenderer.Generate(camera);
-                _grassRenderer.Draw();
             }
 
             // ── 패스 2: 중거리 → HIGH 비트 없는 곳만, LOW 비트 쓰기 ─

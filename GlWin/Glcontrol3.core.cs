@@ -163,7 +163,6 @@ namespace GlWindow
         public bool IsVisibleUi2d { get => _isVisibleUi2d; set => _isVisibleUi2d = value; }
         public uint DepthTextureId => _gbuffer?.DepthTextureId ?? 0;
         public uint AlbedoTextureId => _gbuffer?.AlbedoTextureId ?? 0;
-        public uint PositionTextureId => _gbuffer?.PositionTextureId ?? 0;
         public uint NormalTextureId => _gbuffer?.NormalTextureId ?? 0;
 
         public GBuffer GBuffer => _gbuffer;

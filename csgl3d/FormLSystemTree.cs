@@ -1303,7 +1303,6 @@ namespace csgl3d
                 // ── G버퍼 보기 (FormTerrain2 와 같은 키) ──────────────
                 case Keys.F3: ToggleGBufferView(GlControl3.GBufferDebugMode.Split4, "4분할"); break;
                 case Keys.F5: ToggleGBufferView(GlControl3.GBufferDebugMode.Albedo, "알베도"); break;
-                case Keys.F6: ToggleGBufferView(GlControl3.GBufferDebugMode.Position, "위치"); break;
                 case Keys.F7: ToggleGBufferView(GlControl3.GBufferDebugMode.Normal, "법선"); break;
                 case Keys.F8: ToggleGBufferView(GlControl3.GBufferDebugMode.Depth, "깊이"); break;
 

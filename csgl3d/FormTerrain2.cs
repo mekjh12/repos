@@ -100,8 +100,8 @@ namespace csgl3d
         /// <summary>수종 카탈로그. 순서 = 카탈로그 번호.</summary>
         private static readonly ForestSpeciesEntry[] FOREST_SPECIES =
         {
-            new ForestSpeciesEntry("Broadleaf_g6_s1234.ftree", "BarkDecidious0194_7_S.png", "palm-leaf.png", 0.05f, 1.8f, 3.2f),
-            new ForestSpeciesEntry("tree_p3_g2.ftree", "a.png", "kisspng-leaf.png", 0.05f, 1.6f, 2.2f),
+            new ForestSpeciesEntry("KoreanPine_g3_s33740_lod2.ftree", optionsScale:0.05f, scaleMin: 1.8f, scaleMax:3.2f),
+            new ForestSpeciesEntry("WeepingWillow_g3_s85346_lod2.ftree", optionsScale:0.05f, scaleMin: 3.6f, scaleMax:4.2f),
         };
 
         /// <summary>
@@ -222,9 +222,9 @@ namespace csgl3d
             _worldAxisRenderer = new WorldAxisRenderer(StrRes.PROJECT_PATH);
 
             //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "TigerCanyon");
-            //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "NorwayPart");
-            _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Reunion");
-            //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "yangshuo");
+            //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Reunion");
+            //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Reunion");
+            _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Wulingyuan");
             _terrainRenderer = new TerrainRenderer3(_terrainStreamer, _hiZBuffer);
 
             string toledoRoot = Path.Combine(EXE_PATH, @"Res\Terrain\blend\toledo\");
@@ -329,7 +329,7 @@ namespace csgl3d
 
                 _cameraPivotPosition = camera.PivotPosition;
                 float? terrainHeight = _terrainStreamer.SampleHeight(worldX, worldY);
-                _cameraPivotPosition.z = terrainHeight != null ? (float)(terrainHeight + 2.0f) : _cameraPivotPosition.z;
+                _cameraPivotPosition.z = terrainHeight != null ? (float)(terrainHeight + 3.0f) : _cameraPivotPosition.z;
                 camera.PivotPosition = _cameraPivotPosition;
 
                 using (PerfTimer.Measure("HiZ Update"))
@@ -373,7 +373,12 @@ namespace csgl3d
             Gl.Disable(EnableCap.Blend);
             Gl.ClearColor(1.0f, 0.0f, 0.0f, 0.0f);
             Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit | ClearBufferMask.StencilBufferBit);
-            Gl.Viewport(0, 0, _glControl3.Width, _glControl3.Height);
+
+            // 변경 — Clear 는 뷰포트와 무관하게 전체를 지우므로 바깥 영역에 찌꺼기가 남지 않는다
+            int rw = Math.Max(16, (int)(_glControl3.Width * _renderScale));
+            int rh = Math.Max(16, (int)(_glControl3.Height * _renderScale));
+            Gl.Viewport(0, 0, rw, rh); 
+            //Gl.Viewport(0, 0, _glControl3.Width, _glControl3.Height);
             Gl.Enable(EnableCap.CullFace);
             Gl.PolygonMode(MaterialFace.Front, _glControl3.PolygonMode);
 
@@ -770,14 +775,11 @@ namespace csgl3d
                     _isVisibleGbuffer = !_isVisibleGbuffer;
                     break;
                 case Keys.F4:
+                    CycleRenderScale();
                     break;
                 case Keys.F5:
                     _isVisibleGbuffer = !_isVisibleGbuffer;
                     _gBufferDebugMode = GlControl3.GBufferDebugMode.Albedo;
-                    break;
-                case Keys.F6:
-                    _isVisibleGbuffer = !_isVisibleGbuffer;
-                    _gBufferDebugMode = GlControl3.GBufferDebugMode.Position;
                     break;
                 case Keys.F7:
                     _isVisibleGbuffer = !_isVisibleGbuffer;
@@ -928,6 +930,33 @@ namespace csgl3d
 
             if (_hiZBuffer == null) return;
             _hiZBuffer.ReBuild(width >> DOWN_LEVEL, height >> DOWN_LEVEL);
+        }
+
+        // ── G-버퍼 렌더 해상도 실험 (F4) ───────────────────────────
+        // 창은 그대로 두고 G-버퍼 패스의 뷰포트만 줄인다.
+        // 투영은 그대로라 "같은 장면 / 더 적은 픽셀" 이 되고,
+        // HiZ·풀 생성·컬링은 전혀 영향받지 않는다.
+        // → GBuffer_Terrain 시간이 픽셀 수에 비례해 줄면 프래그먼트/래스터 바운드,
+        //   거의 안 줄면 버텍스·프리미티브 셋업·컴퓨트 바운드다.
+        // ※ 켜면 화면 그림은 왼쪽 아래로 잘려 보인다 (측정 전용).
+        private static readonly float[] RENDER_SCALES = { 1.0f, 0.707f, 0.5f, 0.25f };   // 픽셀 100 / 50 / 25 / 6 %
+        private float _renderScale = 1.0f;
+        private int _renderScaleIndex = 0;
+
+        /// <summary>F4 : G-버퍼 패스 뷰포트 배율을 순환한다 (창 크기는 그대로).</summary>
+        private void CycleRenderScale()
+        {
+            _renderScaleIndex = (_renderScaleIndex + 1) % RENDER_SCALES.Length;
+            _renderScale = RENDER_SCALES[_renderScaleIndex];
+
+            int rw = Math.Max(16, (int)(_glControl3.Width * _renderScale));
+            int rh = Math.Max(16, (int)(_glControl3.Height * _renderScale));
+            float px = _renderScale * _renderScale;
+
+            _hudGroup.SetText("culled",
+                $"G버퍼 뷰포트 {rw}×{rh}  (변 ×{_renderScale:0.###}, 픽셀 {px:P0})" +
+                (_renderScale < 1f ? "  ※ 측정 모드 — 화면 잘림 정상" : ""));
+            Console.WriteLine($"[Render] 뷰포트 {rw}×{rh}  변 ×{_renderScale:0.###}  픽셀 {px:P0}");
         }
 
         private void FormTerrain2_FormClosing(object sender, FormClosingEventArgs e)

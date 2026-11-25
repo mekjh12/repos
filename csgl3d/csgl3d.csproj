@@ -90,12 +90,6 @@
     <Compile Include="Form1.Designer.cs">
       <DependentUpon>Form1.cs</DependentUpon>
     </Compile>
-    <Compile Include="FormLSystemTree.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Include="FormLSystemTree.Designer.cs">
-      <DependentUpon>FormLSystemTree.cs</DependentUpon>
-    </Compile>
     <Compile Include="FormPackInfo.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -143,12 +137,6 @@
     </Compile>
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
-    <Compile Include="WindTreeForm.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <EmbeddedResource Include="FormLSystemTree.resx">
-      <DependentUpon>FormLSystemTree.cs</DependentUpon>
-    </EmbeddedResource>
     <EmbeddedResource Include="FormPackInfo.resx">
       <DependentUpon>FormPackInfo.cs</DependentUpon>
     </EmbeddedResource>
@@ -177,9 +165,6 @@
       <Generator>ResXFileCodeGenerator</Generator>
       <SubType>Designer</SubType>
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
-    </EmbeddedResource>
-    <EmbeddedResource Include="WindTreeForm.resx">
-      <DependentUpon>WindTreeForm.cs</DependentUpon>
     </EmbeddedResource>
     <None Include="packages.config" />
     <None Include="Properties\Settings.settings">

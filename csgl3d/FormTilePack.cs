@@ -835,5 +835,14 @@ namespace csgl3d
             if (_listProfiles.SelectedIndex >= 0)
                 _listProfiles.Items.RemoveAt(_listProfiles.SelectedIndex);
         }
+
+        private void button13_Click(object sender, EventArgs e)
+        {
+            _txtTileName.Text = "near";
+            _txtSuffix.Text = "ｔｒｅｅｓ";
+            _cboMaxTiles.Text = "10000";
+            _cboFileType.SelectedIndex = 1;
+            OnAddProfile(sender, e);
+        }
     }
 }

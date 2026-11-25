@@ -2,14 +2,18 @@
 #extension GL_ARB_bindless_texture : require
 
 #include "./../GpuShader/inc_camera.glsl"
-#include "./../GpuShader/inc_terrain_params.glsl"   // DEPTH_SCALE, uDebugMode
+#include "./../GpuShader/inc_terrain_params.glsl"   // uDebugMode
+#include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 인코딩 (팔면체 법선, 셰이딩 모델, 깊이)
 #include "./../Grass/inc_grass_common.glsl"
 #include "./../Grass/inc_grass_density.glsl"    // gGrassGround (풀밭 지면색) — 뿌리 색 상속
 
 // ══════════════════════════════════════════════════════════════
 //  풀잎 드로우 — 프래그먼트 셰이더
 //
-//  G-Buffer 레이아웃은 terrain_near.frag 와 동일하게 맞춘다.
+//  G-Buffer 레이아웃은 terrain_near.frag 와 동일하게 맞춘다 (inc_gbuffer.glsl 참고).
+//    location 0 : RGBA8   알베도
+//    location 1 : RGB10A2 팔면체 법선 + 모델별 값(투과) + 셰이딩 모델
+//    location 2 : R32F    선형 깊이
 //  ※ G버퍼 패스는 블렌딩이 꺼져 있어야 한다.
 //
 //  색 (P6)
@@ -19,24 +23,17 @@
 //    AO   : 뿌리 쪽을 어둡게 (이웃 풀잎에 가려 빛을 덜 받는다). 알베도에 굽는다
 //
 //  투과광 표시 (deferred_shading.frag 와의 약속)
-//    gNormal.a = 2 + 투과 세기(0~1)
-//    지형은 1.0 을 쓰므로 조명 패스는 a > 1.5 를 식생으로 본다.
-//    법선 버퍼가 RGBA16F 라 1 보다 큰 값을 그대로 담을 수 있다.
+//    셰이딩 모델 = GM_FOLIAGE, 모델별 값(B) = 투과 세기(0~1)
+//    법선 버퍼가 RGB10A2 (UNORM) 라 0~1 범위만 담긴다.
 //
-//  ※ gStructure (location 4) 는 쓰지 않는다.
-//    풀 픽셀마다 RGBA16F 한 장을 더 내보내는 비용이 해상도에 비례해 커서 뺐다
-//    (측정 : 위치·깊이·구조 3장이 1080p 에서 약 0.4 ms → 구조 한 장은 0.1~0.2 ms 로 추정).
-//    GrassRenderer.Draw() 가 그 첨부를 glDrawBuffers 에서 GL_NONE 으로 빼므로
-//    풀 픽셀의 gStructure 에는 밑에 먼저 그려진 지형 값이 남는다.
-//    출력 선언 자체를 없애야 드라이버가 내보내기를 생략한다 (선언만 남기면 내보낼 수 있다).
+//  ※ 월드 위치와 Structure 는 G-버퍼에 없다 (위치는 깊이로 복원).
 // ══════════════════════════════════════════════════════════════
 
 layout(location = 0) out vec4  gAlbedo;
-layout(location = 1) out vec4  gPosition;
-layout(location = 2) out vec4  gNormal;
-layout(location = 3) out float gDepth;
-// location 4 (gStructure) 없음 — 위 설명 참고
+layout(location = 1) out vec4  gNormal;
+layout(location = 2) out float gDepth;
 
+// ※ grass.vert 의 GRASS_OUT 과 멤버·순서가 완전히 같아야 한다 (다르면 링크 오류 또는 값이 밀려 들어온다).
 in GRASS_OUT {
     vec3  worldPos;
     vec3  normal;
@@ -90,9 +87,8 @@ void main()
     float dry = grass_in.dry * uGrassDryAmount * mix(0.6, 1.0, v);
     albedo = mix(albedo, uGrassDryColor * mix(0.7, 1.0, v), dry);
 
-    // ── 뿌리 AO (pow 대신 sqrt 사용) ────────────────────────
-    float aoCurve = sqrt(clamp(v, 0.0, 1.0));
-    albedo *= mix(1.0 - uGrassAO, 1.0, aoCurve);
+    // ── 뿌리 AO ──────────────────────────────────────────────
+    albedo *= mix(1.0 - uGrassAO, 1.0, pow(v, 0.6));
 
     // ── 디버그 ───────────────────────────────────────────────
     if (uDebugMode == MODE_LIT) albedo = vec3(0.5);   // 라이팅 결과 모드 : 지형과 같은 회색
@@ -109,8 +105,7 @@ void main()
     // ── 투과 세기 : 끝 쪽 얇은 부분만, 마른 풀은 덜 비친다 ──
     float trans = uGrassTranslucency * smoothstep(0.1, 0.8, v) * (1.0 - 0.5 * grass_in.dry);
 
-    gAlbedo    = vec4(albedo, 1.0);
-    gPosition  = vec4(grass_in.worldPos, 1.0);
-    gNormal    = vec4(N, 2.0 + trans);                 // a > 1.5 = 식생 (deferred_shading.frag)
-    gDepth     = grass_in.viewDepth / DEPTH_SCALE;
+    gAlbedo = vec4(albedo, 1.0);
+    gNormal = GBufPackNormal(N, GM_FOLIAGE, trans);      // 팔면체 법선 + 식생 모델 + 투과
+    gDepth  = GBufEncodeDepth(grass_in.viewDepth);
 }

@@ -5,14 +5,16 @@
 //  discard 가 없으므로 early-Z 가 그대로 동작한다.
 //  조명은 디퍼드 셰이더(DeferredShadingShader)가 한다. 여기서는 표면 정보만 쓴다.
 //
-//  G버퍼 레이아웃 (GlWindow.GBuffer 와 같은 순서)
-//    0 RGBA8   : rgb 기본색, a 금속도 (나무 = 0)
-//    1 RGBA16F : 월드 위치 xyz, w = 1 (기하 있음)
-//    2 RGBA16F : 월드 법선 xyz, w = 1 (줄기) / 2 + 투과율 (잎·임포스터, 디퍼드의 식생 투과광 규칙)
-//    3 R32F    : 선형 깊이 = 뷰 공간 깊이 / MAX_DEPTH(10km), [0,1] (terrain_depth.frag 와 같은 규칙)
-//                디퍼드는 > 0.9999 를 하늘로 본다 (클리어 값 1.0)
-//    4 RGBA16F : 구조 버퍼 (지형 전용) → 0
+//  G버퍼 레이아웃 (inc_gbuffer.glsl, GlWindow.GBuffer 와 같은 순서)
+//    location 0 : RGBA8   rgb 기본색, a 예비
+//    location 1 : RGB10A2 팔면체 법선 + 모델별 값 + 셰이딩 모델
+//                         줄기 = GM_OPAQUE / 잎·임포스터 = GM_FOLIAGE (B = 투과 세기)
+//    location 2 : R32F    선형 깊이 = 뷰 공간 Z / GBUF_DEPTH_SCALE (지형·풀과 같은 규칙)
+//                         클리어 값 1.0 = 하늘
+//  ※ 월드 위치와 Structure 는 쓰지 않는다 (위치는 깊이로 복원).
 // =====================================================================
+
+#include "./../../Shader/DeferredShader/inc_gbuffer.glsl"
 
 in vec3  vWorldNormal;
 in vec3  vWorldPos;
@@ -25,14 +27,11 @@ flat in vec4  vTint;            // LOD 디버그 색 (a = 0 이면 원래 색)
 
 layout(binding = 0) uniform sampler2DArray uBarkTex;   // 텍스처 유닛 0
 
-uniform mat4 uView;                     // 뷰 행렬 (선형 깊이용)
-const float MAX_DEPTH = 100000.0;        // terrain_depth.frag 와 반드시 같은 값
+uniform mat4 uView;             // 뷰 행렬 (선형 깊이용, 엔진 뷰는 +Z 전방)
 
 layout(location = 0) out vec4  gAlbedo;
-layout(location = 1) out vec4  gPosition;
-layout(location = 2) out vec4  gNormal;
-layout(location = 3) out float gDepth;
-layout(location = 4) out vec4  gStructure;
+layout(location = 1) out vec4  gNormal;
+layout(location = 2) out float gDepth;
 
 void main()
 {
@@ -55,9 +54,7 @@ void main()
 
     baseColor = mix(baseColor, vTint.rgb, vTint.a);
 
-    gAlbedo      = vec4(baseColor, 0.0);
-    gPosition    = vec4(vWorldPos, 1.0);
-    gNormal      = vec4(N, 1.0);
-    gDepth       = clamp((uView * vec4(vWorldPos, 1.0)).z / MAX_DEPTH, 0.0, 1.0);  // 엔진 뷰는 +Z 전방, 부호 없음
-    gStructure   = vec4(0.0);
+    gAlbedo = vec4(baseColor, 1.0);
+    gNormal = GBufPackNormal(N, GM_OPAQUE, 0.0);
+    gDepth  = clamp(GBufEncodeDepth((uView * vec4(vWorldPos, 1.0)).z), 0.0, 1.0);
 }

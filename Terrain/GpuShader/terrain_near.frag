@@ -9,8 +9,8 @@
 #include "inc_zone_low.glsl"        // LowTileUV(), SampleLowNormal()
 #include "inc_water_normal.glsl"    // ApplyWaterNormal()
 #include "inc_terrain_debug.glsl"   // DebugAlbedo(), IndexColor()
-#include "inc_structure.glsl"       // CalculateStructureOutput()
 #include "./../Grass/inc_grass_density.glsl"   // GrassGroundCover(), ApplyGrassGround() — 풀잎 생성과 같은 밀도
+#include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 인코딩 (팔면체 법선, 셰이딩 모델, 깊이)
 
 // ══════════════════════════════════════════════════════════════
 //  근거리(존) 지형 — 프래그먼트 셰이더
@@ -21,14 +21,18 @@
 //  풀밭 : 풀잎 컴퓨트와 같은 밀도 함수(inc_grass_density.glsl)로 지면을 풀 색으로 칠한다.
 //         풀잎 사이 빈틈을 채우고, 풀잎이 가라앉는 먼 곳에서 풀밭 모양을 이어받는다.
 //  공통 파라미터는 TerrainParamBlock UBO(binding 3), 공통 텍스처는 binding 7
+//
+//  G-버퍼 (inc_gbuffer.glsl)
+//    location 0 : RGBA8   알베도
+//    location 1 : RGB10A2 팔면체 법선 + 셰이딩 모델(GM_OPAQUE)
+//    location 2 : R32F    선형 깊이
+//  ※ 월드 위치와 Structure 는 쓰지 않는다 (위치는 깊이로 복원).
 // ══════════════════════════════════════════════════════════════
 
 // ── G-Buffer 출력 ─────────────────────────────────────────────
 layout(location = 0) out vec4  gAlbedo;
-layout(location = 1) out vec4  gPosition;
-layout(location = 2) out vec4  gNormal;
-layout(location = 3) out float gDepth;
-layout(location = 4) out vec4  gStructure;
+layout(location = 1) out vec4  gNormal;
+layout(location = 2) out float gDepth;
 
 // ── TES → FS ──────────────────────────────────────────────────
 in TES_OUT {
@@ -68,13 +72,11 @@ vec3 NearNormal(vec2 uv, vec3 worldPos, float hiWeight)
 }
 
 // ── G-Buffer 공통 기록 ────────────────────────────────────────
-void WriteGBuffer(vec3 albedo, vec3 worldPos, vec3 normal)
+void WriteGBuffer(vec3 albedo, vec3 normal)
 {
-    gAlbedo    = vec4(albedo, 1.0);
-    gPosition  = vec4(worldPos, 1.0);
-    gNormal    = vec4(normal, 1.0);
-    gDepth     = frag_in.viewDepth / DEPTH_SCALE;
-    gStructure = CalculateStructureOutput(frag_in.viewPosOut.z);
+    gAlbedo = vec4(albedo, 1.0);
+    gNormal = GBufPackNormal(normal, GM_OPAQUE, 0.0);
+    gDepth  = GBufEncodeDepth(frag_in.viewDepth);
 }
 
 // ============================================================
@@ -107,7 +109,7 @@ void main()
     if (any(isnan(albedo)) || any(isinf(albedo))) albedo = MISSING_TEX.rgb;
 
     // ── G-Buffer ─────────────────────────────────────────────
-    WriteGBuffer(albedo, worldPos, normal);
+    WriteGBuffer(albedo, normal);
 
     // 강제 바다색 (mid 와 동일, 추후 수정)
     if (worldPos.z < 1.0) gAlbedo = vec4(0.30, 0.65, 0.85, 1.0);

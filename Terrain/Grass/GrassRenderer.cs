@@ -51,13 +51,9 @@ namespace Terrain.Grass
         private const int GRASS_CELL_DIM = 16;               // 존 = 16×16 셀
         private const float GRASS_CELL_SIZE_M = (float)Constants.TERRAIN_ZONE_SIZE / GRASS_CELL_DIM;
 
-        // ── G-buffer 출력 (풀은 구조 버퍼 4 를 쓰지 않는다) ───────────
-        private const int GL_COLOR_ATTACHMENT0 = 0x8CE0;
-        private const int GL_NONE = 0;
-        private static readonly int[] MRT_FULL =
-            { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2, GL_COLOR_ATTACHMENT0 + 3, GL_COLOR_ATTACHMENT0 + 4 };
-        private static readonly int[] MRT_GRASS =
-            { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1, GL_COLOR_ATTACHMENT0 + 2, GL_COLOR_ATTACHMENT0 + 3, GL_NONE };
+        // ── G-buffer 출력 ───────────────────────────────────────────
+        // 풀은 G-buffer 3장(알베도 / 법선+모델 / 선형 깊이)을 모두 쓴다.
+        // 드로우 버퍼는 GBuffer.Bind() 가 설정한 그대로 쓰므로 여기서 바꾸지 않는다.
 
         // ══════════════════════════════════════════════════════════════
         //  조절값
@@ -66,25 +62,24 @@ namespace Terrain.Grass
         // ── 기본 ─────────────────────────────────────────────────────
         public bool Enabled { get; set; } = true;
         public bool FrustumCull { get; set; } = true;
-        public float MaxDistance { get; set; } = 150.0f;
-        public int PerCellSide { get; set; } = 32;           // 셀(16m)당 한 변 풀잎 수 → 40² = 1600장/셀
+        public float MaxDistance { get; set; } = 90.0f;
+        public int PerCellSide { get; set; } = 64;           // 셀(16m)당 한 변 풀잎 수 → 40² = 1600장/셀
         public float Sink { get; set; } = 0.05f;             // 뿌리 묻는 깊이 (m)
-        public float BladeHeight { get; set; } = 3.5f;
-        public float BladeWidth { get; set; } = 0.15f;
-
-        public float ViewLean { get; set; } = 0.35f;   // 위에서 볼 때 더 눕히는 양 (0 = 끔)
+        public float BladeHeight { get; set; } = 1.5f;
+        public float BladeWidth { get; set; } = 0.09f;
+        public float ViewLean { get; set; } = 0.65f;   // 위에서 볼 때 더 눕히는 양 (0 = 끔)
 
         // ── 거리 솎아내기 : keep = max(ThinMin, (d0/d)^ThinPower), d0 = MaxDistance × ThinStart ──
         public float ThinStart { get; set; } = 0.3f;
         public float ThinPower { get; set; } = 2.0f;
         public float ThinMin { get; set; } = 0.04f;
-        public float WidthCompMax { get; set; } = 2.0f;      // 솎아낸 만큼 폭 넓히기 상한
+        public float WidthCompMax { get; set; } = 5.0f;      // 솎아낸 만큼 폭 넓히기 상한
 
         // ── LOD ──────────────────────────────────────────────────────
-        public float Lod1Distance { get; set; } = 30f;       // 여기부터 마디 3
-        public float Lod2Distance { get; set; } = 60f;       // 여기부터 마디 2
-        public float Lod3Distance { get; set; } = 90f;       // 여기부터 마디 1
-        public float LodDither { get; set; } = 3f;           // 경계 흔들기 (m)
+        public float Lod1Distance { get; set; } = 20f;       // 여기부터 마디 3
+        public float Lod2Distance { get; set; } = 40f;       // 여기부터 마디 2
+        public float Lod3Distance { get; set; } = 60f;       // 여기부터 마디 1
+        public float LodDither { get; set; } = 2f;           // 경계 흔들기 (m)
         public float ShrinkStart { get; set; } = 0.8f;       // MaxDistance 의 이 비율부터 높이 → 0
         public bool DebugLod { get; set; } = false;          // 초록 5 / 노랑 3 / 주황 2 / 빨강 1
 
@@ -124,7 +119,7 @@ namespace Terrain.Grass
         public float NormalUp { get; set; } = 0.5f;          // 법선을 위로 섞는 비율 (지면과 밝기 맞춤)
         public float RootInherit { get; set; } = 1.0f;       // 뿌리 지면색 상속
         public float DryAmount { get; set; } = 1.0f;
-        public float Translucency { get; set; } = 0.6f;      // gNormal.a = 2 + 투과
+        public float Translucency { get; set; } = 0.6f;      // 법선 버퍼 B = 투과 세기 (셰이딩 모델 GM_FOLIAGE)
 
         // ── 토글 ─────────────────────────────────────────────────────
         public bool DepthPrepass { get; set; } = false;// 효과가 별로 없음.
@@ -418,7 +413,8 @@ namespace Terrain.Grass
             }
 
             // ── 2. 본 패스 (G-버퍼) ──────────────────────────────────
-            Gl.DrawBuffers(MRT_GRASS);
+            // 블렌딩이 켜져 있으면 법선 버퍼의 A(셰이딩 모델 2/3)가 알파로 쓰여 아래 지형 법선과 섞인다.
+            Gl.Disable(EnableCap.Blend);
 
             _drawShader.Bind();
             _drawShader.LoadDebugLod(DebugLod);
@@ -449,7 +445,6 @@ namespace Terrain.Grass
                 Gl.DepthFunc(DepthFunction.Less);
             }
             Gl.Enable(EnableCap.CullFace);
-            Gl.DrawBuffers(MRT_FULL);
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
             Gl.BindVertexArray(0);
         }
