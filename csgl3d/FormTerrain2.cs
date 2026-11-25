@@ -1,7 +1,7 @@
 ﻿using Common;
 using Common.Abstractions;
 using FastMath;
-using Foliage;   // 변경: TreeForestRenderer · TreeImpostorBaker
+using Foliage;
 using Geometry;
 using GlWindow;
 using Light;
@@ -13,6 +13,7 @@ using Shader;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Windows.Forms;
 using Terrain;
@@ -39,6 +40,8 @@ namespace csgl3d
 
         // UI 2D
         private UiText2.Panel _hudGroup;
+        private float _hudCamTimer;                         // camPos HUD 갱신 주기 제한
+        private const float HUD_CAM_INTERVAL = 0.1f;
 
         // 토글
         private bool _isVisibleWorldAxis = false;
@@ -49,13 +52,6 @@ namespace csgl3d
         HiZBufferRenderer _hiZBufferRenderer;               // HiZ 버퍼 렌더러
         private HzmDepthShader _hzmDepthShader;             // HZM 깊이 셰이더
         const int DOWN_LEVEL = 3;                           // 다운샘플링 레벨
-        int _hiZLevel = 0;                                  // 현재 Z 버퍼 레벨
-
-        // 디버깅 관련 변수들
-        bool _isVisibleHiZDepthBuffer = false;              // 깊이 Z버퍼 가시화 여부
-        bool _isVisibleRenderDepthBuffer = false;           // 렌더링 깊이 버퍼 가시화 여부
-        bool _isVisibleGbuffer = false;                     // G-버퍼 가시화 여부
-        GlControl3.GBufferDebugMode _gBufferDebugMode = GlControl3.GBufferDebugMode.Split4; // G-버퍼 디버그 모드
 
         // ── 렌더링 + 세이더 ────────────────────────────────────────────
 
@@ -80,62 +76,29 @@ namespace csgl3d
         private Polyhedron _viewFrustum;
         private Matrix4x4f _vp = Matrix4x4f.Identity;
         private Matrix4x4f _view = Matrix4x4f.Identity;
-        Vertex3f _cameraPivotPosition;
 
         // 광원
         LightingManager _lightingManager;
         SunLight _sunLight;
 
-        // 하늘과 구름
-        //SkyRenderer _skyRenderer;
+        // 하늘 LUT: 태양 방향이나 고도가 바뀔 때만 다시 계산한다
+        private bool _skyDirty = true;
+        private float _skyLutAltitude;
+        private const float SKY_LUT_ALT_EPS = 2f;           // m
+
+        // 구름 (현재 렌더 보류: 켜려면 ENABLE_CLOUD 와 _weatherTexture 초기화 필요)
+        private static readonly bool ENABLE_CLOUD = false;
         CloudNoiseGenerator _cloudNoise;
         WeatherTexture _weatherTexture;
         VolumetricCloudRenderer _cloudRenderer;
 
         // ── 숲 (GPU-driven 나무, 스트리밍 슬롯) ──────────────────────
-        // 변경: 다수종. 카탈로그의 .ftree 들을 한 렌더러에 올리고, 타일 레코드의 수종 번호로 고른다.
-        //   불러오기에 실패한 수종은 건너뛰고, 그 수종을 가리키던 데이터 번호는 첫 수종으로 대체한다.
-        private static readonly string FOLIAGE_DIR = Path.Combine(Application.StartupPath, @"Res\Foliage");
+        // 수종 카탈로그와 경로는 Foliage 프로젝트의 ForestCatalog 에 있다.
+        private ForestRenderPass _forestPass;   // 숲 불러오기·갱신·렌더·HUD·통계를 맡는 패스 (null = 숲 없음)
 
-        /// <summary>수종 카탈로그. 순서 = 카탈로그 번호.</summary>
-        private static readonly ForestSpeciesEntry[] FOREST_SPECIES =
-        {
-            new ForestSpeciesEntry("KoreanPine_g3_s33740_lod2.ftree", optionsScale:0.05f, scaleMin: 1.8f, scaleMax:3.2f),
-            new ForestSpeciesEntry("WeepingWillow_g3_s85346_lod2.ftree", optionsScale:0.05f, scaleMin: 3.6f, scaleMax:4.2f),
-        };
-
-        /// <summary>
-        /// 타일 레코드 수종 번호(u8) → 카탈로그 번호. [데이터 번호] = 카탈로그 번호.
-        /// 표 밖의 번호는 (번호 % 표 길이) 로 접힌다. 지금 굽기 데이터는 0~3.
-        /// </summary>
-        private static readonly int[] DATA_SPECIES_TO_CATALOG = { 0, 1, 0, 1 };
-        // 나무 투영 클립: TerrainRenderer3 의 NEAR_PASS_CLIP_NEAR / FAR 와 반드시 같아야
-        // 나무 깊이가 near 패스 지형 깊이와 맞는다.
-        // 알려진 한계: camera.Distance >= 1000 이면 mid 패스가 500~100km 클립을 쓰므로
-        // mid 지형 위의 나무는 깊이 테스트가 틀릴 수 있다 (2단계에서 처리).
-        private const float TREE_CLIP_NEAR = 0.1f;
-        private const float TREE_CLIP_FAR = 10_000f;
-
-        // 바람
-        private const float WIND_DIR_X = 1f;
-        private const float WIND_DIR_Y = 0f;
-        private const float WIND_STRENGTH = 0.1f;
-
-        private TreeForestRenderer _forest;
-        private ForestTileBinder _forestBinder;
-        private TreeImpostorBaker _impostorBaker;
-        private float _treeTime;
-        private readonly int[] _treeHudLast = { -1, -1, -1, -1, -1, -1, -1, -1, -1 };   // HUD 값이 바뀔 때만 갱신
-        private readonly int[] _treeHudNow = new int[9];   // 변경: HUD 값 버퍼 (매 프레임 재사용)
-        private int _treeHudSpeciesVersion = -1;            // 변경: 수종별 그루 수 HUD 갱신 판단
-
-        // 숲 통계 로그: true 면 1초마다 [ForestStat] (굽기·높이 샘플·LOD 개수)를 콘솔에 찍는다.
-        // 나무 타일 굽기나 LOD 문제를 다시 볼 때 켠다 (ForestTileBinder.LogFailures 와 함께).
-        private static readonly bool FOREST_STATS_LOG = false;
-        private float _statElapsed;
-        private int _statFrames;
-        private double _statMsSum, _statMsMax;
-        private long _statTryBake, _statFail, _statSamples, _statBaked, _statRebaked;
+        // 카메라 이동 속도 순환 (Space)
+        private static readonly float[] MOVE_SPEEDS = { 10f, 50f, 800f };
+        private int _moveSpeedIndex = 0;
 
         // ── 생성자 ───────────────────────────────────────────────────
         public FormTerrain2()
@@ -143,6 +106,17 @@ namespace csgl3d
             InitializeComponent();
 
             this.Text = TITLE;
+
+            // 창 설정 (생성자에서 한 번에)
+            this.ClientSize = new Size(1280, 800);
+            this.StartPosition = FormStartPosition.Manual;
+            this.Location = new Point(600, 100);
+            this.MaximizeBox = false;
+            this.MinimizeBox = false;
+
+            // GL 컨트롤이 시작되기 전에 파일 해시·로그 경로부터 잡는다
+            FileHashManager.ROOT_FILE_PATH = StrRes.PROJECT_PATH;
+            LogProfile.Create(StrRes.PROJECT_PATH + "\\log.txt");
 
             _glControl3 = new GlControl3(TITLE, Application.StartupPath,
                 StrRes.FONT_RESOURCES_FILENAME, @"\Res\",
@@ -163,10 +137,6 @@ namespace csgl3d
             _glControl3.Start();
 
             Controls.Add(_glControl3);
-            this.FormClosed += (s, e) => _terrainRenderer = null;
-
-            FileHashManager.ROOT_FILE_PATH = StrRes.PROJECT_PATH;
-            LogProfile.Create(StrRes.PROJECT_PATH + "\\log.txt");
         }
 
         // ── Init ─────────────────────────────────────────────────────
@@ -175,6 +145,11 @@ namespace csgl3d
             Console.WriteLine("Init가 실행됩니다.");
             Rand.InitSeed(500);
             MathFast.Initialize();
+
+            // 태양은 Init2d / Init3d 가 모두 쓰므로 가장 먼저 만든다
+            float azimuth = IniFile.GetPrivateProfileFloat("sunlight", "Azimuth", 0f);
+            float elevation = IniFile.GetPrivateProfileFloat("sunlight", "elevation", 30f);
+            _sunLight = new SunLight(azimuth, elevation);
 
             ShaderManager.Instance.AddShader(new ColorShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new DeferredShadingShader(StrRes.PROJECT_PATH));
@@ -201,7 +176,6 @@ namespace csgl3d
             UiText2.FontFamilySet.AddFromFile(Path.GetDirectoryName(Application.ExecutablePath) + @"\fonts\fontList.txt");
             ShaderManager.Instance.AddShader(new UiText2.FontShader(StrRes.PROJECT_PATH));
 
-
             _hudGroup = new UiText2.Panel("root");
             _hudGroup.Bounds = Rect.Full;
 
@@ -211,7 +185,7 @@ namespace csgl3d
                 initialText: $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도",
                 x: 0.7f, y: 0.92f, fontSize: 0.8f);
             _hudGroup.AddText("camPos", x: 0.6f, y: 0.95f, fontSize: 0.8f, maxChars: 100);
-            _hudGroup.AddText("trees", x: 0.01f, y: 0.90f, fontSize: 0.7f, maxChars: 100);   // 변경: 숲 통계
+            _hudGroup.AddText("trees", x: 0.01f, y: 0.90f, fontSize: 0.7f, maxChars: 100);
         }
 
         // ── Init3d ───────────────────────────────────────────────────
@@ -221,8 +195,10 @@ namespace csgl3d
 
             _worldAxisRenderer = new WorldAxisRenderer(StrRes.PROJECT_PATH);
 
+            // HiZ 버퍼를 지형 렌더러보다 먼저 만든다 (생성자에 null 이 넘어가지 않도록)
+            _hiZBuffer = new HierarchyZBuffer(width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);
+
             //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "TigerCanyon");
-            //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Reunion");
             //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Reunion");
             _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Wulingyuan");
             _terrainRenderer = new TerrainRenderer3(_terrainStreamer, _hiZBuffer);
@@ -242,23 +218,21 @@ namespace csgl3d
             foreach (var missing in _terrainRenderer.BindlessTerrainTextures.GetMissingSlots())
                 Console.WriteLine($"[경고] 지형 텍스처 누락: {missing}");
 
-            _hiZBuffer = new HierarchyZBuffer(width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);
             _hiZBufferRenderer = new HiZBufferRenderer(StrRes.PROJECT_PATH, _terrainStreamer,
                 _terrainRenderer.QuadVao, _terrainRenderer.IndexCount);
 
-            float azimuth = float.Parse(IniFile.GetPrivateProfileString("sunlight", "Azimuth", "0"));
-            float elevation = float.Parse(IniFile.GetPrivateProfileString("sunlight", "elevation", "30"));
-            _sunLight = new SunLight(azimuth, elevation);
-            //_skyRenderer = new SkyRenderer(StrRes.PROJECT_PATH);
-
             _lightingManager = new LightingManager();
-            _lightingManager.SetSunDirection(_sunLight.Direction);
+            ApplySunToLighting();
 
-            string cloudCacheDir = Path.Combine(StrRes.PROJECT_PATH, @"Res\Cloud\NoiseCache\");
-            _cloudNoise = new CloudNoiseGenerator();
-            _cloudNoise.BakeAndUpload(cloudCacheDir);
-
-            _cloudRenderer = new VolumetricCloudRenderer(StrRes.PROJECT_PATH, _cloudNoise, _weatherTexture);
+            // 구름은 렌더가 보류된 동안 노이즈 굽기·메모리를 쓰지 않도록 건너뛴다
+            if (ENABLE_CLOUD)
+            {
+                string cloudCacheDir = Path.Combine(StrRes.PROJECT_PATH, @"Res\Cloud\NoiseCache\");
+                _cloudNoise = new CloudNoiseGenerator();
+                _cloudNoise.BakeAndUpload(cloudCacheDir);
+                // TODO: _weatherTexture 초기화 (지금은 null)
+                _cloudRenderer = new VolumetricCloudRenderer(StrRes.PROJECT_PATH, _cloudNoise, _weatherTexture);
+            }
 
             CharacterTextureAtlas.Initialize();
             TextBillboardShader.Initialize();
@@ -269,15 +243,19 @@ namespace csgl3d
 
             // 셰이더에 대기 데이터 업로드 (한 번만)
             _deferredShadingShader.Bind();
-            _deferredShadingShader.UploadAtmosphere(BuildAtmosphereData());
+            _deferredShadingShader.UploadAtmosphere(AtmosphereDataBuilder.CreateDefault());
             _deferredShadingShader.Unbind();
 
-            // 라이팅 매니저에 태양 방향과 고도각을 반영 (한 번만)
+            _isLoaded = true;
+        }
+
+        /// <summary>태양 방향·고도각을 라이팅 매니저와 하늘 LUT 에 반영한다.</summary>
+        private void ApplySunToLighting()
+        {
             _lightingManager.SetSunDirection(_sunLight.Direction);
             _lightingManager.Lighting.UpdateByElevation(_sunLight.Elevation);
             _lightingManager.SetDirty();
-
-            _isLoaded = true;
+            _skyDirty = true;
         }
 
         // ── Start ────────────────────────────────────────────────────
@@ -289,16 +267,20 @@ namespace csgl3d
             _gbuffer = _glControl3.GBuffer;
             _deferredRenderer = new DeferredRenderer(_gbuffer, _deferredShadingShader);
 
-            InitForest();   // 변경: 숲 (실패·경로 없음이면 건너뜀)
+            // 숲 (불러올 수 없으면 null: 숲 없이 계속 진행)
+            _forestPass = ForestRenderPass.CreateDefault(
+                StrRes.PROJECT_PATH, Application.StartupPath,
+                _terrainStreamer, _glControl3.Width, _glControl3.Height);
+            // _forestPass.StatsLog = true;   // 숲 통계 로그(굽기·높이 샘플·LOD)가 필요할 때
 
             _terrainRenderer.IsRenderFarTerrain
-                = IniFile.GetPrivateProfileString("render_zone", "far", "True") == "True" ? true : false;
+                = IniFile.GetPrivateProfileString("render_zone", "far", "True") == "True";
             _terrainRenderer.IsRenderMidTerrain
-                = IniFile.GetPrivateProfileString("render_zone", "mid", "True") == "True" ? true : false;
+                = IniFile.GetPrivateProfileString("render_zone", "mid", "True") == "True";
             _terrainRenderer.IsRenderNearTerrain
-                = IniFile.GetPrivateProfileString("render_zone", "near", "True") == "True" ? true : false;
+                = IniFile.GetPrivateProfileString("render_zone", "near", "True") == "True";
 
-            Constants.CAMERA_MOVE_DELTA = 10.0f;
+            Constants.CAMERA_MOVE_DELTA = MOVE_SPEEDS[_moveSpeedIndex];
         }
 
         // ── UpdateFrame ──────────────────────────────────────────────
@@ -319,28 +301,27 @@ namespace csgl3d
             _lightingManager.Update();
             _terrainStreamer.Update(duration, worldX, worldY);
 
-            // 변경: 나무 타일 → 슬롯 (높이가 준비된 타일부터 굽기)
-            _treeTime += duration;
-            _forestBinder?.Update();
-            if (FOREST_STATS_LOG) LogForestStats(duration);
+            // 나무 타일 → 슬롯 (높이가 준비된 타일부터 굽기)
+            _forestPass?.Update(duration, _isVisibleTrees);
 
+            // 카메라를 지형 위로 보정한다. 프러스텀·HiZ·VP 모두 보정된 위치 기준이어야 하므로 가장 먼저 한다.
             {
-                _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera);
-
-                _cameraPivotPosition = camera.PivotPosition;
+                Vertex3f pivot = camera.PivotPosition;
                 float? terrainHeight = _terrainStreamer.SampleHeight(worldX, worldY);
-                _cameraPivotPosition.z = terrainHeight != null ? (float)(terrainHeight + 3.0f) : _cameraPivotPosition.z;
-                camera.PivotPosition = _cameraPivotPosition;
+                if (terrainHeight != null) pivot.z = terrainHeight.Value + 3.0f;
+                camera.PivotPosition = pivot;
+            }
 
-                using (PerfTimer.Measure("HiZ Update"))
-                {
-                    _hiZBuffer.BindFramebuffer();
-                    _hiZBuffer.PrepareRenderSurface();
-                    _hiZBufferRenderer.Update(camera);
-                    _hiZBufferRenderer.Render(duration);
-                    _hiZBuffer.UnbindFramebuffer();
-                    _hiZBuffer.GenerateMipmapsUsingFragment(maxLevel: -1, isTransferToCpu: false, isBufferCaptured: false);
-                }
+            _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera);
+
+            using (PerfTimer.Measure("HiZ Update"))
+            {
+                _hiZBuffer.BindFramebuffer();
+                _hiZBuffer.PrepareRenderSurface();
+                _hiZBufferRenderer.Update(camera);
+                _hiZBufferRenderer.Render(duration);
+                _hiZBuffer.UnbindFramebuffer();
+                _hiZBuffer.GenerateMipmapsUsingFragment(maxLevel: -1, isTransferToCpu: false, isBufferCaptured: false);
             }
 
             _vp = camera.VPMatrix;
@@ -354,14 +335,21 @@ namespace csgl3d
                 _lastFps = fps;
             }
 
-            _hudGroup.SetText("camPos",
-                $"Tile({_terrainStreamer.CurrentTileX}, {_terrainStreamer.CurrentTileY}) " +
-                $"Zone({_terrainStreamer.CurrentZoneX}, {_terrainStreamer.CurrentZoneY}) " +
-                $"카메라 피봇 위치 " +
-                $"({camera.PivotPosition.x:F1}, {camera.PivotPosition.y:F1}, {camera.PivotPosition.z:F1}), " +
-                $"Dist={camera.Distance}m");
+            // 카메라 HUD 는 문자열 할당·텍스트 재구성이 있으므로 주기를 제한한다
+            _hudCamTimer += duration;
+            if (_hudCamTimer >= HUD_CAM_INTERVAL)
+            {
+                _hudCamTimer = 0f;
+                _hudGroup.SetText("camPos",
+                    $"Tile({_terrainStreamer.CurrentTileX}, {_terrainStreamer.CurrentTileY}) " +
+                    $"Zone({_terrainStreamer.CurrentZoneX}, {_terrainStreamer.CurrentZoneY}) " +
+                    $"카메라 피봇 위치 " +
+                    $"({camera.PivotPosition.x:F1}, {camera.PivotPosition.y:F1}, {camera.PivotPosition.z:F1}), " +
+                    $"Dist={camera.Distance}m");
+            }
 
-            UpdateForestHud();   // 변경
+            if (_forestPass != null && _forestPass.TryBuildHudText(out string treeHud))
+                _hudGroup.SetText("trees", treeHud);
         }
 
         // ── RenderFrame ──────────────────────────────────────────────
@@ -371,16 +359,16 @@ namespace csgl3d
 
             _gbuffer.Bind();
             Gl.Disable(EnableCap.Blend);
+            Gl.Enable(EnableCap.DepthTest);   // BlitToScreen 이 끈 상태를 이어받지 않도록
             Gl.ClearColor(1.0f, 0.0f, 0.0f, 0.0f);
             Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit | ClearBufferMask.StencilBufferBit);
 
-            // 변경 — Clear 는 뷰포트와 무관하게 전체를 지우므로 바깥 영역에 찌꺼기가 남지 않는다
+            // Clear 는 뷰포트와 무관하게 전체를 지우므로 바깥 영역에 찌꺼기가 남지 않는다
             int rw = Math.Max(16, (int)(_glControl3.Width * _renderScale));
             int rh = Math.Max(16, (int)(_glControl3.Height * _renderScale));
-            Gl.Viewport(0, 0, rw, rh); 
-            //Gl.Viewport(0, 0, _glControl3.Width, _glControl3.Height);
+            Gl.Viewport(0, 0, rw, rh);
             Gl.Enable(EnableCap.CullFace);
-            Gl.PolygonMode(MaterialFace.Front, _glControl3.PolygonMode);
+            Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode);   // Core 프로파일은 FrontAndBack 만 허용
 
             GpuTimerManager.Begin("GBuffer_Terrain");
             using (PerfTimer.Measure("_terrainRenderer.Render"))
@@ -390,12 +378,12 @@ namespace csgl3d
             GpuTimerManager.End("GBuffer_Terrain");
 
             // 숲 (G버퍼에 이어서 그림)
-            if (_isVisibleTrees)
+            if (_isVisibleTrees && _forestPass != null)
             {
                 GpuTimerManager.Begin("GBuffer_Trees");
                 using (PerfTimer.Measure("_forest.Render"))
                 {
-                    RenderForest(camera);
+                    _forestPass.Render(camera, _sunLight.Direction, _glControl3.Height);
                 }
                 GpuTimerManager.End("GBuffer_Trees");
             }
@@ -403,196 +391,6 @@ namespace csgl3d
             _gbuffer.Unbind();
         }
 
-        // ── 숲 (변경) ────────────────────────────────────────────────
-        private void InitForest()
-        {
-            // ── 카탈로그 파일 확인 (하나도 없으면 숲 전체를 건너뜀) ──
-            var ftreePaths = new string[FOREST_SPECIES.Length];
-            int existing = 0;
-            for (int c = 0; c < FOREST_SPECIES.Length; c++)
-            {
-                ftreePaths[c] = FoliagePath(FOREST_SPECIES[c].FtreeFile);
-                if (File.Exists(ftreePaths[c])) existing++;
-                else Console.WriteLine($"[Forest] 수종 {c} .ftree 없음: '{ftreePaths[c]}'");
-            }
-            if (existing == 0)
-            {
-                Console.WriteLine("[Forest] 불러올 .ftree 가 없어 숲을 건너뜁니다.");
-                return;
-            }
-
-            // 임포스터 굽기 (실패해도 메시 LOD 숲은 동작)
-            try
-            {
-                _impostorBaker = new TreeImpostorBaker(StrRes.PROJECT_PATH,
-                    Path.Combine(Application.StartupPath, @"Res\Impostor"));
-            }
-            catch (Exception ex)
-            {
-                _impostorBaker = null;
-                Console.WriteLine($"[Forest] 임포스터 초기화 실패: {ex.Message}");
-            }
-
-            // ── 수종별 불러오기 → 렌더러 목록 (실패한 수종은 빠짐) ──
-            var sources = new List<TreeSpeciesSource>();
-            var scaleMin = new List<float>();
-            var scaleMax = new List<float>();
-            var catalogToRenderer = new int[FOREST_SPECIES.Length];
-
-            for (int c = 0; c < FOREST_SPECIES.Length; c++)
-            {
-                catalogToRenderer[c] = -1;
-                if (!File.Exists(ftreePaths[c])) continue;
-
-                ForestSpeciesEntry e = FOREST_SPECIES[c];
-                TreeSpeciesSource src = null;
-                try
-                {
-                    src = FtreeSpeciesLoader.Load(ftreePaths[c], _impostorBaker,
-                        optionsScale: e.OptionsScale,
-                        defaultBarkPath: FoliagePath(e.BarkFile),
-                        defaultLeafPath: FoliagePath(e.LeafFile));
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"[Forest] 수종 {c} 불러오기 실패 '{e.FtreeFile}': {ex.Message}");
-                }
-                finally
-                {
-                    // 굽기가 바꾼 뷰포트 복구
-                    Gl.Viewport(0, 0, _glControl3.Width, _glControl3.Height);
-                }
-                if (src == null) continue;
-
-                catalogToRenderer[c] = sources.Count;
-                sources.Add(src);
-                scaleMin.Add(e.ScaleMin);
-                scaleMax.Add(e.ScaleMax);
-            }
-            if (sources.Count == 0) return;
-
-            // ── 데이터 수종 번호 → 렌더러 수종 번호 ──────────────────
-            var dataToRenderer = new int[DATA_SPECIES_TO_CATALOG.Length];
-            for (int id = 0; id < dataToRenderer.Length; id++)
-            {
-                int c = DATA_SPECIES_TO_CATALOG[id];
-                int r = (c >= 0 && c < catalogToRenderer.Length) ? catalogToRenderer[c] : -1;
-                if (r < 0)
-                {
-                    Console.WriteLine($"[Forest] 데이터 수종 {id} → 카탈로그 {c} 를 쓸 수 없어 렌더러 수종 0 으로 대체");
-                    r = 0;
-                }
-                dataToRenderer[id] = r;
-            }
-            Console.WriteLine($"[Forest] 수종 {sources.Count}/{FOREST_SPECIES.Length}  데이터→렌더러 [{string.Join(", ", dataToRenderer)}]");
-
-            try
-            {
-                _forest = new TreeForestRenderer(StrRes.PROJECT_PATH);
-                _forest.SetSpeciesStreaming(sources, ForestTileBinder.SLOT_COUNT, TreeTile.SLOT_CAPACITY);
-                _forestBinder = new ForestTileBinder(_forest, _terrainStreamer,
-                    dataToRenderer, scaleMin.ToArray(), scaleMax.ToArray());
-            }
-            catch (Exception ex)
-            {
-                _forestBinder = null;
-                _forest?.Dispose();
-                _forest = null;
-                Console.WriteLine($"[Forest] 초기화 실패: {ex.Message}");
-            }
-        }
-
-        /// <summary>파일 이름이면 Res\Foliage 기준 경로로, 전체 경로면 그대로.</summary>
-        /// <summary>숲 통계 (FOREST_STATS_LOG). 매 프레임 누적, 1초마다 한 줄.</summary>
-        private void LogForestStats(float duration)
-        {
-            ForestTileBinder b = _forestBinder;
-            if (b == null) return;
-
-            _statFrames++;
-            _statMsSum += b.StatUpdateMs;
-            if (b.StatUpdateMs > _statMsMax) _statMsMax = b.StatUpdateMs;
-            _statTryBake += b.StatTryBake;
-            _statFail += b.StatFail;
-            _statSamples += b.StatSamples;
-            _statBaked += b.StatBaked;
-            _statRebaked += b.StatRebaked;
-
-            _statElapsed += duration;
-            if (_statElapsed < 1f) return;
-
-            string lod = "";
-            if (_forest != null && _isVisibleTrees)
-            {
-                int[] l = _forest.LodVisibleCounts;
-                lod = $" | 보임 {_forest.VisibleCount} [LOD0 {l[0]} / LOD1 {l[1]} / LOD2 {l[2]} / 임포스터 {l[3]}]" +
-                      (_forest.ForcedLod >= 0 ? $" 강제 LOD {_forest.ForcedLod}" : "");
-            }
-            Console.WriteLine(
-                $"[ForestStat] {_statFrames}프레임  Binder 평균 {_statMsSum / _statFrames:F2}ms 최대 {_statMsMax:F2}ms | " +
-                $"대기 {b.PendingCount} 활성 {b.ActiveSlotCount} 저해상도 {b.LowResSlotCount} | " +
-                $"TryBake {_statTryBake} (실패 {_statFail}) 굽기 {_statBaked} 다시굽기 {_statRebaked} | " +
-                $"SampleHeight {_statSamples}{lod}");
-
-            _statElapsed = 0f;
-            _statFrames = 0;
-            _statMsSum = _statMsMax = 0;
-            _statTryBake = _statFail = _statSamples = _statBaked = _statRebaked = 0;
-        }
-
-        private static string FoliagePath(string file)
-        {
-            if (string.IsNullOrEmpty(file)) return null;
-            return Path.IsPathRooted(file) ? file : Path.Combine(FOLIAGE_DIR, file);
-        }
-
-        private void RenderForest(Camera camera)
-        {
-            if (_forest == null || !_forest.IsReady) return;
-
-            // 나무는 near 패스 지형과 같은 클립으로 그려야 깊이가 맞는다
-            float oldNear = camera.NEAR, oldFar = camera.FAR;
-            camera.NEAR = TREE_CLIP_NEAR;
-            camera.FAR = TREE_CLIP_FAR;
-            Matrix4x4f vp = camera.VPMatrix;
-            Matrix4x4f view = camera.ViewMatrix;
-            camera.NEAR = oldNear;
-            camera.FAR = oldFar;
-            _ = camera.VPMatrix;   // 캐시된 역 VP 를 원래 클립으로 갱신 (TerrainRenderer3.SetClip 과 같은 패턴)
-
-            int viewportHeight = camera.Height > 0 ? (int)camera.Height : _glControl3.Height;
-            _forest.SetViewport(camera.FocalLength, viewportHeight);
-            _forest.Render(vp, view, camera.Position, _treeTime, WIND_DIR_X, WIND_DIR_Y, WIND_STRENGTH, _sunLight.Direction);
-
-            Gl.Enable(EnableCap.CullFace);   // 숲은 컬링을 끄고 그린다 → 복구
-        }
-        private void UpdateForestHud()
-        {
-            if (_forestBinder == null || _forest == null) return;
-
-            int[] lod = _forest.LodVisibleCounts;
-            int[] v = _treeHudNow;   // 매 프레임 할당하지 않도록 재사용
-            v[0] = _forestBinder.ActiveSlotCount; v[1] = _forestBinder.PendingCount; v[2] = _forestBinder.LowResSlotCount;
-            v[3] = _forestBinder.TotalTrees; v[4] = _forest.VisibleCount;
-            v[5] = lod[0]; v[6] = lod[1]; v[7] = lod[2]; v[8] = lod[3];
-
-            bool changed = _treeHudSpeciesVersion != _forestBinder.SpeciesCountsVersion;
-            _treeHudSpeciesVersion = _forestBinder.SpeciesCountsVersion;
-            for (int i = 0; i < v.Length; i++)
-            {
-                if (_treeHudLast[i] == v[i]) continue;
-                _treeHudLast[i] = v[i];
-                changed = true;
-            }
-            if (!changed) return;
-
-            _hudGroup.SetText("trees",
-                $"🌲 [ 나무 현황 ]\n" +
-                $"• 슬롯: {v[0]} / {ForestTileBinder.SLOT_COUNT}  (대기: {v[1]}, 저해상도: {v[2]})\n" +
-                $"• 전체: {v[3]} 그루  |  화면 보임: {v[4]} 그루\n" +
-                $"• LOD 단계: [{v[5]} / {v[6]} / {v[7]} / {v[8]}]\n" +
-                $"• 수종별: [{string.Join(" / ", _forestBinder.SpeciesTreeCounts)}]");
-        }
 
         // ── BlitToScreen ─────────────────────────────────────────────
         private void BlitToScreen(int deltaTime, Camera camera)
@@ -606,23 +404,20 @@ namespace csgl3d
             Gl.Viewport(0, 0, w, h);
             Gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
-            if (_isVisibleHiZDepthBuffer)
-            {
-                Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
-                _hiZBuffer.RenderDepthBuffer(_hzmDepthShader, camera, level: _hiZLevel);
-                Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode);
-            }
-            else if (_isVisibleGbuffer)
-            {
-                _glControl3.BlitDebugView(w, h, _renderDepthShader, _gBufferDebugMode);
-            }
-            else
+            // 디버그 뷰(HiZ 깊이 / G-버퍼)가 켜져 있으면 그것만 그린다 (FormTerrain2.Debug.cs)
+            if (!TryRenderDebugView(camera, w, h))
             {
                 GpuTimerManager.Begin("Blit_Deferred");
                 using (PerfTimer.Measure("_deferredRenderer.Render"))
                 {
-                    //_deferredShadingShader.RebindAtmosphereUBO();
-                    _skyLutShader.Dispatch(_sunLight.Direction, camera.PivotPosition.z);
+                    // 하늘 LUT 는 태양이 바뀌었거나 고도가 눈에 띄게 달라졌을 때만 다시 계산한다
+                    float camAlt = camera.PivotPosition.z;
+                    if (_skyDirty || Math.Abs(camAlt - _skyLutAltitude) > SKY_LUT_ALT_EPS)
+                    {
+                        _skyLutShader.Dispatch(_sunLight.Direction, camAlt);
+                        _skyLutAltitude = camAlt;
+                        _skyDirty = false;
+                    }
                     _deferredShadingShader.Bind();
                     _deferredShadingShader.LoadSkyLut(_skyLutShader.LutTexture);
                     _deferredShadingShader.Unbind();
@@ -637,15 +432,16 @@ namespace csgl3d
                 Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
                 GpuTimerManager.End("Blit_DepthCopy");
 
-                /*
-                GpuTimerManager.Begin("Blit_Cloud");
-                using (PerfTimer.Measure("_cloudRenderer.Render"))
+                if (ENABLE_CLOUD && _cloudRenderer != null)
                 {
-                    // 수정이 필요함 (속도개선 및)
-                    _cloudRenderer?.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
+                    GpuTimerManager.Begin("Blit_Cloud");
+                    using (PerfTimer.Measure("_cloudRenderer.Render"))
+                    {
+                        // 수정이 필요함 (속도개선 및 _weatherTexture 초기화)
+                        _cloudRenderer.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
+                    }
+                    GpuTimerManager.End("Blit_Cloud");
                 }
-                GpuTimerManager.End("Blit_Cloud");
-                */
             }
 
             if (_isVisibleWorldAxis)
@@ -670,47 +466,6 @@ namespace csgl3d
             GpuTimerManager.End("Blit_UI2D");
 
             //_terrainRenderer.zDEBUG_RenderGpuCulledTileGrid(camera.Width, camera.Height);
-        }
-
-        private DeferredShadingShader.AtmosphereData BuildAtmosphereData()
-        {
-            const float EARTH_RADIUS = 6_356_000f;
-            const float ATMO_TOP = EARTH_RADIUS * 0.025f;   // ≈158.9km, O'Neil 다항식 전제 (outer = inner × 1.025)
-            const float Kr = 0.0025f;
-            const float Km = 0.0010f;
-            const float ESun = 15.0f;      // 20 → 15 (포화 완화)
-            const float ScaleDepth = 0.25f;
-            const float G = -0.990f;
-            const float Exposure = 2.0f;       // 3.0 → 2.0 (채널 포화 완화)
-            const int Samples = 10;
-
-            var iw = new Vertex3f(
-                (float)Math.Pow(1.0 / 0.650, 4),   // 0.680 → 0.650  (O'Neil 원본)
-                (float)Math.Pow(1.0 / 0.570, 4),   // 0.550 → 0.570  (O'Neil 원본)
-                (float)Math.Pow(1.0 / 0.475, 4));  // 0.440 → 0.475  (O'Neil 원본)
-
-            float innerR = EARTH_RADIUS;
-            float outerR = EARTH_RADIUS + ATMO_TOP;
-            float scale = 1.0f / (outerR - innerR);
-
-            return new DeferredShadingShader.AtmosphereData
-            {
-                InvWavelength = new Vertex4f(iw.x, iw.y, iw.z, 0f),
-                EarthCenter = new Vertex4f(0f, 0f, -EARTH_RADIUS, 0f),  // ★ 추가
-                InnerRadius = innerR,
-                OuterRadius = outerR,
-                KrESun = Kr * ESun,
-                KmESun = Km * ESun,
-                Kr4PI = Kr * 4f * MathF.Pi,
-                Km4PI = Km * 4f * MathF.Pi,
-                Scale = scale,
-                ScaleDepth = ScaleDepth,
-                ScaleOverScaleDepth = scale / ScaleDepth,
-                SamplesF = Samples,
-                G = G,
-                G2 = G * G,
-                Exposure = Exposure,
-            };
         }
 
         // ── 입력 ─────────────────────────────────────────────────────
@@ -742,53 +497,18 @@ namespace csgl3d
 
             if (needUpdate)
             {
-                _lightingManager.SetSunDirection(_sunLight.Direction);
-                _lightingManager.Lighting.UpdateByElevation(_sunLight.Elevation);
-                _lightingManager.SetDirty();
+                ApplySunToLighting();
                 _hudGroup.SetText("culled", $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도");
             }
         }
 
         public void KeyUpEvent(object sender, KeyEventArgs e)
         {
+            // 디버그 키는 FormTerrain2.Debug.cs 에서 먼저 처리한다
+            if (HandleDebugKey(e)) return;
+
             switch (e.KeyCode)
             {
-                case Keys.H:
-                    _hudGroup.SetText("culled", $"HiZ 컬링 {_terrainRenderer.ToggleHiZCulling()}");
-                    break;
-                case Keys.J:
-                    _hudGroup.SetText("culled", $"CellCulling 컬링 {_terrainRenderer.ToggleCellCulling()}");
-                    break;
-                case Keys.X:
-                    _hiZLevel = Math.Min(_hiZLevel--, 0);
-                    Console.WriteLine("HiZ Level=" + _hiZLevel);
-                    break;
-                case Keys.C:
-                    _hiZLevel = Math.Max(_hiZLevel++, 0);
-                    Console.WriteLine("HiZ Level=" + _hiZLevel);
-                    break;
-                case Keys.F2:
-                    _isVisibleHiZDepthBuffer = !_isVisibleHiZDepthBuffer;
-                    break;
-                case Keys.F3:
-                    _gBufferDebugMode = GlControl3.GBufferDebugMode.Split4;
-                    _isVisibleGbuffer = !_isVisibleGbuffer;
-                    break;
-                case Keys.F4:
-                    CycleRenderScale();
-                    break;
-                case Keys.F5:
-                    _isVisibleGbuffer = !_isVisibleGbuffer;
-                    _gBufferDebugMode = GlControl3.GBufferDebugMode.Albedo;
-                    break;
-                case Keys.F7:
-                    _isVisibleGbuffer = !_isVisibleGbuffer;
-                    _gBufferDebugMode = GlControl3.GBufferDebugMode.Normal;
-                    break;
-                case Keys.F8:
-                    _isVisibleGbuffer = !_isVisibleGbuffer;
-                    _gBufferDebugMode = GlControl3.GBufferDebugMode.Depth;
-                    break;
                 case Keys.F9:
                     _terrainRenderer.IsRenderNearTerrain = !_terrainRenderer.IsRenderNearTerrain;
                     IniFile.WritePrivateProfileString("render_zone", "near", _terrainRenderer.IsRenderNearTerrain.ToString());
@@ -800,38 +520,6 @@ namespace csgl3d
                 case Keys.F11:
                     _terrainRenderer.IsRenderFarTerrain = !_terrainRenderer.IsRenderFarTerrain;
                     IniFile.WritePrivateProfileString("render_zone", "far", _terrainRenderer.IsRenderFarTerrain.ToString());
-                    break;
-                case Keys.F12:
-                    int cx = _terrainStreamer.FeatureSdfStreamer.CurrentTileX;
-                    int cy = _terrainStreamer.FeatureSdfStreamer.CurrentTileY;
-                    _terrainStreamer.FeatureSdfStreamer.DumpDebugState(cx, cy);
-                    break;
-                case Keys.D1:
-                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.Normal);
-                    _hudGroup.SetText("culled", "렌더링 Normal");
-                    break;
-                case Keys.D2:
-                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.NormalWorld);
-                    _hudGroup.SetText("culled", "디코딩된 월드 법선 — 평지가 푸르면 정상");
-                    break;
-                case Keys.D3:
-                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.NormalRaw);
-                    _hudGroup.SetText("culled", "법선맵 원본 RGB — 마젠타면 핸들 미장착");
-                    break;
-                case Keys.D4:
-                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.FeatureMap);
-                    _hudGroup.SetText("culled", "피처맵 디코딩 — 강=파랑, 도로=종류별 색");
-                    break;
-                case Keys.D5:
-                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.Checker);
-                    _hudGroup.SetText("culled", "체커보드 — 테셀레이션 UV 확인");
-                    break;
-                case Keys.D6:
-                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.TileIndex);
-                    _hudGroup.SetText("culled", "타일 인덱스 해시 색 — 타일 경계 확인");
-                    break;
-                case Keys.D7:
-                    //MidTerrainStreamer..ReadyMidTerrainLoading = !MidTerrainStreamer.ReadyMidTerrainLoading;
                     break;
                 case Keys.OemQuestion:
                     _isVisibleWorldAxis = !_isVisibleWorldAxis;
@@ -847,49 +535,12 @@ namespace csgl3d
                 case Keys.T:
                     _hudGroup.SetText("culled", $"풀 {(_terrainRenderer.Grass.ToggleEnabled() ? "ON" : "OFF")}");
                     break;
-                case Keys.Y:
-                    _hudGroup.SetText("culled", $"풀 프러스텀 컬링 {_terrainRenderer.Grass.ToggleFrustumCull()}");
-                    break;
-                case Keys.I:
-                    _hudGroup.SetText("culled", $"풀 LOD 보기 {_terrainRenderer.Grass.ToggleDebugLod()}");
-                    break;
-                case Keys.O:
-                    _hudGroup.SetText("culled", $"풀밭 지면색 {_terrainRenderer.Grass.ToggleGroundTint()}");
-                    break;
-                case Keys.K:
-                    _hudGroup.SetText("culled", $"풀 뎁스프리 {(_terrainRenderer.Grass.ToggleDepthPrepass() ? "ON" : "OFF")}");
-                    break;
-                case Keys.L:   // 변경: 나무 LOD 색 보기
-                    if (_forest != null)
-                    {
-                        _forest.DebugLodColor = !_forest.DebugLodColor;
-                        _hudGroup.SetText("culled", $"나무 LOD 색 {(_forest.DebugLodColor ? "ON" : "OFF")}");
-                    }
-                    break;
-                case Keys.P:   // 나무 LOD 강제 (자동 → 0 → 1 → 2 → 3 임포스터 → 자동)
-                    if (_forest != null)
-                    {
-                        int next = _forest.ForcedLod + 1;
-                        _forest.ForcedLod = next > 3 ? -1 : next;
-                        string label = _forest.ForcedLod < 0 ? "자동" : (_forest.ForcedLod == 3 ? "3 (임포스터)" : _forest.ForcedLod.ToString());
-                        _hudGroup.SetText("culled", $"나무 LOD {label}");
-                    }
-                    break;
                 case Keys.Space:
-                    switch (Constants.CAMERA_MOVE_DELTA)
-                    {
-                        case 10f: Constants.CAMERA_MOVE_DELTA = 50f; break;
-                        case 50f: Constants.CAMERA_MOVE_DELTA = 800f; break;
-                        case 800f: Constants.CAMERA_MOVE_DELTA = 10f; break;
-                    }
+                    _moveSpeedIndex = (_moveSpeedIndex + 1) % MOVE_SPEEDS.Length;
+                    Constants.CAMERA_MOVE_DELTA = MOVE_SPEEDS[_moveSpeedIndex];
                     _hudGroup.SetText("culled", $"이동속도={Constants.CAMERA_MOVE_DELTA}m/s");
                     break;
             }
-        }
-
-        private void _tileWindowUploader_ForceReupload()
-        {
-            _terrainRenderer.ForceReuploadAabbs();
         }
 
         public void MouseDnEvent(object sender, MouseEventArgs e)
@@ -905,21 +556,16 @@ namespace csgl3d
         }
 
         // ── 창 관련 ─────────────────────────────────────────────────────
-        public void Form_Load(object sender, EventArgs e)
-        {
-            this.ClientSize = new Size(1280, 800);
-            this.Location = new Point(600, 100);
-            this.MaximizeBox = false;
-            this.MinimizeBox = false;
-            this.StartPosition = FormStartPosition.Manual;
-        }
+        // 디자이너가 참조할 수 있어 빈 핸들러는 남겨 둔다.
+        private void FormTerrain2_Load(object sender, EventArgs e) { }
 
-        private void FormTerrain2_Load(object sender, EventArgs e)
-        {
-        }
+        // GlControlerable 인터페이스 구현. 창 설정은 생성자에서 하므로 비워 둔다.
+        public void Form_Load(object sender, EventArgs e) { }
 
         private void FormTerrain2_Resize(object sender, EventArgs e)
         {
+            if (_glControl3 == null) return;
+
             int width = _glControl3.Width;
             int height = _glControl3.Height;
 
@@ -932,44 +578,28 @@ namespace csgl3d
             _hiZBuffer.ReBuild(width >> DOWN_LEVEL, height >> DOWN_LEVEL);
         }
 
-        // ── G-버퍼 렌더 해상도 실험 (F4) ───────────────────────────
-        // 창은 그대로 두고 G-버퍼 패스의 뷰포트만 줄인다.
-        // 투영은 그대로라 "같은 장면 / 더 적은 픽셀" 이 되고,
-        // HiZ·풀 생성·컬링은 전혀 영향받지 않는다.
-        // → GBuffer_Terrain 시간이 픽셀 수에 비례해 줄면 프래그먼트/래스터 바운드,
-        //   거의 안 줄면 버텍스·프리미티브 셋업·컴퓨트 바운드다.
-        // ※ 켜면 화면 그림은 왼쪽 아래로 잘려 보인다 (측정 전용).
-        private static readonly float[] RENDER_SCALES = { 1.0f, 0.707f, 0.5f, 0.25f };   // 픽셀 100 / 50 / 25 / 6 %
-        private float _renderScale = 1.0f;
-        private int _renderScaleIndex = 0;
-
-        /// <summary>F4 : G-버퍼 패스 뷰포트 배율을 순환한다 (창 크기는 그대로).</summary>
-        private void CycleRenderScale()
+        private static void TryDispose(object o)
         {
-            _renderScaleIndex = (_renderScaleIndex + 1) % RENDER_SCALES.Length;
-            _renderScale = RENDER_SCALES[_renderScaleIndex];
-
-            int rw = Math.Max(16, (int)(_glControl3.Width * _renderScale));
-            int rh = Math.Max(16, (int)(_glControl3.Height * _renderScale));
-            float px = _renderScale * _renderScale;
-
-            _hudGroup.SetText("culled",
-                $"G버퍼 뷰포트 {rw}×{rh}  (변 ×{_renderScale:0.###}, 픽셀 {px:P0})" +
-                (_renderScale < 1f ? "  ※ 측정 모드 — 화면 잘림 정상" : ""));
-            Console.WriteLine($"[Render] 뷰포트 {rw}×{rh}  변 ×{_renderScale:0.###}  픽셀 {px:P0}");
+            try { (o as IDisposable)?.Dispose(); }
+            catch (Exception ex) { Console.WriteLine($"[Dispose] {o?.GetType().Name}: {ex.Message}"); }
         }
 
         private void FormTerrain2_FormClosing(object sender, FormClosingEventArgs e)
         {
-            IniFile.WritePrivateProfileString("sunlight", "Azimuth", _sunLight.Azimuth);
-            IniFile.WritePrivateProfileString("sunlight", "Elevation", _sunLight.Elevation);
+            // 렌더 루프가 해제된 객체를 건드리지 않도록 먼저 막는다
+            _isLoaded = false;
+
+            if (_sunLight != null)
+            {
+                IniFile.WritePrivateProfileString("sunlight", "Azimuth", _sunLight.Azimuth);
+                IniFile.WritePrivateProfileString("sunlight", "Elevation", _sunLight.Elevation);
+            }
 
             _cloudRenderer?.Dispose();
-            _forestBinder = null;
-            _forest?.Dispose();
-            _forest = null;
-            _impostorBaker?.Dispose();
-            _impostorBaker = null;
+            _forestPass?.Dispose();
+            _forestPass = null;
+            TryDispose(_terrainRenderer);
+            TryDispose(_hiZBuffer);
             _hudGroup?.Dispose();
 
             // 임시 쉐이더 파일 정리

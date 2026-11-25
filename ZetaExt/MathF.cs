@@ -15,6 +15,7 @@ namespace ZetaExt
         //  상수
         // ════════════════════════════════════════════════════════════
         public const float Pi = 3.14159265358979f;
+        public const float PI = 3.14159265358979f;
         public const float TwoPi = 6.28318530717959f;
         public const float PiOver2 = 1.57079632679490f;
         public const float PiOver4 = 0.785398163397448f;

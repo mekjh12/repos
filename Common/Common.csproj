@@ -101,6 +101,7 @@
     <Compile Include="ShareBuffer.cs" />
     <Compile Include="StringResources.cs" />
     <Compile Include="Struct\AABB3f.cs" />
+    <Compile Include="Struct\AtmosphereData.cs" />
     <Compile Include="Struct\DrawCommand.cs" />
     <Compile Include="Struct\Plane.cs" />
     <Compile Include="UboBindings.cs" />

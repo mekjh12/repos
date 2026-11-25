@@ -55,11 +55,16 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Debug\ForestHud.cs" />
+    <Compile Include="ForestCatalog.cs" />
+    <Compile Include="Loader\ForestLoader.cs" />
+    <Compile Include="ForestRenderPass.cs" />
     <Compile Include="ForestSpeciesEntry.cs" />
+    <Compile Include="Debug\ForestStatsLogger.cs" />
     <Compile Include="ForestTileBinder.cs" />
-    <Compile Include="FtreeSpeciesLoader.cs" />
+    <Compile Include="Loader\FtreeSpeciesLoader.cs" />
     <Compile Include="TreeFile.cs" />
-    <Compile Include="TreeLoaderOptions.cs" />
+    <Compile Include="Loader\TreeLoaderOptions.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Shader\TreeForestCullShader.cs" />
     <Compile Include="TreeForestRenderer.cs" />
@@ -69,11 +74,11 @@
     <Compile Include="Shader\TreeWindInstancedShader.cs" />
     <Compile Include="Shader\TreeWindShader2.cs" />
     <Compile Include="Shader\TreeWindShader.cs" />
-    <Compile Include="TreeImpostorBaker.cs" />
+    <Compile Include="Imposter\TreeImpostorBaker.cs" />
     <Compile Include="Shader\TreeImpostorBakeShader.cs" />
-    <Compile Include="TreeImpostorSource.cs" />
+    <Compile Include="Imposter\TreeImpostorSource.cs" />
     <Compile Include="TreeMeshData.cs" />
-    <Compile Include="TreeMeshUploader.cs" />
+    <Compile Include="Loader\TreeMeshUploader.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />

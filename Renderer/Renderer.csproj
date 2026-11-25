@@ -57,6 +57,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="AABBRenderer.cs" />
+    <Compile Include="Atmosphere\AtmosphereDataBuilder.cs" />
     <Compile Include="Atmosphere\GaussianBlurShader.cs" />
     <Compile Include="Billboard\CrossBillboardRenderer.cs" />
     <Compile Include="Billboard\ImposterRenderer.cs" />

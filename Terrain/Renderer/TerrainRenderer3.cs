@@ -141,8 +141,6 @@ namespace Terrain
         public bool ToggleCellCulling() => _midRenderer.ToggleCellCulling();
         public bool ToggleHiZCellCulling() => _midRenderer.ToggleHiZCellCulling();
         public bool ToggleHiZCulling() => _midRenderer.ToggleHiZCulling();
-
-        /// <summary>근거리 TCS 셀 컬링 토글.</summary>
         public bool ToggleNearCellCulling() => _nearRenderer.ToggleCellCulling();
 
         /// <summary>윈도우 이동과 무관하게 현재 49개 타일을 다시 업로드한다.</summary>

@@ -30,28 +30,6 @@ namespace Shader
         public const int BINDING_ATMOSPHERE = 2;
         private uint _uboAtmosphere;
 
-        [StructLayout(LayoutKind.Sequential)]
-        public struct AtmosphereData
-        {
-            public Vertex4f InvWavelength;
-            public Vertex4f EarthCenter;
-            public float InnerRadius;
-            public float OuterRadius;
-            public float KrESun;
-            public float KmESun;
-            public float Kr4PI;
-            public float Km4PI;
-            public float Scale;
-            public float ScaleDepth;
-            public float ScaleOverScaleDepth;
-            public float SamplesF;
-            public float G;
-            public float G2;
-            public float Exposure;
-            public float _pad;
-            public float _pad1;
-            public float _pad2;
-        }
 
         // ── 생성자 ───────────────────────────────────────────
         public DeferredShadingShader(string projectPath) : base()
