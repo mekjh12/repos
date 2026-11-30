@@ -2,7 +2,6 @@
 using OpenGL;
 using System;
 using Terrain.Streamer;
-// Camera, Matrix4x4f, Vertex3f 가 있는 네임스페이스 using 을 추가하세요 (Common / Geometry 등)
 
 namespace Foliage
 {
@@ -25,6 +24,31 @@ namespace Foliage
         public float WindDirY { get; set; } = 0f;
         public float WindStrength { get; set; } = 0.1f;
 
+        /// <summary>바람을 받는 LOD 마스크 (비트 n = LOD n). 기본 3 = LOD 0, 1 만 흔들린다.</summary>
+        public int WindLodMask
+        {
+            get => _forest.WindLodMask;
+            set => _forest.WindLodMask = value;
+        }
+
+        /// <summary>true 면 임포스터(LOD3) 구간의 먼 나무도 그림자를 드린다. 기본 false = 그림자 생략.</summary>
+        public bool ShadowImpostor
+        {
+            get => _forest.ShadowImpostor;
+            set => _forest.ShadowImpostor = value;
+        }
+
+        /// <summary>
+        /// 그림자 캐시 무효화용 표식. 숲 내용(타일·LOD 전환 거리), LOD 강제, 바람 LOD 마스크가 바뀌면 값이 달라진다.
+        /// </summary>
+        public int CacheStamp
+        {
+            get
+            {
+                return unchecked((((_forest.ContentVersion * 397) ^ _forest.ForcedLod) * 397 ^ _forest.WindLodMask) * 397 ^ (_forest.ShadowImpostor ? 1 : 0));
+            }
+        }
+
         /// <summary>true 면 1초마다 [ForestStat] 를 콘솔에 찍는다.</summary>
         public bool StatsLog
         {
@@ -39,6 +63,7 @@ namespace Foliage
         private readonly ForestStatsLogger _stats;
 
         private float _time;
+        public bool IsReady => _forest.IsReady;
 
         private ForestRenderPass(ForestLoadResult loaded)
         {
@@ -48,8 +73,6 @@ namespace Foliage
             _hud = new ForestHud(_forest, _binder);
             _stats = new ForestStatsLogger(_forest, _binder);
         }
-
-        public bool IsReady => _forest.IsReady;
 
         /// <summary>
         /// 숲을 불러와 렌더 패스를 만든다. 불러올 수 없으면 null (숲 없이 계속 진행).
@@ -118,6 +141,22 @@ namespace Foliage
                 WindDirX, WindDirY, WindStrength, sunDirection);
 
             Gl.Enable(EnableCap.CullFace);   // 숲 렌더가 끈 컬링 복구
+        }
+
+        /// <summary>
+        /// 섀도맵 캐스케이드 한 장에 나무를 그린다 (FormTerrain2.RenderShadowMaps 의 루프 안에서 호출).
+        /// 바람 시간은 화면 패스와 같아서 그림자가 나무와 같이 흔들린다.
+        /// </summary>
+        /// <param name="filter">All = 전부, StaticOnly = 바람 안 받는 LOD 만, DynamicOnly = 바람 받는 LOD 만</param>
+        /// <param name="groupCount">DynamicOnly: 인스턴스를 나눌 묶음 수 (1 = 나누지 않음)</param>
+        /// <param name="group">DynamicOnly: 이번에 그릴 묶음 번호</param>
+        public void RenderShadow(in Matrix4x4f lightView, in Matrix4x4f lightProj, Camera camera,
+            TreeShadowFilter filter = TreeShadowFilter.All, int groupCount = 1, int group = 0)
+        {
+            if (!_forest.IsReady) return;
+            Matrix4x4f lightVP = lightProj * lightView;
+            _forest.RenderShadow(lightVP, camera.Position, _time, WindDirX, WindDirY, WindStrength,
+                filter, groupCount, group);
         }
 
         // ── HUD ────────────────────────────────────────────────

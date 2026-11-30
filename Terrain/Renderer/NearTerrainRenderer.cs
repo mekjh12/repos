@@ -40,6 +40,7 @@ namespace Terrain
 
         // ── 셰이더 ───────────────────────────────────────────────────
         private readonly TerrainZoneShader _zoneShader;
+        private readonly TerrainZoneShader _zoneShadowShader;   // 깊이 전용 (섀도맵)
 
         // ── 메시 ─────────────────────────────────────────────────────
         private readonly uint _quadVao;
@@ -71,6 +72,7 @@ namespace Terrain
             _indexCount = indexCount;
 
             _zoneShader = new TerrainZoneShader(StrRes.PROJECT_PATH);
+            _zoneShadowShader = new TerrainZoneShader(StrRes.PROJECT_PATH, depthOnly: true);
         }
 
         // ── 공개 메서드 / 속성 ───────────────────────────────────────
@@ -92,6 +94,24 @@ namespace Terrain
         // ── 렌더 ─────────────────────────────────────────────────────
         public void Render(Camera camera, CameraUBO cameraUBO)
         {
+            _bindlessTerrainTextures.BindUBO();
+            DrawZones(_zoneShader, _enableCellCulling, null);
+            _bindlessTerrainTextures.UnbindUBO();
+        }
+
+        /// <summary>
+        /// 섀도맵 캐스케이드 하나에 근거리 존을 깊이만 그린다.
+        /// 카메라 UBO 에 광원 view/proj 가 이미 올라가 있어야 한다 (카메라 위치는 그대로 → 테셀레이션 LOD 가 화면과 같다).
+        /// </summary>
+        /// <param name="lightCullPlanes">광원 상자 평면 6개 (안쪽이 양수). 존 단위 CPU 컬링에 쓴다.</param>
+        public void RenderShadow(Vertex4f[] lightCullPlanes)
+        {
+            // TCS 셀 컬링은 camera.view/vp(= 광원 행렬)로 판정하므로 그림자 패스에서는 끈다.
+            DrawZones(_zoneShadowShader, false, lightCullPlanes);
+        }
+
+        private void DrawZones(TerrainZoneShader shader, bool cellCulling, Vertex4f[] lightPlanes)
+        {
             int cx = _streamingManager.CurrentZoneX;
             int cy = _streamingManager.CurrentZoneY;
 
@@ -101,24 +121,23 @@ namespace Terrain
             float rawT = streamer.WindowLerp;
             float t = rawT * rawT * (3f - 2f * rawT);  // smoothstep 이징
 
-            _bindlessTerrainTextures.BindUBO();
-            _zoneShader.Bind();
+            shader.Bind();
 
             // ── 프레임 공통 ──────────────────────────────────────────
-            _zoneShader.LoadTessParams(TESS_MIN, TESS_MAX, TESS_DIST_MIN, TESS_DIST_MAX);
-            _zoneShader.LoadCellCulling(_enableCellCulling);
+            shader.LoadTessParams(TESS_MIN, TESS_MAX, TESS_DIST_MIN, TESS_DIST_MAX);
+            shader.LoadCellCulling(cellCulling);
 
             float zs = Constants.TERRAIN_ZONE_SIZE;
-            _zoneShader.LoadWindowBounds(
+            shader.LoadWindowBounds(
                 (cx - R) * zs, (cy - R) * zs,
                 (cx + R + 1) * zs, (cy + R + 1) * zs);
-            _zoneShader.LoadPrevWindowBounds(
+            shader.LoadPrevWindowBounds(
                 (px - R) * zs, (py - R) * zs,
                 (px + R + 1) * zs, (py + R + 1) * zs);
-            _zoneShader.LoadWindowLerp(t);
-            _zoneShader.LoadOuterBlendWidth(OUTER_BLEND_WIDTH);
+            shader.LoadWindowLerp(t);
+            shader.LoadOuterBlendWidth(OUTER_BLEND_WIDTH);
 
-            _lowTileValid = false;  // 프레임마다 mid 타일 캐시 무효화
+            _lowTileValid = false;  // 패스마다 mid 타일 캐시 무효화 (셰이더 프로그램이 다르다)
 
             Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
             Gl.BindVertexArray(_quadVao);
@@ -126,7 +145,7 @@ namespace Terrain
             // ── 현재 윈도우 ──────────────────────────────────────────
             for (int dy = -R; dy <= R; dy++)
                 for (int dx = -R; dx <= R; dx++)
-                    RenderZone(cx + dx, cy + dy);
+                    RenderZone(shader, cx + dx, cy + dy, lightPlanes);
 
             // ── 이전 윈도우에만 속한 존 (전환 중에만) ────────────────
             if (rawT < 1f)
@@ -137,17 +156,16 @@ namespace Terrain
                         int zx = px + dx;
                         int zy = py + dy;
                         if (System.Math.Max(System.Math.Abs(zx - cx), System.Math.Abs(zy - cy)) <= R) continue;
-                        RenderZone(zx, zy);
+                        RenderZone(shader, zx, zy, lightPlanes);
                     }
             }
 
             Gl.BindVertexArray(0);
-            _zoneShader.Unbind();
-            _bindlessTerrainTextures.UnbindUBO();
+            shader.Unbind();
         }
 
         // ── 내부 ─────────────────────────────────────────────────────
-        private void RenderZone(int zx, int zy)
+        private void RenderZone(TerrainZoneShader shader, int zx, int zy, Vertex4f[] lightPlanes)
         {
             ulong elevHandle = _streamingManager.GetZoneElevHandle(zx, zy);
             if (elevHandle == 0) return;
@@ -160,19 +178,22 @@ namespace Terrain
             float blendFactor = _streamingManager.GetZoneBlendFactor(zx, zy);
             if (blendFactor <= 0f) return;
 
+            // 섀도맵: 광원 상자 밖의 존은 건너뛴다 (Z 는 존 전체 범위라 보수적)
+            if (lightPlanes != null && !IsBoxInsidePlanes(aabb, lightPlanes)) return;
+
             // ── 존 ───────────────────────────────────────────────────
-            _zoneShader.LoadWorldBounds(
+            shader.LoadWorldBounds(
                 aabb.Min.x, aabb.Min.y, aabb.Min.z,
                 aabb.Max.x, aabb.Max.y, aabb.Max.z);
-            _zoneShader.LoadHeightHandle(elevHandle);
-            _zoneShader.LoadNormalHandle(_streamingManager.GetZoneNormalHandle(zx, zy));
-            _zoneShader.LoadZoneFeatureHandle(_streamingManager.NearZoneStreamer.GetFeatureHandle(zx, zy));
-            _zoneShader.LoadCurvHandle(_streamingManager.NearZoneStreamer.GetErrorMapHandle(zx, zy));
-            _zoneShader.LoadEdgeHandle(_streamingManager.NearZoneStreamer.GetEdgeLevelHandle(zx, zy));
-            _zoneShader.LoadBlendFactor(blendFactor);
+            shader.LoadHeightHandle(elevHandle);
+            shader.LoadNormalHandle(_streamingManager.GetZoneNormalHandle(zx, zy));
+            shader.LoadZoneFeatureHandle(_streamingManager.NearZoneStreamer.GetFeatureHandle(zx, zy));
+            shader.LoadCurvHandle(_streamingManager.NearZoneStreamer.GetErrorMapHandle(zx, zy));
+            shader.LoadEdgeHandle(_streamingManager.NearZoneStreamer.GetEdgeLevelHandle(zx, zy));
+            shader.LoadBlendFactor(blendFactor);
 
             // ── 존이 속한 mid 타일 ───────────────────────────────────
-            UploadLowTile(FloorDiv(zx, ZONES_PER_TILE), FloorDiv(zy, ZONES_PER_TILE));
+            UploadLowTile(shader, FloorDiv(zx, ZONES_PER_TILE), FloorDiv(zy, ZONES_PER_TILE));
 
             Gl.DrawElements(PrimitiveType.Patches, _indexCount,
                 DrawElementsType.UnsignedInt, System.IntPtr.Zero);
@@ -183,7 +204,7 @@ namespace Terrain
         /// 직전에 올린 타일·핸들과 같으면 생략한다 (3×3 존은 보통 1~4개 타일에 걸친다).
         /// 핸들까지 비교하므로 SDF 가 늦게 도착해도 다음 존부터 반영된다.
         /// </summary>
-        private void UploadLowTile(int tileX, int tileY)
+        private void UploadLowTile(TerrainZoneShader shader, int tileX, int tileY)
         {
             ulong elev = _streamingManager.GetElevHandle(tileX, tileY);
             ulong normal = _streamingManager.GetNormalHandle(tileX, tileY);
@@ -195,7 +216,7 @@ namespace Terrain
                 return;
 
             AABB3f lowAabb = _streamingManager.GetTileAABB(tileX, tileY);
-            _zoneShader.LoadLowTile(
+            shader.LoadLowTile(
                 elev, normal, sdf,
                 lowAabb.Min.x, lowAabb.Min.y,
                 lowAabb.Max.x - lowAabb.Min.x,
@@ -209,6 +230,21 @@ namespace Terrain
             _lowSdf = sdf;
         }
 
+        /// <summary>AABB 가 평면 6개(안쪽 양수)가 만드는 상자와 겹칠 수 있는지. 한 평면 바깥에 전부 있으면 false.</summary>
+        private static bool IsBoxInsidePlanes(AABB3f b, Vertex4f[] planes)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                var p = planes[i];
+                // 평면 법선 방향으로 가장 먼 꼭짓점
+                float x = p.x >= 0 ? b.Max.x : b.Min.x;
+                float y = p.y >= 0 ? b.Max.y : b.Min.y;
+                float z = p.z >= 0 ? b.Max.z : b.Min.z;
+                if (p.x * x + p.y * y + p.z * z + p.w < 0f) return false;
+            }
+            return true;
+        }
+
         /// <summary>음수에서도 내림하는 정수 나눗셈 (예: -1 / 4 = -1).</summary>
         private static int FloorDiv(int a, int b)
             => a >= 0 ? a / b : (a - b + 1) / b;
@@ -217,6 +253,7 @@ namespace Terrain
         public void Dispose()
         {
             _zoneShader?.Dispose();
+            _zoneShadowShader?.Dispose();
         }
     }
 }

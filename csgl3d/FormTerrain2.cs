@@ -11,13 +11,10 @@ using OpenGL;
 using Renderer;
 using Shader;
 using System;
-using System.Collections.Generic;
 using System.Drawing;
-using System.Globalization;
 using System.IO;
 using System.Windows.Forms;
 using Terrain;
-using Terrain.Grass;
 using Terrain.Loader2;
 using Terrain.Streamer;
 using Ui3d;
@@ -34,7 +31,7 @@ namespace csgl3d
         private GlControl3 _glControl3;
         private bool _isLoaded = false;
         private bool _isStarted = false;
-        private float _lastFps = 0f;
+        private int _lastFpsInt = -1;
 
         // ── 시스템 관련 ────────────────────────────────────────────────
 
@@ -43,15 +40,15 @@ namespace csgl3d
         private float _hudCamTimer;                         // camPos HUD 갱신 주기 제한
         private const float HUD_CAM_INTERVAL = 0.1f;
 
+        // 구간별 CPU/GPU 시간 HUD: 텍스트 + 그래프를 PerfHud 가 함께 관리한다 (Ctrl+H 토글)
+        private PerfHud _perfHud;
+
         // 토글
         private bool _isVisibleWorldAxis = false;
         private bool _isVisibleTrees = false;
 
-        // HiZ버퍼
-        HierarchyZBuffer _hiZBuffer;                        // 계층적 Z 버퍼
-        HiZBufferRenderer _hiZBufferRenderer;               // HiZ 버퍼 렌더러
-        private HzmDepthShader _hzmDepthShader;             // HZM 깊이 셰이더
-        const int DOWN_LEVEL = 3;                           // 다운샘플링 레벨
+        // HiZ
+        private HiZPass _hiZ;
 
         // ── 렌더링 + 세이더 ────────────────────────────────────────────
 
@@ -65,6 +62,8 @@ namespace csgl3d
         private DeferredShadingShader _deferredShadingShader;
         private RenderDepthBufferShader _renderDepthShader;
         private SkyLutShader _skyLutShader;
+        private ShadowMapDebugShader _shadowMapDebugShader;
+        private ShadowManager _shadow;                     // 캐스케이드 섀도맵 (ShadowManager.cs)
 
         // ── 렌더링 관련 ────────────────────────────────────────────────
 
@@ -84,7 +83,7 @@ namespace csgl3d
         // 하늘 LUT: 태양 방향이나 고도가 바뀔 때만 다시 계산한다
         private bool _skyDirty = true;
         private float _skyLutAltitude;
-        private const float SKY_LUT_ALT_EPS = 2f;           // m
+        private const float SKY_LUT_ALT_EPS = 2f;// m
 
         // 구름 (현재 렌더 보류: 켜려면 ENABLE_CLOUD 와 _weatherTexture 초기화 필요)
         private static readonly bool ENABLE_CLOUD = false;
@@ -158,12 +157,15 @@ namespace csgl3d
             ShaderManager.Instance.AddShader(new HzmDepthShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new RenderDepthBufferShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new SkyLutShader(StrRes.PROJECT_PATH));
+            ShaderManager.Instance.AddShader(new ShadowMapDebugShader(StrRes.PROJECT_PATH));
 
-            _hzmDepthShader = ShaderManager.Instance.GetShader<HzmDepthShader>();
+            _hiZ = new HiZPass(StrRes.PROJECT_PATH);
+            _hiZ.BindShader();
             _colorShader = ShaderManager.Instance.GetShader<ColorShader>();
             _deferredShadingShader = ShaderManager.Instance.GetShader<DeferredShadingShader>();
             _renderDepthShader = ShaderManager.Instance.GetShader<RenderDepthBufferShader>();
             _skyLutShader = ShaderManager.Instance.GetShader<SkyLutShader>();
+            _shadowMapDebugShader = ShaderManager.Instance.GetShader<ShadowMapDebugShader>();
 
             Ui3d.BillboardShader.Initialize();
         }
@@ -186,6 +188,18 @@ namespace csgl3d
                 x: 0.7f, y: 0.92f, fontSize: 0.8f);
             _hudGroup.AddText("camPos", x: 0.6f, y: 0.95f, fontSize: 0.8f, maxChars: 100);
             _hudGroup.AddText("trees", x: 0.01f, y: 0.90f, fontSize: 0.7f, maxChars: 100);
+
+            // 구간별 CPU/GPU 시간 HUD (텍스트 6줄 + CPU/GPU 그래프 + 범례). 배치·목표 FPS 는 PerfHud.Settings 에서 바꾼다.
+            // GL 컨텍스트가 있는 이 시점에 만든다. UiText2 에는 델리게이트로만 접근한다.
+            _perfHud = new PerfHud(
+                addText: (id, x, y, fontSize, maxChars, initialText) =>
+                {
+                    if (initialText != null)
+                        _hudGroup.AddText(id, x: x, y: y, fontSize: fontSize, maxChars: maxChars, initialText: initialText);
+                    else
+                        _hudGroup.AddText(id, x: x, y: y, fontSize: fontSize, maxChars: maxChars);
+                },
+                setText: (id, text) => _hudGroup.SetText(id, text));
         }
 
         // ── Init3d ───────────────────────────────────────────────────
@@ -196,12 +210,12 @@ namespace csgl3d
             _worldAxisRenderer = new WorldAxisRenderer(StrRes.PROJECT_PATH);
 
             // HiZ 버퍼를 지형 렌더러보다 먼저 만든다 (생성자에 null 이 넘어가지 않도록)
-            _hiZBuffer = new HierarchyZBuffer(width >> DOWN_LEVEL, height >> DOWN_LEVEL, StrRes.PROJECT_PATH);
+            var hiZBuffer = _hiZ.CreateBuffer(width, height);
 
             //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "TigerCanyon");
             //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Reunion");
             _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Wulingyuan");
-            _terrainRenderer = new TerrainRenderer3(_terrainStreamer, _hiZBuffer);
+            _terrainRenderer = new TerrainRenderer3(_terrainStreamer, hiZBuffer);
 
             string toledoRoot = Path.Combine(EXE_PATH, @"Res\Terrain\blend\toledo\");
             _terrainRenderer.BindlessTerrainTextures.Load(new TerrainTexturePaths
@@ -218,8 +232,8 @@ namespace csgl3d
             foreach (var missing in _terrainRenderer.BindlessTerrainTextures.GetMissingSlots())
                 Console.WriteLine($"[경고] 지형 텍스처 누락: {missing}");
 
-            _hiZBufferRenderer = new HiZBufferRenderer(StrRes.PROJECT_PATH, _terrainStreamer,
-                _terrainRenderer.QuadVao, _terrainRenderer.IndexCount);
+            _hiZ.AttachRenderer(new HiZBufferRenderer(StrRes.PROJECT_PATH, _terrainStreamer,
+                _terrainRenderer.QuadVao, _terrainRenderer.IndexCount));
 
             _lightingManager = new LightingManager();
             ApplySunToLighting();
@@ -245,6 +259,8 @@ namespace csgl3d
             _deferredShadingShader.Bind();
             _deferredShadingShader.UploadAtmosphere(AtmosphereDataBuilder.CreateDefault());
             _deferredShadingShader.Unbind();
+
+            _shadow = new ShadowManager();   // 캐스터는 Start() 에서 등록한다
 
             _isLoaded = true;
         }
@@ -273,6 +289,8 @@ namespace csgl3d
                 _terrainStreamer, _glControl3.Width, _glControl3.Height);
             // _forestPass.StatsLog = true;   // 숲 통계 로그(굽기·높이 샘플·LOD)가 필요할 때
 
+            RegisterShadowCasters();
+
             _terrainRenderer.IsRenderFarTerrain
                 = IniFile.GetPrivateProfileString("render_zone", "far", "True") == "True";
             _terrainRenderer.IsRenderMidTerrain
@@ -299,40 +317,45 @@ namespace csgl3d
             float worldY = camera.PivotPosition.y;
 
             _lightingManager.Update();
-            _terrainStreamer.Update(duration, worldX, worldY);
-
-            // 나무 타일 → 슬롯 (높이가 준비된 타일부터 굽기)
-            _forestPass?.Update(duration, _isVisibleTrees);
-
-            // 카메라를 지형 위로 보정한다. 프러스텀·HiZ·VP 모두 보정된 위치 기준이어야 하므로 가장 먼저 한다.
+            using (new Probe("Update_Streamer"))
             {
-                Vertex3f pivot = camera.PivotPosition;
-                float? terrainHeight = _terrainStreamer.SampleHeight(worldX, worldY);
-                if (terrainHeight != null) pivot.z = terrainHeight.Value + 3.0f;
-                camera.PivotPosition = pivot;
+                _terrainStreamer.Update(duration, worldX, worldY);
             }
 
-            _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera);
-
-            using (PerfTimer.Measure("HiZ Update"))
+            // 나무 타일 → 슬롯 (높이가 준비된 타일부터 굽기)
+            using (new Probe("Update_Forest"))
             {
-                _hiZBuffer.BindFramebuffer();
-                _hiZBuffer.PrepareRenderSurface();
-                _hiZBufferRenderer.Update(camera);
-                _hiZBufferRenderer.Render(duration);
-                _hiZBuffer.UnbindFramebuffer();
-                _hiZBuffer.GenerateMipmapsUsingFragment(maxLevel: -1, isTransferToCpu: false, isBufferCaptured: false);
+                _forestPass?.Update(duration, _isVisibleTrees);
+            }
+
+            // 카메라를 지형 위로 보정한다. 프러스텀·HiZ·VP 모두 보정된 위치 기준이어야 하므로 가장 먼저 한다.
+            Vertex3f pivot = camera.PivotPosition;
+            float? terrainHeight = _terrainStreamer.SampleHeight(worldX, worldY);
+            if (terrainHeight != null) pivot.z = terrainHeight.Value + 3.0f;
+            camera.PivotPosition = pivot;
+
+            _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera, scaled: 0.6f);
+
+            // 카메라가 지형 위로 보정된 뒤, 태양 방향이 확정된 상태에서 캐스케이드를 계산한다
+            _shadow.Update(camera, _sunLight.Direction);
+
+            using (new Probe("Update_HiZ"))
+            {
+                _hiZ.Update(camera, duration);
             }
 
             _vp = camera.VPMatrix;
             _view = camera.ViewMatrix;
-            _terrainRenderer.Update(duration, camera, _glControl3.CameraUBO, _vp, _view, _viewFrustum, _hiZBuffer);
-
-            float fps = FramePerSecond.FPS;
-            if (Math.Abs(fps - _lastFps) > 0.5f)
+            using (new Probe("Update_Terrain"))
             {
-                _hudGroup.SetText("fps", $"FPS: {fps}");
-                _lastFps = fps;
+                _terrainRenderer.Update(duration, camera, _glControl3.CameraUBO, _vp, _view, _viewFrustum, _hiZ.Buffer);
+            }
+
+            int fpsInt = (int)(FramePerSecond.FPS + 0.5f);
+            if (fpsInt != _lastFpsInt)
+            {
+                _lastFpsInt = fpsInt;
+                _hudGroup.SetText("fps", "FPS: " + fpsInt.ToString());
             }
 
             // 카메라 HUD 는 문자열 할당·텍스트 재구성이 있으므로 주기를 제한한다
@@ -350,12 +373,44 @@ namespace csgl3d
 
             if (_forestPass != null && _forestPass.TryBuildHudText(out string treeHud))
                 _hudGroup.SetText("trees", treeHud);
+
+            // 구간별 성능 HUD (텍스트 + 그래프): 문자열 할당이 있으므로 내부에서 0.5초 주기로만 갱신한다
+            _perfHud?.Update(duration);
+        }
+
+        /// <summary>
+        /// 같은 이름으로 CPU(PerfTimer)와 GPU(GpuTimerManager)를 함께 측정한다.
+        /// GpuTimer 는 타임스탬프 쿼리라 중첩해도 오류는 없지만, 겹치면 접두사 합계에 이중으로 더해지므로 겹치지 않게 쓴다.
+        /// </summary>
+        private readonly struct Probe : IDisposable
+        {
+            private readonly string _name;
+            private readonly PerfTimer.Scope _cpu;   // struct 그대로 담아 박싱(힙 할당)을 피한다
+
+            public Probe(string name)
+            {
+                _name = name;
+                GpuTimerManager.Begin(name);
+                _cpu = PerfTimer.Measure(name);
+            }
+
+            public void Dispose()
+            {
+                _cpu.Dispose();
+                GpuTimerManager.End(_name);
+            }
         }
 
         // ── RenderFrame ──────────────────────────────────────────────
         public void RenderFrame(double deltaTime, Vertex4f backcolor, Camera camera)
         {
             if (!_isLoaded || !_isStarted) return;
+
+            // 섀도맵은 G-버퍼보다 먼저 그린다 (자체 FBO·뷰포트를 쓴다)
+            using (new Probe("Render_Shadow"))
+            {
+                _shadow.RenderDepth(camera, _glControl3.CameraUBO);
+            }
 
             _gbuffer.Bind();
             Gl.Disable(EnableCap.Blend);
@@ -370,22 +425,18 @@ namespace csgl3d
             Gl.Enable(EnableCap.CullFace);
             Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode);   // Core 프로파일은 FrontAndBack 만 허용
 
-            GpuTimerManager.Begin("GBuffer_Terrain");
-            using (PerfTimer.Measure("_terrainRenderer.Render"))
+            using (new Probe("Render_Terrain"))
             {
                 _terrainRenderer.Render(camera, _glControl3.CameraUBO, _vp, _glControl3.CameraUBO.UboHandle);
             }
-            GpuTimerManager.End("GBuffer_Terrain");
 
             // 숲 (G버퍼에 이어서 그림)
             if (_isVisibleTrees && _forestPass != null)
             {
-                GpuTimerManager.Begin("GBuffer_Trees");
-                using (PerfTimer.Measure("_forest.Render"))
+                using (new Probe("Render_Trees"))
                 {
                     _forestPass.Render(camera, _sunLight.Direction, _glControl3.Height);
                 }
-                GpuTimerManager.End("GBuffer_Trees");
             }
 
             _gbuffer.Unbind();
@@ -407,8 +458,7 @@ namespace csgl3d
             // 디버그 뷰(HiZ 깊이 / G-버퍼)가 켜져 있으면 그것만 그린다 (FormTerrain2.Debug.cs)
             if (!TryRenderDebugView(camera, w, h))
             {
-                GpuTimerManager.Begin("Blit_Deferred");
-                using (PerfTimer.Measure("_deferredRenderer.Render"))
+                using (new Probe("Blit_Deferred"))
                 {
                     // 하늘 LUT 는 태양이 바뀌었거나 고도가 눈에 띄게 달라졌을 때만 다시 계산한다
                     float camAlt = camera.PivotPosition.z;
@@ -420,27 +470,27 @@ namespace csgl3d
                     }
                     _deferredShadingShader.Bind();
                     _deferredShadingShader.LoadSkyLut(_skyLutShader.LutTexture);
+                    _shadow.Bind(_deferredShadingShader, _shadowDebugMode);
                     _deferredShadingShader.Unbind();
+
                     _deferredRenderer.Render(w, h);
                 }
-                GpuTimerManager.End("Blit_Deferred");
 
-                GpuTimerManager.Begin("Blit_DepthCopy");
-                Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _gbuffer.FramebufferId);
-                Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
-                Gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, ClearBufferMask.DepthBufferBit, BlitFramebufferFilter.Nearest);
-                Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
-                GpuTimerManager.End("Blit_DepthCopy");
+                using (new Probe("Blit_DepthCopy"))
+                {
+                    Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _gbuffer.FramebufferId);
+                    Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
+                    Gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, ClearBufferMask.DepthBufferBit, BlitFramebufferFilter.Nearest);
+                    Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+                }
 
                 if (ENABLE_CLOUD && _cloudRenderer != null)
                 {
-                    GpuTimerManager.Begin("Blit_Cloud");
-                    using (PerfTimer.Measure("_cloudRenderer.Render"))
+                    using (new Probe("Blit_Cloud"))
                     {
                         // 수정이 필요함 (속도개선 및 _weatherTexture 초기화)
                         _cloudRenderer.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
                     }
-                    GpuTimerManager.End("Blit_Cloud");
                 }
             }
 
@@ -448,8 +498,7 @@ namespace csgl3d
                 _worldAxisRenderer.Render(camera.VPMatrix);
 
             // ── 2D UI ───────────────────────────────────────────────
-            GpuTimerManager.Begin("Blit_UI2D");
-            using (PerfTimer.Measure("2D UI 렌더링"))
+            using (new Probe("Blit_UI2D"))
             {
                 Gl.Disable(EnableCap.DepthTest);
                 Gl.Enable(EnableCap.Blend);
@@ -458,12 +507,12 @@ namespace csgl3d
                 Gl.Viewport(0, 0, w, h);
                 Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
                 _hudGroup.Render(Rect.Full);
+                _perfHud?.Render();
                 Gl.Disable(EnableCap.Blend);
                 Gl.Disable(EnableCap.DepthTest);
                 Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
                 Gl.Enable(EnableCap.Blend);
             }
-            GpuTimerManager.End("Blit_UI2D");
 
             //_terrainRenderer.zDEBUG_RenderGpuCulledTileGrid(camera.Width, camera.Height);
         }
@@ -509,6 +558,13 @@ namespace csgl3d
 
             switch (e.KeyCode)
             {
+                case Keys.F7:
+                    GpuTimerManager.PrintAll();
+                    break;
+                case Keys.H:
+                    // Ctrl+H: 구간별 성능 HUD(텍스트 + 그래프 + 범례) 보이기 / 숨기기
+                    if (e.Control) _perfHud?.Toggle();
+                    break;
                 case Keys.F9:
                     _terrainRenderer.IsRenderNearTerrain = !_terrainRenderer.IsRenderNearTerrain;
                     IniFile.WritePrivateProfileString("render_zone", "near", _terrainRenderer.IsRenderNearTerrain.ToString());
@@ -531,6 +587,10 @@ namespace csgl3d
                 case Keys.R:
                     _isVisibleTrees = !_isVisibleTrees;
                     _hudGroup.SetText("culled", $"나무렌더링 {(_isVisibleTrees ? "ON" : "OFF")}");
+                    break;
+                case Keys.M:
+                    _shadow.Enabled = !_shadow.Enabled;
+                    _hudGroup.SetText("culled", $"그림자 {(_shadow.Enabled ? "ON" : "OFF")}");
                     break;
                 case Keys.T:
                     _hudGroup.SetText("culled", $"풀 {(_terrainRenderer.Grass.ToggleEnabled() ? "ON" : "OFF")}");
@@ -574,8 +634,7 @@ namespace csgl3d
             TextGLConfig.Aspect = (float)width / height;
             _hudGroup?.RebuildAll();
 
-            if (_hiZBuffer == null) return;
-            _hiZBuffer.ReBuild(width >> DOWN_LEVEL, height >> DOWN_LEVEL);
+            _hiZ?.Resize(width, height);
         }
 
         private static void TryDispose(object o)
@@ -598,12 +657,37 @@ namespace csgl3d
             _cloudRenderer?.Dispose();
             _forestPass?.Dispose();
             _forestPass = null;
+            _shadow?.Dispose();
+            _shadow = null;
             TryDispose(_terrainRenderer);
-            TryDispose(_hiZBuffer);
+            _hiZ?.Dispose();
+            _hiZ = null;
+            _perfHud?.Dispose();
+            _perfHud = null;
             _hudGroup?.Dispose();
 
             // 임시 쉐이더 파일 정리
             ShaderManager.CleanupTempShaderFiles();
         }
+
+        #region 그림자 캐스터 등록
+
+        /// <summary>
+        /// 섀도맵에 그릴 캐스터를 등록한다 (숲이 만들어진 뒤 Start 에서 한 번).
+        /// 지형은 캐스터가 아니다. 지형 자기 그림자는 별도 방식으로 처리할 예정이라 섀도맵에서 뺐다.
+        /// (TerrainRenderer3.RenderShadowCascade / EndShadowPass 는 남겨 두었지만 지금은 부르지 않는다)
+        /// 캐스터를 늘리려면 여기에 AddCaster 를 추가한다.
+        /// </summary>
+        private void RegisterShadowCasters()
+        {
+            // 나무 (줄기 + 잎 알파 테스트). 화면에 나무를 그릴 때만 그림자도 만든다.
+            _shadow.AddCaster((cam, ubo, lightView, lightProj, planes) =>
+            {
+                if (_isVisibleTrees && _forestPass != null)
+                    _forestPass.RenderShadow(lightView, lightProj, cam, TreeShadowFilter.All, 1, 0);
+            });
+        }
+
+        #endregion
     }
 }

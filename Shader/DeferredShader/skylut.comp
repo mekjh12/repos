@@ -3,9 +3,12 @@
 //-----------------------------------------------------------------------------
 // 128x64 RGBA16F 텍스처에 대기 산란 결과를 저장한다.
 //
-// X축 (0→1) : 태양 기준 상대 방위각 0°→180°  (좌우 대칭 활용)
-// Y축 (0→1) : 고도각, 지평선 중심 sqrt 워프
+// X축 (0→1) : 태양과의 수평 방위각 차이 0°→180°  (태양을 지나는 수직면 기준 좌우 대칭 활용)
+//              X=0 → 태양과 같은 쪽, X=1 → 태양 반대쪽
+// Y축 (0→1) : 월드 고도각, 지평선 중심 sqrt 워프
 //              Y=0.5 → 지평선(0°), Y=1.0 → 천정(+90°), Y=0.0 → 지평선 아래(-90°)
+//
+// ※ 디퍼드 셰이더의 SkyDirToUv() 와 정확히 역변환이어야 한다. 한쪽을 고치면 반드시 같이 고친다.
 //
 // 톤맵은 하지 않는다. 선형 HDR(RGBA16F)로 저장하고 디퍼드에서 톤맵한다.
 // AtmosphereBlock(binding=2), LightingBlock(binding=1) 은 디퍼드와 공유한다.
@@ -63,24 +66,18 @@ vec3 UvToRayDir(vec2 uv, vec3 sunDir)
     float eNorm     = sign(t) * t * t;              // -1 ~ 1
     float elevation = eNorm * (3.14159265 * 0.5);   // -π/2 ~ π/2 (라디안)
 
-    // ── X: 태양 기준 상대 방위각 ──────────────────────────
+    // ── X: 태양과의 수평 방위각 차이 ──────────────────────
     float azimuth = uv.x * 3.14159265;              // 0 ~ π
 
-    // 고도각/방위각 → 로컬 방향 벡터
+    // 태양의 수평 방향 (월드 XY). 태양이 천정 근처라 수평 성분이 없으면 임의의 축 (하늘이 방위에 무관하다)
+    vec2 sunH = dot(sunDir.xy, sunDir.xy) > 1e-8 ? normalize(sunDir.xy) : vec2(1.0, 0.0);
+    vec2 perpH = vec2(-sunH.y, sunH.x);             // 수평면에서 태양 방향을 +90° 돌린 축
+
+    // 월드 고도(= z 성분)는 그대로 쓰고, 수평 성분만 태양 방향 기준으로 돌린다
     float cosEl = cos(elevation);
-    vec3  localDir = vec3(cosEl * cos(azimuth),
-                          cosEl * sin(azimuth),
-                          sin(elevation));
+    vec2  horiz = sunH * cos(azimuth) + perpH * sin(azimuth);
 
-    // 태양 자오선 기준 좌표계 → 월드 좌표계
-    // sunDir을 Z축으로 하는 TBN 구성
-    vec3 sunUp   = abs(sunDir.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-    vec3 sunRight = normalize(cross(sunUp, sunDir));
-    vec3 sunFwd   = normalize(cross(sunDir, sunRight));
-
-    return normalize(localDir.x * sunRight
-                   + localDir.y * sunFwd
-                   + localDir.z * sunDir);
+    return vec3(cosEl * horiz, sin(elevation));
 }
 
 // ── 대기 함수 ────────────────────────────────────────────────

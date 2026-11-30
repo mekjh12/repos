@@ -1,5 +1,6 @@
 ﻿using Common.Abstractions;
 using GlWindow;
+using Occlusion;
 using OpenGL;
 using System;
 using System.Windows.Forms;
@@ -14,7 +15,7 @@ namespace csgl3d
     /// <para>
     /// 키 목록
     /// X/C: HiZ 레벨 -/+, F2: HiZ 깊이 보기, F3·F5·F7·F8: G-버퍼 보기(4분할/알베도/법선/깊이),
-    /// F4: G-버퍼 뷰포트 배율, F12: SDF 상태 덤프, D1~D6: 지형 디버그 모드,
+    /// F4: G-버퍼 뷰포트 배율, F6: 그림자 캐스케이드 정보, F12: SDF 상태 덤프, D1~D6: 지형 디버그 모드,
     /// H: HiZ 컬링, J: 셀 컬링, Y: 풀 프러스텀 컬링, I: 풀 LOD 색, O: 풀밭 지면색, K: 풀 뎁스프리, L: 나무 LOD 색, P: 나무 LOD 강제
     /// </para>
     /// </summary>
@@ -23,6 +24,8 @@ namespace csgl3d
         // ── 디버그 뷰 상태 ─────────────────────────────────────────
         private bool _isVisibleHiZDepthBuffer = false;          // HiZ 깊이 버퍼 가시화 여부
         private bool _isVisibleGbuffer = false;                 // G-버퍼 가시화 여부
+        private int _shadowMapView = 0;                         // 0 끔, 1 4분할, 2~5 캐스케이드 0~3 전체 화면 (N 키)
+        private int _shadowDebugMode = 0;                       // 0 끔, 1 캐스케이드 색, 2 그림자 값 (B 키)
         private GlControl3.GBufferDebugMode _gBufferDebugMode = GlControl3.GBufferDebugMode.Split4;   // G-버퍼 디버그 모드
         private int _hiZLevel = 0;                              // 보고 있는 HiZ 밉 레벨
 
@@ -48,7 +51,15 @@ namespace csgl3d
             if (_isVisibleHiZDepthBuffer)
             {
                 Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
-                _hiZBuffer.RenderDepthBuffer(_hzmDepthShader, camera, level: _hiZLevel);
+                _hiZ.Buffer.RenderDepthBuffer(_hiZ.DepthShader, camera, level: _hiZLevel);
+                Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode);
+                return true;
+            }
+
+            if (_shadowMapView != 0 && _shadow != null)
+            {
+                int single = _shadowMapView == 1 ? -1 : _shadowMapView - 2;
+                _shadowMapDebugShader.Draw(_shadow.Map.Texture, _shadow.Map.Layers, w, h, single);
                 Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode);
                 return true;
             }
@@ -67,7 +78,7 @@ namespace csgl3d
         /// <summary>HiZ 버퍼의 마지막 밉 레벨 (X/C 키 범위 제한용).</summary>
         private int HiZMaxLevel()
         {
-            int size = Math.Max(1, Math.Max(_glControl3.Width, _glControl3.Height) >> DOWN_LEVEL);
+            int size = Math.Max(1, Math.Max(_glControl3.Width, _glControl3.Height) >> HiZPass.DOWN_LEVEL);
             return (int)Math.Floor(Math.Log(size, 2));
         }
 
@@ -106,10 +117,6 @@ namespace csgl3d
                     _isVisibleGbuffer = !_isVisibleGbuffer;
                     _gBufferDebugMode = GlControl3.GBufferDebugMode.Albedo;
                     break;
-                case Keys.F7:
-                    _isVisibleGbuffer = !_isVisibleGbuffer;
-                    _gBufferDebugMode = GlControl3.GBufferDebugMode.Normal;
-                    break;
                 case Keys.F8:
                     _isVisibleGbuffer = !_isVisibleGbuffer;
                     _gBufferDebugMode = GlControl3.GBufferDebugMode.Depth;
@@ -118,6 +125,30 @@ namespace csgl3d
                 // ── 측정 ──
                 case Keys.F4:
                     CycleRenderScale();
+                    break;
+                case Keys.F6:
+                    _hudGroup.SetText("culled", _shadow.DumpCascades(_sunLight.Elevation));
+                    break;
+                case Keys.N:
+                    _shadowMapView = (_shadowMapView + 1) % 6;
+                    _hudGroup.SetText("culled", _shadowMapView == 0 ? "섀도맵 보기 끔"
+                        : _shadowMapView == 1 ? "섀도맵 4분할 (좌상 0, 우상 1, 좌하 2, 우하 3)"
+                        : $"섀도맵 캐스케이드 {_shadowMapView - 2} 전체 화면");
+                    break;
+                case Keys.B:
+                    {
+                        _shadowDebugMode = (_shadowDebugMode + 1) % 4;
+                        string[] names =
+                        {
+                            "그림자 디버그 끔",
+                            "그림자 디버그: 캐스케이드 색 (빨강→초록→파랑→노랑, 자홍 = 꺼짐)",
+                            "그림자 디버그: 그림자 값만 (흰색 = 빛)",
+                            "그림자 디버그: 점검 (가까이 빨강 → 멀리 흰색이 정상)",
+                        };
+                        string state = _shadow.StateText;
+                        _hudGroup.SetText("culled", $"{names[_shadowDebugMode]}  [CPU: {state}]");
+                        Console.WriteLine($"[Shadow] 디버그 {_shadowDebugMode}, CPU 계산 상태: {state}, 태양 고도 {_sunLight.Elevation:F1}도");
+                    }
                     break;
                 case Keys.F12:
                     int cx = _terrainStreamer.FeatureSdfStreamer.CurrentTileX;

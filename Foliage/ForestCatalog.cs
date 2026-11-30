@@ -11,8 +11,16 @@ namespace Foliage
         /// <summary>수종 카탈로그. 순서 = 카탈로그 번호.</summary>
         public static readonly ForestSpeciesEntry[] Species =
         {
-            new ForestSpeciesEntry("KoreanPine_g3_s33740_lod2.ftree", optionsScale: 0.05f, scaleMin: 1.8f, scaleMax: 3.2f),
-            new ForestSpeciesEntry("WeepingWillow_g3_s85346_lod2.ftree", optionsScale: 0.05f, scaleMin: 3.6f, scaleMax: 4.2f),
+            new ForestSpeciesEntry("KoreanPine_g3_s33740_lod2.ftree", 
+                optionsScale: 0.05f, 
+                scaleMin: 1.8f, 
+                scaleMax: 3.2f),
+
+            new ForestSpeciesEntry("WeepingWillow_g3_s85346_lod2.ftree", 
+                optionsScale: 0.05f, 
+                scaleMin: 3.6f, 
+                scaleMax: 4.2f),
+
         };
 
         /// <summary>

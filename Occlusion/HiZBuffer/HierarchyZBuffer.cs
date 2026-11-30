@@ -36,6 +36,10 @@ namespace Occlusion
         // 셰이더
         protected HzmMipmapShader _mipmapShader;            // 밉맵쉐이더
 
+        // 프레임마다 new 하지 않도록 재사용하는 상수 배열 (GC 할당 방지)
+        private static readonly float[] CLEAR_VALUE = { 10.0f, 10.0f, 10.0f, 10.0f };
+        private static readonly int[] DRAW_BUFFERS = { Gl.COLOR_ATTACHMENT0 };
+
         // 임시 변수
         private AABB3f _trans;                      // AABB 변환용 임시 변수
         private Vertex3f[] _cornersInViewSpace = new Vertex3f[8];
@@ -179,6 +183,12 @@ namespace Occlusion
             Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2d, _colorTexture, 0);
             Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthAttachment, TextureTarget.Texture2d, _depthTexture, 0);
 
+            // 드로우 버퍼는 FBO 별로 유지되는 상태이므로 생성할 때 한 번만 설정한다 (GBuffer 5개 MRT 상태와 분리)
+            Gl.DrawBuffers(DRAW_BUFFERS);
+            var fboStatus = Gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer);
+            if (fboStatus != FramebufferStatus.FramebufferComplete)
+                Console.WriteLine($"FBO 상태 오류: {fboStatus}");
+
             // CPU 측 Z-버퍼 배열 초기화
             if (_zbuffer == null)
             {
@@ -202,14 +212,8 @@ namespace Occlusion
         /// </summary>
         public void BindFramebuffer()
         {
+            // DrawBuffers 설정과 FBO 상태 점검은 CreateFramebufferAndTextures() 에서 한 번만 한다.
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbo);
-            int[] drawBuffers = new int[] { Gl.COLOR_ATTACHMENT0 };
-            Gl.DrawBuffers(drawBuffers);  // ← GBuffer 5개 MRT 상태 차단
-
-            // ← 추가
-            var status = Gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer);
-            if (status != FramebufferStatus.FramebufferComplete)
-                Console.WriteLine($"FBO 상태 오류: {status}");
         }
 
         /// <summary>
@@ -229,22 +233,20 @@ namespace Occlusion
             Gl.Enable(EnableCap.DepthTest);
             Gl.DepthMask(true);
 
-            float[] clearVal = { 10.0f, 10.0f, 10.0f, 10.0f };
-
             // HZB 각 레벨 텍스처 클리어
             for (int i = 0; i < _levels; i++)
             {
                 Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
                     FramebufferAttachment.ColorAttachment0,
                     TextureTarget.Texture2d, _hzbTextures[i], 0);
-                Gl.ClearBuffer( OpenGL.Buffer.Color, 0, clearVal);
+                Gl.ClearBuffer(OpenGL.Buffer.Color, 0, CLEAR_VALUE);
             }
 
             // 컬러 텍스처 복원 후 클리어
             Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,
                 FramebufferAttachment.ColorAttachment0,
                 TextureTarget.Texture2d, _colorTexture, 0);
-            Gl.ClearBuffer(OpenGL.Buffer.Color, 0, clearVal);
+            Gl.ClearBuffer(OpenGL.Buffer.Color, 0, CLEAR_VALUE);
 
             // 깊이 버퍼 클리어
             Gl.ClearDepth(10.0f);
@@ -392,7 +394,7 @@ namespace Occlusion
             _mipmapShader.Bind();
             for (int i = 0; i <= maxDepth; i++)
             {
-                Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, 
+                Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0,
                     TextureTarget.Texture2d, _hzbTextures[i], 0);
                 Gl.Viewport(0, 0, _width >> i, _height >> i);
                 _mipmapShader.LoadDepthBuffer(TextureUnit.Texture0, i == 0 ? _depthTexture : _hzbTextures[i - 1]);
@@ -539,7 +541,7 @@ namespace Occlusion
         /// <returns>계산된 LOD 레벨</returns>
         private int ComputeLODLevel(int width, int height)
         {
-            return (int)Math.Ceiling(MathF.Log2(Math.Max(width, height) * 0.5f)) - 1; 
+            return (int)Math.Ceiling(MathF.Log2(Math.Max(width, height) * 0.5f)) - 1;
         }
 
 

@@ -14,7 +14,7 @@ namespace Ui2d
         public static float MouseAspect = 1.0f;
 
         bool _isVisibleMouse = true;
-        
+
         static PictureBox _mouseImage;
 
         static string _mouseImageFileName = "";
@@ -103,10 +103,11 @@ namespace Ui2d
 
             bool Lbutton = UIEngine.GetAsyncKeyState((int)UIEngine.VKeys.VK_LBUTTON) != 0;
 
-            // foreach → for 변경
-            for (int i = 0; i < UIEngine.UIEngineList.Count; i++)
+            // foreach → for 변경 (목록은 캐시된 것이라 할당이 없다)
+            List<UIEngine> engines = UIEngine.UIEngineList;
+            for (int i = 0; i < engines.Count; i++)
             {
-                var uIEngine = UIEngine.UIEngineList[i];
+                var uIEngine = engines[i];
                 if (uIEngine.Enable && uIEngine.Visible)
                 {
                     uIEngine.UpdateInput(Lbutton, mx, my, fx, fy, dx, dy, mouseWheelValue);

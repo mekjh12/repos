@@ -1,5 +1,6 @@
 ﻿using Common;
 using OpenGL;
+using Renderer;
 using System;
 using System.Runtime.InteropServices;
 
@@ -29,7 +30,7 @@ namespace Light
             _uboHandle = Gl.GenBuffer();
             Gl.BindBuffer(BufferTarget.UniformBuffer, _uboHandle);
 
-            // 버퍼 크기 할당 (48 bytes)
+            // 버퍼 크기 할당 (96 bytes: vec4 6개)
             int size = Marshal.SizeOf<LightingUBO>();
             Gl.BufferData(
                 BufferTarget.UniformBuffer,
@@ -57,7 +58,23 @@ namespace Light
         /// <param name="direction"></param>
         public void SetSunDirection(Vertex3f direction)
         {
-            _lighting.SunDirection = direction.Normalized;
+            Vertex3f dir = direction.Normalized;
+            _lighting.SunDirection = dir;
+
+            // 태양색·앰비언트·노출은 고도로 정해진다 (Z-up). 호출 측이 따로 UpdateByElevation 을 부르지 않아도 된다.
+            float z = Math.Max(-1.0f, Math.Min(1.0f, dir.z));
+            _lighting.UpdateByElevation((float)(Math.Asin(z) * 180.0 / Math.PI));
+
+            SetDirty();
+        }
+
+        /// <summary>
+        /// 하늘에 쓰는 것과 같은 대기 상수를 지정합니다. (AtmosphereDataBuilder 속성을 바꿨다면 같은 값을 넘기세요)
+        /// 지정하지 않으면 AtmosphereDataBuilder 기본값을 씁니다.
+        /// </summary>
+        public void SetAtmosphere(AtmosphereData atmosphere)
+        {
+            _lighting.SetAtmosphere(atmosphere);
             SetDirty();
         }
 

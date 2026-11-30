@@ -24,6 +24,10 @@ namespace Geometry
         private Face[] _faces;
         private Plane[] _planes;
 
+        // Set* 가 이 객체 소유의 배열일 때만 제자리에 덮어쓴다.
+        // (BuildClosedPolyhedron 은 호출자가 넘긴 배열을 그대로 가리키므로 그 배열을 덮어쓰면 안 된다.)
+        private bool _ownsVertices, _ownsEdges, _ownsFaces, _ownsPlanes;
+
         // variables for render of glsl.
         private uint _vao;
         private uint _verticesCount = 0;
@@ -55,7 +59,7 @@ namespace Geometry
         public Plane[] Planes => _planes;
 
         public Edge[] Edges => _edges;
-        
+
         public Face[] Faces => _faces;
 
         public Matrix4x4f BindMatrix => _bindMatrix;
@@ -85,13 +89,20 @@ namespace Geometry
             _faces = new Face[kMaxPolyhedronFaceCount];
             _planes = new Plane[kMaxPolyhedronFaceCount];
             _bindMatrix = Matrix4x4f.Identity;
+            _ownsVertices = _ownsEdges = _ownsFaces = _ownsPlanes = true;
         }
 
+        // 같은 길이의 배열이면 새로 만들지 않고 값만 덮어쓴다 (뷰 프러스텀처럼 매 프레임 다시 채우는 경우 할당 0).
+        // 길이가 달라지면 새로 만든다. 길이는 항상 입력 배열과 같다 (Vertices.Length 등을 쓰는 코드와 호환).
         public void SetVertex(Vertex3f[] vertices)
         {
             _vertexCount = (Byte)vertices.Length;
-            _vertices = new Vertex3f[_vertexCount];
-            for (int i = 0; i < _vertexCount; i++)
+            if (!_ownsVertices || _vertices == null || _vertices.Length != vertices.Length)
+            {
+                _vertices = new Vertex3f[vertices.Length];
+                _ownsVertices = true;
+            }
+            for (int i = 0; i < vertices.Length; i++)
             {
                 _vertices[i] = vertices[i];
             }
@@ -100,8 +111,12 @@ namespace Geometry
         public void SetEdge(Edge[] edges)
         {
             _edgeCount = (Byte)edges.Length;
-            _edges = new Edge[_edgeCount];
-            for (int i = 0; i < _edgeCount; i++)
+            if (!_ownsEdges || _edges == null || _edges.Length != edges.Length)
+            {
+                _edges = new Edge[edges.Length];
+                _ownsEdges = true;
+            }
+            for (int i = 0; i < edges.Length; i++)
             {
                 _edges[i] = edges[i];
             }
@@ -110,8 +125,12 @@ namespace Geometry
         public void SetFace(Face[] faces)
         {
             _faceCount = (Byte)faces.Length;
-            _faces = new Face[_faceCount];
-            for (int i = 0; i < _faceCount; i++)
+            if (!_ownsFaces || _faces == null || _faces.Length != faces.Length)
+            {
+                _faces = new Face[faces.Length];
+                _ownsFaces = true;
+            }
+            for (int i = 0; i < faces.Length; i++)
             {
                 _faces[i] = faces[i];
             }
@@ -119,7 +138,11 @@ namespace Geometry
 
         public void SetPlane(Plane[] planes)
         {
-            _planes = new Plane[planes.Length];
+            if (!_ownsPlanes || _planes == null || _planes.Length != planes.Length)
+            {
+                _planes = new Plane[planes.Length];
+                _ownsPlanes = true;
+            }
             for (int i = 0; i < planes.Length; i++)
             {
                 _planes[i] = planes[i];
@@ -137,18 +160,22 @@ namespace Geometry
         public void BuildClosedPolyhedron(Vertex3f[] vertexArray, Polygon[] polygonArray)
         {
             _vertices = vertexArray;
+            _ownsVertices = false;   // 호출자 배열을 그대로 가리킨다
             _vertexCount = (byte)vertexArray.Length;
 
             Polyhedron.BuildEdgeArray(vertexArray.Length, polygonArray, out Edge[] edgeArray);
             BuildFaceArray(polygonArray, edgeArray, out Face[] faceArray, out Plane[] planeArray);
 
             _edges = edgeArray;
+            _ownsEdges = false;
             _edgeCount = (byte)(edgeArray.Length);
 
             _faces = faceArray;
+            _ownsFaces = false;
             _faceCount = (byte)(faceArray.Length);
 
             _planes = planeArray;
+            _ownsPlanes = false;
         }
 
         /// <summary>

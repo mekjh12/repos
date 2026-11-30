@@ -81,12 +81,15 @@
     <Compile Include="Loader\TreeMeshUploader.cs" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="app.config" />
     <None Include="packages.config" />
     <None Include="Shader\TreeForestCull.comp" />
     <None Include="Shader\TreeImpostor.frag" />
     <None Include="Shader\TreeImpostor.vert" />
     <None Include="Shader\TreeImpostorBake.frag" />
     <None Include="Shader\TreeImpostorBake.vert" />
+    <None Include="Shader\TreeShadowBark.frag" />
+    <None Include="Shader\TreeShadowLeaf.frag" />
     <None Include="Shader\TreeWind2.vert" />
     <None Include="Shader\TreeWind.frag" />
     <None Include="Shader\TreeWind.vert" />

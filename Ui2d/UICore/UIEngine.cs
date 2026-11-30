@@ -37,19 +37,29 @@ namespace Ui2d
         #region Static UIEngine을 위한 부분
         static Dictionary<string, UIEngine> _uiEngineList = new Dictionary<string, UIEngine>();
 
+        // 순회용 목록. UIEngineList 가 호출될 때마다 Values.ToList() 로 새 목록을 만들면 프레임마다 GC 할당이 생기므로
+        // 추가할 때(AddUIEngine)만 갱신해 두고 같은 목록을 돌려준다. (Dictionary 는 삭제가 없으면 추가 순서대로 돈다.)
+        // _uiEngineList 에서 엔진을 제거하는 코드를 만든다면 이 목록에서도 같이 제거해야 한다.
+        static readonly List<UIEngine> _uiEngineArray = new List<UIEngine>();
+
         static string _currentUIEngineName = "";
 
         public static T UI2d<T>(string name) => (T)Convert.ChangeType(UIEngine.Controls(name), typeof(T));
 
         public static bool ContainsKey(string name) => _uiEngineList.ContainsKey(name);
 
-        public static List<UIEngine> UIEngineList => _uiEngineList.Values.ToList<UIEngine>();
+        /// <summary>등록된 UIEngine 목록 (캐시된 같은 목록을 돌려준다. 순회 중에 AddUIEngine 을 부르지 말 것).</summary>
+        public static List<UIEngine> UIEngineList => _uiEngineArray;
 
         public static UIEngine GetUIEngine(string name) => _uiEngineList.ContainsKey(name) ? _uiEngineList[name] : null;
 
         public static void SetCurrentUIEngine(string name) => _currentUIEngineName = name;
 
-        public static void AddUIEngine(string name, UIEngine engine) => _uiEngineList.Add(name, engine);
+        public static void AddUIEngine(string name, UIEngine engine)
+        {
+            _uiEngineList.Add(name, engine);   // 이름이 겹치면 여기서 예외 (목록에는 추가되지 않는다)
+            _uiEngineArray.Add(engine);
+        }
 
         public static UIEngine CurrentUIEngine => GetUIEngine(_currentUIEngineName);
 
@@ -211,8 +221,8 @@ namespace Ui2d
 
         public static void InitFrame(int w, int h)
         {
-            // UI엔진 초기화
-            foreach (UIEngine uIEngine in UIEngine.UIEngineList)
+            // UI엔진 초기화 (초기화 중 엔진이 추가되어도 안전하도록 복사본을 돈다. 한 번만 실행되므로 할당은 무시해도 된다)
+            foreach (UIEngine uIEngine in UIEngine.UIEngineList.ToArray())
             {
                 uIEngine.Init(w, h);
             }
@@ -226,7 +236,7 @@ namespace Ui2d
 
         public static void StartFrame()
         {
-            foreach (UIEngine uIEngine in UIEngine.UIEngineList)
+            foreach (UIEngine uIEngine in UIEngine.UIEngineList.ToArray())
             {
                 uIEngine.Start();
             }
@@ -234,10 +244,11 @@ namespace Ui2d
 
         public static void RenderFrame(int deltaTime)
         {
-            // UIEngine을 렌더링한다.d
-            for (int i=0; i<UIEngine.UIEngineList.Count; i++)
+            // UIEngine을 렌더링한다.
+            List<UIEngine> engines = UIEngine.UIEngineList;
+            for (int i = 0; i < engines.Count; i++)
             {
-                UIEngine.UIEngineList[i].Render(deltaTime);
+                engines[i].Render(deltaTime);
             }
         }
 
@@ -284,8 +295,8 @@ namespace Ui2d
             Intialize();
 
             // 루트패널 자식으로 탐색하여 컨트롤을 초기화한다.
-            _rootPannel.Init(); 
-            
+            _rootPannel.Init();
+
             //Toask.Init(_rootPannel, Font_Hangul);
             Console.WriteLine($"* UI2d Engine {_name} Init!");
 
@@ -320,7 +331,7 @@ namespace Ui2d
             //Gl.PolygonMode(MaterialFace.Front, PolygonMode.Fill);
 
             Gl.FrontFace(FrontFaceDirection.Ccw);
-            Gl.Enable(EnableCap.CullFace); 
+            Gl.Enable(EnableCap.CullFace);
             Gl.CullFace(CullFaceMode.Back);
 
             Gl.Enable(EnableCap.Blend);
@@ -384,7 +395,7 @@ namespace Ui2d
         public void Stop()
         {
             _started = false;
-            _rootPannel.Stop();  
+            _rootPannel.Stop();
         }
 
         public void Resume()

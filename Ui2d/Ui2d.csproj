@@ -113,6 +113,7 @@
     <Compile Include="UICore\Word.cs" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="app.config" />
     <None Include="packages.config" />
     <None Include="Shader\font.frag" />
     <None Include="Shader\font.vert" />

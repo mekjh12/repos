@@ -79,6 +79,8 @@ namespace Foliage
         private readonly TreeForestCullShader _cullShader;
         private readonly TreeWindInstancedShader _barkShader;
         private readonly TreeWindInstancedShader _leafShader;
+        private readonly TreeWindInstancedShader _barkShadowShader;   // 섀도맵 깊이 전용
+        private readonly TreeWindInstancedShader _leafShadowShader;
 
         // ── GPU 리소스 ───────────────────────────────────────────────
         private readonly TreeMeshAtlas _atlas = new TreeMeshAtlas();
@@ -153,6 +155,9 @@ namespace Foliage
         /// 수종이 가진 LOD 수보다 크면 셰이더에서 마지막 LOD로 맞춘다.
         /// </summary>
         public int ForcedLod { get; set; } = -1;
+
+        /// <summary>true 면 임포스터(LOD3) 구간의 먼 나무도 그림자를 드린다 (마지막 메시 LOD). 기본 false = 생략.</summary>
+        public bool ShadowImpostor { get; set; } = false;
         /// <summary>첫 수종의 LOD 개수 (1수종 단계용 HUD 표시).</summary>
         public int LodCount { get; private set; }
 
@@ -161,6 +166,18 @@ namespace Foliage
 
         /// <summary>LOD별 색으로 물들이기 (0 초록, 1 노랑, 2 빨강, 3 파랑).</summary>
         public bool DebugLodColor { get; set; }
+
+        /// <summary>
+        /// 바람을 받는 LOD 마스크 (비트 n = LOD n). 컬링 컴퓨트·줄기·잎·섀도 셰이더에 같은 값을 올린다.
+        /// 기본 3 = LOD 0, 1 만 흔들린다 (셰이더 기본값과 같다). 15 = 전부, 0 = 바람 없음.
+        /// </summary>
+        public int WindLodMask { get; set; } = 3;
+
+        /// <summary>
+        /// 숲 내용이 바뀔 때마다 1 증가 (타일 슬롯 올리기·비우기, 수종 다시 만들기, LOD 전환 거리 갱신).
+        /// 그림자 캐시가 "다시 그려야 하는가" 를 판단하는 데 쓴다.
+        /// </summary>
+        public int ContentVersion { get; private set; }
 
         /// <summary>
         /// LOD 전환 기준: 나무가 화면에서 이 높이(px)보다 작아지면 다음 LOD로.
@@ -177,6 +194,8 @@ namespace Foliage
             _cullShader = new TreeForestCullShader(projectPath);
             _barkShader = new TreeWindInstancedShader(projectPath, TreeForestPass.Bark);
             _leafShader = new TreeWindInstancedShader(projectPath, TreeForestPass.Leaf);
+            _barkShadowShader = new TreeWindInstancedShader(projectPath, TreeForestPass.Bark, shadow: true);
+            _leafShadowShader = new TreeWindInstancedShader(projectPath, TreeForestPass.Leaf, shadow: true);
 
             _instanceBuffer = Gl.GenBuffer();
             _visibleBuffer = Gl.GenBuffer();
@@ -503,6 +522,7 @@ namespace Foliage
             _lastFocalLength = -1f;
             _lastViewportHeight = -1;
             UpdateSwitchDistanceReadout();
+            ContentVersion++;
             _isReady = _instances.Length > 0;
 
             Console.WriteLine($"[TreeForest] 수종 {list.Count}  그룹 {_groupCount}  명령 {_commandTemplate.Length}  " +
@@ -572,6 +592,7 @@ namespace Foliage
 
             // CPU 사본도 같게 유지
             Array.Copy(_slotScratch, 0, _instances, slot * _slotSize, _slotSize);
+            ContentVersion++;
         }
 
         /// <summary>슬롯을 비운다.</summary>
@@ -703,6 +724,7 @@ namespace Foliage
 
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _speciesBuffer);
             GlBuffers.SubData(BufferTarget.ShaderStorageBuffer, _species, _species.Length);
+            ContentVersion++;   // LOD 전환 거리가 바뀌었다
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
 
             UpdateSwitchDistanceReadout();
@@ -732,7 +754,10 @@ namespace Foliage
         /// ① 명령·통계 초기화 + ② 컬링 컴퓨트.
         /// Render 가 알아서 부르지만, 그리기 전에 따로 불러도 된다 (같은 프레임이면 Render 에서 다시 하지 않는다).
         /// </summary>
-        public void Cull(Matrix4x4f vp, Vertex3f camPos)
+        public void Cull(Matrix4x4f vp, Vertex3f camPos) => CullCore(vp, camPos, false);
+
+        private void CullCore(Matrix4x4f vp, Vertex3f camPos, bool shadow,
+            TreeShadowFilter filter = TreeShadowFilter.All, int groupCount = 1, int group = 0)
         {
             if (!_isReady) return;
 
@@ -755,6 +780,11 @@ namespace Foliage
             _cullShader.UploadInstanceCount(_instances.Length);
             _cullShader.UploadBoundScale(BOUND_SCALE);
             _cullShader.UploadForcedLod(ForcedLod);
+            _cullShader.UploadShadowPass(shadow);
+            _cullShader.UploadWindLodMask(WindLodMask);
+            _cullShader.UploadShadowImpostor(ShadowImpostor);
+            _cullShader.UploadShadowFilter(filter);
+            _cullShader.UploadGroup(groupCount, group);
             Gl.DispatchCompute(TreeForestCullShader.GroupCount(_instances.Length), 1, 1);
 
             // 컴퓨트 결과 → 간접 명령 / 정점 속성 / 다음 프레임 BufferSubData·리드백
@@ -763,7 +793,7 @@ namespace Foliage
                            | MemoryBarrierMask.ShaderStorageBarrierBit
                            | MemoryBarrierMask.BufferUpdateBarrierBit);
 
-            _culledFrame = _frame;
+            _culledFrame = shadow ? -1 : _frame;   // 섀도 컬링 결과는 화면 패스가 쓰지 못하므로 Render 에서 다시 컬링하게 한다
         }
 
         private void BindAllSsbo(int slot)
@@ -775,6 +805,61 @@ namespace Foliage
             Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_GROUPS, _groupBuffer);
             Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_COMMANDS, _commandBuffer);
             Gl.BindBufferBase(ssbo, TreeForestCullShader.BINDING_STATS, _statsBuffers[slot]);
+        }
+
+        /// <summary>
+        /// 섀도맵 캐스케이드 한 장에 나무 깊이를 그린다 (줄기 + 잎 알파 테스트, 임포스터 없음).
+        /// 컬링은 광원 VP 로 하고 LOD 는 실제 카메라 거리로 고른다 (화면과 같은 LOD).
+        /// 컬링 결과가 화면 패스와 같은 버퍼를 쓰므로 끝에서 _culledFrame 을 무효화해
+        /// 이어지는 Render() 가 카메라 기준으로 다시 컬링하게 한다.
+        /// 호출 전에 대상 FBO·뷰포트·깊이 클리어, 깊이 테스트 켬, 블렌드·컬링 끔이 되어 있어야 한다.
+        /// </summary>
+        /// <param name="filter">All = 전부, StaticOnly = 바람 안 받는 LOD 만, DynamicOnly = 바람 받는 LOD 만 (WindLodMask 기준)</param>
+        /// <param name="groupCount">DynamicOnly 에서 인스턴스를 나눌 묶음 수 (1 = 나누지 않음)</param>
+        /// <param name="group">이번에 그릴 묶음 번호 (인스턴스 번호 % groupCount)</param>
+        public void RenderShadow(Matrix4x4f lightVP, Vertex3f camPos, float time,
+            float windX, float windY, float windStrength,
+            TreeShadowFilter filter = TreeShadowFilter.All, int groupCount = 1, int group = 0)
+        {
+            if (!_isReady) return;
+
+            CullCore(lightVP, camPos, shadow: true, filter: filter, groupCount: groupCount, group: group);
+            BindAllSsbo(_frame % STATS_RING);
+
+            Gl.BindVertexArray(_atlas.VAO);
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _commandBuffer);
+
+            Gl.ActiveTexture(TextureUnit.Texture0 + TreeWindInstancedShader.LEAF_TEXTURE_UNIT);
+            Gl.BindTexture(TextureTarget.Texture2dArray, _leafArray.TextureId);
+
+            int cmdSize = Marshal.SizeOf(typeof(DrawElementsIndirectCommand));
+
+            // 줄기: [0, G)
+            _barkShadowShader.Bind();
+            _barkShadowShader.UploadPass();
+            _barkShadowShader.UploadVP(lightVP);
+            _barkShadowShader.UploadTime(time);
+            _barkShadowShader.UploadWind(windX, windY, windStrength);
+            _barkShadowShader.UploadWindLodMask(WindLodMask);
+            Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt,
+                IntPtr.Zero, _groupCount, cmdSize);
+
+            // 잎: [G, 2G) — 알파 테스트
+            _leafShadowShader.Bind();
+            _leafShadowShader.UploadPass();
+            _leafShadowShader.UploadVP(lightVP);
+            _leafShadowShader.UploadTime(time);
+            _leafShadowShader.UploadWind(windX, windY, windStrength);
+            _leafShadowShader.UploadWindLodMask(WindLodMask);
+            _leafShadowShader.UploadMipAlphaScale(MIP_ALPHA_SCALE);
+            Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt,
+                new IntPtr(_groupCount * cmdSize), _groupCount, cmdSize);
+            _leafShadowShader.Unbind();
+
+            Gl.BindVertexArray(0);
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
+            Gl.BindTexture(TextureTarget.Texture2dArray, 0);
+            Gl.ActiveTexture(TextureUnit.Texture0);
         }
 
         /// <summary>
@@ -895,7 +980,7 @@ namespace Foliage
             Gl.BindTexture(TextureTarget.Texture2dArray, 0);
         }
 
-        private static void UploadCommon(TreeWindInstancedShader shader, Matrix4x4f vp, Matrix4x4f view, Vertex3f camPos, float time,
+        private void UploadCommon(TreeWindInstancedShader shader, Matrix4x4f vp, Matrix4x4f view, Vertex3f camPos, float time,
             float windX, float windY, float windStrength, Vertex3f sunDir, bool debugLodColor)
         {
             shader.UploadPass();
@@ -906,6 +991,7 @@ namespace Foliage
             shader.UploadWind(windX, windY, windStrength);
             shader.UploadSunDir(sunDir);
             shader.UploadDebugLodColor(debugLodColor);
+            shader.UploadWindLodMask(WindLodMask);
         }
 
         // =================================================================
@@ -919,6 +1005,8 @@ namespace Foliage
             _cullShader?.Dispose();
             _barkShader?.Dispose();
             _leafShader?.Dispose();
+            _barkShadowShader?.Dispose();
+            _leafShadowShader?.Dispose();
 
             _atlas.Dispose();
             _barkArray.Dispose();

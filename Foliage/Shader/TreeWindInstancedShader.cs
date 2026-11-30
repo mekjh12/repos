@@ -41,17 +41,28 @@ namespace Foliage
         private int _locAlphaToCoverage;
         private int _locMipAlphaScale;
         private int _locDebugLodColor;
+        private int _locWindLodMask;
 
         public TreeForestPass Pass => _pass;
 
-        public TreeWindInstancedShader(string projectPath, TreeForestPass pass)
+        /// <param name="shadow">
+        /// true 면 섀도맵용 깊이 전용 프로그램: 같은 버텍스 셰이더(바람 포함)에
+        /// 줄기는 빈 프래그먼트, 잎은 알파 테스트만 하는 프래그먼트를 붙인다.
+        /// </param>
+        public TreeWindInstancedShader(string projectPath, TreeForestPass pass, bool shadow = false)
         {
             _pass = pass;
-            _name = pass == TreeForestPass.Bark ? "TreeWindInstancedBark" : "TreeWindInstancedLeaf";
+            _name = (pass == TreeForestPass.Bark ? "TreeWindInstancedBark" : "TreeWindInstancedLeaf")
+                    + (shadow ? "_Shadow" : "");
             _vertFilename = Path.Combine(projectPath, @"Foliage\Shader\TreeWindInstanced.vert");
-            _fragFilename = Path.Combine(projectPath, pass == TreeForestPass.Bark
-                ? @"Foliage\Shader\TreeWindInstancedBark.frag"
-                : @"Foliage\Shader\TreeWindInstanced.frag");
+            if (shadow)
+                _fragFilename = Path.Combine(projectPath, pass == TreeForestPass.Bark
+                    ? @"Foliage\Shader\TreeShadowBark.frag"
+                    : @"Foliage\Shader\TreeShadowLeaf.frag");
+            else
+                _fragFilename = Path.Combine(projectPath, pass == TreeForestPass.Bark
+                    ? @"Foliage\Shader\TreeWindInstancedBark.frag"
+                    : @"Foliage\Shader\TreeWindInstanced.frag");
 
             InitCompileShader();
         }
@@ -83,6 +94,7 @@ namespace Foliage
             _locAlphaToCoverage = GetUniformLocation("uAlphaToCoverage");
             _locMipAlphaScale = GetUniformLocation("uMipAlphaScale");
             _locDebugLodColor = GetUniformLocation("uDebugLodColor");
+            _locWindLodMask = GetUniformLocation("uWindLodMask");
         }
 
         // ── 업로드 ───────────────────────────────────────────────────
@@ -118,5 +130,14 @@ namespace Foliage
 
         /// <summary>두 버킷 공용 (버텍스 셰이더). LOD0 초록, 1 노랑, 2 빨강, 3 파랑으로 물들인다.</summary>
         public void UploadDebugLodColor(bool enable) => LoadUniform1i(_locDebugLodColor, enable ? 1 : 0);
+
+        /// <summary>
+        /// 바람을 적용할 LOD 마스크 (버텍스 셰이더). 비트 n = LOD n. 셰이더 기본값 3 (LOD 0, 1).
+        /// 줄기·잎·섀도 프로그램이 따로이므로 값을 바꿀 때는 모두에 올려야 그림자가 어긋나지 않는다.
+        /// </summary>
+        public void UploadWindLodMask(int mask) => LoadUniform1i(_locWindLodMask, mask);
+
+        public void UploadWindLods(bool lod0, bool lod1, bool lod2, bool lod3)
+            => UploadWindLodMask((lod0 ? 1 : 0) | (lod1 ? 2 : 0) | (lod2 ? 4 : 0) | (lod3 ? 8 : 0));
     }
 }

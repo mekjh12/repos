@@ -107,31 +107,22 @@ namespace Common
         protected static bool IsValidLocation(int location)
             => location != INVALID_UNIFORM_LOCATION;
 
-        /// <summary>
-        /// int 유니폼 로드
-        /// </summary>
         protected void LoadUniform1i(int location, int value)
         {
             if (location < 0) return;
-            Gl.Uniform1i<int>(location, 1, value);
+            Gl.Uniform1(location, value);
         }
 
-        /// <summary>
-        /// float 유니폼 로드
-        /// </summary>
         protected void LoadUniform1f(int location, float value)
         {
             if (location < 0) return;
-            Gl.Uniform1f<float>(location, 1, value);
+            Gl.Uniform1(location, value);
         }
 
-        /// <summary>
-        /// bool 유니폼 로드
-        /// </summary>
         protected void LoadUniformBool(int location, bool value)
         {
             if (location < 0) return;
-            Gl.Uniform1i<bool>(location, 1, value);
+            Gl.Uniform1(location, value ? 1 : 0);
         }
 
         /// <summary>

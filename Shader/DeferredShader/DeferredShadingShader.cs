@@ -11,11 +11,12 @@ namespace Shader
         const string GEOMETRY_FILE = @"\Shader\DeferredShader\post.gs.glsl";
         const string FRAGMENT_FILE = @"\Shader\DeferredShader\deferred_shading.frag";
 
-        // ── 기존 uniform 위치 ────────────────────────────────
-        private int loc_lightView;
-        private int loc_lightProj;
-        private int loc_lightProj2;
-        private int loc_lightView2;
+        // ── uniform 위치 ─────────────────────────────────────
+        private int loc_gAlbedo;
+        private int loc_gNormal;
+        private int loc_gDepth;
+        private int loc_gCascadeShadowMap;
+        private int loc_uShadowDebug;
         private int loc_uSunDirection;
         private int loc_uSunColor;
         private int loc_uSunIntensity;
@@ -25,6 +26,11 @@ namespace Shader
 
         // ── 스카이 LUT uniform 위치 ──────────────────────────
         private int loc_uSkyLut;
+
+        // ── 텍스처 유닛 ──────────────────────────────────────
+        // 0 albedo, 1 normal, 2 depth, 3 (예비), 4 캐스케이드 섀도맵, 6 스카이 LUT
+        private const int UNIT_CASCADE_SHADOW = 4;
+        private const int UNIT_SKY_LUT = 6;
 
         // ── 대기 UBO ─────────────────────────────────────────
         public const int BINDING_ATMOSPHERE = 2;
@@ -73,10 +79,11 @@ namespace Shader
         // ── Uniform location 캐싱 ────────────────────────────
         protected override void GetAllUniformLocations()
         {
-            loc_lightView = GetUniformLocation("lightView");
-            loc_lightProj = GetUniformLocation("lightProj");
-            loc_lightView2 = GetUniformLocation("lightView2");
-            loc_lightProj2 = GetUniformLocation("lightProj2");
+            loc_gAlbedo = GetUniformLocation("gAlbedo");
+            loc_gNormal = GetUniformLocation("gNormal");
+            loc_gDepth = GetUniformLocation("gDepth");
+            loc_gCascadeShadowMap = GetUniformLocation("gCascadeShadowMap");
+            loc_uShadowDebug = GetUniformLocation("uShadowDebug");
             loc_uSunDirection = GetUniformLocation("uSunDirection");
             loc_uSunColor = GetUniformLocation("uSunColor");
             loc_uSunIntensity = GetUniformLocation("uSunIntensity");
@@ -113,32 +120,40 @@ namespace Shader
             uint normalTexture,
             uint depthTexture)
         {
-            SetInt("gAlbedo", 0);
+            LoadUniform1i(loc_gAlbedo, 0);
             Gl.ActiveTexture(TextureUnit.Texture0);
             Gl.BindTexture(TextureTarget.Texture2d, albedoTexture);
 
-            SetInt("gNormal", 1);
+            LoadUniform1i(loc_gNormal, 1);
             Gl.ActiveTexture(TextureUnit.Texture1);
             Gl.BindTexture(TextureTarget.Texture2d, normalTexture);
 
-            SetInt("gDepth", 2);
+            LoadUniform1i(loc_gDepth, 2);
             Gl.ActiveTexture(TextureUnit.Texture2);
             Gl.BindTexture(TextureTarget.Texture2d, depthTexture);
         }
 
-        public void LoadTerrainShadowMap(uint shadowMapTexture)
+        /// <summary>
+        /// 캐스케이드 섀도맵(Texture2DArray, 비교 샘플러용)을 텍스처 유닛 4 에 바인딩한다.
+        /// 셰이더가 Bind() 된 상태에서 호출한다. 캐스케이드 값은 ShadowBlock UBO 로 따로 올라간다.
+        /// </summary>
+        public void LoadCascadeShadowMap(uint shadowMapArray)
         {
-            SetInt("gTerrainShadowMap", 4);
+            LoadUniform1i(loc_gCascadeShadowMap, UNIT_CASCADE_SHADOW);
             Gl.ActiveTexture(TextureUnit.Texture4);
-            Gl.BindTexture(TextureTarget.Texture2d, shadowMapTexture);
+            Gl.BindTexture(TextureTarget.Texture2dArray, shadowMapArray);
+            Gl.ActiveTexture(TextureUnit.Texture0);   // 뒤 코드가 0번 유닛을 가정해도 안전하도록 되돌린다
         }
 
-        public void LoadInstancesShadowMap(uint shadowMapTexture)
-        {
-            SetInt("gInstancesShadowMap", 5);
-            Gl.ActiveTexture(TextureUnit.Texture5);
-            Gl.BindTexture(TextureTarget.Texture2d, shadowMapTexture);
-        }
+        /// <summary>그림자 디버그 보기. 0 = 끔, 1 = 캐스케이드 색, 2 = 그림자 값만, 3 = UBO·위치 점검.</summary>
+        public void LoadShadowDebug(int mode)
+            => LoadUniform1i(loc_uShadowDebug, mode);
+
+        [Obsolete("캐스케이드 섀도맵으로 대체됨: LoadCascadeShadowMap 을 쓰세요. 호출부를 지우면 이 메서드도 지운다.")]
+        public void LoadTerrainShadowMap(uint shadowMapTexture) { }
+
+        [Obsolete("캐스케이드 섀도맵으로 대체됨: LoadCascadeShadowMap 을 쓰세요. 호출부를 지우면 이 메서드도 지운다.")]
+        public void LoadInstancesShadowMap(uint shadowMapTexture) { }
 
         /// <summary>
         /// 스카이 LUT 텍스처를 Texture6 슬롯에 바인딩한다.
@@ -146,22 +161,17 @@ namespace Shader
         /// </summary>
         public void LoadSkyLut(uint lutTexture)
         {
-            LoadUniform1i(loc_uSkyLut, 6);
+            LoadUniform1i(loc_uSkyLut, UNIT_SKY_LUT);
             Gl.ActiveTexture(TextureUnit.Texture6);
             Gl.BindTexture(TextureTarget.Texture2d, lutTexture);
+            Gl.ActiveTexture(TextureUnit.Texture0);
         }
 
-        public void LoadLightMatrices(in Matrix4x4f lightView, in Matrix4x4f lightProj)
-        {
-            LoadUniformMatrix4(loc_lightView, lightView);
-            LoadUniformMatrix4(loc_lightProj, lightProj);
-        }
+        [Obsolete("셰이더가 lightView/lightProj 를 더 쓰지 않는다 (ShadowBlock UBO 로 대체).")]
+        public void LoadLightMatrices(in Matrix4x4f lightView, in Matrix4x4f lightProj) { }
 
-        public void LoadLightMatrices2(in Matrix4x4f lightView, in Matrix4x4f lightProj)
-        {
-            LoadUniformMatrix4(loc_lightView2, lightView);
-            LoadUniformMatrix4(loc_lightProj2, lightProj);
-        }
+        [Obsolete("셰이더가 lightView2/lightProj2 를 더 쓰지 않는다 (ShadowBlock UBO 로 대체).")]
+        public void LoadLightMatrices2(in Matrix4x4f lightView, in Matrix4x4f lightProj) { }
 
         // ── Dispose ──────────────────────────────────────────
         public override void Dispose()

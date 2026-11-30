@@ -26,6 +26,7 @@ namespace Terrain
         // ── 셰이더 ───────────────────────────────────────────────────
         private readonly TerrainCullComputeShader _terrainCullComputeShader;
         private readonly TerrainRenderShader _terrainRenderShader;
+        private readonly TerrainRenderShader _terrainShadowShader;   // 같은 지오메트리, 프래그먼트 없음
 
         // ── 외부 참조 ────────────────────────────────────────────────
         private readonly TerrainStreamingManager2 _streamingManager;
@@ -84,6 +85,7 @@ namespace Terrain
 
             _terrainCullComputeShader = new TerrainCullComputeShader(StrRes.PROJECT_PATH);
             _terrainRenderShader = new TerrainRenderShader(StrRes.PROJECT_PATH);
+            _terrainShadowShader = new TerrainRenderShader(StrRes.PROJECT_PATH, depthOnly: true);
         }
 
         // ── 공개 메서드 ──────────────────────────────────────────────
@@ -116,22 +118,15 @@ namespace Terrain
 
             if (_gpuCuller.ActiveCount == 0) return;
 
-            if (_farHandle == 0) 
-                _farHandle = _bindlessTerrainTextures.GetOrCreateHandle(_streamingManager.FarTerrainTextureId);
-            if (_farNormalHandle==0)
-                _farNormalHandle = _bindlessTerrainTextures.GetOrCreateHandle(_streamingManager.FarTerrainNormalTextureId);
+            EnsureFarHandles();
 
             _bindlessTerrainTextures.BindUBO();
             _terrainRenderShader.Bind();
-            
+
             _terrainRenderShader.LoadShowGridLines(TerrainStreamingManager2.IsVisibleGridLines);
 
-            // 페이드 유니폼
-            _terrainRenderShader.LoadFadeStartTime(_tileWindowUploader.FadeStartTime);
-            _terrainRenderShader.LoadFadeDuration(_tileWindowUploader.FadeDuration);
-            _terrainRenderShader.LoadFarWorldParam(FAR_WORLD_ORIGIN, FAR_WORLD_ORIGIN, FAR_WORLD_SIZE, FAR_WORLD_SIZE);
-            _terrainRenderShader.LoadFarHeightHandle(_farHandle);
-            _terrainRenderShader.LoadFarNormalHandle(_farNormalHandle);
+            // 지오메트리 유니폼 (테셀레이션·타일 윈도우·페이드·원거리 블렌딩) — 섀도맵 패스와 공유
+            LoadGeometryUniforms(_terrainRenderShader);
 
             // HiZ 밉 체인
             if (useHiZ)
@@ -142,13 +137,6 @@ namespace Terrain
                 int activeMipCount = System.Math.Min(_hizBuffer.Levels, 16);
                 _terrainRenderShader.LoadHiZMipCount(activeMipCount);
             }
-
-            // 렌더 파라미터
-            _terrainRenderShader.LoadTessParams(
-                TerrainGPUCuller.TESS_MIN,
-                TerrainGPUCuller.TESS_MAX,
-                TerrainGPUCuller.DIST_MIN,
-                TerrainGPUCuller.DIST_MAX);
 
             _terrainRenderShader.LoadSdfParams(
                 sdfRange: 160.0f,
@@ -165,11 +153,6 @@ namespace Terrain
             _terrainRenderShader.LoadSlopeBlendEdges(0.35f, 0.60f);
             _terrainRenderShader.LoadFaultParams(0.0001f, 80.0f, 0.05f, 0.7f);
             _terrainRenderShader.LoadIsDetailMap(true);
-            _terrainRenderShader.LoadUseCellCulling(false);
-            _terrainRenderShader.LoadUseCellHiZCulling(false);
-            _terrainRenderShader.LoadMinTile(_tileWindowUploader.MinTileX, _tileWindowUploader.MinTileY);
-            _terrainRenderShader.LoadOuterBlendStart(0.8f);
-            _terrainRenderShader.LoadDepthRange(100_000f);
 
             _gpuCuller.BindSsboBuffers();
             _gpuCuller.BindCameraUbo(cameraUBO.UboHandle);
@@ -199,9 +182,78 @@ namespace Terrain
                 _gpuCuller._zDEBUG_Draw_AABB(cameraUBO.UboHandle, _quadVao);
         }
 
+        // ── 섀도맵 깊이 패스 ─────────────────────────────────────────
+        /// <summary>
+        /// 이미 컬링된 결과(<see cref="TerrainGPUCuller.DrawCmdBuffer"/>)를 깊이만 그린다.
+        /// 호출 전에 카메라 UBO 에 광원 행렬이 올라가 있고, 대상 FBO·뷰포트가 설정되어 있어야 한다.
+        /// 테셀레이션 LOD 는 전역 정점 LOD SSBO(카메라 기준)를 그대로 읽으므로 화면 지형과 메시가 같다.
+        /// </summary>
+        public void RenderShadow(CameraUBO cameraUBO)
+        {
+            if (_gpuCuller.ActiveCount == 0) return;
+
+            EnsureFarHandles();
+
+            _bindlessTerrainTextures.BindUBO();
+            _terrainShadowShader.Bind();
+            LoadGeometryUniforms(_terrainShadowShader);
+
+            _gpuCuller.BindSsboBuffers();
+            _gpuCuller.BindCameraUbo(cameraUBO.UboHandle);
+
+            Gl.PatchParameter(PatchParameterName.PatchVertices, 4);
+            Gl.BindVertexArray(_quadVao);
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _gpuCuller.DrawCmdBuffer);
+            Gl.DrawElementsIndirect(PrimitiveType.Patches, DrawElementsType.UnsignedInt, System.IntPtr.Zero);
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
+            Gl.BindVertexArray(0);
+
+            _gpuCuller.UnbindSsboBuffers();
+            _terrainShadowShader.Unbind();
+            _bindlessTerrainTextures.UnbindUBO();
+        }
+
+        // ── 내부 ─────────────────────────────────────────────────────
+        private void EnsureFarHandles()
+        {
+            if (_farHandle == 0)
+                _farHandle = _bindlessTerrainTextures.GetOrCreateHandle(_streamingManager.FarTerrainTextureId);
+            if (_farNormalHandle == 0)
+                _farNormalHandle = _bindlessTerrainTextures.GetOrCreateHandle(_streamingManager.FarTerrainNormalTextureId);
+        }
+
+        /// <summary>
+        /// 지오메트리(vert/tcs/tes)가 쓰는 유니폼. 화면 패스와 섀도맵 패스가 반드시 같은 값을 써야
+        /// 두 패스의 지형 메시가 일치한다. 셰이더가 Bind() 된 상태에서 호출한다.
+        /// </summary>
+        private void LoadGeometryUniforms(TerrainRenderShader shader)
+        {
+            // 페이드
+            shader.LoadFadeStartTime(_tileWindowUploader.FadeStartTime);
+            shader.LoadFadeDuration(_tileWindowUploader.FadeDuration);
+            shader.LoadFarWorldParam(FAR_WORLD_ORIGIN, FAR_WORLD_ORIGIN, FAR_WORLD_SIZE, FAR_WORLD_SIZE);
+            shader.LoadFarHeightHandle(_farHandle);
+            shader.LoadFarNormalHandle(_farNormalHandle);
+
+            // 테셀레이션
+            shader.LoadTessParams(
+                TerrainGPUCuller.TESS_MIN,
+                TerrainGPUCuller.TESS_MAX,
+                TerrainGPUCuller.DIST_MIN,
+                TerrainGPUCuller.DIST_MAX);
+
+            // 타일 윈도우 / 컬링 옵션
+            shader.LoadUseCellCulling(false);
+            shader.LoadUseCellHiZCulling(false);
+            shader.LoadMinTile(_tileWindowUploader.MinTileX, _tileWindowUploader.MinTileY);
+            shader.LoadOuterBlendStart(0.8f);
+            shader.LoadDepthRange(100_000f);
+        }
+
         // ── 해제 ─────────────────────────────────────────────────────
         public void Dispose()
         {
+            _terrainShadowShader?.Dispose();
             _terrainRenderShader?.Dispose();
             _terrainCullComputeShader?.Dispose();
         }

@@ -6,12 +6,11 @@ uniform sampler2D gAlbedo;
 uniform sampler2D gNormal;      // RGB10A2 : 팔면체 법선 + 모델별 값 + 셰이딩 모델 (inc_gbuffer.glsl)
 uniform sampler2D gDepth;       // R32F 선형 깊이 (viewZ / GBUF_DEPTH_SCALE)
 
-uniform sampler2DShadow gTerrainShadowMap;
-uniform sampler2DShadow gInstancesShadowMap;
+// 캐스케이드 섀도맵 (레이어 = 캐스케이드, 하드웨어 비교 샘플러). 값은 ShadowBlock UBO 에서 온다.
+uniform sampler2DArrayShadow gCascadeShadowMap;
 
-uniform mat4  lightView;
-uniform mat4  lightProj;
-uniform float uTime = 1.0;
+// 그림자 디버그 : 0 = 끔, 1 = 캐스케이드 색 (꺼져 있으면 자홍), 2 = 그림자 값만, 3 = UBO·위치 점검
+uniform int uShadowDebug = 0;
 
 // ── 스카이 LUT ───────────────────────────────────────────────
 // 128×64 RGBA16F, 선형 HDR. 디스패치는 SkyLutShader.Dispatch() 가 담당.
@@ -29,10 +28,14 @@ layout(std140, binding = 0) uniform CameraBlock {
     vec4 cameraPos;
 } camera;
 
+// Light.LightingUBO 와 1:1 (6 × vec4 = 96 바이트). 복사휘도 값은 모두 하늘 LUT 와 같은 선형 HDR 이다.
 layout(std140, binding = 1) uniform LightingBlock {
-    vec4 ambientColor;
-    vec4 lightDirection;
-    vec4 lightColor;
+    vec4 ambientColor;      // rgb = 하늘 앰비언트 색(정규화), a = 크기 (알베도에 곱하면 반사 복사휘도)
+    vec4 lightDirection;    // xyz = 표면 → 태양
+    vec4 lightColor;        // rgb = 태양빛 색(대기 투과율, 정규화), a = 크기 (ESun×T/π × 지평선 페이드)
+    vec4 groundAmbient;     // rgb = 지면 반사 앰비언트 (크기 포함)
+    vec4 skyParams;         // x = 노출 (하늘·지면 공통, 자동 조절)
+    vec4 nightSky;          // rgb = 밤하늘 바닥 복사휘도 (밤에도 완전한 검정이 되지 않게)
 } lighting;
 
 layout(std140, binding = 2) uniform AtmosphereBlock {
@@ -54,6 +57,19 @@ layout(std140, binding = 2) uniform AtmosphereBlock {
     float _pad;
 } atmo;
 
+// 캐스케이드 섀도맵 값 (Renderer.Shadow.ShadowUbo 와 1:1, 19 × vec4)
+// p_rel = 카메라 상대 월드 위치
+layout(std140, binding = 4) uniform ShadowBlock {
+    vec4 coord0[3];     // 캐스케이드 0 좌표 = dot(xyz, p_rel) + w  (x, y, z)
+    vec4 cscale[4];     // 캐스케이드 k 좌표 = coord0 * cscale[k].xyz + coffset[k].xyz
+    vec4 coffset[4];
+    vec4 cblend[4];     // 블렌드 평면 : u_k = dot(xyz, p_rel) + w  (0 = 시작, 1 = 이전 캐스케이드 끝)
+    vec4 ctexel;        // 캐스케이드별 텍셀 크기 (m)
+    vec4 czrange;       // 캐스케이드별 깊이 범위 (m)
+    vec4 sparams0;      // x 켜짐, y 캐스케이드 수, z 페이드 시작, w 페이드 끝 (뷰 깊이 m)
+    vec4 sparams1;      // x 법선 오프셋(텍셀), y 깊이 바이어스(텍셀), z 1/해상도
+} shadowU;
+
 // ════════════════════════════════════════════════════════════
 //  시선 광선 / 위치 복원
 // ════════════════════════════════════════════════════════════
@@ -73,6 +89,84 @@ vec3 ReconstructWorldPos(vec3 ray, float linearDepth)
     return camera.cameraPos.xyz + ray * (viewZ / dot(ray, viewRowZ));
 }
 
+/// 카메라 상대 위치 (월드 위치 - 카메라 위치). 그림자는 이 값으로 계산한다 (정밀도).
+vec3 ReconstructRelativePos(vec3 ray, float linearDepth)
+{
+    vec3  viewRowZ = vec3(camera.view[0][2], camera.view[1][2], camera.view[2][2]);
+    float viewZ    = GBufDecodeDepth(linearDepth);
+    return ray * (viewZ / dot(ray, viewRowZ));
+}
+
+// ════════════════════════════════════════════════════════════
+//  캐스케이드 섀도맵
+// ════════════════════════════════════════════════════════════
+
+/// 캐스케이드 0 의 섀도맵 좌표
+vec3 ShadowCoord0(vec3 p)
+{
+    return vec3(dot(shadowU.coord0[0].xyz, p) + shadowU.coord0[0].w,
+                dot(shadowU.coord0[1].xyz, p) + shadowU.coord0[1].w,
+                dot(shadowU.coord0[2].xyz, p) + shadowU.coord0[2].w);
+}
+
+/// 캐스케이드 k 에서 그림자(1 = 빛, 0 = 그림자)를 샘플한다. 4탭 PCF (탭마다 하드웨어 2×2).
+float SampleCascade(int k, vec3 p, vec3 n)
+{
+    float T = shadowU.ctexel[k];
+
+    // 법선 오프셋 : 표면을 법선 쪽으로 살짝 밀어 셀프 섀도를 줄인다
+    vec3 q = p + n * (T * shadowU.sparams1.x);
+
+    vec3 c = ShadowCoord0(q) * shadowU.cscale[k].xyz + shadowU.coffset[k].xyz;
+
+    // 깊이 바이어스 : 빛 쪽으로 당긴다 (텍셀 × 텍셀크기 m → 정규화 깊이)
+    c.z -= T * shadowU.sparams1.y / shadowU.czrange[k];
+
+    float o = 0.5 * shadowU.sparams1.z;
+    float layer = float(k);
+    float s = texture(gCascadeShadowMap, vec4(c.xy + vec2(-o, -o), layer, c.z))
+            + texture(gCascadeShadowMap, vec4(c.xy + vec2( o, -o), layer, c.z))
+            + texture(gCascadeShadowMap, vec4(c.xy + vec2(-o,  o), layer, c.z))
+            + texture(gCascadeShadowMap, vec4(c.xy + vec2( o,  o), layer, c.z));
+    return s * 0.25;
+}
+
+/// 그림자 값 (1 = 빛, 0 = 그림자). cascade 는 고른 캐스케이드 번호.
+///   p     : 카메라 상대 위치
+///   n     : 법선 오프셋에 쓸 방향 (표면 법선)
+///   viewZ : 뷰 깊이 (m)
+float ComputeShadow(vec3 p, vec3 n, float viewZ, out int cascade)
+{
+    cascade = 0;
+    if (shadowU.sparams0.x < 0.5 || viewZ >= shadowU.sparams0.w)
+        return 1.0;
+
+    int count = int(shadowU.sparams0.y + 0.5);
+
+    // 앞면 평면을 넘은 가장 먼 캐스케이드를 고른다 (평면은 거리 순으로 놓여 있다)
+    int k = 0;
+    for (int i = 1; i < 4; ++i)
+    {
+        if (i < count && dot(shadowU.cblend[i].xyz, p) + shadowU.cblend[i].w > 0.0)
+            k = i;
+    }
+    cascade = k;
+
+    float s = SampleCascade(k, p, n);
+
+    // 겹침 구간 : 이전 캐스케이드 → 이 캐스케이드로 부드럽게 넘어간다
+    if (k > 0)
+    {
+        float u = clamp(dot(shadowU.cblend[k].xyz, p) + shadowU.cblend[k].w, 0.0, 1.0);
+        if (u < 1.0)
+            s = mix(SampleCascade(k - 1, p, n), s, u);
+    }
+
+    // 마지막 캐스케이드 끝에서 그림자를 서서히 지운다
+    float fade = clamp((shadowU.sparams0.w - viewZ) / (shadowU.sparams0.w - shadowU.sparams0.z), 0.0, 1.0);
+    return mix(1.0, s, fade);
+}
+
 // ════════════════════════════════════════════════════════════
 //  스카이 LUT 샘플링
 // ════════════════════════════════════════════════════════════
@@ -80,26 +174,25 @@ vec3 ReconstructWorldPos(vec3 ray, float linearDepth)
 /// <summary>
 /// 월드 공간 시선 방향 → LUT UV 변환
 ///
-/// X축: 태양 기준 상대 방위각 0~180° (대칭)
-/// Y축: 고도각 sqrt 워프 (지평선 중심에 텍셀 밀집)
+/// X축: 태양과의 수평 방위각 차이 0~180° (태양을 지나는 수직면 기준 좌우 대칭)
+/// Y축: 월드 고도각 sqrt 워프 (지평선 중심에 텍셀 밀집)
 ///       Y=0.5 → 지평선, Y=1.0 → 천정, Y=0.0 → 지평선 아래
+///
+/// ※ SkyLut.comp 의 UvToRayDir() 와 정확히 역변환이어야 한다. 한쪽을 고치면 반드시 같이 고친다.
 /// </summary>
 vec2 SkyDirToUv(vec3 rayDir, vec3 sunDir)
 {
-    // ── 태양 자오선 기준 좌표계 구성 ──────────────────────
-    vec3 sunUp    = abs(sunDir.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-    vec3 sunRight = normalize(cross(sunUp, sunDir));
-    vec3 sunFwd   = normalize(cross(sunDir, sunRight));
-
-    // 월드 → 태양 로컬 좌표
-    float localX = dot(rayDir, sunRight);
-    float localY = dot(rayDir, sunFwd);
-    float localZ = dot(rayDir, sunDir);
+    // ── 태양의 수평 방향 (SkyLut.comp 와 같은 규칙) ───────
+    vec2 sunH  = dot(sunDir.xy, sunDir.xy) > 1e-8 ? normalize(sunDir.xy) : vec2(1.0, 0.0);
+    vec2 perpH = vec2(-sunH.y, sunH.x);
 
     // ── 방위각 (0~π → 0~1) ────────────────────────────────
-    // abs(atan)으로 0~180° 범위만 사용 (좌우 대칭)
-    float azimuth = abs(atan(localY, localX));      // 0 ~ π
-    float uvX     = azimuth / 3.14159265;           // 0 ~ 1
+    // 시선의 수평 성분이 태양 수평 방향과 이루는 각. abs 로 좌우 대칭을 쓴다.
+    // 시선이 거의 수직이면 방위각이 의미 없으므로 0 으로 둔다 (atan(0,0) 은 미정의).
+    float hx = dot(rayDir.xy, sunH);
+    float hy = dot(rayDir.xy, perpH);
+    float azimuth = (hx * hx + hy * hy) > 1e-12 ? abs(atan(hy, hx)) : 0.0;   // 0 ~ π
+    float uvX     = azimuth / 3.14159265;                                    // 0 ~ 1
 
     // ── 고도각 sqrt 워프 (−π/2 ~ π/2 → 0 ~ 1) ────────────
     float elevation = asin(clamp(rayDir.z, -1.0, 1.0));    // -π/2 ~ π/2
@@ -108,6 +201,15 @@ vec2 SkyDirToUv(vec3 rayDir, vec3 sunDir)
     float uvY       = t * 0.5 + 0.5;                        // 0 ~ 1
 
     return vec2(uvX, uvY);
+}
+
+/// <summary>
+/// 선형 HDR → 화면 값. 하늘과 지면이 같은 노출·같은 곡선을 쓴다.
+/// 노출은 LightingBlock 에서 오며 태양 고도에 따라 자동으로 바뀐다 (AtmosphereBlock.exposure 는 기준값일 뿐 여기서는 쓰지 않는다).
+/// </summary>
+vec3 ToneMap(vec3 hdr)
+{
+    return 1.0 - exp(-lighting.skyParams.x * hdr);
 }
 
 /// <summary>
@@ -121,8 +223,12 @@ vec3 SampleSkyLut(vec3 rayDir)
     // ClampToEdge 로 지평선 아래는 자동으로 지평선 색에 고정
     vec3 hdr = texture(uSkyLut, uv).rgb;
 
-    // 톤맵 (기존 computeAtmosphere 마지막 줄과 동일)
-    return 1.0 - exp(-atmo.exposure * hdr);
+    // 밤하늘 바닥색: 제곱합으로 섞어서 낮에는 영향이 없고 LUT 가 0 으로 꺼지는 밤에만 남는다. 지평선 쪽이 살짝 밝다.
+    float horizon = 1.0 - clamp(abs(rayDir.z), 0.0, 1.0);
+    vec3  night   = lighting.nightSky.rgb * (1.0 + 1.5 * horizon * horizon);
+    hdr = sqrt(hdr * hdr + night * night);
+
+    return ToneMap(hdr);
 }
 
 // ════════════════════════════════════════════════════════════
@@ -145,38 +251,76 @@ void main()
     float param;     // 식생(GM_FOLIAGE) 이면 투과 세기 (0~1)
     GBufUnpackNormal(texture(gNormal, TexCoord), normal, model, param);
 
-    // ── 태양광 (하프 램버트) ─────────────────────────────────
-    // 그림자 맵은 아직 연결하지 않았다 (1.0 고정). 연결할 때는
-    //   vec3 worldPos = ReconstructWorldPos(ViewRayWorld(TexCoord), depth);
-    // 로 위치를 복원해 lightView / lightProj 로 변환한다.
-    float shadowTerrain  = 1.0;
-    float shadowObjects  = 1.0;
-    float combinedShadow = shadowTerrain * shadowObjects;
+    // ── 태양광 (램버트, 식생만 하프 램버트) + 캐스케이드 그림자 ─
+    vec3  lightDir = normalize(lighting.lightDirection.xyz);   // 표면 → 태양
+    float nDotL    = dot(normal, lightDir);
 
-    vec3  lightDir    = normalize(lighting.lightDirection.xyz);   // 표면 → 태양
-    float nDotL       = dot(normal, lightDir);
+    bool  isFoliage = (model == GM_FOLIAGE);
+    int   cascade   = 0;
+    float shadow    = 1.0;
+
+    // 태양 반대편 면은 어차피 그림자와 무관하므로 샘플을 생략한다 (식생은 투과광 때문에 항상 계산)
+    if (isFoliage || nDotL > -0.2)
+    {
+        vec3 relPos = ReconstructRelativePos(ViewRayWorld(TexCoord), depth);
+        // 식생 법선은 믿을 수 없으므로 태양 쪽으로 민다
+        shadow = ComputeShadow(relPos, isFoliage ? lightDir : normal, GBufDecodeDepth(depth), cascade);
+    }
+
+    // 명암 경계 근처부터만 그림자를 적용한다 (식생은 하프 램버트라 태양 반대편에도 빛이 닿으므로 항상 적용)
+    float shadowWeight   = isFoliage ? 1.0 : smoothstep(-0.1, 0.2, nDotL);
+    float combinedShadow = mix(1.0, shadow, shadowWeight);
+
+    // 일반 표면은 램버트 (태양 반대편에는 직사광 없음). 식생은 법선을 믿을 수 없어 하프 램버트로 부드럽게.
     float halfLambert = nDotL * 0.5 + 0.5;
     halfLambert       = halfLambert * halfLambert;                // pow(x,2.0) → 곱셈
+    float diffuseTerm = isFoliage ? halfLambert : max(nDotL, 0.0);
 
-    float sunIntensity     = lighting.lightColor.a;
-    float ambientIntensity = lighting.ambientColor.a;
-    vec3  sunColor         = lighting.lightColor.rgb;
-    vec3  ambient          = lighting.ambientColor.rgb;
+    // 태양 복사휘도 계수 (ESun×T/π, 지평선 페이드 포함). 알베도 × diffuseTerm 에 곱한다.
+    vec3 sunRadiance = lighting.lightColor.rgb * lighting.lightColor.a;
 
-    vec3 light = ambient * ambientIntensity
-               + combinedShadow * halfLambert * sunColor * sunIntensity;
+    // 반구 앰비언트: 위를 보는 면은 하늘빛, 아래를 보는 면은 지면 반사광 (월드 Z-up)
+    vec3 skyAmbient = lighting.ambientColor.rgb * lighting.ambientColor.a;
+    vec3 ambient    = mix(lighting.groundAmbient.rgb, skyAmbient, normal.z * 0.5 + 0.5);
+
+    vec3 light = ambient + combinedShadow * diffuseTerm * sunRadiance;
 
     vec3 result = light * albedo.rgb;
 
+    // ── 그림자 디버그 ────────────────────────────────────────
+    if (uShadowDebug == 1)
+    {
+        const vec3 tint[4] = vec3[4](vec3(1.0, 0.45, 0.45), vec3(0.45, 1.0, 0.45),
+                                     vec3(0.45, 0.45, 1.0), vec3(1.0, 1.0, 0.45));
+        // 그림자가 꺼져 있으면(UBO 가 비었거나 태양이 낮음) 캐스케이드 0 과 구분되도록 자홍으로 칠한다
+        result *= (shadowU.sparams0.x < 0.5) ? vec3(1.0, 0.2, 1.0) : tint[cascade];
+    }
+    else if (uShadowDebug == 3)
+    {
+        // R = 그림자 켜짐, G = 카메라 앞 방향 거리 (UBO 기준), B = G-버퍼 뷰 깊이. 둘 다 0 ~ far(m)
+        // 정상 : 가까운 곳 빨강 → 먼 곳 흰색 (G 와 B 가 같이 밝아진다)
+        vec3  rel  = ReconstructRelativePos(ViewRayWorld(TexCoord), depth);
+        vec3  fwd  = shadowU.cblend[1].xyz;
+        float farD = max(shadowU.sparams0.w, 1.0);
+        float dist = dot(fwd, fwd) > 0.0 ? dot(normalize(fwd), rel) : 0.0;
+        result = vec3(shadowU.sparams0.x,
+                      clamp(dist / farD, 0.0, 1.0),
+                      clamp(GBufDecodeDepth(depth) / farD, 0.0, 1.0));
+    }
+    else if (uShadowDebug == 2)
+    {
+        result = vec3(combinedShadow);
+    }
+
     // ── 식생 투과광 ──────────────────────────────────────────
     // 태양 쪽을 바라볼 때(역광) 얇은 잎이 노랗게 비친다. 태양이 지평선 아래면 꺼진다.
-    if (model == GM_FOLIAGE)
+    if (isFoliage && uShadowDebug == 0)
     {
         vec3  rayDir   = normalize(ViewRayWorld(TexCoord));
         float backLit  = pow(max(dot(rayDir, lightDir), 0.0), 3.0);
         float sunAbove = smoothstep(-0.05, 0.10, lightDir.z);
 
-        result += albedo.rgb * vec3(1.0, 0.95, 0.5) * sunColor * sunIntensity
+        result += albedo.rgb * vec3(1.0, 0.95, 0.5) * sunRadiance
                 * combinedShadow * backLit * sunAbove * param * 0.55;
     }
 
@@ -187,6 +331,11 @@ void main()
     // float aerialBlend = clamp(1.0 - exp(-aerialDist * 0.000004), 0.0, 0.80);
     // vec3  aerialColor = SampleSkyLut(viewDir);
     // result = mix(result, aerialColor, aerialBlend);
+    // ※ 활성화할 때는 SampleSkyLut 이 이미 톤맵된 값이라, 톤맵 전 HDR 로 섞으려면 톤맵 앞의 값을 따로 돌려받는다.
+
+    // ── 톤맵: 하늘과 같은 노출·곡선. 디버그 2·3 은 0~1 값을 그대로 보여 주므로 건너뛴다 ──
+    if (uShadowDebug < 2)
+        result = ToneMap(result);
 
     fragColor = vec4(result, 1.0);
 }

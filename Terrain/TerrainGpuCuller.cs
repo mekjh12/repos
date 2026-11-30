@@ -217,6 +217,17 @@ namespace Terrain
         // ────────────────────────────────────────────────────────────────────
 
         public override void Dispatch(TerrainCullComputeShader computeShader)
+            => DispatchCore(computeShader, null, _enableHiZCulling);
+
+        /// <summary>
+        /// 섀도맵 캐스케이드용 컬링. 광원 상자의 평면 6개로 프러스텀 테스트만 하고 HiZ 는 쓰지 않는다
+        /// (HiZ 는 카메라 시점 깊이라 광원 시점에는 맞지 않는다).
+        /// 결과 버퍼는 카메라용과 같다 — 호출 뒤에 카메라 기준 <see cref="Dispatch"/> 를 다시 해야 한다.
+        /// </summary>
+        public void DispatchShadow(TerrainCullComputeShader computeShader, Vertex4f[] planes)
+            => DispatchCore(computeShader, planes, useHiZ: false);
+
+        private void DispatchCore(TerrainCullComputeShader computeShader, Vertex4f[] planes, bool useHiZ)
         {
             if (_activeCount == 0) return;
 
@@ -231,14 +242,15 @@ namespace Terrain
             // 2. Compute Shader 설정
             computeShader.Bind();
             computeShader.LoadActiveCount(_activeCount);
-            computeShader.LoadFrustumPlanes(_frustumPlanes);
-            computeShader.LoadUseHiZ(_enableHiZCulling);
+            if (planes != null) computeShader.LoadFrustumPlanes(planes);
+            else computeShader.LoadFrustumPlanes(_frustumPlanes);
+            computeShader.LoadUseHiZ(useHiZ);
             computeShader.LoadViewProj(_viewProj);
             computeShader.LoadView(_view);
             computeShader.LoadDepthRange(100_000f);
 
             int activeMipCount = 0;
-            if (_hiZBuffer != null && _enableHiZCulling)
+            if (_hiZBuffer != null && useHiZ)
             {
                 activeMipCount = Math.Min(_hiZBuffer.Levels, 16);
 
@@ -263,7 +275,7 @@ namespace Terrain
                 MemoryBarrierMask.ShaderStorageBarrierBit);
 
             // 5. 정리
-            if (_enableHiZCulling)
+            if (useHiZ)
             {
                 for (int mip = 0; mip < activeMipCount; mip++)
                 {

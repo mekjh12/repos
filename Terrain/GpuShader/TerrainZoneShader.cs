@@ -26,6 +26,7 @@ namespace Terrain
         private const string TCS = @"\Terrain\GpuShader\terrain_zone.tcs";
         private const string TES = @"\Terrain\GpuShader\terrain_near.tes";
         private const string FRAG = @"\Terrain\GpuShader\terrain_near.frag";
+        private const string FRAG_SHADOW = @"\Terrain\GpuShader\terrain_shadow.frag";   // 깊이 전용 (본문 비어 있음)
 
         // ── TCS : 테셀레이션 / 컬링 ──────────────────────────────
         private int _locTessMin;
@@ -68,13 +69,17 @@ namespace Terrain
         private int _locNearLowroadHalfWM;
 
         // ── 생성자 ───────────────────────────────────────────────
-        public TerrainZoneShader(string projectPath) : base()
+        /// <param name="depthOnly">
+        /// true 면 프래그먼트를 비어 있는 terrain_shadow.frag 로 바꾼 섀도맵 전용 프로그램을 만든다.
+        /// vert/tcs/tes 는 화면 패스와 같아 메시가 일치한다.
+        /// </param>
+        public TerrainZoneShader(string projectPath, bool depthOnly = false) : base()
         {
-            _name = GetType().Name;
+            _name = depthOnly ? GetType().Name + "_Shadow" : GetType().Name;
             VertFileName = projectPath + VERT;
             TcsFileName = projectPath + TCS;
             TesFileName = projectPath + TES;
-            FragFileName = projectPath + FRAG;
+            FragFileName = projectPath + (depthOnly ? FRAG_SHADOW : FRAG);
             InitCompileShader();
         }
 

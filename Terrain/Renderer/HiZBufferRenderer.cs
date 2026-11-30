@@ -21,7 +21,7 @@ namespace Terrain
     ///   Low  : Tile 좌표 (CurrentTileX/Y), 단위 = TERRAIN_TILE_SIZE_LOW
     ///   High : Zone 좌표 (CurrentZoneX/Y), 단위 = TERRAIN_ZONE_SIZE
     /// </summary>
-    public class HiZBufferRenderer
+    public class HiZBufferRenderer : IHiZDepthRenderer, IDisposable
     {
         // ===================================================================
         // 내부 전용 데이터 구조
@@ -133,6 +133,14 @@ namespace Terrain
 
             //RenderDepthPass(_lowLayer);   // 1) 저해상도 베이스
             RenderDepthPass(_highLayer);  // 2) 고해상도 덮어쓰기 (필요 시 활성화)
+        }
+
+        // ===================================================================
+        // 해제 — HiZPass.Dispose() 에서 호출된다
+        // ===================================================================
+        public void Dispose()
+        {
+            (_shader as IDisposable)?.Dispose();
         }
 
         // ===================================================================

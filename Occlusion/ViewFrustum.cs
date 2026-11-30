@@ -33,6 +33,7 @@ namespace Occlusion
         public static Edge[] _edges = new Edge[12];
         public static Face[] _faces = new Face[6];
         public static Plane[] _planes = new Plane[6];
+        private static readonly Vertex3f[] _vertices = new Vertex3f[8];   // Optima 가 매 호출 new 하지 않도록 재사용
 
         /// <summary>
         /// 카메라 위치와 상향 벡터를 이용하여 상단 평면을 생성한다
@@ -72,7 +73,7 @@ namespace Occlusion
             return list.ToArray();
         }
 
-        public static Polyhedron BuildFrustumPolyhedron(Camera camera, float scaled = 0.6f)
+        public static Polyhedron BuildFrustumPolyhedron(Camera camera, float scaled = 0.5f)
         {
             float g = 1.0f / (float)MathFast.Tan((camera.FOV * scaled).ToRadian());
             return ViewFrustum.BuildFrustumPolyhedronOptima(
@@ -227,7 +228,7 @@ namespace Occlusion
             if (_polyhedron == null) _polyhedron = new Polyhedron();
 
             // 뷰 프러스텀의 8개 꼭지점을 저장할 배열
-            Vertex3f[] vertices = new Vertex3f[8];
+            Vertex3f[] vertices = _vertices;
 
             // 카메라 변환 행렬 구성
             Matrix4x4f cameraView = Matrix4x4f.Identity;
@@ -268,8 +269,6 @@ namespace Occlusion
             _planes[5] = new Plane(-col2, col3 + col2 * f); // 원평면
 
             _polyhedron.SetPlane(_planes);
-
-            // 12개의 모서리와 6개의 면 초기화
 
             // 12개의 모서리와 6개의 면 초기화
             for (int i = 0; i < _edges.Length; i++)

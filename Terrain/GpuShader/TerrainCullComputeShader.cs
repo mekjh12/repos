@@ -72,6 +72,17 @@ namespace Terrain
                 Gl.Uniform4f(_locFrustumPlanes[i], 1, planes[i].Vertex4f);
         }
 
+        /// <summary>
+        /// 평면 6개를 직접 넘긴다 (xyz = 안쪽을 향한 법선, w = 오프셋). 섀도맵 캐스케이드 컬링용.
+        /// </summary>
+        public void LoadFrustumPlanes(Vertex4f[] planes)
+        {
+            if (planes == null || planes.Length < 6)
+                throw new ArgumentException("평면은 6개 이상이어야 합니다.", nameof(planes));
+            for (int i = 0; i < 6; i++)
+                Gl.Uniform4f(_locFrustumPlanes[i], 1, planes[i]);
+        }
+
         public void LoadViewProj(Matrix4x4f m)
             => Gl.UniformMatrix4f(_locViewProj, 1, false, m);
 

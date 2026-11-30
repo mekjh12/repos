@@ -137,6 +137,7 @@
   <ItemGroup>
     <None Include="app.config" />
     <Compile Include="Streamer\ZoneStreamer.ErrorMap.cs" />
+    <None Include="GpuShader\terrain_shadow.frag" />
     <None Include="GpuShader\terrain_zone.tcs" />
     <None Include="GpuShader\zone_edge_level.comp" />
     <None Include="GpuShader\zone_error_map.comp" />

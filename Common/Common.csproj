@@ -91,6 +91,7 @@
     <Compile Include="GpuDrivenRenderer\IRenderShader.cs" />
     <Compile Include="GpuDrivenRenderer\SingleRenderPass.cs" />
     <Compile Include="HeightmapTextureLoader.cs" />
+    <Compile Include="IHiZDepthRenderer.cs" />
     <Compile Include="IWaterTileShader.cs" />
     <Compile Include="Mathematics\Pose.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />

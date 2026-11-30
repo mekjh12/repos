@@ -25,8 +25,8 @@ namespace Renderer
             Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
 
             _shader.Bind();
-            _shader.LoadUniform(ColorShader.UNIFORM_NAME.color, color);
-            _shader.LoadUniform(ColorShader.UNIFORM_NAME.mvp, _camera.VPMatrix * aabb.ModelMatrix);
+            _shader.LoadColor(color);
+            _shader.LoadMvp(_camera.VPMatrix * aabb.ModelMatrix);
             Gl.BindVertexArray(Renderer3d.Cube.VAO);
             Gl.EnableVertexAttribArray(0);
             Gl.DrawArrays(PrimitiveType.Triangles, 0, Renderer3d.Cube.VertexCount);

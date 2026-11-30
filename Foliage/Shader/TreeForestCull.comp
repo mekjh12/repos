@@ -7,6 +7,8 @@
 //    1) LOD 선택: (거리 ÷ 인스턴스 스케일) 을 수종의 전환 거리와 비교
 //       (전환 거리는 CPU가 화면 픽셀 기준으로 계산. 최대 거리 밖이면 버림)
 //       uForcedLod >= 0 이면 그 LOD로 고정
+//       섀도 패스 필터(uShadowFilter): 바람을 받는 LOD(동적) / 안 받는 LOD(정적) 만 고른다.
+//       동적만일 때는 인스턴스 번호 % 묶음 수 == 이번 묶음 인 것만 처리 (여러 프레임에 나눠 그리기)
 //    2) 바운딩 구 vs 프러스텀 6면
 //    3) 보이면 (수종, LOD) 그룹 구간에 기록
 //       값 = 인스턴스 번호 (하위 28비트) | LOD 번호 (상위 4비트) → 디버그 색에 사용
@@ -52,7 +54,13 @@ uniform mat4  uVP;
 uniform vec3  uCamPos;
 uniform int   uInstanceCount;
 uniform float uBoundScale;      // 바람 흔들림 여유 (반지름 배수)
+uniform int   uShadowPass;      // 1 = 섀도맵 패스: 임포스터(LOD3) 대신 마지막 메시 LOD 로 그린다 (임포스터는 카메라용 판)
 uniform int   uForcedLod;       // -1 = 거리로 선택, 0 이상 = 모든 나무를 이 LOD로 (디버그)
+uniform int   uShadowFilter = 0;  // 섀도 패스 전용: 0 = 전부, 1 = 정적만 (바람 안 받는 LOD), 2 = 동적만 (바람 받는 LOD)
+uniform int   uShadowImpostor = 0; // 섀도 패스 전용: 0 = 임포스터(LOD3) 구간의 나무는 그림자를 안 드리움, 1 = 마지막 메시 LOD 로 드리움
+uniform int   uWindLodMask  = 3;  // 비트 n = LOD n 이 바람을 받음. TreeWindInstanced.vert 의 uWindLodMask 와 같은 값
+uniform int   uGroupCount   = 1;  // 동적만 모드: 인스턴스를 나눌 묶음 수 (1 = 나누지 않음)
+uniform int   uGroup        = 0;  // 동적만 모드: 이번에 처리할 묶음 번호 (i % uGroupCount == uGroup)
 
 const uint CMD_STRIDE         = 5u;   // count, instanceCount, firstIndex, baseVertex, baseInstance
 const uint CMD_INSTANCE_COUNT = 1u;
@@ -92,6 +100,10 @@ void main()
     uint i = gl_GlobalInvocationID.x;
     if (i >= uint(uInstanceCount)) return;
 
+    // 동적만 모드: 묶음이 다른 인스턴스는 거리·LOD 계산 전에 바로 버린다
+    if (uShadowPass == 1 && uShadowFilter == 2 && uGroupCount > 1
+        && (i % uint(uGroupCount)) != uint(uGroup)) return;
+
     TreeInstance inst = instances[i];
 
     // 빈 슬롯 (스트리밍 모드: 스케일 0 = 나무 없음) → 건너뜀
@@ -117,8 +129,23 @@ void main()
     }
     // LOD 3 = 임포스터. 임포스터가 없는 수종은 마지막 메시 LOD 로.
     bool hasImpostor = sp.impInfo.x >= 0;
-    if (lod >= 3 && hasImpostor) lod = 3;
-    else lod = clamp(lod, 0, sp.layers.w - 1);   // 수종이 가진 메시 LOD 수를 넘지 않게
+    if (lod >= 3 && hasImpostor && uShadowPass == 0)
+    {
+        lod = 3;
+    }
+    else
+    {
+        // 섀도 패스: 임포스터 구간의 나무는 멀어서 그림자를 생략 (임포스터 없는 수종은 마지막 메시 LOD 로 계속 드리움)
+        if (uShadowPass == 1 && lod >= 3 && hasImpostor && uShadowImpostor == 0) return;
+        lod = clamp(lod, 0, sp.layers.w - 1);   // 수종이 가진 메시 LOD 수를 넘지 않게
+    }
+
+    // ── ①-2 섀도 필터: 바람을 받는 LOD(동적) / 안 받는 LOD(정적) 분리 ──
+    if (uShadowPass == 1 && uShadowFilter != 0)
+    {
+        bool windy = ((uWindLodMask >> lod) & 1) != 0;
+        if (windy != (uShadowFilter == 2)) return;
+    }
 
     // ── ② 바운딩 구 (메시 그룹 또는 임포스터) ───────────────
     TreeDrawGroup g;

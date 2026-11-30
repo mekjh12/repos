@@ -1,0 +1,294 @@
+﻿using OpenGL;
+using System;
+
+namespace Renderer
+{
+    /// <summary>
+    /// 카메라 절두체를 시선 방향으로 나누어 캐스케이드별 직교 투영 상자를 만든다.
+    /// 입력 광선 방향은 "빛이 나아가는 방향"(태양 → 장면) 이다.
+    /// </summary>
+    // Foundations of Game Engine Development Vol.2, 8.3.3 (식 8.62 ~ 8.83) 를 따른다.
+    //
+    // 처리 순서 (캐스케이드마다)
+    //  1. 절두체 조각의 8꼭짓점을 구한다 (8.63, 8.64).
+    //  2. 광원 공간으로 변환해 최소 상자를 구한다 (8.65).
+    //  3. 상자 한 변 dₖ 를 카메라 방향과 무관한 상수로 고정한다 (8.71: 대각선 길이를 올림).
+    //  4. 텍셀 크기 Tₖ = dₖ / n 의 정수배로 섀도맵 카메라 위치를 스냅한다 (8.73).
+    //  5. 겹침 구간 블렌딩용 평면을 만든다 (8.75).
+    //  6. 깊이 패스용 광원 view / proj 와 컬링 평면 6개를 만든다.
+    //  7. (모든 캐스케이드를 채운 뒤) 캐스케이드 0 좌표를 각 캐스케이드 좌표로 바꾸는 스케일·오프셋을 만든다 (8.83).
+    //
+    // 내부 계산은 모두 double 이고 결과만 float 로 내린다.
+    // 결과 객체를 재사용하므로 매 프레임 할당이 없고, 스레드 안전하지 않다.
+    public sealed class ShadowCascadeCalculator
+    {
+        private readonly ShadowSettings _settings;
+        private readonly ShadowCascadeSet _result = new ShadowCascadeSet();
+
+        // 근평면 꼭짓점의 (x, y) 부호. v0 과 v2 가 대각 방향이라 v0–v6 이 절두체 조각의 내부 대각선이 된다.
+        private static readonly double[] SignX = { +1, -1, -1, +1 };
+        private static readonly double[] SignY = { +1, +1, -1, -1 };
+
+        // 캐스케이드 구간 [aₖ, bₖ] 재사용 버퍼.
+        private readonly double[] _near = new double[ShadowSettings.MaxCascades];
+        private readonly double[] _far = new double[ShadowSettings.MaxCascades];
+
+        // 카메라 공간 꼭짓점 (0~3 = 근평면, 4~7 = 원평면) 재사용 버퍼.
+        private readonly double[] _vx = new double[8];
+        private readonly double[] _vy = new double[8];
+        private readonly double[] _vz = new double[8];
+
+        public ShadowCascadeSet Result => _result;
+        public ShadowSettings Settings => _settings;
+        public void Disable() => _result.Enabled = false;
+
+        public ShadowCascadeCalculator(ShadowSettings settings)
+        {
+            _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            _settings.Validate();
+            BuildRanges();
+        }
+
+        /// <summary>설정의 Splits / Overlap 을 바꾼 뒤 호출해 구간을 다시 만든다.</summary>
+        public void Rebuild()
+        {
+            _settings.Validate();
+            BuildRanges();
+        }
+
+        // 캐스케이드 c 의 광원 view / 직교 proj. 월드 좌표를 그대로 넣어 쓴다 (깊이 패스용).
+        // 결과 좌표는 셰이더가 쓰는 섀도맵 좌표와 일치한다.
+        //   x, y : ndc = 2 (광원공간 - sₖ) / dₖ,  텍스처 좌표 = ndc * 0.5 + 0.5
+        //   깊이 : (광원공간 z - LightZMin) / ZRange   (정사영이라 선형, GL 기본 깊이 범위 0~1)
+        // (AxisX, AxisY, AxisZ) 가 왼손계라서 view 의 y 를 -AxisY 로 두고 proj 의 bottom/top 을 뒤집어 보정했다.
+        private static void BuildLightTransform(ShadowCascadeSet set, ShadowCascade c)
+        {
+            Vertex3f ax = set.AxisX, ay = set.AxisY, az = set.AxisZ;
+
+            // sₖ(world) = AxisX * LightX + AxisY * LightY + AxisZ * LightZMin  (double 로 합친 뒤 내린다)
+            double ex = ax.x * c.LightX + ay.x * c.LightY + az.x * c.LightZMin;
+            double ey = ax.y * c.LightX + ay.y * c.LightY + az.y * c.LightZMin;
+            double ez = ax.z * c.LightX + ay.z * c.LightY + az.z * c.LightZMin;
+            var eye = new Vertex3f((float)ex, (float)ey, (float)ez);
+
+            c.LightView = Matrix4x4f.LookAt(eye, eye + az, -ay);
+
+            float h = c.Diameter * 0.5f;
+            c.LightProj = Matrix4x4f.Ortho(-h, h, h, -h, 0f, c.ZRange);
+        }
+
+        // 캐스케이드 c 의 컬링 평면 6개 (월드).
+        // 태양 쪽(near) 평면은 사실상 열어 둔다 (LightZMin - 100000). 상자 앞의 산이 만드는 그림자를 놓치지 않기 위해서다.
+        // 지형 TCS 의 셀 컬링은 광원 near 평면을 그대로 쓰므로 CasterExtension 으로 near 를 충분히 당겨야 한다.
+        private static void BuildCullPlanes(ShadowCascadeSet set, ShadowCascade c)
+        {
+            Vertex3f ax = set.AxisX, ay = set.AxisY, az = set.AxisZ;
+            double h = c.Diameter * 0.5;
+            Vertex4f[] planes = c.CullPlanes;
+
+            planes[0] = new Vertex4f(ax.x, ax.y, ax.z, (float)(-(c.LightX - h)));
+            planes[1] = new Vertex4f(-ax.x, -ax.y, -ax.z, (float)(c.LightX + h));
+            planes[2] = new Vertex4f(ay.x, ay.y, ay.z, (float)(-(c.LightY - h)));
+            planes[3] = new Vertex4f(-ay.x, -ay.y, -ay.z, (float)(c.LightY + h));
+            planes[4] = new Vertex4f(az.x, az.y, az.z, (float)(-(c.LightZMin - 100000.0)));
+            planes[5] = new Vertex4f(-az.x, -az.y, -az.z, (float)(c.LightZMin + c.ZRange));
+        }
+
+        // 캐스케이드 0 의 섀도맵 좌표를 캐스케이드 k 의 좌표로 바꾸는 스케일·오프셋 (식 8.83).
+        //   coordₖ = coord₀ * scale + offset
+        //   scale.xy  = d₀ / dₖ
+        //   scale.z   = zr₀ / zrₖ
+        //   offset.xy = (s₀ - sₖ) / dₖ - d₀ / (2 dₖ) + 0.5     (x, y 각각)
+        //   offset.z  = (z_min₀ - z_minₖ) / zrₖ
+        // 유도: coordₖ = (X - sₖ) / dₖ + 0.5 에 X = (coord₀ - 0.5) d₀ + s₀ 를 대입.
+        private static void BuildCoordTransform(ShadowCascadeSet set)
+        {
+            ShadowCascade c0 = set.Cascades[0];
+            c0.CoordScale = new Vertex3f(1f, 1f, 1f);
+            c0.CoordOffset = new Vertex3f(0f, 0f, 0f);
+
+            double d0 = c0.Diameter, zr0 = c0.ZRange;
+            for (int k = 1; k < set.Count; k++)
+            {
+                ShadowCascade ck = set.Cascades[k];
+                double dk = ck.Diameter, zrk = ck.ZRange;
+
+                ck.CoordScale = new Vertex3f(
+                    (float)(d0 / dk),
+                    (float)(d0 / dk),
+                    (float)(zr0 / zrk));
+
+                ck.CoordOffset = new Vertex3f(
+                    (float)((c0.LightX - ck.LightX) / dk - d0 / (2.0 * dk) + 0.5),
+                    (float)((c0.LightY - ck.LightY) / dk - d0 / (2.0 * dk) + 0.5),
+                    (float)((c0.LightZMin - ck.LightZMin) / zrk));
+            }
+        }
+
+        private void BuildRanges()
+        {
+            float[] splits = _settings.Splits;
+            double overlap = _settings.Overlap;
+
+            for (int k = 0; k < splits.Length; k++)
+            {
+                double prevFar = k > 0 ? splits[k - 1] : 0.0;
+                double prevPrevFar = k > 1 ? splits[k - 2] : 0.0;
+
+                // bₖ = Splits[k]
+                // a₀ = 0,  aₖ = bₖ₋₁ - Overlap * (bₖ₋₁ - bₖ₋₂)
+                // aₖ > bₖ₋₂ 이므로 한 점에서 최대 2개 캐스케이드만 겹친다.
+                _far[k] = splits[k];
+                _near[k] = k == 0 ? 0.0 : prevFar - overlap * (prevFar - prevPrevFar);
+            }
+        }
+
+        /// <summary>캐스케이드를 다시 계산한다. 그림자를 그릴 수 있으면 true (<see cref="Result"/> 의 Enabled 와 같다).</summary>
+        /// <param name="camera">카메라 정보 (월드, Z-up)</param>
+        /// <param name="lightRayDirection">빛이 나아가는 방향 (태양 → 장면). 정규화되어 있지 않아도 된다.</param>
+        public bool Update(in CameraFrustum camera, Vertex3f lightRayDirection)
+        {
+            ShadowCascadeSet set = _result;
+            set.Count = _settings.CascadeCount;
+            set.Enabled = false;
+
+            // ── 광원 공간 축 ──────────────────────────────────────
+            double zx = lightRayDirection.x, zy = lightRayDirection.y, zz = lightRayDirection.z;
+            double len = Math.Sqrt(zx * zx + zy * zy + zz * zz);
+            if (len < 1e-9) return false;
+            zx /= len; zy /= len; zz /= len;
+
+            // 빛이 위로 향하거나(태양이 지평선 아래) 너무 낮으면 그림자를 끈다
+            // 조건: Z.z > -sin(MinSunElevation)
+            double minSin = Math.Sin(_settings.MinSunElevationDegrees * Math.PI / 180.0);
+            if (zz > -minSin) return false;
+
+            // 기준 up(Z-up). 빛이 거의 수직(|Z.z| > 0.999)이면 y 축을 쓴다.
+            double rx = 0, ry = 0, rz = 1;
+            if (Math.Abs(zz) > 0.999) { rx = 0; ry = 1; rz = 0; }
+
+            // X = normalize(ref × Z),  Y = Z × X  →  X × Y = Z (오른손 좌표계)
+            double xx = ry * zz - rz * zy;
+            double xy = rz * zx - rx * zz;
+            double xz = rx * zy - ry * zx;
+            double xl = Math.Sqrt(xx * xx + xy * xy + xz * xz);
+            xx /= xl; xy /= xl; xz /= xl;
+
+            double yx = zy * xz - zz * xy;
+            double yy = zz * xx - zx * xz;
+            double yz = zx * xy - zy * xx;
+
+            set.AxisX = new Vertex3f((float)xx, (float)xy, (float)xz);
+            set.AxisY = new Vertex3f((float)yx, (float)yy, (float)yz);
+            set.AxisZ = new Vertex3f((float)zx, (float)zy, (float)zz);
+            set.CameraPosition = camera.Position;
+
+            // ── 카메라 기저 ──────────────────────────────────────
+            double cx = camera.Position.x, cy = camera.Position.y, cz = camera.Position.z;
+            double rtx = camera.Right.x, rty = camera.Right.y, rtz = camera.Right.z;
+            double upx = camera.Up.x, upy = camera.Up.y, upz = camera.Up.z;
+            double fx = camera.Forward.x, fy = camera.Forward.y, fz = camera.Forward.z;
+
+            // 거리 1 에서 절반 너비 = s / g,  절반 높이 = 1 / g   (s = Aspect, g = FocalLength)
+            double halfW = camera.Aspect / camera.FocalLength;
+            double halfH = 1.0 / camera.FocalLength;
+
+            // 여유 텍셀만큼 상자를 키우는 배율: n / (n - 2 * border)
+            int n = _settings.Resolution;
+            int border = _settings.BorderTexels;
+            double fit = (double)n / (n - 2.0 * border);
+
+            for (int k = 0; k < set.Count; k++)
+            {
+                double a = _near[k], b = _far[k];
+
+                // 1) 카메라 공간 꼭짓점 (8.63, 8.64): (±u·s/g, ±u/g, u),  u = aₖ 또는 bₖ
+                for (int i = 0; i < 4; i++)
+                {
+                    _vx[i] = SignX[i] * a * halfW; _vy[i] = SignY[i] * a * halfH; _vz[i] = a;
+                    _vx[4 + i] = SignX[i] * b * halfW; _vy[4 + i] = SignY[i] * b * halfH; _vz[4 + i] = b;
+                }
+
+                // 3) 상자 한 변 dₖ (8.71)
+                //    dₖ = ceil( max(|v₀v₆|, |v₄v₆|) * n / (n - 2 * border) )
+                //    카메라 공간 위치로 계산해야 카메라가 움직여도 값이 변하지 않는다.
+                //    정수여야 Tₖ = dₖ / n 이 float 로 정확하다 (n 은 2의 거듭제곱).
+                double diag = Math.Max(Dist(0, 6), Dist(4, 6));
+                double d = Math.Ceiling(diag * fit);
+                double texel = d / n;
+
+                // 2) 광원 공간 최소 상자 (8.65)
+                double xmin = double.MaxValue, xmax = double.MinValue;
+                double ymin = double.MaxValue, ymax = double.MinValue;
+                double zmin = double.MaxValue, zmax = double.MinValue;
+                for (int i = 0; i < 8; i++)
+                {
+                    double wx = cx + rtx * _vx[i] + upx * _vy[i] + fx * _vz[i];
+                    double wy = cy + rty * _vx[i] + upy * _vy[i] + fy * _vz[i];
+                    double wz = cz + rtz * _vx[i] + upz * _vy[i] + fz * _vz[i];
+
+                    double lx = xx * wx + xy * wy + xz * wz;
+                    double ly = yx * wx + yy * wy + yz * wz;
+                    double lz = zx * wx + zy * wy + zz * wz;
+
+                    if (lx < xmin) xmin = lx; if (lx > xmax) xmax = lx;
+                    if (ly < ymin) ymin = ly; if (ly > ymax) ymax = ly;
+                    if (lz < zmin) zmin = lz; if (lz > zmax) zmax = lz;
+                }
+
+                // 4) 텍셀 격자에 스냅 (8.73). z 는 스냅하지 않는다.
+                //    sx = floor((xmax + xmin) / (2 Tₖ)) * Tₖ,  sy 도 같은 식
+                //    sz = zmin - CasterExtension  (절두체 밖 캐스터를 위해 태양 쪽으로 늘림)
+                //    ZRange = max(zmax - sz, 1e-3)
+                double sx = Math.Floor((xmax + xmin) / (2.0 * texel)) * texel;
+                double sy = Math.Floor((ymax + ymin) / (2.0 * texel)) * texel;
+                double sz = zmin - _settings.CasterExtension;
+                double zRange = Math.Max(zmax - sz, 1e-3);
+
+                // sₖ 월드 위치(광원 공간 → 월드)에서 카메라를 뺀다
+                // o = X * sx + Y * sy + Z * sz - camera
+                double ox = xx * sx + yx * sy + zx * sz - cx;
+                double oy = xy * sx + yy * sy + zy * sz - cy;
+                double oz = xz * sx + yz * sy + zz * sz - cz;
+
+                // 5) 블렌드 평면 (8.75), 카메라 상대 위치용
+                //    f = [F | -aₖ] / (bₖ₋₁ - aₖ),  F = 카메라 앞 방향
+                //    uₖ = dot(f.xyz, p_rel) + f.w = (시선 깊이 - aₖ) / (bₖ₋₁ - aₖ)
+                Vertex4f plane = new Vertex4f(0f, 0f, 0f, 0f);
+                if (k > 0)
+                {
+                    double inv = 1.0 / (_far[k - 1] - a);
+                    plane = new Vertex4f((float)(fx * inv), (float)(fy * inv), (float)(fz * inv), (float)(-a * inv));
+                }
+
+                ShadowCascade c = set.Cascades[k];
+                c.Index = k;
+                c.Near = (float)a;
+                c.Far = (float)b;
+                c.Diameter = (float)d;
+                c.TexelSize = (float)texel;
+                c.ZRange = (float)zRange;
+                c.LightX = sx;
+                c.LightY = sy;
+                c.LightZMin = sz;
+                c.OriginFromCamera = new Vertex3f((float)ox, (float)oy, (float)oz);
+                c.BlendPlane = plane;
+
+                BuildLightTransform(set, c);
+                BuildCullPlanes(set, c);
+            }
+
+            // 7) 캐스케이드 0 의 값이 필요하므로 루프가 끝난 뒤에 만든다.
+            BuildCoordTransform(set);
+
+            set.Enabled = true;
+            return true;
+
+            double Dist(int i, int j)
+            {
+                double dx = _vx[i] - _vx[j], dy = _vy[i] - _vy[j], dz = _vz[i] - _vz[j];
+                return Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            }
+        }
+    }
+}

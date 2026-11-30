@@ -79,6 +79,7 @@
     <Compile Include="UiControl.cs" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="app.config" />
     <None Include="font.frag" />
     <None Include="font.vert" />
     <None Include="packages.config" />

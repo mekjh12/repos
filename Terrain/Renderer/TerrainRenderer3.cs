@@ -302,8 +302,62 @@ namespace Terrain
             cameraUBO.UpdateCameraUbo(camera);
 
             // 디버그
-            zDEBUG_DrawAll(camera.Width / 2, camera.Width, camera.Height,
-                           camera.PivotPosition.x, camera.PivotPosition.y);
+            if (IsRenderMidTerrain || IsRenderFarTerrain || IsRenderNearTerrain)
+            {
+                zDEBUG_DrawAll(camera.Width / 2, camera.Width, camera.Height, camera.PivotPosition.x, camera.PivotPosition.y);
+            }
+        }
+
+        // ── 섀도맵 ───────────────────────────────────────────────────
+        /// <summary>
+        /// 섀도맵 캐스케이드 한 장에 지형 깊이를 그린다. 호출 전에 대상 FBO·뷰포트·깊이 클리어가 끝나 있어야 한다.
+        /// 캐스케이드마다 호출한 뒤 반드시 <see cref="EndShadowPass"/> 를 부른다.
+        /// <para>
+        /// 광원 view/proj 는 카메라 UBO 에 올려 기존 지형 셰이더를 그대로 쓴다.
+        /// 카메라 위치는 바꾸지 않는다 (테셀레이션 거리가 화면과 같아야 한다).
+        /// 컬링은 광원 상자 평면으로 다시 하고 HiZ 는 쓰지 않는다.
+        /// </para>
+        /// </summary>
+        /// <param name="cullPlanes">광원 상자 평면 6개 (xyz = 안쪽 법선, w = 오프셋, 월드 좌표)</param>
+        public void RenderShadowCascade(Camera camera, CameraUBO cameraUBO,
+            in Matrix4x4f lightView, in Matrix4x4f lightProj, Vertex4f[] cullPlanes)
+        {
+            bool doMid = IsRenderMidTerrain && _aabbUploaded;
+            bool doNear = IsRenderNearTerrain;
+            if (!doMid && !doNear) return;
+
+            cameraUBO.UpdateViewProjMatrices(lightView, lightProj, camera.Position, camera.Time);
+
+            _terrainParams.Rebind();
+            _gpuCuller.BindCameraUbo(cameraUBO.UboHandle);
+
+            // ── 근거리 존 (CPU 루프, 컬링은 광원 상자 평면으로) ──
+            if (doNear)
+                _nearRenderer.RenderShadow(cullPlanes);
+
+            // ── 중거리 (GPU 컬링 → 간접 드로우) ──
+            if (doMid)
+            {
+                _gpuCuller.DispatchShadow(_midRenderer.ComputeShader, cullPlanes);
+                _streamingManager.BindCurvatureSSBO(8);
+                _midRenderer.RenderShadow(cameraUBO);
+                _streamingManager.UnbindCurvatureSSBO(8);
+            }
+        }
+
+        /// <summary>
+        /// 섀도맵 패스를 마무리한다: 카메라 UBO 를 되돌리고, 그림자 컬링이 덮어쓴 카메라 기준 컬링 결과를 다시 만든다.
+        /// </summary>
+        public void EndShadowPass(Camera camera, CameraUBO cameraUBO)
+        {
+            cameraUBO.UpdateCameraUbo(camera);
+
+            if (!_aabbUploaded || _frustumPlanes == null) return;
+
+            _gpuCuller.SetDispatchPlanes(_frustumPlanes);
+            _gpuCuller.SetViewProjMatrix(_vp);
+            _gpuCuller.SetViewMatrix(_view);
+            _gpuCuller.Dispatch(_midRenderer.ComputeShader);
         }
 
         // ── 내부 ─────────────────────────────────────────────────────

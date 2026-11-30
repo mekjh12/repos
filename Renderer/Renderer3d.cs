@@ -323,16 +323,16 @@ namespace Renderer
             {
                 Matrix4x4f mvp = vp * entity.OBB.ModelMatrix;
 
-                shader.LoadUniform(ColorShader.UNIFORM_NAME.mvp, mvp);
-                shader.LoadUniform(ColorShader.UNIFORM_NAME.color, new Vertex4f(1, 0, 0, 1)); // red
+                shader.LoadMvp(mvp);
+                shader.LoadColor(new Vertex4f(1, 0, 0, 1)); // red
                 Gl.DrawArrays(PrimitiveType.Lines, 0, Renderer3d.Line.VertexCount);
 
-                shader.LoadUniform(ColorShader.UNIFORM_NAME.mvp, mvp * Matrix4x4f.RotatedZ(90));
-                shader.LoadUniform(ColorShader.UNIFORM_NAME.color, new Vertex4f(0, 1, 0, 1)); // green
+                shader.LoadMvp(mvp * Matrix4x4f.RotatedZ(90));
+                shader.LoadColor(new Vertex4f(0, 1, 0, 1)); // green
                 Gl.DrawArrays(PrimitiveType.Lines, 0, Renderer3d.Line.VertexCount);
 
-                shader.LoadUniform(ColorShader.UNIFORM_NAME.mvp, mvp * Matrix4x4f.RotatedY(-90));
-                shader.LoadUniform(ColorShader.UNIFORM_NAME.color, new Vertex4f(0, 0, 1, 1)); // blue
+                shader.LoadMvp(mvp * Matrix4x4f.RotatedY(-90));
+                shader.LoadColor(new Vertex4f(0, 0, 1, 1)); // blue
                 Gl.DrawArrays(PrimitiveType.Lines, 0, Renderer3d.Line.VertexCount);
             }
 
@@ -929,8 +929,8 @@ namespace Renderer
         public static void RenderPoint(ColorShader shader, Vertex3f point, Camera camera, Vertex4f color, float size = 0.1f)
         {
             shader.Bind();
-            shader.LoadUniform(ColorShader.UNIFORM_NAME.color, color);
-            shader.LoadUniform(ColorShader.UNIFORM_NAME.mvp, camera.ProjectiveMatrix * camera.ViewMatrix * Matrix4x4f.Translated(point.x, point.y, point.z) * Matrix4x4f.Scaled(size, size, size));
+            shader.LoadColor(color);
+            shader.LoadMvp(camera.ProjectiveMatrix * camera.ViewMatrix * Matrix4x4f.Translated(point.x, point.y, point.z) * Matrix4x4f.Scaled(size, size, size));
             Gl.BindVertexArray(Sphere.VAO);
             Gl.EnableVertexAttribArray(0);
             Gl.DrawArrays(PrimitiveType.Triangles, 0, Sphere.VertexCount);

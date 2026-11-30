@@ -21,6 +21,7 @@ namespace Terrain
         private const string TCS = @"\Terrain\GpuShader\terrain_mid.tcs";
         private const string TES = @"\Terrain\GpuShader\terrain_mid.tes";
         private const string FRAG = @"\Terrain\GpuShader\terrain_mid.frag";
+        private const string FRAG_SHADOW = @"\Terrain\GpuShader\terrain_shadow.frag";   // 깊이 전용 (본문 비어 있음)
 
         /// <summary>프래그먼트 셰이더 렌더링 / 디버그 출력 모드</summary>
         public enum DebugMode
@@ -97,13 +98,17 @@ namespace Terrain
         // ── uHiZMaps[16] 샘플러 배열 ─────────────────────────────────
         private int[] _locHiZMaps = new int[16];
 
-        public TerrainRenderShader(string projectPath) : base()
+        /// <param name="depthOnly">
+        /// true 면 같은 vert/tcs/tes 에 프래그먼트가 빈 깊이 전용 프로그램을 만든다 (섀도맵용).
+        /// 지오메트리(테셀레이션·높이·페이드)가 화면용과 똑같아야 그림자가 어긋나지 않는다.
+        /// </param>
+        public TerrainRenderShader(string projectPath, bool depthOnly = false) : base()
         {
-            _name = GetType().Name;
+            _name = depthOnly ? GetType().Name + "_Shadow" : GetType().Name;
             VertFileName = projectPath + VERT;
             TcsFileName = projectPath + TCS;
             TesFileName = projectPath + TES;
-            FragFileName = projectPath + FRAG;
+            FragFileName = projectPath + (depthOnly ? FRAG_SHADOW : FRAG);
             InitCompileShader();
         }
 

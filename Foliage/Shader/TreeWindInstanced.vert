@@ -56,6 +56,7 @@ uniform vec2  uWindDir;         // 월드 기준
 uniform float uWindStrength;
 uniform int   uLeafPass;        // 0 = 줄기 버킷, 1 = 잎 버킷
 uniform int   uDebugLodColor;   // 1 = LOD별 색으로 물들임
+uniform int   uWindLodMask = 3; // 비트 n = LOD n 에 바람 적용 (3 = 0b0011 → LOD 0, 1)
 
 // ── 출력 ────────────────────────────────────────────────────────
 out vec3  vWorldNormal;
@@ -158,10 +159,13 @@ void main()
     vec3  p  = aPosition;
     float zn = clamp(aPivot.z / treeHeight, 0.0, 1.0);
 
-    p = LeafFlutter(p, t, strength);
-    p = SubBranchSway(p, t, strength);
-    p = BranchSway(p, t, strength);
-    p = MainBend(p, zn, t, strength, localWind);
+    if (((uWindLodMask >> int(lod)) & 1) != 0)
+    {
+        p = LeafFlutter(p, t, strength);
+        p = SubBranchSway(p, t, strength);
+        p = BranchSway(p, t, strength);
+        p = MainBend(p, zn, t, strength, localWind);
+    }
 
     // ── 로컬 → 월드 (스케일 → Z회전 → 이동) ──────────────────
     vec3 ps    = p * inst.posScale.w;

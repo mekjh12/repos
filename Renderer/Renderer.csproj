@@ -72,6 +72,14 @@
     <Compile Include="DeferredRenderer.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Renderer3d.cs" />
+    <Compile Include="Shadow\CascadeShadowMap.cs" />
+    <Compile Include="Shadow\ShadowCascade.cs" />
+    <Compile Include="Shadow\ShadowCascadeCalculator.cs" />
+    <Compile Include="Shadow\ShadowCascadeSet.cs" />
+    <Compile Include="Shadow\ShadowFrustum.cs" />
+    <Compile Include="Shadow\ShadowManager.cs" />
+    <Compile Include="Shadow\ShadowSettings.cs" />
+    <Compile Include="Shadow\ShadowUbo.cs" />
     <Compile Include="SimpFrameBuffer.cs" />
     <Compile Include="SkyRenderer.cs" />
     <Compile Include="UnifiedModelRenderer.cs" />
@@ -82,6 +90,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Atmosphere\CloudCompositeShader.cs" />
+    <None Include="app.config" />
     <None Include="Atmosphere\cloudComposite.frag" />
     <None Include="Atmosphere\cloudComposite.vert" />
     <None Include="Atmosphere\gaussianBlur.frag" />
