@@ -58,6 +58,10 @@
   <ItemGroup>
     <Compile Include="AABBShader\AABBBoxShader .cs" />
     <Compile Include="AABBShader\AABBDepthShader.cs" />
+    <Compile Include="AnimateShader\AnimateShader.cs" />
+    <Compile Include="AnimateShader\BoneMatrixUBO.cs" />
+    <Compile Include="AxisShader\AxisGeometry.cs" />
+    <Compile Include="AxisShader\AxisShader.cs" />
     <Compile Include="ColorShader\ColorShader.cs" />
     <Compile Include="CrossBillboardShader\CrossBillboardShader.cs" />
     <Compile Include="DeferredShader\DeferredShadingShader.cs" />
@@ -80,6 +84,7 @@
     <Compile Include="SkyDomeShader\SkyDomeTexture2dShader.cs" />
     <Compile Include="SkyDomeShader\SkyDomeTextureComputeShader.cs" />
     <Compile Include="SkyDomeShader\VolumetricCloudShader.cs" />
+    <Compile Include="StaticShader\StaticShader.cs" />
     <Compile Include="StencilShader\StencilDebugVisualizer.cs" />
     <Compile Include="StructureShader\StructureDebugShader.cs" />
     <Compile Include="TerrainShader\HzbComputeShader.cs" />
@@ -102,7 +107,12 @@
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>
+    <None Include="AnimateShader\ani.frag" />
+    <None Include="AnimateShader\ani.geom" />
+    <None Include="AnimateShader\ani.vert" />
     <None Include="app.config" />
+    <None Include="AxisShader\axis.frag" />
+    <None Include="AxisShader\axis.vert" />
     <None Include="ColorShader\color.frag" />
     <None Include="ColorShader\color.vert" />
     <None Include="CrossBillboardShader\crossBillboard.frag" />
@@ -140,6 +150,8 @@
     <None Include="SkyDomeShader\skydome.vert" />
     <None Include="SkyDomeShader\skydome3d_temp.comp" />
     <None Include="SkyDomeShader\volumetric_cloud.comp" />
+    <None Include="StaticShader\static.frag" />
+    <None Include="StaticShader\static.vert" />
     <None Include="StructureShader\structure_debug.frag" />
     <None Include="StructureShader\structure_debug.vert" />
     <None Include="TerrainShader\shadowmap\shadowmap.frag" />
