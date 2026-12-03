@@ -29,6 +29,13 @@ namespace Terrain
         private uint[] _cachedVisibleIndices;
         private int _cachedVisibleCount = 0;
 
+        // ── 디버그 오버레이 on/off (B/V 토글) ──────────────────────────
+        // RenderDebugOverlay 자체는 TerrainRenderer3.cs 에서 _debugOverlayEnabled 로 가드한다.
+        // 여기 _debugReadbackEnabled 는 그중에서도 GPU→CPU 동기 리드백(MapBufferRange)만 따로 끈다 —
+        // 프레임 총 GPU 작업량에 비례해 CPU 가 멈추는 원인이라 기본값은 꺼짐이다.
+        private bool _debugOverlayEnabled = false;    // B: 디버그 패널(존·타일·피처·물 그리드 + 진행바) 전체 표시 여부
+        private bool _debugReadbackEnabled = false;   // V: 중거리 가시 인덱스 GPU→CPU 동기 리드백 여부
+
         // ── 상수 ─────────────────────────────────────────────────────
         private const int FEATURE_GRID_DIVISION = 11;
         private const int FEATURE_GRID_HALF = FEATURE_GRID_DIVISION / 2;
@@ -50,6 +57,37 @@ namespace Terrain
         private const float BAR_GAP = 0.032f;
         private const float BAR_X = 0.003f;
         private const float BAR_Y0 = 0.965f;
+
+        // ── 공개 속성/토글 (B/V 키) ─────────────────────────────────
+
+        public bool DebugOverlayEnabled
+        {
+            get => _debugOverlayEnabled;
+            set => _debugOverlayEnabled = value;
+        }
+
+        public bool DebugReadbackEnabled
+        {
+            get => _debugReadbackEnabled;
+            set => _debugReadbackEnabled = value;
+        }
+
+        /// <summary>디버그 패널(존·타일·피처·물 그리드 + 진행바) 표시 on/off.</summary>
+        public string ToggleDebugOverlay()
+        {
+            _debugOverlayEnabled = !_debugOverlayEnabled;
+            return $"디버그 오버레이 {(_debugOverlayEnabled ? "ON" : "OFF")}";
+        }
+
+        /// <summary>
+        /// 중거리 가시 인덱스 GPU→CPU 동기 리드백(MapBufferRange) on/off.
+        /// 켜져 있으면 10프레임마다 한 번 CPU 가 그 프레임 총 GPU 작업량에 비례해 멈춘다 (실측 원인).
+        /// </summary>
+        public string ToggleDebugReadback()
+        {
+            _debugReadbackEnabled = !_debugReadbackEnabled;
+            return $"가시 인덱스 리드백 {(_debugReadbackEnabled ? "ON" : "OFF")}";
+        }
 
         public void SetDebugMode(TerrainRenderShader.DebugMode mode)
         {
@@ -124,8 +162,8 @@ namespace Terrain
             float margin = 5f;
             float gridW = gridWidth / screenW;
             float gridH = gridWidth / screenH;
-            float gridY = margin / screenH;
-            float baseX = 0.5f - gridW * 4;
+            float gridY = (margin + 35) / screenH;
+            float baseX = 0.5f - gridW * 2;
             float stepX = gridW + margin / screenW;
 
             zDEBUG_InitZoneGrid(baseX, gridY, gridW, gridH);
@@ -321,6 +359,9 @@ namespace Terrain
 
         private void zDEBUG_FillTileMidGridVisible(int n)
         {
+            // V 토글: GPU→CPU 동기 리드백(MapBufferRange). 그 프레임 총 GPU 작업량에 비례해 CPU 가 멈추므로 기본 꺼짐.
+            if (!_debugReadbackEnabled) return;
+
             if (++_debugReadbackFrame >= DEBUG_READBACK_INTERVAL)
             {
                 _debugReadbackFrame = 0;

@@ -42,6 +42,15 @@ namespace csgl3d
 
         // 구간별 CPU/GPU 시간 HUD: 텍스트 + 그래프를 PerfHud 가 함께 관리한다 (Ctrl+H 토글)
         private PerfHud _perfHud;
+        private static bool _isProbeEnabled = true;          // 구간 측정(Probe) 여부 (F8 토글). false 면 GPU 쿼리·CPU 타이머를 만들지 않는다
+
+        // 프레임 전체 측정 (F7). 이름에 Update_/Render_/Blit_ 접두사를 쓰지 않아 그룹 합계에 섞이지 않는다.
+        private const string FRAME_ALL = "Frame_All";       // 이번 UpdateFrame 시작 ~ 다음 UpdateFrame 시작 (GlControl3·SwapBuffers·대기 포함)
+        private const string FRAME_CODE = "Frame_Code";     // UpdateFrame 시작 ~ BlitToScreen 끝 (FormTerrain2 가 부르는 구간)
+        private bool _frameAllOpen;                          // Frame_All 이 열려 있는가 (다음 프레임 시작에서 닫는다)
+        private bool _frameCodeOpen;                         // Frame_Code 가 열려 있는가 (BlitToScreen 끝에서 닫는다)
+        private PerfTimer.Scope _frameAllCpu;                // Frame_All CPU 측정 (프레임을 넘어가므로 필드에 보관)
+        private PerfTimer.Scope _frameCodeCpu;               // Frame_Code CPU 측정
 
         // 토글
         private bool _isVisibleWorldAxis = false;
@@ -187,7 +196,8 @@ namespace csgl3d
                 initialText: $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도",
                 x: 0.7f, y: 0.92f, fontSize: 0.8f);
             _hudGroup.AddText("camPos", x: 0.6f, y: 0.95f, fontSize: 0.8f, maxChars: 100);
-            _hudGroup.AddText("trees", x: 0.01f, y: 0.90f, fontSize: 0.7f, maxChars: 100);
+            _hudGroup.AddText("trees", x: 0.26f, y: 0.92f, fontSize: 0.7f, maxChars: 100, color: new Vertex4f(1, 0, 1, 1),
+                initialText: "나무 통계 OFF (T 로 켜기)");   // StatsEnabled 기본값이 꺼짐이라 초기 문구로 바로 보여준다
 
             // 구간별 CPU/GPU 시간 HUD (텍스트 6줄 + CPU/GPU 그래프 + 범례). 배치·목표 FPS 는 PerfHud.Settings 에서 바꾼다.
             // GL 컨텍스트가 있는 이 시점에 만든다. UiText2 에는 델리게이트로만 접근한다.
@@ -306,6 +316,8 @@ namespace csgl3d
         {
             if (!_isLoaded) return;
 
+            BeginFrameProbes();   // 프레임 전체 측정: 지난 프레임을 닫고 이번 프레임을 연다
+
             if (!_isStarted)
             {
                 Start();
@@ -371,7 +383,8 @@ namespace csgl3d
                     $"Dist={camera.Distance}m");
             }
 
-            if (_forestPass != null && _forestPass.TryBuildHudText(out string treeHud))
+            // 통계를 끄면 나무 수가 0 이라 HUD 를 갱신하지 않는다 ("나무 통계 OFF" 문장을 유지)
+            if (_forestPass != null && _forestPass.StatsEnabled && _forestPass.TryBuildHudText(out string treeHud))
                 _hudGroup.SetText("trees", treeHud);
 
             // 구간별 성능 HUD (텍스트 + 그래프): 문자열 할당이 있으므로 내부에서 0.5초 주기로만 갱신한다
@@ -381,14 +394,58 @@ namespace csgl3d
         /// <summary>
         /// 같은 이름으로 CPU(PerfTimer)와 GPU(GpuTimerManager)를 함께 측정한다.
         /// GpuTimer 는 타임스탬프 쿼리라 중첩해도 오류는 없지만, 겹치면 접두사 합계에 이중으로 더해지므로 겹치지 않게 쓴다.
+        /// _isProbeEnabled 가 false 면 아무것도 측정하지 않는다 (_name == null 로 표시).
         /// </summary>
+        /// <summary>
+        /// 프레임 전체 측정. UpdateFrame 맨 앞에서 부른다.
+        /// 지난 프레임의 Frame_All(과 BlitToScreen 까지 못 간 Frame_Code)을 닫고, 이번 프레임 것을 연다.
+        /// Frame_All − Frame_Code = GlControl3 가 BlitToScreen 뒤에 하는 일 + SwapBuffers + GPU 대기.
+        /// Frame_Code − (Probe 합) = FormTerrain2 안에서 Probe 로 감싸지 않은 구간.
+        /// </summary>
+        private void BeginFrameProbes()
+        {
+            if (_frameAllOpen)
+            {
+                _frameAllCpu.Dispose();
+                GpuTimerManager.End(FRAME_ALL);
+                _frameAllOpen = false;
+            }
+            EndFrameCodeProbe();   // BlitToScreen 이 불리지 않은 프레임 대비
+
+            if (!_isProbeEnabled) return;
+
+            GpuTimerManager.Begin(FRAME_ALL);
+            _frameAllCpu = PerfTimer.Measure(FRAME_ALL);
+            _frameAllOpen = true;
+
+            GpuTimerManager.Begin(FRAME_CODE);
+            _frameCodeCpu = PerfTimer.Measure(FRAME_CODE);
+            _frameCodeOpen = true;
+        }
+
+        /// <summary>Frame_Code 를 닫는다 (BlitToScreen 끝). 열려 있지 않으면 아무것도 하지 않는다.</summary>
+        private void EndFrameCodeProbe()
+        {
+            if (!_frameCodeOpen) return;
+            _frameCodeCpu.Dispose();
+            GpuTimerManager.End(FRAME_CODE);
+            _frameCodeOpen = false;
+        }
+
         private readonly struct Probe : IDisposable
         {
-            private readonly string _name;
+            private readonly string _name;           // null = 측정 안 함
             private readonly PerfTimer.Scope _cpu;   // struct 그대로 담아 박싱(힙 할당)을 피한다
 
             public Probe(string name)
             {
+                if (!_isProbeEnabled)
+                {
+                    _name = null;
+                    _cpu = default(PerfTimer.Scope);
+                    return;
+                }
+
                 _name = name;
                 GpuTimerManager.Begin(name);
                 _cpu = PerfTimer.Measure(name);
@@ -396,6 +453,8 @@ namespace csgl3d
 
             public void Dispose()
             {
+                if (_name == null) return;   // 측정을 끈 상태에서 만들어진 Probe (Begin 을 부르지 않았다)
+
                 _cpu.Dispose();
                 GpuTimerManager.End(_name);
             }
@@ -435,8 +494,24 @@ namespace csgl3d
             {
                 using (new Probe("Render_Trees"))
                 {
+                    // 나무 픽셀에 스텐실 비트를 써 둔다 → 이어지는 원거리 지형이 나무 뒤를 셰이딩하지 않는다
+                    // (잎은 discard 된 곳에 스텐실이 안 써지므로 실루엣 그대로 남는다)
+                    Gl.Enable(EnableCap.StencilTest);
+                    Gl.StencilMask(TerrainRenderer3.STENCIL_OCCLUDES_FAR);
+                    Gl.StencilFunc(StencilFunction.Always, (int)TerrainRenderer3.STENCIL_OCCLUDES_FAR, 0xFF);
+                    Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Replace);
+
                     _forestPass.Render(camera, _sunLight.Direction, _glControl3.Height);
+
+                    Gl.StencilMask(0xFF);
+                    Gl.Disable(EnableCap.StencilTest);
                 }
+            }
+
+            // 원거리 지형은 맨 마지막: 근·중거리·나무가 그리지 않은 픽셀만 셰이딩한다 (스텐실)
+            using (new Probe("Render_Far"))
+            {
+                _terrainRenderer.RenderFar(camera, _glControl3.CameraUBO);
             }
 
             _gbuffer.Unbind();
@@ -508,6 +583,7 @@ namespace csgl3d
                 Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
                 _hudGroup.Render(Rect.Full);
                 _perfHud?.Render();
+                _terrainRenderer.RenderDebugOverlay(camera);
                 Gl.Disable(EnableCap.Blend);
                 Gl.Disable(EnableCap.DepthTest);
                 Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
@@ -515,6 +591,8 @@ namespace csgl3d
             }
 
             //_terrainRenderer.zDEBUG_RenderGpuCulledTileGrid(camera.Width, camera.Height);
+
+            EndFrameCodeProbe();   // Frame_Code 닫기 (여기 이후 GlControl3 의 작업은 Frame_All 에만 들어간다)
         }
 
         // ── 입력 ─────────────────────────────────────────────────────
@@ -561,9 +639,22 @@ namespace csgl3d
                 case Keys.F7:
                     GpuTimerManager.PrintAll();
                     break;
-                case Keys.H:
-                    // Ctrl+H: 구간별 성능 HUD(텍스트 + 그래프 + 범례) 보이기 / 숨기기
-                    if (e.Control) _perfHud?.Toggle();
+                case Keys.Q:
+                    _perfHud?.Toggle();
+                    break;
+                case Keys.T:
+                    // 나무 통계 (컬링 원자 연산 + GPU 리드백) 토글
+                    if (_forestPass != null)
+                    {
+                        _hudGroup.SetText("culled", _forestPass.ToggleStats());
+                        if (!_forestPass.StatsEnabled) _hudGroup.SetText("trees", "나무 통계 OFF");
+                    }
+                    break;
+                case Keys.F8:
+                    // 구간 측정 (Probe: GPU 타임스탬프 쿼리 + CPU 타이머) 토글
+                    // (P 는 GlControl3 가 엔진 일시정지로 쓰므로 겹치지 않게 F8 로 옮겼다)
+                    _isProbeEnabled = !_isProbeEnabled;
+                    _hudGroup.SetText("culled", $"구간 측정 {(_isProbeEnabled ? "ON" : "OFF")}");
                     break;
                 case Keys.F9:
                     _terrainRenderer.IsRenderNearTerrain = !_terrainRenderer.IsRenderNearTerrain;
@@ -581,9 +672,7 @@ namespace csgl3d
                     _isVisibleWorldAxis = !_isVisibleWorldAxis;
                     _hudGroup.SetText("culled", $"월드축 {(_isVisibleWorldAxis ? "ON" : "OFF")}");
                     break;
-                case Keys.G:
-                    _glControl3.IsVisibleGrid = !_glControl3.IsVisibleGrid;
-                    break;
+                // G(그리드)는 GlControl3 가 직접 처리한다. 여기서도 뒤집으면 두 번 뒤집혀 꺼지지 않았다.
                 case Keys.R:
                     _isVisibleTrees = !_isVisibleTrees;
                     _hudGroup.SetText("culled", $"나무렌더링 {(_isVisibleTrees ? "ON" : "OFF")}");
@@ -592,8 +681,16 @@ namespace csgl3d
                     _shadow.Enabled = !_shadow.Enabled;
                     _hudGroup.SetText("culled", $"그림자 {(_shadow.Enabled ? "ON" : "OFF")}");
                     break;
-                case Keys.T:
+                case Keys.E:
                     _hudGroup.SetText("culled", $"풀 {(_terrainRenderer.Grass.ToggleEnabled() ? "ON" : "OFF")}");
+                    break;
+                case Keys.B:
+                    // 지형 디버그 오버레이(존·타일·피처·물 그리드 + 진행바) 전체 표시 토글 — 기본 꺼짐
+                    _hudGroup.SetText("culled", _terrainRenderer.ToggleDebugOverlay());
+                    break;
+                case Keys.V:
+                    // 중거리 가시 인덱스 GPU→CPU 동기 리드백 토글 — 기본 꺼짐 (프레임 총 GPU 작업량에 비례해 CPU 스톨 발생)
+                    _hudGroup.SetText("culled", _terrainRenderer.ToggleDebugReadback());
                     break;
                 case Keys.Space:
                     _moveSpeedIndex = (_moveSpeedIndex + 1) % MOVE_SPEEDS.Length;
@@ -672,6 +769,22 @@ namespace csgl3d
 
         #region 그림자 캐스터 등록
 
+        // 캐스케이드(ShadowManager.SPLITS = {40, 120, 350, 1000}m)별 나무 그림자 LOD 가산치.
+        // 그림자는 화면보다 거칠어도 되므로, 먼 캐스케이드일수록 크게 줘서 삼각형 수를 줄인다.
+        // 마지막 메시 LOD 에서 멈추므로 그림자 거리는 줄지 않는다 (TreeForestCull.comp).
+        // 배열 길이가 캐스케이드 수보다 적으면 마지막 값을 그 뒤로도 그대로 쓴다.
+        private static readonly int[] TREE_SHADOW_LOD_BIAS = { 0, 1, 1, 2 };
+
+        // 캐스케이드별 나무 그림자 바람 여부. 40m 밖(C1~)은 1024 섀도맵에서 흔들림이 안 보이므로 바람 계산을 건너뛴다.
+        private static readonly bool[] TREE_SHADOW_WIND = { true, false, false, false };
+
+        // 나무 그림자를 만드는 캐스케이드 수 (0부터). 2 = 캐스케이드 0·1 (카메라 ~120m) 까지만 그린다.
+        // 먼 캐스케이드는 LOD 거리 컷 때문에 어차피 나무가 거의 안 남으므로, 컬링 컴퓨트·드로우 호출째 건너뛴다.
+        private const int TREE_SHADOW_CASCADE_COUNT = 2;
+
+        // 캐스케이드별 구간 측정 이름 (F7). "Render_" 접두사를 피해 Render 그룹 합계에서 이중 계산되지 않게 한다.
+        private static readonly string[] SHADOW_CASCADE_PROBE = { "Shadow_C0", "Shadow_C1", "Shadow_C2", "Shadow_C3" };
+
         /// <summary>
         /// 섀도맵에 그릴 캐스터를 등록한다 (숲이 만들어진 뒤 Start 에서 한 번).
         /// 지형은 캐스터가 아니다. 지형 자기 그림자는 별도 방식으로 처리할 예정이라 섀도맵에서 뺐다.
@@ -680,11 +793,19 @@ namespace csgl3d
         /// </summary>
         private void RegisterShadowCasters()
         {
-            // 나무 (줄기 + 잎 알파 테스트). 화면에 나무를 그릴 때만 그림자도 만든다.
-            _shadow.AddCaster((cam, ubo, lightView, lightProj, planes) =>
+            // 나무 (줄기 + 잎 알파 테스트). 화면에 나무를 그릴 때만, 가까운 캐스케이드에서만 그림자를 만든다.
+            _shadow.AddCaster((cam, ubo, lightView, lightProj, planes, cascadeIndex) =>
             {
-                if (_isVisibleTrees && _forestPass != null)
-                    _forestPass.RenderShadow(lightView, lightProj, cam, TreeShadowFilter.All, 1, 0);
+                if (!_isVisibleTrees || _forestPass == null) return;
+                if (cascadeIndex >= TREE_SHADOW_CASCADE_COUNT) return;
+
+                int bias = TREE_SHADOW_LOD_BIAS[Math.Min(cascadeIndex, TREE_SHADOW_LOD_BIAS.Length - 1)];
+                bool wind = TREE_SHADOW_WIND[Math.Min(cascadeIndex, TREE_SHADOW_WIND.Length - 1)];
+                string probe = SHADOW_CASCADE_PROBE[Math.Min(cascadeIndex, SHADOW_CASCADE_PROBE.Length - 1)];
+                using (new Probe(probe))
+                {
+                    _forestPass.RenderShadow(lightView, lightProj, cam, TreeShadowFilter.All, 1, 0, bias, wind);
+                }
             });
         }
 

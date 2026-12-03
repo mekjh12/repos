@@ -44,7 +44,7 @@ namespace ZetaExt
         public sealed class Settings
         {
             /// <summary>텍스트 첫 줄과 그래프의 왼쪽 위 기준 위치 (화면 비율, y 는 아래로 증가).</summary>
-            public float Left = 0.45f;
+            public float Left = 0.01f;
             public float Top = 0.11f;
 
             public float LineStep = 0.02f;       // 텍스트 줄 간격

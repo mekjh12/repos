@@ -7,6 +7,21 @@ namespace ZetaExt
     {
         private static readonly Dictionary<string, GpuTimer> _timers = new Dictionary<string, GpuTimer>();
 
+        // "Render3d"/"BlitScreen"처럼 이름이 "Render_"/"Blit_" 접두사가 아니라서 TryGetGroup 합계엔 안 잡히지만,
+        // 실제로는 그 하위 Render_*/Blit_* 항목들을 통째로 감싸는 바깥쪽 타이머. PrintAll 에서 헷갈리지 않게 표시한다.
+        private static readonly Dictionary<string, string> _wrapperNotes = new Dictionary<string, string>
+        {
+            { "Render3d", "Render_* 합 + α (하위 항목 감싸는 3D 렌더 단계 전체)" },
+            { "BlitScreen", "Blit_* 합 + α (하위 항목 감싸는 블릿 단계 전체)" },
+            { "Grass", "Render_Terrain 안에 포함된 하위 항목 (Render 그룹 합계엔 안 잡힘 - 이중 계산 방지)" },
+            { "Shadow_C0", "Render_Shadow 안에 포함 (캐스케이드 0, 이중 계산 방지로 별도 접두사)" },
+            { "Shadow_C1", "Render_Shadow 안에 포함 (캐스케이드 1)" },
+            { "Shadow_C2", "Render_Shadow 안에 포함 (캐스케이드 2)" },
+            { "Shadow_C3", "Render_Shadow 안에 포함 (캐스케이드 3)" },
+            { "Frame_All", "프레임 전체: 다음 프레임 시작까지 (GlControl3 작업 + SwapBuffers + 대기 포함)" },
+            { "Frame_Code", "UpdateFrame 시작 ~ BlitToScreen 끝" },
+        };
+
         public static void Begin(string name)
         {
             GpuTimer timer;
@@ -42,21 +57,39 @@ namespace ZetaExt
                 kv.Value.GetMilliseconds();
         }
 
+        /// <summary>
+        /// 모든 타이머의 CPU·GPU 평균을 출력한다 (F7).
+        /// 쓰지 않는 타이머(예: 꺼 둔 나무)는 옛 평균이 남아 있으므로 "(미사용)" 으로 표시한다.
+        /// CPU 값은 같은 이름의 PerfTimer 에서 가져온다 (Probe 로 잰 구간만 있다).
+        /// GPU 값은 타임스탬프 사이의 경과 시간이라, GPU 가 CPU 명령을 기다리며 놀던 시간도 들어간다.
+        /// CPU·GPU 값이 거의 같으면 GPU 가 CPU 를 기다리는 중(직렬화)이므로 GPU 값을 실제 부하로 보면 안 된다.
+        /// </summary>
         public static void PrintAll()
         {
-
             Console.WriteLine("[GpuTimerManager 결과]");
-            Console.WriteLine(string.Format("{0,-30}\t{1,8}", "Label", "GPU Avg"));
-            Console.WriteLine(new string('-', 55));
+            Console.WriteLine(string.Format("{0,-30}\t{1,10}\t{2,10}", "Label", "CPU Avg", "GPU Avg"));
+            Console.WriteLine(new string('-', 70));
 
             foreach (KeyValuePair<string, GpuTimer> kv in _timers)
             {
-                float ms = kv.Value.AverageMilliseconds;
-                string val = ms < 0f ? "  (수집중)" : string.Format("{0,6:F3}ms", ms);
-                Console.WriteLine(string.Format("{0,-30}\t{1}", kv.Key, val));
+                float gpu = kv.Value.AverageMilliseconds;
+                double cpu = PerfTimer.GetRecentAvgMs(kv.Key);
+
+                string gpuText = gpu < 0f ? "  (수집중)" : string.Format("{0,8:F3}ms", gpu);
+                string cpuText = string.Format("{0,8:F3}ms", cpu);
+
+                string note;
+                if (kv.Value.IsStale)
+                    note = "\t(미사용: 옛 값)";
+                else if (_wrapperNotes.TryGetValue(kv.Key, out string wrapNote))
+                    note = "\t(" + wrapNote + ")";
+                else
+                    note = "";
+
+                Console.WriteLine(string.Format("{0,-30}\t{1}\t{2}{3}", kv.Key, cpuText, gpuText, note));
             }
 
-            Console.WriteLine(new string('-', 55));
+            Console.WriteLine(new string('-', 70));
         }
 
         /// <summary>

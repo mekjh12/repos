@@ -13,7 +13,7 @@
 //    3) 보이면 (수종, LOD) 그룹 구간에 기록
 //       값 = 인스턴스 번호 (하위 28비트) | LOD 번호 (상위 4비트) → 디버그 색에 사용
 //       → 그 그룹의 줄기·잎 간접 명령 instanceCount 를 1씩 증가
-//    4) 통계: stats[0] = 전체, stats[1 + lod] = LOD별
+//    4) 통계: stats[0] = 전체, stats[1 + lod] = LOD별 (uCollectStats == 1 일 때만)
 //
 //  CPU는 결과를 읽지 않는다. 명령 버퍼가 그대로 MultiDrawElementsIndirect 로 들어간다.
 // =====================================================================
@@ -50,7 +50,13 @@ layout(std430, binding = 3) readonly  buffer Groups    { TreeDrawGroup groups[];
 layout(std430, binding = 4)           buffer Commands  { uint          cmds[];      };  // DrawElementsIndirectCommand × N (uint 5개씩)
 layout(std430, binding = 5)           buffer Stats     { uint          stats[];     };  // [0] = 보이는 나무 수, [1 + lod] = LOD별
 
-uniform mat4  uVP;
+// 프러스텀 평면 6개 (좌, 우, 하, 상, 근, 원). CPU 가 VP 에서 한 번 뽑아 정규화해 올린다: xyz = 안쪽 법선(단위), w = 오프셋
+uniform vec4  uPlane0;
+uniform vec4  uPlane1;
+uniform vec4  uPlane2;
+uniform vec4  uPlane3;
+uniform vec4  uPlane4;
+uniform vec4  uPlane5;
 uniform vec3  uCamPos;
 uniform int   uInstanceCount;
 uniform float uBoundScale;      // 바람 흔들림 여유 (반지름 배수)
@@ -61,6 +67,8 @@ uniform int   uShadowImpostor = 0; // 섀도 패스 전용: 0 = 임포스터(LOD
 uniform int   uWindLodMask  = 3;  // 비트 n = LOD n 이 바람을 받음. TreeWindInstanced.vert 의 uWindLodMask 와 같은 값
 uniform int   uGroupCount   = 1;  // 동적만 모드: 인스턴스를 나눌 묶음 수 (1 = 나누지 않음)
 uniform int   uGroup        = 0;  // 동적만 모드: 이번에 처리할 묶음 번호 (i % uGroupCount == uGroup)
+uniform int   uCollectStats = 1;  // 1 = 통계(stats) 원자 연산 수행, 0 = 건너뜀 (섀도 패스 · 통계 끔)
+uniform int   uShadowLodBias = 0; // 섀도 패스 전용: 거리로 고른 메시 LOD 에 더할 값. 마지막 메시 LOD 에서 멈춘다 (임포스터 구간으로 밀지 않음). 0 = 추가 없음
 
 const uint CMD_STRIDE         = 5u;   // count, instanceCount, firstIndex, baseVertex, baseInstance
 const uint CMD_INSTANCE_COUNT = 1u;
@@ -69,30 +77,15 @@ const uint CMD_INSTANCE_COUNT = 1u;
 const uint INDEX_MASK = 0x0FFFFFFFu;  // 인스턴스 번호: 2억 6천만 그루까지
 const uint LOD_SHIFT  = 28u;          // LOD 번호: 0~15
 
-vec4 RowOf(int r)
-{
-    // GLSL mat4 는 column-major: m[col][row]
-    return vec4(uVP[0][r], uVP[1][r], uVP[2][r], uVP[3][r]);
-}
-
+// 정규화된 평면 6개와 구의 부호 거리를 비교한다 (스레드마다 행렬 → 평면 · length 를 다시 계산하지 않는다)
 bool SphereInFrustum(vec3 c, float r)
 {
-    vec4 r0 = RowOf(0);
-    vec4 r1 = RowOf(1);
-    vec4 r2 = RowOf(2);
-    vec4 r3 = RowOf(3);
-
-    // Gribb-Hartmann: 좌, 우, 하, 상, 근, 원
-    vec4 planes[6] = vec4[6](r3 + r0, r3 - r0, r3 + r1, r3 - r1, r3 + r2, r3 - r2);
-
-    for (int i = 0; i < 6; i++)
-    {
-        vec4 p = planes[i];
-        // 정규화하지 않은 평면: dot(n, c) + d < -r * |n|  ⇔  정규화 거리 < -r
-        if (dot(p.xyz, c) + p.w < -r * length(p.xyz))
-            return false;
-    }
-    return true;
+    return dot(uPlane0.xyz, c) + uPlane0.w >= -r
+        && dot(uPlane1.xyz, c) + uPlane1.w >= -r
+        && dot(uPlane2.xyz, c) + uPlane2.w >= -r
+        && dot(uPlane3.xyz, c) + uPlane3.w >= -r
+        && dot(uPlane4.xyz, c) + uPlane4.w >= -r
+        && dot(uPlane5.xyz, c) + uPlane5.w >= -r;
 }
 
 void main()
@@ -127,6 +120,14 @@ void main()
         if (d > sp.lodDist.y) lod = 2;
         if (d > sp.lodDist.z) lod = 3;
     }
+
+    // 그림자는 화면보다 거칠어도 되므로, 먼 캐스케이드일수록(uShadowLodBias > 0) 더 가벼운 메시 LOD 로 그린다.
+    // 거리로 고른 LOD 가 메시 구간(0~2)일 때만 더하고 마지막 메시 LOD 에서 멈춘다.
+    //   (예전에는 3 이상으로 밀려 아래 임포스터 규칙에 걸려 그림자가 통째로 빠졌다 → 그림자 거리가 줄었음)
+    // 디버그 강제 LOD(uForcedLod >= 0) 는 그대로 존중한다.
+    if (uShadowPass == 1 && uForcedLod < 0 && uShadowLodBias > 0 && lod < 3)
+        lod = min(lod + uShadowLodBias, sp.layers.w - 1);
+
     // LOD 3 = 임포스터. 임포스터가 없는 수종은 마지막 메시 LOD 로.
     bool hasImpostor = sp.impInfo.x >= 0;
     if (lod >= 3 && hasImpostor && uShadowPass == 0)
@@ -190,6 +191,10 @@ void main()
             visible[g.info.z + slot] = packed0;
     }
 
-    atomicAdd(stats[0], 1u);
-    atomicAdd(stats[1 + lod], 1u);
+    // ── ⑤ 통계 (모든 스레드가 같은 두 주소에 몰리는 원자 연산이라 필요할 때만) ──
+    if (uCollectStats != 0)
+    {
+        atomicAdd(stats[0], 1u);
+        atomicAdd(stats[1 + lod], 1u);
+    }
 }

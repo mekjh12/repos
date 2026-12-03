@@ -1,8 +1,10 @@
 ﻿// hiz_terrain.tcs — HiZ 깊이 패스 전용 테셀레이션 제어 셰이더
 //
 // 본 렌더 TCS의 "윈도우 밖 폴백 경로"(distToOuterTess)와 레벨 공식을 일치시킨다.
-// - 뷰 프러스텀 컬링 없음: HiZ는 오클루더 버퍼이므로 패치를 버리면
-//   본 패스에서 가려졌어야 할 지형이 살아나 깨진다.
+// - 측면 프러스텀 컬링(좌우상하)만 한다: 화면 밖 패치는 HiZ 버퍼에 픽셀을 하나도 남기지 않으므로
+//   (그려도 래스터화에서 잘린다) 버려도 HiZ 결과가 같다. 화면에 걸친 패치는 보수적인 AABB 로 남긴다.
+//   근·원 평면은 쓰지 않는다 → 깊이 클램프 여부와 무관하게 안전. 측면 4면만으로 카메라 뒤는 빠진다 (w >= |x|, |y|).
+//   (예전에는 컬링 없이 3×3 존 전체를 최대 테셀레이션으로 쪼갠 뒤 래스터화에서 버렸다)
 // - VLod SSBO 경로 없음: 이 패스는 타일 좌표를 모르므로 거리 기반만 사용.
 // - model 행렬 제거     : uWMin/uWMax 로 타일 월드 범위를 직접 전달.
 //   (이전 방식은 0~1 UV에 translation만 적용되어 타일 크기 스케일이 누락됨)
@@ -24,6 +26,8 @@ out vec2 tUV[];
 // 타일 AABB — terrain_gpu.tcs 의 wMin/wMax 와 동일한 의미
 uniform vec3 uWMin;   // 타일 월드 최솟값 (x, y, minZ)
 uniform vec3 uWMax;   // 타일 월드 최댓값 (x, y, maxZ)
+
+const float CULL_Z_MARGIN = 1.0;   // 컬링 AABB 높이 여유 [m] (높이맵 반 텍셀 보정 샘플이 존 AABB 를 살짝 넘을 경우 대비)
 
 // ── 본 패스와 반드시 동일한 값을 바인딩할 것
 uniform float uTessMin;
@@ -69,6 +73,48 @@ float distToOuterTess(float d)
     return max(minTess, snapToPow2(mix(uTessMax, uTessMin, t)));
 }
 
+// ────────────────────────────────────────────────────────────────────────────
+// 측면 프러스텀 컬링 (HiZ 전용 — 본 패스 TCS 와 무관)
+
+// camera.vp 의 r 번째 행 (GLSL mat4 는 column-major: m[col][row])
+vec4 VpRow(int r)
+{
+    return vec4(camera.vp[0][r], camera.vp[1][r], camera.vp[2][r], camera.vp[3][r]);
+}
+
+// 평면 쪽으로 가장 앞선 꼭짓점까지 평면 뒤에 있으면 상자 전체가 밖
+bool AabbOutsidePlane(vec4 plane, vec3 bMin, vec3 bMax)
+{
+    vec3 v = vec3(plane.x >= 0.0 ? bMax.x : bMin.x,
+                  plane.y >= 0.0 ? bMax.y : bMin.y,
+                  plane.z >= 0.0 ? bMax.z : bMin.z);
+    return dot(plane.xyz, v) + plane.w < 0.0;
+}
+
+// 이 패치(존 안의 16×16 중 하나)가 화면 좌우상하 안에 걸치는가.
+// xy = 패치 범위 (정점 0~1 → 존 월드 범위), z = 존 전체 높이 범위 (보수적)
+bool PatchInSideFrustum()
+{
+    vec2 pMin = min(min(gl_in[0].gl_Position.xy, gl_in[1].gl_Position.xy),
+                    min(gl_in[2].gl_Position.xy, gl_in[3].gl_Position.xy));
+    vec2 pMax = max(max(gl_in[0].gl_Position.xy, gl_in[1].gl_Position.xy),
+                    max(gl_in[2].gl_Position.xy, gl_in[3].gl_Position.xy));
+
+    vec3 bMin = vec3(mix(uWMin.xy, uWMax.xy, pMin), uWMin.z - CULL_Z_MARGIN);
+    vec3 bMax = vec3(mix(uWMin.xy, uWMax.xy, pMax), uWMax.z + CULL_Z_MARGIN);
+
+    vec4 r0 = VpRow(0);
+    vec4 r1 = VpRow(1);
+    vec4 r3 = VpRow(3);
+
+    // Gribb-Hartmann: 좌, 우, 하, 상
+    if (AabbOutsidePlane(r3 + r0, bMin, bMax)) return false;
+    if (AabbOutsidePlane(r3 - r0, bMin, bMax)) return false;
+    if (AabbOutsidePlane(r3 + r1, bMin, bMax)) return false;
+    if (AabbOutsidePlane(r3 - r1, bMin, bMax)) return false;
+    return true;
+}
+
 // ============================================================================
 void main()
 {
@@ -76,6 +122,18 @@ void main()
     tUV[gl_InvocationID] = vUV[gl_InvocationID];
 
     if (gl_InvocationID != 0) return;
+
+    // ── 화면 밖 패치는 테셀레이션 레벨 0 → 패치 통째로 버림 (TES·래스터화 생략)
+    if (!PatchInSideFrustum())
+    {
+        gl_TessLevelOuter[0] = 0.0;
+        gl_TessLevelOuter[1] = 0.0;
+        gl_TessLevelOuter[2] = 0.0;
+        gl_TessLevelOuter[3] = 0.0;
+        gl_TessLevelInner[0] = 0.0;
+        gl_TessLevelInner[1] = 0.0;
+        return;
+    }
 
     // ── 코너 월드 위치 복원 (terrain_gpu.tcs 의 wMin/wMax 방식과 동일)
     //

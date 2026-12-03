@@ -2,7 +2,6 @@
 using Foliage;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using Terrain.Streamer;
 
 namespace Foliage
@@ -11,79 +10,93 @@ namespace Foliage
     /// TreeStreamer 의 활성 타일 → TreeForestRenderer 슬롯 연결.
     /// 타일 하나가 슬롯 하나를 차지하고, 지형 높이가 준비되면 나무 높이(z)를 구워서 올린다.
     /// 메인 스레드(GL 컨텍스트 현재)에서 Update() 를 매 프레임 불러야 한다.
+    /// 측정·진단 코드는 ForestTileBinder.Debug.cs 에 있다.
     /// </summary>
-    public sealed class ForestTileBinder
+    public sealed partial class ForestTileBinder
     {
-        // ── 상수 ─────────────────────────────────────────────────────
-        /// <summary>슬롯 수 = 7×7. TreeStreamer 캐시는 매 프레임 제거를 추가보다 먼저 처리하므로 49개를 넘지 않는다.</summary>
-        public const int SLOT_COUNT = 49;
-        /// <summary>프레임당 새로 굽는 타일 수 상한 (성공 기준)</summary>
-        public const int MAX_BAKE_PER_FRAME = 2;
-        /// <summary>프레임당 TryBake 시도 상한 (실패 포함). 실패도 예산을 쓰게 해서 헛도는 비용을 막는다.</summary>
-        public const int MAX_ATTEMPTS_PER_FRAME = 4;
-        /// <summary>프레임당 저해상도 → 고해상도 다시 굽기 상한</summary>
-        public const int MAX_REBAKE_PER_FRAME = 1;
-        /// <summary>실패한 타일의 첫 재시도 대기 [프레임]. 실패할 때마다 두 배로 늘린다.</summary>
-        public const int BACKOFF_BASE_FRAMES = 4;
-        /// <summary>재시도 대기 상한 [프레임]</summary>
-        public const int BACKOFF_MAX_FRAMES = 60;
-        /// <summary>나무 뿌리를 땅에 살짝 묻는 높이 오프셋 [m]</summary>
-        public const float HEIGHT_OFFSET = -0.1f;
-        /// <summary>줄기 주변 지형 높이를 재는 반경 [m] (스케일 곱해서 사용, 가장 낮은 값을 뿌리 높이로)</summary>
-        public const float TRUNK_PROBE_RADIUS = 0.5f;
-        /// <summary>Scale01 (0~1) → 실제 스케일 기본 범위 (수종별 범위를 안 주면 사용)</summary>
-        public const float SCALE_MIN = 0.8f, SCALE_MAX = 1.2f;
-        /// <summary>데이터 수종 번호 범위 (레코드 u8)</summary>
-        private const int DATA_SPECIES_RANGE = 256;
-        /// <summary>진단 (임시): 실패 로그 전체 상한 (타일당 첫 실패 1줄)</summary>
-        private const int MAX_FAIL_LOGS = 40;
+        // =================================================================
+        //  상수
+        // =================================================================
 
-        // ── 연결 대상 ────────────────────────────────────────────────
-        private readonly TreeForestRenderer _forest;
-        private readonly TerrainStreamingManager2 _terrain;
-        private readonly int _speciesCount;                                   // 렌더러 수종 수
+        public const int SLOT_COUNT = 49;                  // 슬롯 수 = 7×7. TreeStreamer 캐시는 매 프레임 제거를 추가보다 먼저 처리하므로 49개를 넘지 않는다
+        public const int MAX_BAKE_PER_FRAME = 2;           // 프레임당 새로 굽는 타일 수 상한 (성공 기준)
+        public const int MAX_ATTEMPTS_PER_FRAME = 4;       // 프레임당 TryBake 시도 상한 (실패 포함). 실패도 예산을 써서 헛도는 비용을 막는다
+        public const int MAX_REBAKE_PER_FRAME = 1;         // 프레임당 저해상도 → 고해상도 다시 굽기 상한
+        public const int BACKOFF_BASE_FRAMES = 4;          // 실패한 타일의 첫 재시도 대기 [프레임]. 실패할 때마다 두 배
+        public const int BACKOFF_MAX_FRAMES = 60;          // 재시도 대기 상한 [프레임]
+        public const float HEIGHT_OFFSET = -0.1f;          // 나무 뿌리를 땅에 살짝 묻는 높이 오프셋 [m]
+        public const float TRUNK_PROBE_RADIUS = 0.5f;      // 줄기 주변 지형 높이를 재는 반경 [m]. 스케일을 곱해 쓰고, 가장 낮은 값을 뿌리 높이로
+        public const float SCALE_MIN = 0.8f;               // Scale01(0~1) → 실제 스케일 기본 최솟값 (수종별 범위를 안 주면 사용)
+        public const float SCALE_MAX = 1.2f;               // 같은 기본 최댓값
 
-        // ── 수종 (다수종) ────────────────────────────────────────────
-        private readonly byte[] _speciesLut = new byte[DATA_SPECIES_RANGE];   // 데이터 수종 번호 → 렌더러 수종 번호
-        private readonly float[] _scaleMin;                                   // [렌더러 수종]
-        private readonly float[] _scaleMax;
-        private readonly float _maxProbeRadius;                               // 모든 수종 중 가장 큰 측정 반경 [m]
-        private readonly int[][] _slotSpeciesCounts = new int[SLOT_COUNT][];  // [슬롯][렌더러 수종] 그루 수
-        private readonly int[] _bakeSpeciesCounts;                            // TryBake 결과 (업로드 시 슬롯으로 복사)
-        private readonly int[] _speciesTotals;                                // 활성 슬롯 전체 수종별 그루 수
+        private const int DATA_SPECIES_RANGE = 256;        // 데이터 수종 번호 범위 (레코드 u8)
 
-        // ── 슬롯 상태 ────────────────────────────────────────────────
-        private readonly TreeTile[] _slotTile = new TreeTile[SLOT_COUNT];
-        private readonly bool[] _slotHiRes = new bool[SLOT_COUNT];      // 타일 중심에 고해상도 존 높이가 있었는가
-        private readonly Stack<int> _freeSlots = new Stack<int>();
-        private readonly Dictionary<TreeTile, int> _tileToSlot = new Dictionary<TreeTile, int>();   // 참조 비교
-        private readonly HashSet<TreeTile> _seen = new HashSet<TreeTile>();                         // 매 프레임 재사용
+        // =================================================================
+        //  구조체
+        // =================================================================
 
-        // ── 굽기 대기열 (FIFO) ───────────────────────────────────────
-        private readonly List<TreeTile> _pending = new List<TreeTile>();
-        private readonly HashSet<TreeTile> _pendingSet = new HashSet<TreeTile>();
-
-        // ── 재시도 대기 (백오프) ─────────────────────────────────────
+        /// <summary>굽기에 실패한 타일의 재시도 상태 (백오프). 성공하면 항목을 지운다.</summary>
         private struct RetryState
         {
-            public int NextFrame;   // 이 프레임부터 다시 시도
-            public int Fails;       // 연속 실패 수
+            public int NextFrame;   // 이 프레임부터 다시 시도 (_frame 이 이 값 이상이면 시도 가능)
+            public int Fails;       // 연속 실패 수. 대기 = BASE × 2^(실패-1), 상한 MAX
         }
-        private readonly Dictionary<TreeTile, RetryState> _retry = new Dictionary<TreeTile, RetryState>();
-        private readonly List<TreeTile> _retryRemove = new List<TreeTile>();   // 매 프레임 재사용
-        private int _frame;
 
-        private readonly GpuInstance[] _scratch = new GpuInstance[TreeTile.SLOT_CAPACITY];
-        private int _rebakeCursor;
-        private bool _noSlotLogged;
+        // =================================================================
+        //  멤버변수
+        // =================================================================
 
-        // ── 진단 (임시) ──────────────────────────────────────────────
-        private readonly HashSet<TreeTile> _failLogged = new HashSet<TreeTile>();
-        private int _failLogCount;
+        // ── 연결 대상 ────────────────────────────────────────────────
+        private readonly TreeForestRenderer _forest;                           // 나무를 GPU 슬롯에 올리는 렌더러
+        private readonly TerrainStreamingManager2 _terrain;                    // 활성 타일 목록과 지형 높이 샘플링 제공
+        private readonly int _speciesCount;                                    // 렌더러 수종 수
 
-        // ── 통계 ─────────────────────────────────────────────────────
+        // ── 수종 (다수종) ────────────────────────────────────────────
+        private readonly byte[] _speciesLut = new byte[DATA_SPECIES_RANGE];    // 데이터 수종 번호 → 렌더러 수종 번호 (256칸, 굽기에서 바로 찾기)
+        private readonly float[] _scaleMin;                                    // [렌더러 수종] 인스턴스 스케일 최솟값
+        private readonly float[] _scaleMax;                                    // [렌더러 수종] 인스턴스 스케일 최댓값
+        private readonly float _maxProbeRadius;                                // 모든 수종 중 가장 큰 측정 반경 [m] (사전 검사에서 귀퉁이를 안쪽으로 들이는 데 사용)
+        private readonly int[][] _slotSpeciesCounts = new int[SLOT_COUNT][];   // [슬롯][렌더러 수종] 그루 수
+        private readonly int[] _bakeSpeciesCounts;                             // TryBake 결과 수종별 그루 수 (업로드 성공 시 슬롯으로 복사)
+        private readonly int[] _speciesTotals;                                 // 활성 슬롯 전체의 수종별 그루 수 합계
+
+        // ── 슬롯 상태 ────────────────────────────────────────────────
+        // 슬롯 = TreeForestRenderer 가 가진 GPU 버퍼 칸 (49칸). 타일 하나가 한 칸을 차지한다.
+        private readonly TreeTile[] _slotTile = new TreeTile[SLOT_COUNT];      // [슬롯] → 그 칸을 쓰는 타일. null 이면 빈 칸
+        private readonly bool[] _slotHiRes = new bool[SLOT_COUNT];             // [슬롯] 구울 때 타일 중심에 고해상도 존 높이가 있었는가. false 면 저해상도로 구운 것 → 다시 굽기 대상 (Update 4단계)
+        private readonly Stack<int> _freeSlots = new Stack<int>();             // 비어 있는 슬롯 번호 (0번부터 꺼냄). 굽기 성공 때 Pop, 타일이 사라지면 Push
+        private readonly Dictionary<TreeTile, int> _tileToSlot = new Dictionary<TreeTile, int>();   // 타일 → 슬롯 (_slotTile 의 반대 방향). 이미 올라간 타일인지 확인, 참조 비교
+        private readonly HashSet<TreeTile> _seen = new HashSet<TreeTile>();    // 이번 프레임 ActiveTiles 목록. 사라진 타일을 찾는 기준. 매 프레임 비우고 재사용
+
+        // ── 굽기 대기열 (FIFO) ───────────────────────────────────────
+        // 활성 타일이 되었지만 아직 슬롯을 못 받은 타일들. 앞에서부터 굽는다 (Update 3단계).
+        private readonly List<TreeTile> _pending = new List<TreeTile>();       // 순서 유지용. 앞에서부터 굽고, 성공하면 제거
+        private readonly HashSet<TreeTile> _pendingSet = new HashSet<TreeTile>();   // _pending 에 이미 있는지 확인용 (중복 추가 방지)
+
+        // ── 재시도 대기 (백오프) ─────────────────────────────────────
+        // 굽기에 실패한 타일은 바로 다시 시도하지 않고, 실패할 때마다 대기 시간을 두 배로 늘린다 (4→8→16→32→60 프레임).
+        private readonly Dictionary<TreeTile, RetryState> _retry = new Dictionary<TreeTile, RetryState>();   // 실패한 타일만 들어 있음 (새 굽기·다시 굽기 공용)
+        private readonly List<TreeTile> _retryRemove = new List<TreeTile>();   // 사라진 타일의 _retry 항목을 지울 때 쓰는 임시 목록 (순회 중 삭제 방지). 매 프레임 재사용
+        private int _frame;                                                    // Update() 호출 횟수. 백오프 시간 계산의 기준
+
+        // ── 굽기 작업 ────────────────────────────────────────────────
+        private readonly GpuInstance[] _scratch = new GpuInstance[TreeTile.SLOT_CAPACITY];   // TryBake 가 채우는 임시 배열. 성공하면 UploadSlot 으로 올린다
+        private int _rebakeCursor;                                             // 다시 굽기 검색 시작 슬롯. 실패해도 다음 슬롯부터 돌려 한 슬롯만 굶기지 않게 한다
+
+        // =================================================================
+        //  속성
+        // =================================================================
+
+        /// <summary>지금 슬롯을 차지하고 있는 타일 수</summary>
         public int ActiveSlotCount => _tileToSlot.Count;
+
+        /// <summary>굽기를 기다리는 타일 수 (재시도 대기 중인 타일 포함)</summary>
         public int PendingCount => _pending.Count;
+
+        /// <summary>렌더러 수종 수</summary>
+        public int SpeciesCount => _speciesCount;
+
+        /// <summary>저해상도 높이로 구워져 다시 굽기를 기다리는 슬롯 수</summary>
         public int LowResSlotCount
         {
             get
@@ -94,38 +107,8 @@ namespace Foliage
                 return n;
             }
         }
-        /// <summary>렌더러 수종별 그루 수 (활성 슬롯 합계). 읽기 전용으로 쓸 것.</summary>
-        public int[] SpeciesTreeCounts => _speciesTotals;
-        /// <summary>SpeciesTreeCounts 가 바뀔 때마다 1 증가 (HUD 갱신 판단용)</summary>
-        public int SpeciesCountsVersion { get; private set; }
-        public int SpeciesCount => _speciesCount;
 
-        // ── 측정 (임시) : 매 Update() 시작 때 0 으로 초기화 ─────────────
-        private readonly Stopwatch _statWatch = new Stopwatch();
-        /// <summary>이번 프레임 Update() 소요 시간 [ms]</summary>
-        public double StatUpdateMs { get; private set; }
-        /// <summary>이번 프레임 TryBake 호출 수 (새 굽기 + 다시 굽기)</summary>
-        public int StatTryBake { get; private set; }
-        /// <summary>이번 프레임 TryBake 실패 수</summary>
-        public int StatFail { get; private set; }
-        /// <summary>실패 중 중심점(h0) 높이가 없던 경우</summary>
-        public int StatFailCenter { get; private set; }
-        /// <summary>실패 중 중심점은 있고 주변 측정점만 없던 경우</summary>
-        public int StatFailEdge { get; private set; }
-        /// <summary>이번 프레임 TryBake 안의 SampleHeight 호출 수</summary>
-        public int StatSamples { get; private set; }
-        /// <summary>이번 프레임 사전 검사의 SampleHeight 호출 수</summary>
-        public int StatPrecheckSamples { get; private set; }
-        /// <summary>이번 프레임 SampleZoneHeight 호출 수 (HasZoneHeightAtCenter)</summary>
-        public int StatZoneSamples { get; private set; }
-        /// <summary>사전 검사에서 걸러진 타일 수 (TryBake 안 함)</summary>
-        public int StatSkipPrecheck { get; private set; }
-        /// <summary>재시도 대기 중이라 건너뛴 타일 수</summary>
-        public int StatSkipBackoff { get; private set; }
-        /// <summary>이번 프레임 성공한 새 굽기 / 다시 굽기 수</summary>
-        public int StatBaked { get; private set; }
-        public int StatRebaked { get; private set; }
-
+        /// <summary>활성 슬롯 전체의 나무 수</summary>
         public int TotalTrees
         {
             get
@@ -136,6 +119,16 @@ namespace Foliage
                 return n;
             }
         }
+
+        /// <summary>렌더러 수종별 그루 수 (활성 슬롯 합계). 읽기 전용으로 쓸 것.</summary>
+        public int[] SpeciesTreeCounts => _speciesTotals;
+
+        /// <summary>SpeciesTreeCounts 가 바뀔 때마다 1 증가 (HUD 갱신 판단용)</summary>
+        public int SpeciesCountsVersion { get; private set; }
+
+        // =================================================================
+        //  생성자
+        // =================================================================
 
         /// <summary>1수종용: 데이터 수종 번호 n → 렌더러 수종 min(n, speciesCount-1), 스케일은 기본 범위.</summary>
         public ForestTileBinder(TreeForestRenderer forest, TerrainStreamingManager2 terrain, int speciesCount)
@@ -191,32 +184,14 @@ namespace Foliage
             ResetFreeSlots();
         }
 
-        private static float[] Fill(int n, float v)
-        {
-            var a = new float[n];
-            for (int i = 0; i < n; i++) a[i] = v;
-            return a;
-        }
-
-        private void ResetFreeSlots()
-        {
-            _freeSlots.Clear();
-            for (int i = SLOT_COUNT - 1; i >= 0; i--) _freeSlots.Push(i);   // 0 번부터 꺼내 쓴다
-        }
-
         // =================================================================
-        //  매 프레임
+        //  공개함수
         // =================================================================
 
         public void Update()
         {
             _frame++;
-
-            // 측정 초기화 (임시)
-            _statWatch.Restart();
-            StatTryBake = StatFail = StatFailCenter = StatFailEdge = 0;
-            StatSamples = StatPrecheckSamples = StatZoneSamples = 0;
-            StatSkipPrecheck = StatSkipBackoff = StatBaked = StatRebaked = 0;
+            StatBegin();   // 측정 (Debug.cs)
 
             // ── 1. 활성 타일 수집 → 새 타일은 대기열로 ───────────────
             _seen.Clear();
@@ -270,11 +245,7 @@ namespace Foliage
 
                 if (_freeSlots.Count == 0)
                 {
-                    if (!_noSlotLogged)
-                    {
-                        _noSlotLogged = true;
-                        Console.WriteLine("[ForestBinder] 빈 슬롯 없음");
-                    }
+                    LogNoSlot();   // 진단 (Debug.cs)
                     break;
                 }
 
@@ -338,8 +309,7 @@ namespace Foliage
                 }
             }
 
-            StatBaked = baked;
-            StatUpdateMs = _statWatch.Elapsed.TotalMilliseconds;   // 측정 (임시)
+            StatEnd(baked);   // 측정 (Debug.cs)
         }
 
         /// <summary>모든 슬롯을 비우고 상태를 초기화한다 (해제·다시 불러오기용).</summary>
@@ -359,16 +329,22 @@ namespace Foliage
             _pending.Clear();
             _pendingSet.Clear();
             _retry.Clear();
-            _failLogged.Clear();
-            _failLogCount = 0;
             ResetFreeSlots();
             _rebakeCursor = 0;
-            _noSlotLogged = false;
+            ClearDebug();   // 진단 상태 초기화 (Debug.cs)
         }
 
         // =================================================================
-        //  재시도 대기 (백오프)
+        //  비공개함수
         // =================================================================
+
+        private void ResetFreeSlots()
+        {
+            _freeSlots.Clear();
+            for (int i = SLOT_COUNT - 1; i >= 0; i--) _freeSlots.Push(i);   // 0 번부터 꺼내 쓴다
+        }
+
+        // ── 재시도 대기 (백오프) ─────────────────────────────────────
 
         private bool IsRetryDue(TreeTile tile)
         {
@@ -388,9 +364,7 @@ namespace Foliage
             _retry[tile] = st;
         }
 
-        // =================================================================
-        //  굽기
-        // =================================================================
+        // ── 굽기 ─────────────────────────────────────────────────────
 
         /// <summary>슬롯의 수종별 그루 수를 바꾸고 합계를 갱신한다. counts == null 이면 0 으로.</summary>
         private void SetSlotSpeciesCounts(int slot, int[] counts)
@@ -411,7 +385,7 @@ namespace Foliage
         private bool HasZoneHeightAtCenter(TreeTile tile)
         {
             float half = Constants.TERRAIN_ZONE_SIZE * 0.5f;
-            StatZoneSamples++;   // 측정 (임시)
+            StatZoneSamples++;   // 측정
             return _terrain.SampleZoneHeight(tile.OriginX + half, tile.OriginY + half).HasValue;
         }
 
@@ -428,7 +402,7 @@ namespace Foliage
             float y0 = tile.OriginY + inset, y1 = tile.OriginY + size - inset;
             float cx = tile.OriginX + size * 0.5f, cy = tile.OriginY + size * 0.5f;
 
-            StatPrecheckSamples += 5;   // 측정 (임시)
+            StatPrecheckSamples += 5;   // 측정
             return _terrain.SampleHeight(cx, cy).HasValue
                 && _terrain.SampleHeight(x0, y0).HasValue
                 && _terrain.SampleHeight(x1, y0).HasValue
@@ -443,7 +417,7 @@ namespace Foliage
         private bool TryBake(TreeTile tile, out bool hiRes)
         {
             hiRes = false;
-            StatTryBake++;   // 측정 (임시)
+            StatTryBake++;   // 측정
             int count = tile.Count;
             byte[] rec = tile.Records;
             Array.Clear(_bakeSpeciesCounts, 0, _speciesCount);
@@ -462,13 +436,10 @@ namespace Foliage
                 float? h2 = _terrain.SampleHeight(x - r, y);
                 float? h3 = _terrain.SampleHeight(x, y + r);
                 float? h4 = _terrain.SampleHeight(x, y - r);
-                StatSamples += 5;   // 측정 (임시)
+                StatSamples += 5;   // 측정
                 if (!h0.HasValue || !h1.HasValue || !h2.HasValue || !h3.HasValue || !h4.HasValue)
                 {
-                    StatFail++;   // 측정 (임시)
-                    if (!h0.HasValue) StatFailCenter++;
-                    else StatFailEdge++;
-                    LogFirstFail(tile, i, x, y, r, h0, h1, h2, h3, h4);   // 진단 (임시)
+                    StatBakeFail(tile, i, x, y, r, h0, h1, h2, h3, h4);   // 측정 + 진단 (Debug.cs)
                     return false;
                 }
 
@@ -499,60 +470,15 @@ namespace Foliage
         }
 
         // =================================================================
-        //  진단 (임시)
+        //  정적함수
         // =================================================================
 
-        /// <summary>
-        /// 타일마다 첫 실패 1줄만 찍는다 (전체 MAX_FAIL_LOGS 줄 상한).
-        /// 존로컬 = 존 안의 좌표, 경계거리 = 가장 가까운 존 경계까지 [m].
-        /// 빠진 측정점이 중심점과 같은 존이면 '같은존' → 로드된 존 안에서 SampleHeight 가 null (샘플러 문제 의심).
-        /// 다른 존이면 '다른존' → 옆 존이 아직 없음 (로드 범위 문제).
-        /// 존 격자는 원점 0 기준으로 정렬돼 있다고 본다.
-        /// </summary>
-        private void LogFirstFail(TreeTile tile, int index, float x, float y, float r,
-            float? h0, float? h1, float? h2, float? h3, float? h4)
+        private static float[] Fill(int n, float v)
         {
-            if (_failLogCount >= MAX_FAIL_LOGS || !_failLogged.Add(tile)) return;
-            _failLogCount++;
-
-            float zone = Constants.TERRAIN_ZONE_SIZE;
-            float lx = x - tile.OriginX, ly = y - tile.OriginY;
-            float zx = Mod(x, zone), zy = Mod(y, zone);
-            float edge = Math.Min(Math.Min(zx, zone - zx), Math.Min(zy, zone - zy));
-
-            string miss = "";
-            if (!h0.HasValue) miss += " 중심";
-            if (!h1.HasValue) miss += " +X";
-            if (!h2.HasValue) miss += " -X";
-            if (!h3.HasValue) miss += " +Y";
-            if (!h4.HasValue) miss += " -Y";
-
-            // 빠진 첫 측정점이 중심점과 같은 존인가
-            string sameZone = "-";
-            if (h0.HasValue)
-            {
-                float mx = x, my = y;
-                if (!h1.HasValue) mx = x + r;
-                else if (!h2.HasValue) mx = x - r;
-                else if (!h3.HasValue) my = y + r;
-                else my = y - r;
-                bool same = ZoneIndex(mx, zone) == ZoneIndex(x, zone) && ZoneIndex(my, zone) == ZoneIndex(y, zone);
-                sameZone = same ? "같은존" : "다른존";
-            }
-
-            Console.WriteLine(
-                $"[ForestFail] 타일({tile.Tx},{tile.Ty}) 나무 {index}/{tile.Count}  " +
-                $"월드({x:F1},{y:F1})  타일로컬({lx:F2},{ly:F2})  존로컬({zx:F2},{zy:F2})/{zone:F0}  " +
-                $"경계거리 {edge:F2}m  r={r:F2}  없음[{miss} ]  {sameZone}");
+            var a = new float[n];
+            for (int i = 0; i < n; i++) a[i] = v;
+            return a;
         }
-
-        private static float Mod(float v, float m)
-        {
-            float a = v % m;
-            return a < 0f ? a + m : a;
-        }
-
-        private static int ZoneIndex(float v, float zone) => (int)Math.Floor(v / zone);
 
         /// <summary>정수 4개 → 32비트 해시 (곱셈 + xorshift 혼합).</summary>
         private static uint Hash(int a, int b, int c, int d)

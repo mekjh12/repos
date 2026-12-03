@@ -24,14 +24,15 @@ namespace csgl3d
         /// <param name="lightView">광원 view 행렬</param>
         /// <param name="lightProj">광원 직교 proj 행렬</param>
         /// <param name="cullPlanes">광원 상자 컬링 평면 6개 (월드)</param>
+        /// <param name="cascadeIndex">이번 캐스케이드 번호 (0 = 가장 가까움, SPLITS 순서). 캐스터가 캐스케이드별로 품질을 낮추는 데 쓴다 (예: 먼 캐스케이드는 LOD 를 낮춤).</param>
         // 호출 전에 FBO·뷰포트·깊이 클리어와 렌더 상태(컬링 끔, 깊이 테스트 켬, DEPTH_CLAMP 켬)가 준비되어 있다.
         public delegate void CasterRenderer(Camera camera, CameraUBO cameraUbo,
-            Matrix4x4f lightView, Matrix4x4f lightProj, Vertex4f[] cullPlanes);
+            Matrix4x4f lightView, Matrix4x4f lightProj, Vertex4f[] cullPlanes, int cascadeIndex);
 
         // ── 설정 상수 ────────────────────────────────────────────────
         private static readonly float[] SPLITS = { 40f, 120f, 350f, 1000f };   // 캐스케이드 끝 거리 bₖ (m), 오름차순 1~4개. 마지막 = 그림자 최대 거리
         private const float OVERLAP = 0.1f;                  // 인접 캐스케이드 겹침 비율
-        private const int RESOLUTION = 2048;                 // 섀도맵 한 변 (2의 거듭제곱)
+        private const int RESOLUTION = 1024;                 // 섀도맵 한 변 (2의 거듭제곱). 2048 → 1024: 잎 알파 테스트 겹침이 대부분이라 그림자 GPU 약 2ms 절감 (실측 3.94 → 1.85ms)
         private const int BORDER_TEXELS = 2;                 // 가장자리 여유 텍셀
         private const float CASTER_EXTENSION = 1000f;        // 태양 쪽 깊이 확장 (m). 프러스텀 밖 산·나무 그림자용
         private const float MIN_SUN_ELEVATION_DEG = 2f;      // 이 고도(도) 이하에서는 그림자 끔
@@ -154,7 +155,7 @@ namespace csgl3d
                 Gl.ClearDepth(1.0);
                 Gl.Clear(ClearBufferMask.DepthBufferBit);
                 for (int i = 0; i < _casters.Count; i++)
-                    _casters[i](camera, cameraUbo, c.LightView, c.LightProj, c.CullPlanes);
+                    _casters[i](camera, cameraUbo, c.LightView, c.LightProj, c.CullPlanes, k);
             }
 
             if (polygonOffset) Gl.Disable(EnableCap.PolygonOffsetFill);

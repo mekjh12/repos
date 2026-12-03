@@ -34,7 +34,7 @@ namespace Foliage
         public const uint BINDING_COMMANDS = 4;
         public const uint BINDING_STATS = 5;
 
-        private int _locVP;
+        private readonly int[] _locPlane = new int[6];   // uPlane0..5 (정규화된 프러스텀 평면)
         private int _locCamPos;
         private int _locInstanceCount;
         private int _locBoundScale;
@@ -45,6 +45,8 @@ namespace Foliage
         private int _locWindLodMask;
         private int _locGroupCount;
         private int _locGroup;
+        private int _locCollectStats;
+        private int _locShadowLodBias;
 
         public TreeForestCullShader(string projectPath)
         {
@@ -58,7 +60,7 @@ namespace Foliage
 
         protected override void GetAllUniformLocations()
         {
-            _locVP = GetUniformLocation("uVP");
+            for (int i = 0; i < 6; i++) _locPlane[i] = GetUniformLocation("uPlane" + i);
             _locCamPos = GetUniformLocation("uCamPos");
             _locInstanceCount = GetUniformLocation("uInstanceCount");
             _locBoundScale = GetUniformLocation("uBoundScale");
@@ -69,9 +71,36 @@ namespace Foliage
             _locWindLodMask = GetUniformLocation("uWindLodMask");
             _locGroupCount = GetUniformLocation("uGroupCount");
             _locGroup = GetUniformLocation("uGroup");
+            _locCollectStats = GetUniformLocation("uCollectStats");
+            _locShadowLodBias = GetUniformLocation("uShadowLodBias");
         }
 
-        public void UploadVP(Matrix4x4f vp) => LoadUniformMatrix4(_locVP, vp);
+        /// <summary>
+        /// VP 행렬에서 프러스텀 평면 6개(좌, 우, 하, 상, 근, 원)를 뽑아 정규화해 올린다 (Gribb-Hartmann).
+        /// 예전에는 컴퓨트 스레드마다 같은 계산을 했다. 호출 전에 이 셰이더가 Bind 되어 있어야 한다.
+        /// 행렬 원소는 셰이더의 m[열][행] 과 같은 순서(vp[열, 행])로 읽는다.
+        /// </summary>
+        public void UploadFrustum(Matrix4x4f vp)
+        {
+            // 행 r = (vp[0,r], vp[1,r], vp[2,r], vp[3,r])
+            float[][] row = new float[4][];
+            for (uint r = 0; r < 4; r++)
+                row[r] = new float[] { vp[0, r], vp[1, r], vp[2, r], vp[3, r] };
+
+            for (int i = 0; i < 6; i++)
+            {
+                int axis = i / 2;                    // 0 = x(좌우), 1 = y(하상), 2 = z(근원)
+                float sign = (i % 2 == 0) ? 1f : -1f;
+                float x = row[3][0] + sign * row[axis][0];
+                float y = row[3][1] + sign * row[axis][1];
+                float z = row[3][2] + sign * row[axis][2];
+                float w = row[3][3] + sign * row[axis][3];
+
+                float len = (float)System.Math.Sqrt(x * x + y * y + z * z);
+                float inv = len > 1e-12f ? 1f / len : 1f;
+                Gl.Uniform4(_locPlane[i], x * inv, y * inv, z * inv, w * inv);
+            }
+        }
         public void UploadCamPos(Vertex3f pos) => LoadUniform3f(_locCamPos, pos);
         public void UploadInstanceCount(int count) => LoadUniform1i(_locInstanceCount, count);
         public void UploadBoundScale(float scale) => LoadUniform1f(_locBoundScale, scale);
@@ -96,6 +125,12 @@ namespace Foliage
             LoadUniform1i(_locGroupCount, count);
             LoadUniform1i(_locGroup, group);
         }
+
+        /// <summary>true = 통계(보이는 나무 수 · LOD별 개수) 원자 연산을 한다, false = 건너뜀. 셰이더 기본값 true.</summary>
+        public void UploadCollectStats(bool collect) => LoadUniform1i(_locCollectStats, collect ? 1 : 0);
+
+        /// <summary>섀도 패스 전용: 거리로 고른 LOD 에 더할 값 (0 = 추가 없음). 캐스케이드가 멀수록 크게 주면 그림자 쪽만 더 거친 LOD 를 쓴다. 셰이더 기본값 0.</summary>
+        public void UploadShadowLodBias(int bias) => LoadUniform1i(_locShadowLodBias, bias);
 
         /// <summary>인스턴스 수에 맞는 작업 그룹 수.</summary>
         public static uint GroupCount(int instanceCount)

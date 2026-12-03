@@ -9,6 +9,7 @@ using System;
 using Terrain.Grass;
 using Terrain.Loader2;
 using Terrain.Streamer;
+using ZetaExt;   // GpuTimerManager / PerfTimer — 풀(Grass) 구간 측정용
 
 namespace Terrain
 {
@@ -46,6 +47,13 @@ namespace Terrain
         // 스텐실 비트
         private const uint STENCIL_HIGH = 0x01;
         private const uint STENCIL_LOW = 0x02;
+
+        /// <summary>
+        /// 원거리 지형을 가리는 것(나무 등)이 그릴 때 써 둘 스텐실 비트. 원거리 패스(RenderFar)는 이 비트가 있는 픽셀을 건너뛴다.
+        /// 중거리와 같은 비트를 쓴다 — 원거리 패스의 스텐실 검사(HIGH|LOW 가 0 일 때만)가 그대로 걸러 주고,
+        /// 중거리 패스(HIGH 만 검사)는 나무보다 먼저 끝나므로 영향이 없다.
+        /// </summary>
+        public const uint STENCIL_OCCLUDES_FAR = STENCIL_LOW;
 
         // ── 공유 리소스 ──────────────────────────────────────────────
         private readonly TerrainStreamingManager2 _streamingManager;
@@ -238,18 +246,9 @@ namespace Terrain
             SyncTerrainParams();
             _terrainParams.Rebind();
 
-            // ── 패스 0 (변경): 원거리를 가장 먼저 그리고 깊이만 지운다 ──
-            // 원거리 패스는 500m~200km 클립이라 다른 패스와 깊이 비교가 맞지 않는다.
-            // 원거리는 항상 근·중거리(그리고 그 위의 나무)보다 뒤에 있으므로
-            // 먼저 그린 뒤 깊이를 지우면, 뒤에 그리는 것들이 깊이 비교 없이 원거리를 덮는다.
-            // (스텐실은 아직 0 이라 원거리 패스의 Equal 0 테스트는 전부 통과)
-            // 주의: 이후 하드웨어 깊이 버퍼에서 원거리 픽셀 값은 1.0 (G버퍼 위치·선형깊이는 그대로)
-            if (IsRenderFarTerrain)
-            {
-                Gl.Enable(EnableCap.StencilTest);
-                RenderFarPass(camera, cameraUBO, baseNear, baseFar);   // 끝에서 StencilTest 를 끈다
-                Gl.Clear(ClearBufferMask.DepthBufferBit);
-            }
+            // (변경) 원거리는 여기서 그리지 않는다 → RenderFar() 로 분리해 나무까지 그린 뒤 마지막에 그린다.
+            //   예전: 원거리를 가장 먼저 그리고 깊이를 지웠다 → 가까운 산·나무에 가려질 원거리 픽셀까지
+            //         무거운 프래그먼트 셰이더(SDF 피처·수면·블렌딩·디테일)를 전부 돌린 뒤 덮어썼다.
 
             Gl.Enable(EnableCap.StencilTest);
 
@@ -263,8 +262,16 @@ namespace Terrain
                 SetClip(camera, NEAR_PASS_CLIP_NEAR, NEAR_PASS_CLIP_FAR);
                 cameraUBO.UpdateCameraUbo(camera);
 
-                _grassRenderer.Generate(camera);
-                _grassRenderer.Draw();
+                // "Grass" 로 측정 — "Render_" 접두사를 안 써서, 이 구간을 감싸는 FormTerrain2 의
+                // Probe("Render_Terrain")와 겹쳐도 TryGetGroup("Render") 합계에서 이중 계산되지 않는다.
+                // (FormTerrain2 의 P 토글과는 별개로 항상 측정한다 — GpuTimer/PerfTimer 자체는 넌블로킹이라 비용이 미미하다)
+                GpuTimerManager.Begin("Grass");
+                using (PerfTimer.Measure("Grass"))
+                {
+                    _grassRenderer.Generate(camera);
+                    _grassRenderer.Draw();
+                }
+                GpuTimerManager.End("Grass");
 
                 // 존 CPU 컬링도 근거리 패스 클립으로 만든 프러스텀을 쓴다
                 _nearRenderer.SetFrustumPlanes(ViewFrustum.BuildFrustumPolyhedron(camera).Planes);
@@ -291,7 +298,7 @@ namespace Terrain
                 _streamingManager.UnbindCurvatureSSBO(8);
             }
 
-            // (변경) 원거리 패스는 맨 앞(패스 0)으로 옮김
+            // (변경) 원거리 패스는 RenderFar() — 나무까지 그린 뒤 호출한다
 
             // ── 정리 ─────────────────────────────────────────────────
             Gl.StencilMask(0xFF);
@@ -300,12 +307,62 @@ namespace Terrain
             // 카메라 클립 복원 → 이후 디퍼드·월드축·다음 프레임 프러스텀이 기본 클립을 쓴다
             SetClip(camera, baseNear, baseFar);
             cameraUBO.UpdateCameraUbo(camera);
+        }
 
-            // 디버그
-            if (IsRenderMidTerrain || IsRenderFarTerrain || IsRenderNearTerrain)
-            {
-                zDEBUG_DrawAll(camera.Width / 2, camera.Width, camera.Height, camera.PivotPosition.x, camera.PivotPosition.y);
-            }
+        /// <summary>
+        /// 원거리 지형. 근·중거리·나무를 모두 그린 뒤에 부른다.
+        /// <para>
+        /// 스텐실 Equal 0 (HIGH|LOW) 이라 아무것도 그려지지 않은 픽셀만 셰이딩한다.
+        /// 가까운 산·나무에 가려질 원거리 픽셀은 프래그먼트 셰이더 전에 스텐실에서 버려진다.
+        /// 원거리를 가려야 하는 것(나무 등)은 그릴 때 <see cref="STENCIL_OCCLUDES_FAR"/> 비트를 써 둬야 한다.
+        /// </para>
+        /// <para>
+        /// 통과하는 픽셀의 깊이는 프레임 시작 때 지운 1.0 이라 원거리끼리의 깊이 비교는 그대로 맞고,
+        /// 원거리 클립(500m~200km)의 깊이가 다른 패스와 섞이지 않는다 → 예전처럼 깊이를 지울 필요가 없다.
+        /// 주의: 이후 하드웨어 깊이 버퍼의 원거리 픽셀 값은 원거리 클립 기준이다 (디버그 월드축·피봇 점만 영향).
+        /// </para>
+        /// </summary>
+        public void RenderFar(Camera camera, CameraUBO cameraUBO)
+        {
+            if (!IsRenderFarTerrain) return;
+
+            float baseNear = camera.NEAR;
+            float baseFar = camera.FAR;
+
+            // 사이에 다른 패스(나무)가 UBO 바인딩을 바꿨을 수 있다
+            SyncTerrainParams();
+            _terrainParams.Rebind();
+
+            Gl.Enable(EnableCap.StencilTest);
+            RenderFarPass(camera, cameraUBO, baseNear, baseFar);   // 끝에서 StencilTest 를 끈다
+            Gl.StencilMask(0xFF);
+            Gl.Disable(EnableCap.StencilTest);
+
+            // 카메라 클립·UBO 복원 → 이후 디퍼드·그리드가 기본 클립을 쓴다
+            SetClip(camera, baseNear, baseFar);
+            cameraUBO.UpdateCameraUbo(camera);
+        }
+
+        public void RenderDebugOverlay(Camera camera)
+        {
+            if (!_debugOverlayEnabled) return;   // 기본 꺼짐: 아래 상태 패널(존·타일·피처·물 그리드 + 진행바)은 평소 플레이에 필요 없다 (B 로 켜기)
+
+            if (!(IsRenderMidTerrain || IsRenderFarTerrain || IsRenderNearTerrain)) return;
+
+            Gl.Disable(EnableCap.DepthTest);
+            Gl.DepthMask(false);
+            Gl.Disable(EnableCap.StencilTest);
+            Gl.Disable(EnableCap.CullFace);
+            Gl.Enable(EnableCap.Blend);
+            // RGB만 알파 블렌딩, 목적지 알파는 그대로 보존
+            Gl.BlendFuncSeparate(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha,
+                                 BlendingFactor.Zero, BlendingFactor.One);
+
+            zDEBUG_DrawAll(camera.Width / 2, camera.Width, camera.Height,
+                           camera.PivotPosition.x, camera.PivotPosition.y);
+
+            Gl.DepthMask(true);
+            Gl.Enable(EnableCap.DepthTest);   // 프레임 규약에 맞게 복원
         }
 
         // ── 섀도맵 ───────────────────────────────────────────────────

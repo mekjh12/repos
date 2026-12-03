@@ -56,6 +56,17 @@ namespace Foliage
             set => _stats.Enabled = value;
         }
 
+        /// <summary>
+        /// 나무 통계 수집 (보이는 나무 수 · LOD별 개수). 기본 false (꺼짐, T 키로 켬).
+        /// 꺼진 동안은 컬링 컴퓨트의 통계 원자 연산과 GPU 리드백을 건너뛴다 — 이 리드백이 CPU-GPU 를 직렬화해
+        /// 프레임을 크게 깎기 때문에(실측 약 20fps) 기본을 꺼짐으로 둔다. 꺼진 동안 HUD·통계 로그의 나무 수는 0 이다.
+        /// </summary>
+        public bool StatsEnabled
+        {
+            get => _forest.StatsEnabled;
+            set => _forest.StatsEnabled = value;
+        }
+
         private readonly ForestLoadResult _loaded;
         private readonly TreeForestRenderer _forest;
         private readonly ForestTileBinder _binder;
@@ -150,13 +161,16 @@ namespace Foliage
         /// <param name="filter">All = 전부, StaticOnly = 바람 안 받는 LOD 만, DynamicOnly = 바람 받는 LOD 만</param>
         /// <param name="groupCount">DynamicOnly: 인스턴스를 나눌 묶음 수 (1 = 나누지 않음)</param>
         /// <param name="group">DynamicOnly: 이번에 그릴 묶음 번호</param>
+        /// <param name="lodBias">거리로 고른 메시 LOD 에 더할 값 (0 = 추가 없음). 마지막 메시 LOD 에서 멈추므로 그림자가 빠지지는 않는다.</param>
+        /// <param name="wind">false 면 이 캐스케이드의 그림자는 흔들리지 않는다 (바람 계산 생략, 먼 캐스케이드용)</param>
         public void RenderShadow(in Matrix4x4f lightView, in Matrix4x4f lightProj, Camera camera,
-            TreeShadowFilter filter = TreeShadowFilter.All, int groupCount = 1, int group = 0)
+            TreeShadowFilter filter = TreeShadowFilter.All, int groupCount = 1, int group = 0, int lodBias = 0,
+            bool wind = true)
         {
             if (!_forest.IsReady) return;
             Matrix4x4f lightVP = lightProj * lightView;
             _forest.RenderShadow(lightVP, camera.Position, _time, WindDirX, WindDirY, WindStrength,
-                filter, groupCount, group);
+                filter, groupCount, group, lodBias, wind);
         }
 
         // ── HUD ────────────────────────────────────────────────
@@ -171,6 +185,13 @@ namespace Foliage
         {
             _forest.DebugLodColor = !_forest.DebugLodColor;
             return $"나무 LOD 색 {(_forest.DebugLodColor ? "ON" : "OFF")}";
+        }
+
+        /// <summary>나무 통계 수집 토글 (보이는 나무 수 · LOD별 개수).</summary>
+        public string ToggleStats()
+        {
+            StatsEnabled = !StatsEnabled;
+            return $"나무 통계 {(StatsEnabled ? "ON" : "OFF")}";
         }
 
         /// <summary>나무 LOD 강제 순환 (자동 → 0 → 1 → 2 → 3 임포스터 → 자동).</summary>

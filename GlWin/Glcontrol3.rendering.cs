@@ -51,15 +51,13 @@ namespace GlWindow
                 _gbuffer.Unbind();
 
                 // 자동 화면 복사 옵션
+                // 사용자 블릿(_blitScreen)은 여기서 부르지 않는다. 메인 루프(GlControl3_Render)가 Render3d 뒤에 한 번 부른다.
+                // (예전에는 여기서도 불러 한 프레임에 두 번 실행됐다 → 디퍼드 셰이딩·HUD 를 두 번 그림, GPU 약 0.5ms 낭비)
                 if (_autoBlitToScreen)
                 {
                     Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
                     Gl.Viewport(0, 0, Width, Height);
                     _gbuffer.BlitToScreen(Width, Height);
-                }
-                else
-                {
-                    _blitScreen?.Invoke(deltaTime, _camera);
                 }
             }
             // ------------------------------

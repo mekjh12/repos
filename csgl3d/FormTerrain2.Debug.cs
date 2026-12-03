@@ -184,16 +184,12 @@ namespace csgl3d
 
                 // ── 풀 ──
                 case Keys.Y:
-                    _hudGroup.SetText("culled", $"풀 프러스텀 컬링 {_terrainRenderer.Grass.ToggleFrustumCull()}");
                     break;
                 case Keys.I:
-                    _hudGroup.SetText("culled", $"풀 LOD 보기 {_terrainRenderer.Grass.ToggleDebugLod()}");
                     break;
                 case Keys.O:
-                    _hudGroup.SetText("culled", $"풀밭 지면색 {_terrainRenderer.Grass.ToggleGroundTint()}");
                     break;
                 case Keys.K:
-                    _hudGroup.SetText("culled", $"풀 뎁스프리 {(_terrainRenderer.Grass.ToggleDepthPrepass() ? "ON" : "OFF")}");
                     break;
 
                 // ── 나무 ──

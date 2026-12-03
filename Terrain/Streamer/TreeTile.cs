@@ -150,7 +150,6 @@ namespace Terrain.Streamer
             localY = (Records[o + 2] | (Records[o + 3] << 8)) * _qToWorld;
         }
 
-        public override string ToString()
-            => $"TreeTile({Tx},{Ty}) {Count}그루";
+        public override string ToString() => $"TreeTile({Tx},{Ty}) {Count}그루";
     }
 }
