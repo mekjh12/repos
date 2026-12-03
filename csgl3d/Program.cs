@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using AutoGenEnums;
 
 namespace csgl3d
 {
@@ -20,6 +21,15 @@ namespace csgl3d
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+
+
+            // Main 시작 부분 (확인 후 삭제)
+            HUMAN_ACTION action = HUMAN_ACTION.BREATHING_IDLE;
+
+            System.Diagnostics.Debug.WriteLine(HumanActions.GetActionName(action)); // Breathing Idle
+            System.Diagnostics.Debug.WriteLine(action.GetValue());                  // 1
+            System.Diagnostics.Debug.WriteLine(HumanActions.Count);                 // 12
+            System.Diagnostics.Debug.WriteLine(ActionUtils.TotalActionCount);       // 36
 
             //Application.Run(new FormTilePack());          // 타일팩커
             Application.Run(new FormTerrain2());

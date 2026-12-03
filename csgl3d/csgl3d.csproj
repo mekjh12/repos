@@ -189,6 +189,10 @@
     <None Include="App.config" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\ActionEnums\AutoGenEnums.csproj">
+      <Project>{c6d58f37-538e-4c7b-bdec-d2f41912b406}</Project>
+      <Name>AutoGenEnums</Name>
+    </ProjectReference>
     <ProjectReference Include="..\BillBoard\BillBoard.csproj">
       <Project>{d2bfc4e5-3b34-4060-b7aa-d992d6af82b9}</Project>
       <Name>BillBoard</Name>

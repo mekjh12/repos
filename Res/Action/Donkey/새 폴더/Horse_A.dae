@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="utf-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <asset>
+    <contributor>
+      <author>Blender User</author>
+      <authoring_tool>Blender 4.1.0 commit date:2024-03-25, commit time:20:42, hash:40a5e739e270</authoring_tool>
+    </contributor>
+    <created>2025-09-08T23:01:43</created>
+    <modified>2025-09-08T23:01:43</modified>
+    <unit name="meter" meter="1"/>
+    <up_axis>Z_UP</up_axis>
+  </asset>
+  <library_images/>
+  <library_animations>
+    <animation id="action_container-Back" name="Back"/>
+    <animation id="action_container-Spine" name="Spine"/>
+    <animation id="action_container-Neck1" name="Neck1"/>
+    <animation id="action_container-CG" name="CG"/>
+    <animation id="action_container-Spine2" name="Spine2"/>
+    <animation id="action_container-Pelvis" name="Pelvis"/>
+    <animation id="action_container-Spine1" name="Spine1"/>
+    <animation id="action_container-Neck" name="Neck"/>
+    <animation id="action_container-Reins_Bn_Neck_R" name="Reins_Bn_Neck_R"/>
+    <animation id="action_container-Jaw" name="Jaw"/>
+    <animation id="action_container-Neck2" name="Neck2"/>
+    <animation id="action_container-Ear_R" name="Ear R"/>
+    <animation id="action_container-Reins_Bn_Head_L" name="Reins_Bn_Head_L"/>
+    <animation id="action_container-R_UpperArm" name="R UpperArm"/>
+    <animation id="action_container-Reins_Bn_Head_R" name="Reins_Bn_Head_R"/>
+    <animation id="action_container-Ear_L" name="Ear L"/>
+    <animation id="action_container-Head" name="Head"/>
+    <animation id="action_container-R_Forearm" name="R Forearm"/>
+    <animation id="action_container-L_Hand" name="L Hand"/>
+    <animation id="action_container-L_Clavicle" name="L Clavicle"/>
+    <animation id="action_container-Reins_Bn_Neck_L" name="Reins_Bn_Neck_L"/>
+    <animation id="action_container-L_UpperArm" name="L UpperArm"/>
+    <animation id="action_container-L_Forearm" name="L Forearm"/>
+    <animation id="action_container-L_Finger0" name="L Finger0"/>
+    <animation id="action_container-R_Clavicle" name="R Clavicle"/>
+    <animation id="action_container-R_Hand" name="R Hand"/>
+    <animation id="action_container-R_Finger0" name="R Finger0"/>
+    <animation id="action_container-Chest" name="Chest"/>
+    <animation id="action_container-L_Toe0" name="L Toe0"/>
+    <animation id="action_container-L_Foot" name="L Foot"/>
+    <animation id="action_container-Tail02" name="Tail02"/>
+    <animation id="action_container-R_Foot" name="R Foot"/>
+    <animation id="action_container-R_Thigh" name="R Thigh"/>
+    <animation id="action_container-Reins_Bn_Hand_R" name="Reins_Bn_Hand_R"/>
+    <animation id="action_container-R_Calf" name="R Calf"/>
+    <animation id="action_container-L_HorseLink" name="L HorseLink"/>
+    <animation id="action_container-L_Calf" name="L Calf"/>
+    <animation id="action_container-L_Thigh" name="L Thigh"/>
+    <animation id="action_container-R_HorseLink" name="R HorseLink"/>
+    <animation id="action_container-Reins_Bn_Hand_L" name="Reins_Bn_Hand_L"/>
+    <animation id="action_container-R_Toe0" name="R Toe0"/>
+    <animation id="action_container-Tail01" name="Tail01"/>
+    <animation id="action_container-Tail04" name="Tail04"/>
+    <animation id="action_container-Tail05" name="Tail05"/>
+    <animation id="action_container-Tail03" name="Tail03"/>
+  </library_animations>
+  <library_visual_scenes>
+    <visual_scene id="Scene" name="Scene">
+      <node id="Root" name="Root" type="NODE">
+        <matrix sid="transform">7.54979e-10 0.01 0 0 -0.01 7.54979e-10 4.37114e-10 0 4.37114e-10 0 0.01 0 0 0 0 1</matrix>
+      </node>
+      <node id="CG" name="CG" type="NODE">
+        <matrix sid="transform">1.3868e-8 0.01 0 0 -0.01 1.3868e-8 4.37114e-10 0 4.37114e-10 -5.71104e-16 0.01 1.355305 0 0 0 1</matrix>
+        <node id="Pelvis" name="Pelvis" type="NODE">
+          <matrix sid="transform">1.3868e-6 1 -1.3868e-6 -4.54747e-13 0 1.3868e-6 1 0 1 -1.3868e-6 1.92321e-12 0 0 0 0 1</matrix>
+          <node id="Spine" name="Spine" type="NODE">
+            <matrix sid="transform">-0.1768216 -0.9842429 -4.1167e-6 -5.49723 0.9842429 -0.1768216 8.96369e-7 6.42601 -1.61016e-6 -3.89333e-6 1 -4.10154e-5 0 0 0 1</matrix>
+            <node id="Spine1" name="Spine1" type="NODE">
+              <matrix sid="transform">0.9805813 0.1961134 5.4394e-7 34.23111 -0.1961134 0.9805813 -5.38607e-8 -0.02673531 -5.4394e-7 -5.38589e-8 1 -7.41275e-8 0 0 0 1</matrix>
+              <node id="Spine2" name="Spine2" type="NODE">
+                <matrix sid="transform">0.9998786 0.01556637 4.31747e-8 34.23601 -0.01556637 0.9998786 -3.34694e-10 -0.02719915 -4.31747e-8 -3.37423e-10 1 -7.54735e-8 0 0 0 1</matrix>
+                <node id="Neck" name="Neck" type="NODE">
+                  <matrix sid="transform">0.7222635 0.6916181 4.25699e-6 29.70875 -0.6916181 0.7222635 -4.00178e-7 -7.042352 -3.35144e-6 -2.65518e-6 1 -3.86604e-5 0 0 0 1</matrix>
+                  <node id="Neck1" name="Neck1" type="NODE">
+                    <matrix sid="transform">0.9945385 0.1043706 6.68094e-7 21.68233 -0.1043706 0.9945385 -1.09982e-7 -0.01718903 -6.75924e-7 3.96522e-8 1 -4.86907e-8 0 0 0 1</matrix>
+                    <node id="Neck2" name="Neck2" type="NODE">
+                      <matrix sid="transform">0.9960391 0.08891582 -4.2915e-7 21.68245 -0.08891582 0.9960391 5.82322e-8 -0.01904297 4.32628e-7 -1.98436e-8 1 -5.25033e-8 0 0 0 0.9999999</matrix>
+                      <node id="Head" name="Head" type="NODE">
+                        <matrix sid="transform">0.9860404 -0.1665061 -1.21614e-6 22.10439 0.1665061 0.9860404 -2.15272e-6 3.329063 1.5576e-6 1.92017e-6 1 -3.68105e-7 0 0 0 0.9999999</matrix>
+                        <node id="Ear_L" name="Ear L" type="NODE">
+                          <matrix sid="transform">0.9195594 -0.2779424 0.2777741 10.74083 -0.2513129 -0.9594018 -0.1280228 2.249283 0.30208 0.04791631 -0.9520775 7.413174 0 0 0 1</matrix>
+                        </node>
+                        <node id="Ear_R" name="Ear R" type="NODE">
+                          <matrix sid="transform">0.9195594 -0.277941 -0.2777756 10.74081 -0.2513114 -0.9594022 0.1280224 2.249443 -0.3020813 -0.04791606 -0.9520772 -7.413169 0 0 0 1</matrix>
+                        </node>
+                        <node id="Jaw" name="Jaw" type="NODE">
+                          <matrix sid="transform">-0.01966736 -0.9998065 -2.77306e-6 -7.652969 0.9998065 -0.01966736 -2.82815e-6 21.90824 2.77306e-6 -2.82815e-6 1 5.11718e-5 0 0 0 1</matrix>
+                        </node>
+                        <node id="Reins_Bn_Head_R" name="Reins_Bn_Head_R" type="NODE">
+                          <matrix sid="transform">7.90754e-7 -0.6783813 0.73471 -5.416718 -2.27374e-13 -0.73471 -0.6783813 44.89699 1 5.36433e-7 -5.80974e-7 -9.180541 0 0 0 1</matrix>
+                        </node>
+                        <node id="Reins_Bn_Head_L" name="Reins_Bn_Head_L" type="NODE">
+                          <matrix sid="transform">7.90754e-7 -0.6783813 0.73471 -5.416801 -2.27374e-13 -0.73471 -0.6783813 44.89697 1 5.36433e-7 -5.80974e-7 9.180665 0 0 0 1</matrix>
+                        </node>
+                      </node>
+                    </node>
+                    <node id="Reins_Bn_Neck_R" name="Reins_Bn_Neck_R" type="NODE">
+                      <matrix sid="transform">2.57889e-6 -0.6632302 0.7484154 1.123276 -2.84217e-13 -0.7484154 -0.6632302 25.89323 1 1.7104e-6 -1.93008e-6 -19.94628 0 0 0 0.9999999</matrix>
+                    </node>
+                    <node id="Reins_Bn_Neck_L" name="Reins_Bn_Neck_L" type="NODE">
+                      <matrix sid="transform">2.57889e-6 -0.6632302 0.7484154 1.123268 -2.84217e-13 -0.7484154 -0.6632302 25.8931 1 1.7104e-6 -1.93008e-6 19.94641 0 0 0 0.9999999</matrix>
+                    </node>
+                  </node>
+                </node>
+                <node id="L_Clavicle" name="L Clavicle" type="NODE">
+                  <matrix sid="transform">-0.0262947 -1.13983e-7 0.9996544 21.22876 0.9996544 -3.07147e-6 0.0262947 -8.19278 3.06742e-6 1 1.94707e-7 13.89878 0 0 0 1</matrix>
+                  <node id="L_UpperArm" name="L UpperArm" type="NODE">
+                    <matrix sid="transform">0.9994429 0.01317427 -0.03066416 38.89087 -0.03037841 -0.02136931 -0.99931 0 -0.01382045 0.9996848 -0.02095719 3.05176e-5 0 0 0 0.9999999</matrix>
+                    <node id="L_Forearm" name="L Forearm" type="NODE">
+                      <matrix sid="transform">0.9993365 0.03641992 -3.72529e-9 42.67029 -0.03641992 0.9993365 2.61934e-9 2.28882e-5 9.31323e-9 1.97906e-9 1 -2.86102e-6 0 0 0 0.9999999</matrix>
+                      <node id="L_Hand" name="L Hand" type="NODE">
+                        <matrix sid="transform">0.8975208 -0.4399746 0.02964082 31.3378 0.4394286 0.8979757 0.0232851 7.62939e-6 -0.03686159 -0.007873847 0.9992892 8.58307e-6 0 0 0 0.9999999</matrix>
+                        <node id="L_Finger0" name="L Finger0" type="NODE">
+                          <matrix sid="transform">0.9153564 0.4026444 -4.18112e-4 12.07348 -0.4026446 0.9153562 -7.14017e-4 -1.265778 9.52264e-5 8.21931e-4 0.9999996 0.1219645 0 0 0 1</matrix>
+                        </node>
+                      </node>
+                    </node>
+                  </node>
+                </node>
+                <node id="R_Clavicle" name="R Clavicle" type="NODE">
+                  <matrix sid="transform">-0.0262947 -2.05363e-8 -0.9996544 21.22877 0.9996544 2.4431e-6 -0.0262947 -8.192694 2.4428e-6 -1 -4.37112e-8 -13.89882 0 0 0 1</matrix>
+                  <node id="R_UpperArm" name="R UpperArm" type="NODE">
+                    <matrix sid="transform">0.9994429 0.01317427 0.03066416 38.89082 -0.03037841 -0.02136932 0.9993101 1.04904e-5 0.01382045 -0.9996848 -0.0209572 -4.57764e-5 0 0 0 0.9999999</matrix>
+                    <node id="R_Forearm" name="R Forearm" type="NODE">
+                      <matrix sid="transform">0.9993365 0.03641992 1.30385e-8 42.67031 -0.03641992 0.9993365 2.06637e-9 -2.28882e-5 -1.11759e-8 -8.14907e-10 0.9999999 5.72205e-6 0 0 0 1</matrix>
+                      <node id="R_Hand" name="R Hand" type="NODE">
+                        <matrix sid="transform">0.8975208 -0.4399746 -0.02964082 31.33782 0.4394286 0.8979757 -0.02328511 -3.8147e-5 0.03686159 0.007873853 0.9992893 -4.76837e-6 0 0 0 0.9999999</matrix>
+                        <node id="R_Finger0" name="R Finger0" type="NODE">
+                          <matrix sid="transform">0.9153553 0.4026448 4.18112e-4 12.07347 -0.4026441 0.915357 7.14018e-4 -1.265724 -9.52264e-5 -8.21932e-4 0.9999995 -0.1219673 0 0 0 0.9999999</matrix>
+                        </node>
+                      </node>
+                    </node>
+                  </node>
+                </node>
+                <node id="Chest" name="Chest" type="NODE">
+                  <matrix sid="transform">0.5735766 -0.819152 -2.272e-6 28.82929 0.819152 0.5735766 -1.18273e-6 0.799015 2.272e-6 -1.18273e-6 1 -1.13967e-5 0 0 0 1</matrix>
+                </node>
+                <node id="Back" name="Back" type="NODE">
+                  <matrix sid="transform">-0.5735767 0.8191519 2.272e-6 18.6945 -0.8191519 -0.5735767 -4.36447e-6 -10.3004 -2.272e-6 -4.36447e-6 1 -1.9321e-5 0 0 0 1</matrix>
+                </node>
+                <node id="Reins_Bn_Hand_L" name="Reins_Bn_Hand_L" type="NODE">
+                  <matrix sid="transform">4.72466e-6 -0.998775 0.04948363 12.55376 0 -0.04948363 -0.998775 -33.11166 1 4.71887e-6 -2.33793e-7 15.06224 0 0 0 1</matrix>
+                </node>
+                <node id="Reins_Bn_Hand_R" name="Reins_Bn_Hand_R" type="NODE">
+                  <matrix sid="transform">4.72466e-6 -0.998775 0.04948363 12.55364 0 -0.04948363 -0.998775 -33.11156 1 4.71887e-6 -2.33793e-7 -15.06219 0 0 0 1</matrix>
+                </node>
+              </node>
+            </node>
+          </node>
+          <node id="L_Thigh" name="L Thigh" type="NODE">
+            <matrix sid="transform">-0.9919096 -0.1238084 0.0280472 -4.57764e-5 -0.1218502 0.9905351 0.06318625 3.05176e-5 -0.03560473 0.0592575 -0.9976076 17.21883 0 0 0 1</matrix>
+            <node id="L_Calf" name="L Calf" type="NODE">
+              <matrix sid="transform">0.9103397 0.4138599 0 54.06245 -0.4138594 0.9103405 7.45058e-9 -1.90735e-5 3.72529e-9 -1.39698e-8 1 1.71661e-5 0 0 0 1</matrix>
+              <node id="L_HorseLink" name="L HorseLink" type="NODE">
+                <matrix sid="transform">0.8673546 -0.4976906 -3.72529e-9 26.9934 0.4976907 0.8673545 -1.58325e-8 0 0 1.43191e-8 0.9999999 -9.53674e-7 0 0 0 1</matrix>
+                <node id="L_Foot" name="L Foot" type="NODE">
+                  <matrix sid="transform">0.2549292 0.9669209 0.008656166 36.58942 -0.9669586 0.2549058 0.003731767 -3.8147e-6 0.001401821 -0.00932149 0.9999555 -6.67572e-6 0 0 0 1</matrix>
+                  <node id="L_Toe0" name="L Toe0" type="NODE">
+                    <matrix sid="transform">0.2257484 -0.9717176 0.06930106 0.3381405 0.9739947 0.2265405 0.003688851 12.1247 -0.01928402 0.06666612 0.9975889 0.02437019 0 0 0 1</matrix>
+                  </node>
+                </node>
+              </node>
+            </node>
+          </node>
+          <node id="R_Thigh" name="R Thigh" type="NODE">
+            <matrix sid="transform">-0.9919097 -0.1238083 -0.02804419 3.05176e-5 -0.1218502 0.990535 -0.06318923 -1.52588e-5 0.03560211 -0.05926083 -0.9976074 -17.21882 0 0 0 1</matrix>
+            <node id="R_Calf" name="R Calf" type="NODE">
+              <matrix sid="transform">0.9103405 0.4138598 7.45058e-9 54.06242 -0.4138599 0.9103407 -2.09548e-8 -4.76837e-7 -1.30385e-8 7.45058e-9 1 -8.58307e-6 0 0 0 1</matrix>
+              <node id="R_HorseLink" name="R HorseLink" type="NODE">
+                <matrix sid="transform">0.8673547 -0.4976905 -1.86265e-9 26.99341 0.4976906 0.8673546 1.11759e-8 7.62939e-6 -9.31323e-9 -8.78936e-9 1 -1.90735e-6 0 0 0 1</matrix>
+                <node id="R_Foot" name="R Foot" type="NODE">
+                  <matrix sid="transform">0.2549294 0.9669209 -0.008655991 36.58942 -0.9669585 0.254906 -0.003731756 1.71661e-5 -0.001401858 0.009321325 0.9999555 1.90735e-6 0 0 0 1</matrix>
+                  <node id="R_Toe0" name="R Toe0" type="NODE">
+                    <matrix sid="transform">0.225749 -0.9717174 -0.06930086 0.3381634 0.9739947 0.2265411 -0.003688898 12.1247 0.01928406 -0.06666591 0.997589 -0.02436733 0 0 0 1</matrix>
+                  </node>
+                </node>
+              </node>
+            </node>
+          </node>
+          <node id="Tail01" name="Tail01" type="NODE">
+            <matrix sid="transform">-0.3087838 0.9511321 5.76234e-6 4.81179 -0.9511321 -0.3087838 4.93141e-6 -17.85973 6.46974e-6 -3.95801e-6 1 6.66268e-5 0 0 0 1</matrix>
+            <node id="Tail02" name="Tail02" type="NODE">
+              <matrix sid="transform">0.7024893 0.7116944 9.09626e-6 13.8842 -0.7116944 0.7024893 -3.21691e-6 -0.01464081 -8.67949e-6 -4.21391e-6 1 2.99988e-8 0 0 0 1</matrix>
+              <node id="Tail03" name="Tail03" type="NODE">
+                <matrix sid="transform">0.88842 0.4590314 5.39404e-6 26.06218 -0.4590314 0.88842 -3.67635e-6 -0.01880646 -6.47974e-6 7.90105e-7 1 -7.51315e-8 0 0 0 1</matrix>
+                <node id="Tail04" name="Tail04" type="NODE">
+                  <matrix sid="transform">0.9989408 0.04601558 -6.78654e-7 26.5785 -0.04601558 0.9989408 -6.27606e-7 -0.02121353 6.49057e-7 6.5817e-7 1 -7.2876e-8 0 0 0 0.9999999</matrix>
+                  <node id="Tail05" name="Tail05" type="NODE">
+                    <matrix sid="transform">0.9990971 -0.04248707 -3.62791e-7 26.6701 0.04248707 0.9990971 -8.36971e-9 -0.02038574 3.6282e-7 -7.05148e-9 1 -5.63305e-8 0 0 0 1</matrix>
+                  </node>
+                </node>
+              </node>
+            </node>
+          </node>
+        </node>
+      </node>
+    </visual_scene>
+  </library_visual_scenes>
+  <scene>
+    <instance_visual_scene url="#Scene"/>
+  </scene>
+</COLLADA>
