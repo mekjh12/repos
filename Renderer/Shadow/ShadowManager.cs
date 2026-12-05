@@ -32,7 +32,7 @@ namespace csgl3d
         // ── 설정 상수 ────────────────────────────────────────────────
         private static readonly float[] SPLITS = { 40f, 120f, 350f, 1000f };   // 캐스케이드 끝 거리 bₖ (m), 오름차순 1~4개. 마지막 = 그림자 최대 거리
         private const float OVERLAP = 0.1f;                  // 인접 캐스케이드 겹침 비율
-        private const int RESOLUTION = 1024;                 // 섀도맵 한 변 (2의 거듭제곱). 2048 → 1024: 잎 알파 테스트 겹침이 대부분이라 그림자 GPU 약 2ms 절감 (실측 3.94 → 1.85ms)
+        private const int RESOLUTION = 2048;                 // 섀도맵 한 변 (2의 거듭제곱). 2048 → 1024: 잎 알파 테스트 겹침이 대부분이라 그림자 GPU 약 2ms 절감 (실측 3.94 → 1.85ms)
         private const int BORDER_TEXELS = 2;                 // 가장자리 여유 텍셀
         private const float CASTER_EXTENSION = 1000f;        // 태양 쪽 깊이 확장 (m). 프러스텀 밖 산·나무 그림자용
         private const float MIN_SUN_ELEVATION_DEG = 2f;      // 이 고도(도) 이하에서는 그림자 끔

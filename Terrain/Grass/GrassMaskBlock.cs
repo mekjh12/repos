@@ -17,7 +17,7 @@ namespace Terrain.Grass
     ///   [2] x 소로 위 비율, y 군락 주파수, z 군락 강도, w 피처 경계 지터
     ///   [3] rgb 풀밭 지면색, a 근거리 지면 칠 강도
     ///   [4] x 풀잎 최대 거리, y 높이 축소 시작 비율, z 원거리 지면 칠 강도, w 지면 칠 on/off
-    ///   [5] x 지면 칠 페이드 시작 거리, y 페이드 끝 거리, zw 예비
+    ///   [5] x 지면 칠 페이드 시작 거리, y 페이드 끝 거리, zw 거리 기준 중심 xy (캐릭터)
     /// </para>
     /// <para>
     /// ※ binding 은 UBO 공간이다. terrain_mid.frag 의 SSBO binding 5 와는 별개라 충돌하지 않는다.
@@ -99,8 +99,13 @@ namespace Terrain.Grass
 
             Put(20, fadeStart);
             Put(21, Math.Max(fadeEnd, fadeStart + 1f));   // smoothstep 구간이 0 이 되지 않게
-            Put(22, 0f);
-            Put(23, 0f);
+        }
+
+        /// <summary>풀 거리 기준 중심 (캐릭터 xy). 풀잎과 풀밭 지면색이 같은 거리를 쓰게 한다.</summary>
+        public void SetCenter(float x, float y)
+        {
+            Put(22, x);
+            Put(23, y);
         }
 
         /// <summary>바뀐 값이 있으면 업로드.</summary>

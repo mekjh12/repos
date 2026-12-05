@@ -1,6 +1,5 @@
 ﻿using Common.Abstractions;
 using OpenGL;
-using Shader;
 
 namespace Animate
 {

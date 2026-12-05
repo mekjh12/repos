@@ -2,7 +2,6 @@
 using Common.Abstractions;
 using Model3d;
 using OpenGL;
-using Shader;
 using System;
 using System.Collections.Generic;
 

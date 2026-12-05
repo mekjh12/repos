@@ -58,10 +58,6 @@
   <ItemGroup>
     <Compile Include="AABBShader\AABBBoxShader .cs" />
     <Compile Include="AABBShader\AABBDepthShader.cs" />
-    <Compile Include="AnimateShader\AnimateShader.cs" />
-    <Compile Include="AnimateShader\BoneMatrixUBO.cs" />
-    <Compile Include="AxisShader\AxisGeometry.cs" />
-    <Compile Include="AxisShader\AxisShader.cs" />
     <Compile Include="ColorShader\ColorShader.cs" />
     <Compile Include="CrossBillboardShader\CrossBillboardShader.cs" />
     <Compile Include="DeferredShader\DeferredShadingShader.cs" />
@@ -107,14 +103,10 @@
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>
-    <None Include="AnimateShader\ani.frag" />
-    <None Include="AnimateShader\ani.geom" />
-    <None Include="AnimateShader\ani.vert" />
     <None Include="app.config" />
-    <None Include="AxisShader\axis.frag" />
-    <None Include="AxisShader\axis.vert" />
     <None Include="ColorShader\color.frag" />
     <None Include="ColorShader\color.vert" />
+    <None Include="ColorShader\ColorShader.md" />
     <None Include="CrossBillboardShader\crossBillboard.frag" />
     <None Include="CrossBillboardShader\crossBillboard.gem.glsl" />
     <None Include="CrossBillboardShader\crossBillboard.vert" />

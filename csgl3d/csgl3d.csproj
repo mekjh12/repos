@@ -90,6 +90,12 @@
     <Compile Include="Form1.Designer.cs">
       <DependentUpon>Form1.cs</DependentUpon>
     </Compile>
+    <Compile Include="FormAni.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="FormAni.Designer.cs">
+      <DependentUpon>FormAni.cs</DependentUpon>
+    </Compile>
     <Compile Include="FormPackInfo.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -140,6 +146,9 @@
     </Compile>
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <EmbeddedResource Include="FormAni.resx">
+      <DependentUpon>FormAni.cs</DependentUpon>
+    </EmbeddedResource>
     <EmbeddedResource Include="FormPackInfo.resx">
       <DependentUpon>FormPackInfo.cs</DependentUpon>
     </EmbeddedResource>
@@ -169,6 +178,9 @@
       <SubType>Designer</SubType>
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
     </EmbeddedResource>
+    <Compile Include="FormTerrain2.Actor.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <None Include="packages.config" />
     <None Include="Properties\Settings.settings">
       <Generator>SettingsSingleFileGenerator</Generator>
@@ -192,6 +204,10 @@
     <ProjectReference Include="..\ActionEnums\AutoGenEnums.csproj">
       <Project>{c6d58f37-538e-4c7b-bdec-d2f41912b406}</Project>
       <Name>AutoGenEnums</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Animate\Animate.csproj">
+      <Project>{6538cfa5-a0ee-46e2-ac5c-20a54f554a27}</Project>
+      <Name>Animate</Name>
     </ProjectReference>
     <ProjectReference Include="..\BillBoard\BillBoard.csproj">
       <Project>{d2bfc4e5-3b34-4060-b7aa-d992d6af82b9}</Project>

@@ -35,8 +35,16 @@ layout(std140, binding = 5) uniform GrassMaskBlock
     vec4 gGrassMaskB;    // x 소로 위 비율, y 군락 주파수(1/m), z 군락 강도, w 피처 경계 지터(m)
     vec4 gGrassGround;   // rgb 풀밭 지면색, a 근거리 지면 칠 강도
     vec4 gGrassRange;    // x 풀잎 최대 거리(m), y 높이 축소 시작 비율, z 원거리 지면 칠 강도, w 지면 칠 on(1)/off(0)
-    vec4 gGrassFade;     // x 지면 칠을 빼기 시작하는 거리(m), y 완전히 빠지는 거리(m), zw 예비
+    vec4 gGrassFade;     // x 지면 칠을 빼기 시작하는 거리(m), y 완전히 빠지는 거리(m), zw 거리 기준 중심 xy (캐릭터)
 };
+
+// ── 풀 거리 ──────────────────────────────────────────────────
+// 거리 기준 중심(캐릭터)과 카메라 중 가까운 쪽까지의 XY 거리.
+// 풀잎(grass_gen.comp)과 풀밭 지면색(GrassGroundCover 의 xyDist)이 같은 식을 써야 경계가 어긋나지 않는다.
+float GrassDistXY(vec2 xy, vec2 cameraXY)
+{
+    return min(distance(xy, gGrassFade.zw), distance(xy, cameraXY));
+}
 
 // ── 군락 노이즈 ──────────────────────────────────────────────
 float GrassClumpDensity(vec2 xy)
@@ -109,7 +117,7 @@ float GrassStaticDensity(vec2 xy, float z, vec3 n)
 // ══════════════════════════════════════════════════════════════
 
 // 지면이 풀밭 색으로 덮이는 정도 (0~1)
-// xyDist : 카메라까지 XY 거리 (풀잎 높이 축소와 같은 기준)
+// xyDist : GrassDistXY(xy, cameraPos.xy) (풀잎 높이 축소와 같은 기준)
 // fade   : 호출부 전용 추가 가중치 (보통 1.0)
 //          near·mid 가 같은 식으로 칠하므로 두 지형 경계에서 따로 줄일 필요가 없다.
 float GrassGroundCover(vec2 xy, float z, vec3 n, FeatureMasks m, float xyDist, float fade)

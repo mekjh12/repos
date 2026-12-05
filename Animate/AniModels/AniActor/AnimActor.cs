@@ -1,6 +1,5 @@
 ﻿using Common.Abstractions;
 using OpenGL;
-using Shader;
 using System;
 using System.Collections.Generic;
 

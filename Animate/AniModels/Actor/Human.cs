@@ -3,7 +3,6 @@ using AutoGenEnums;
 using Common;
 using Common.Abstractions;
 using OpenGL;
-using Shader;
 using System;
 using ZetaExt;
 
@@ -465,6 +464,7 @@ namespace Animate
         {
             base.Render(camera, vp, ashader);
 
+            /*
             // 디버깅용 발끝 위치 렌더링
             Renderer3d.RenderPoint(_colorShader, _leftKneeWorldPosition, camera, new Vertex4f(1, 1, 0, 1), 0.015f);
             Renderer3d.RenderPoint(_colorShader, _leftFootWorldPosition, camera, new Vertex4f(1, 1, 0, 1), 0.015f);
@@ -482,6 +482,7 @@ namespace Animate
                 Renderer3d.RenderPoint(_colorShader, _rightHandWorldPosition, camera, new Vertex4f(0, 1, 0, 1), 0.02f);
                 Renderer3d.RenderPoint(_colorShader, _rightArmWorldTargetInfo.TargetPosition, camera, new Vertex4f(1, 0, 0, 1), 0.025f);
             }
+            */
         }
 
         public override void Update(int deltaTime)

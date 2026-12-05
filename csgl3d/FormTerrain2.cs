@@ -105,7 +105,7 @@ namespace csgl3d
         private ForestRenderPass _forestPass;   // 숲 불러오기·갱신·렌더·HUD·통계를 맡는 패스 (null = 숲 없음)
 
         // 카메라 이동 속도 순환 (Space)
-        private static readonly float[] MOVE_SPEEDS = { 10f, 50f, 800f };
+        private static readonly float[] MOVE_SPEEDS = { 3f, 10f, 50f, 800f };
         private int _moveSpeedIndex = 0;
 
         // ── 생성자 ───────────────────────────────────────────────────
@@ -272,6 +272,8 @@ namespace csgl3d
 
             _shadow = new ShadowManager();   // 캐스터는 Start() 에서 등록한다
 
+            InitActor();   // 캐릭터 (FormTerrain2.Actor.cs)
+
             _isLoaded = true;
         }
 
@@ -343,8 +345,13 @@ namespace csgl3d
             // 카메라를 지형 위로 보정한다. 프러스텀·HiZ·VP 모두 보정된 위치 기준이어야 하므로 가장 먼저 한다.
             Vertex3f pivot = camera.PivotPosition;
             float? terrainHeight = _terrainStreamer.SampleHeight(worldX, worldY);
-            if (terrainHeight != null) pivot.z = terrainHeight.Value + 3.0f;
+            if (terrainHeight != null) pivot.z = terrainHeight.Value + ACTOR_CAMERA_HEIGHT;
             camera.PivotPosition = pivot;
+
+            using (new Probe("Update_Actor"))
+            {
+                UpdateActor(deltaTime, camera);
+            }
 
             _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera, scaled: 0.6f);
 
@@ -508,6 +515,12 @@ namespace csgl3d
                 }
             }
 
+            // 캐릭터 (FormTerrain2.Actor.cs): 원거리 지형보다 먼저 G-버퍼에 그린다
+            using (new Probe("Render_Actor"))
+            {
+                RenderActor(camera);
+            }
+
             // 원거리 지형은 맨 마지막: 근·중거리·나무가 그리지 않은 픽셀만 셰이딩한다 (스텐실)
             using (new Probe("Render_Far"))
             {
@@ -572,6 +585,8 @@ namespace csgl3d
             if (_isVisibleWorldAxis)
                 _worldAxisRenderer.Render(camera.VPMatrix);
 
+            RenderActorAxis(camera);   // 캐릭터 발밑 좌표축 (FormTerrain2.Actor.cs, 숫자패드 2)
+
             // ── 2D UI ───────────────────────────────────────────────
             using (new Probe("Blit_UI2D"))
             {
@@ -586,7 +601,6 @@ namespace csgl3d
                 _terrainRenderer.RenderDebugOverlay(camera);
                 Gl.Disable(EnableCap.Blend);
                 Gl.Disable(EnableCap.DepthTest);
-                Renderer3d.RenderPoint(_colorShader, camera.PivotPosition, camera, new Vertex4f(1, 1, 0, 1), 0.2f);
                 Gl.Enable(EnableCap.Blend);
             }
 
@@ -631,6 +645,8 @@ namespace csgl3d
 
         public void KeyUpEvent(object sender, KeyEventArgs e)
         {
+            if (HandleActorKey(e)) return;   // 캐릭터 키 (숫자패드)
+
             // 디버그 키는 FormTerrain2.Debug.cs 에서 먼저 처리한다
             if (HandleDebugKey(e)) return;
 
@@ -793,6 +809,8 @@ namespace csgl3d
         /// </summary>
         private void RegisterShadowCasters()
         {
+            RegisterActorShadowCaster();   // 캐릭터 (FormTerrain2.Actor.cs)
+
             // 나무 (줄기 + 잎 알파 테스트). 화면에 나무를 그릴 때만, 가까운 캐스케이드에서만 그림자를 만든다.
             _shadow.AddCaster((cam, ubo, lightView, lightProj, planes, cascadeIndex) =>
             {

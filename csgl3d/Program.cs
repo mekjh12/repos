@@ -22,18 +22,10 @@ namespace csgl3d
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-
-            // Main 시작 부분 (확인 후 삭제)
-            HUMAN_ACTION action = HUMAN_ACTION.BREATHING_IDLE;
-
-            System.Diagnostics.Debug.WriteLine(HumanActions.GetActionName(action)); // Breathing Idle
-            System.Diagnostics.Debug.WriteLine(action.GetValue());                  // 1
-            System.Diagnostics.Debug.WriteLine(HumanActions.Count);                 // 12
-            System.Diagnostics.Debug.WriteLine(ActionUtils.TotalActionCount);       // 36
-
             //Application.Run(new FormTilePack());          // 타일팩커
             Application.Run(new FormTerrain2());
             //Application.Run(new FormLSystemTree());
+            //Application.Run(new FormAni());               // 캐릭터 애니메이션 확인용 폼
             //Application.Run(new WindTreeForm());            // 나무 흔들림 렌더링
             //Application.Run(new FormTileSplit());
             //Application.Run(new FormRaw16Viewer(filePath));

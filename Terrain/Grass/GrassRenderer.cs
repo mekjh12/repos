@@ -62,11 +62,11 @@ namespace Terrain.Grass
         // ── 기본 ─────────────────────────────────────────────────────
         public bool Enabled { get; set; } = true;
         public bool FrustumCull { get; set; } = true;
-        public float MaxDistance { get; set; } = 90.0f;
-        public int PerCellSide { get; set; } = 64;           // 셀(16m)당 한 변 풀잎 수 → 40² = 1600장/셀
-        public float Sink { get; set; } = 0.05f;             // 뿌리 묻는 깊이 (m)
-        public float BladeHeight { get; set; } = 1.5f;
-        public float BladeWidth { get; set; } = 0.09f;
+        public float MaxDistance { get; set; } = 25.0f;
+        public int PerCellSide { get; set; } = 128;           // 셀(16m)당 한 변 풀잎 수 → 40² = 1600장/셀
+        public float Sink { get; set; } = 0.02f;             // 뿌리 묻는 깊이 (m)
+        public float BladeHeight { get; set; } = 0.5f;
+        public float BladeWidth { get; set; } = 0.035f;
         public float ViewLean { get; set; } = 0.65f;   // 위에서 볼 때 더 눕히는 양 (0 = 끔)
 
         // ── 거리 솎아내기 : keep = max(ThinMin, (d0/d)^ThinPower), d0 = MaxDistance × ThinStart ──
@@ -76,9 +76,9 @@ namespace Terrain.Grass
         public float WidthCompMax { get; set; } = 5.0f;      // 솎아낸 만큼 폭 넓히기 상한
 
         // ── LOD ──────────────────────────────────────────────────────
-        public float Lod1Distance { get; set; } = 20f;       // 여기부터 마디 3
-        public float Lod2Distance { get; set; } = 40f;       // 여기부터 마디 2
-        public float Lod3Distance { get; set; } = 60f;       // 여기부터 마디 1
+        public float Lod1Distance { get; set; } = 10f;       // 여기부터 마디 3
+        public float Lod2Distance { get; set; } = 15f;       // 여기부터 마디 2
+        public float Lod3Distance { get; set; } = 20f;       // 여기부터 마디 1
         public float LodDither { get; set; } = 2f;           // 경계 흔들기 (m)
         public float ShrinkStart { get; set; } = 0.8f;       // MaxDistance 의 이 비율부터 높이 → 0
         public bool DebugLod { get; set; } = false;          // 초록 5 / 노랑 3 / 주황 2 / 빨강 1
@@ -103,6 +103,10 @@ namespace Terrain.Grass
         public float GroundFar { get; set; } = 1.0f;         // 풀잎 사라진 뒤 칠 강도
         public float GroundFadeStart { get; set; } = 800f;   // 이 거리부터 칠 빼기 (m)
         public float GroundFadeEnd { get; set; } = 2000f;    // 이 거리에서 칠 없음 (m)
+
+        // ── 캐릭터 ───────────────────────────────────────────────────
+        public Vertex3f ActorPosition { get; set; }          // 캐릭터 발 위치 (월드)
+        public float ActorRadius { get; set; } = 0f;         // 이 반경의 풀을 비운다 (m), 0 = 끔
 
         // ── 바람 ─────────────────────────────────────────────────────
         public float WindDirectionDeg { get; set; } = 30f;
@@ -156,7 +160,8 @@ namespace Terrain.Grass
         private uint _indexBuffer;
         private uint _vao;
 
-        private Vertex3f _cameraPos;
+        private Vertex3f _center;   // 거리 기준 중심 (카메라 피봇 = 캐릭터)
+        private Vertex3f _eyePos;   // 카메라 눈 위치. 중심과 가까운 쪽 거리를 쓴다
 
         // mid 타일 유니폼 캐시
         private bool _lowTileValid;
@@ -262,6 +267,7 @@ namespace Terrain.Grass
             _maskBlock.SetGround(GroundTint, GroundColor.x, GroundColor.y, GroundColor.z,
                                  GroundNear, GroundFar, MaxDistance, ShrinkStart,
                                  GroundFadeStart, GroundFadeEnd);
+            _maskBlock.SetCenter(_center.x, _center.y);
             _maskBlock.Upload();   // 바뀐 경우만 올린다
             _maskBlock.Bind();
         }
@@ -277,7 +283,8 @@ namespace Terrain.Grass
             if (FreezeGenerate && _hasGenerated)
                 return;
 
-            _cameraPos = camera.Position;
+            _center = camera.PivotPosition;   // 캐릭터 중심 (풀 LOD·밀도 기준)
+            _eyePos = camera.Position;        // 카메라 눈 (중심과 가까운 쪽 거리를 쓴다)
 
             UpdateBuckets();
             ResetCommand();
@@ -308,6 +315,8 @@ namespace Terrain.Grass
             _genShader.LoadWind(WindDirectionDeg * (float)(Math.PI / 180.0),
                                 WindStrength, WindSpeed, WindScale, WindFlutter);
             _genShader.LoadViewLean(ViewLean);
+            _genShader.LoadActor(ActorPosition.x, ActorPosition.y, ActorRadius);
+            _genShader.LoadCenter(_center);
             PrepareFrame();   // 그 사이 바인딩 5 가 바뀌었어도 컴퓨트가 올바른 UBO 를 읽게
 
             _lowTileValid = false;
@@ -604,20 +613,26 @@ namespace Terrain.Grass
             }
         }
 
-        /// <summary>카메라 → 존 (zx, zy) 사각형 XY 최단 거리.</summary>
+        /// <summary>중심·카메라 중 가까운 쪽 → 존 (zx, zy) 사각형 XY 최단 거리.</summary>
         private float ZoneDistanceXY(int zx, int zy, float zs)
         {
             float minX = zx * zs, minY = zy * zs;
-            float dx = Math.Max(Math.Max(minX - _cameraPos.x, 0f), _cameraPos.x - (minX + zs));
-            float dy = Math.Max(Math.Max(minY - _cameraPos.y, 0f), _cameraPos.y - (minY + zs));
-            return (float)Math.Sqrt(dx * dx + dy * dy);
+            return Math.Min(RectDistanceXY(minX, minY, minX + zs, minY + zs, _center),
+                            RectDistanceXY(minX, minY, minX + zs, minY + zs, _eyePos));
         }
 
-        /// <summary>카메라 → AABB XY 최단 거리.</summary>
+        /// <summary>중심·카메라 중 가까운 쪽 → AABB XY 최단 거리.</summary>
         private float ZoneDistanceXY(AABB3f aabb)
         {
-            float dx = Math.Max(Math.Max(aabb.Min.x - _cameraPos.x, 0f), _cameraPos.x - aabb.Max.x);
-            float dy = Math.Max(Math.Max(aabb.Min.y - _cameraPos.y, 0f), _cameraPos.y - aabb.Max.y);
+            return Math.Min(RectDistanceXY(aabb.Min.x, aabb.Min.y, aabb.Max.x, aabb.Max.y, _center),
+                            RectDistanceXY(aabb.Min.x, aabb.Min.y, aabb.Max.x, aabb.Max.y, _eyePos));
+        }
+
+        /// <summary>점 p → 사각형 XY 최단 거리 (안이면 0).</summary>
+        private static float RectDistanceXY(float minX, float minY, float maxX, float maxY, Vertex3f p)
+        {
+            float dx = Math.Max(Math.Max(minX - p.x, 0f), p.x - maxX);
+            float dy = Math.Max(Math.Max(minY - p.y, 0f), p.y - maxY);
             return (float)Math.Sqrt(dx * dx + dy * dy);
         }
 

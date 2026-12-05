@@ -27,6 +27,11 @@
 //             블레이드 버퍼도 버킷별 구역(uGrassBucketBase, uGrassBucketCap)으로 나뉜다.
 //             마디 수(LOD)는 버킷 단위로 C# 이 정한다.
 //
+//  거리 기준 : 캐릭터 중심(uGrassCenter)과 카메라 중 가까운 쪽까지의 거리.
+//             밀도·높이 축소·버킷(LOD)·셀 거리 컬링에 쓴다. 카메라를 멀리 빼도 카메라 앞 풀이 유지된다.
+//             카메라 근접 소멸·시선 기울기·프러스텀 컬링은 보는 위치의 문제라 카메라 기준 그대로다.
+//             XY 거리는 GrassDistXY() (inc_grass_density.glsl) 로 지형 풀밭 지면색과 같은 식을 쓴다.
+//
 //  밀도     : 풀잎마다 해시 rk 하나를 뽑고, 밀도를 곱해 가며 rk 와 비교한다.
 //             싼 마스크부터 계산하고 rk > 밀도가 되는 순간 버린다.
 //               거리 솎아내기 → 군락 노이즈 → 피처맵(도로·물) → 고도 레이어 → 경사
@@ -95,6 +100,12 @@ uniform float uWindFlutter  = 0.08;   // 풀잎 개별 떨림 세기 (끝점 이
 // 지형 셰이더가 같은 값으로 풀밭 지면색을 칠해야 하므로 개별 유니폼을 두지 않는다.
 
 uniform float uGrassViewLean = 0.35;   // 위에서 볼 때 더 눕히는 양 (높이 비율, 0 = 끔)
+
+// ── 캐릭터 주변 비우기 ───────────────────────────────────────
+uniform vec3 uGrassActor = vec3(0.0, 0.0, 0.0);   // xy = 캐릭터 발 위치, z = 반경 (m), 0 = 끔
+
+// ── 거리 기준 중심 ───────────────────────────────────────────
+uniform vec3 uGrassCenter = vec3(0.0, 0.0, 0.0);  // 캐릭터 중심 (월드). 카메라와 가까운 쪽 거리를 쓴다
 
 // ── 워크그룹 공유 ────────────────────────────────────────────
 shared bool sVisible;
@@ -188,9 +199,10 @@ void main()
     vec2 cellMin  = uWMin.xy + vec2(cx, cy) * cellSize;
     vec2 cellMax  = cellMin + cellSize;
 
-    // ── 셀 거리 컬링 ─────────────────────────────────────────
-    vec2 outv = max(max(cellMin - cameraPos.xy, vec2(0.0)), cameraPos.xy - cellMax);
-    if (length(outv) > uGrassMaxDist) return;
+    // ── 셀 거리 컬링 : 중심과 카메라 둘 다에서 멀면 버린다 ───
+    vec2 outC = max(max(cellMin - uGrassCenter.xy, vec2(0.0)), uGrassCenter.xy - cellMax);
+    vec2 outE = max(max(cellMin - cameraPos.xy,    vec2(0.0)), cameraPos.xy - cellMax);
+    if (min(length(outC), length(outE)) > uGrassMaxDist) return;
 
     int side  = max(uGrassPerCellSide, 1);
     int total = side * side;
@@ -263,7 +275,7 @@ void main()
         float rk = GHash12(worldXY * 3.73 + 5.1);
 
         // ① 거리 솎아내기
-        float d    = distance(worldXY, cameraPos.xy);
+        float d    = GrassDistXY(worldXY, cameraPos.xy);   // 중심·카메라 중 가까운 쪽
         float keep = max(uGrassThinMin, pow(dNear / max(d, dNear), uGrassThinPower));
         if (rk > keep) continue;
 
@@ -324,9 +336,10 @@ void main()
         if (h < 0.02) continue;
 
         // ── 거리 버킷 ────────────────────────────────────────
-        // 화면 크기는 3D 거리에 비례하므로 높이 포함 거리를 쓴다.
+        // 높이 포함 3D 거리. 중심·카메라 중 가까운 쪽을 쓴다.
         // 경계를 풀잎마다 해시로 흔들어 마디 수가 바뀌는 선이 보이지 않게 한다.
-        float dLod = distance(vec3(worldXY, worldZ), cameraPos)
+        vec3  bladePos = vec3(worldXY, worldZ);
+        float dLod = min(distance(bladePos, cameraPos), distance(bladePos, uGrassCenter))
                    + (seed - 0.5) * 2.0 * uGrassLodDither;
         int   bk   = 0;
         while (bk < uGrassBucketCount - 1 && dLod >= uGrassBucketEnd[bk]) bk++;
@@ -368,6 +381,18 @@ void main()
         float horiz = min(hl, 0.95 * h);
         vec2  hd    = hl > 1e-5 ? tipOff / hl : vec2(0.0);
         vec3  tip   = vec3(hd * horiz, sqrt(h * h - horiz * horiz));   // 뿌리 기준 P2
+
+        // ── 캐릭터 주변 : 뿌리~끝(XY 선분)이 반경 안에 들어오는 풀잎을 줄인다 ──
+        // 뿌리가 밖에 있어도 기울어진 끝이 몸을 뚫을 수 있어 선분 거리로 판정한다.
+        if (uGrassActor.z > 0.0)
+        {
+            vec2  rel  = uGrassActor.xy - worldXY;
+            float t    = clamp(dot(rel, tip.xy) / max(dot(tip.xy, tip.xy), 1e-6), 0.0, 1.0);
+            float away = length(rel - tip.xy * t);
+            float keepA = smoothstep(uGrassActor.z * 0.5, uGrassActor.z, away);
+            tip *= keepA;
+            w   *= keepA;     // 0 이면 넓이가 없어 그려지지 않는다
+        }
 
         grassBlade[idx * GRASS_STRIDE]     = vec4(worldXY, worldZ - uGrassSink, seed);
         grassBlade[idx * GRASS_STRIDE + 1] = vec4(facing, h, w);

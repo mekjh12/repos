@@ -73,6 +73,8 @@ namespace Terrain.Grass
         private int _locWindFlutter;
 
         private int _locViewLean;
+        private int _locActor;                                  // vec3 uGrassActor
+        private int _locCenter;                                 // vec3 uGrassCenter
 
 
         public GrassComputeShader(string projectPath) : base()
@@ -140,7 +142,21 @@ namespace Terrain.Grass
             _locWindFlutter = GetUniformLocation("uWindFlutter");
 
             _locViewLean = GetUniformLocation("uGrassViewLean");
+            _locActor = GetUniformLocation("uGrassActor");
+            _locCenter = GetUniformLocation("uGrassCenter");
 
+        }
+
+        /// <summary>캐릭터 주변의 풀을 비운다 (프레임당 1회). radius 0 = 끔.</summary>
+        public void LoadActor(float x, float y, float radius)
+        {
+            if (_locActor >= 0) Gl.Uniform3f(_locActor, 1, new Vertex3f(x, y, radius));
+        }
+
+        /// <summary>풀 거리 기준 중심 (프레임당 1회). 카메라와 가까운 쪽 거리를 쓴다.</summary>
+        public void LoadCenter(Vertex3f center)
+        {
+            if (_locCenter >= 0) Gl.Uniform3f(_locCenter, 1, center);
         }
 
         // ── 거리 버킷 / LOD ──────────────────────────────────────
