@@ -117,6 +117,9 @@
     <Compile Include="FormTerrain2.Designer.cs">
       <DependentUpon>FormTerrain2.cs</DependentUpon>
     </Compile>
+    <Compile Include="FormTerrain2.Physics.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="FormTilePack.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -248,6 +251,10 @@
     <ProjectReference Include="..\Occlusion\Occlusion.csproj">
       <Project>{055c7691-d829-4ca5-a068-4933b52170bf}</Project>
       <Name>Occlusion</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Physics\Physics.csproj">
+      <Project>{8ad32533-c55b-451a-887f-fb644b2f0b9f}</Project>
+      <Name>Physics</Name>
     </ProjectReference>
     <ProjectReference Include="..\Renderer\Renderer.csproj">
       <Project>{148fa40e-9f70-4fe3-8834-468f4545731b}</Project>

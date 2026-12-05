@@ -68,7 +68,7 @@ namespace Physics
         {
             float w = _width * 0.5f;
             float h = _height * 0.5f;
-            _inverseInertiaTensor = InertiaTensor.Cube(Mass, w, h, 0.01f).Inverse;
+            _inverseInertiaTensor = InertiaTensor.InverseDiagonal(InertiaTensor.Cube(Mass, w, h, 0.01f));
         }
 
         /// <summary>

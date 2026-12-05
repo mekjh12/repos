@@ -36,5 +36,19 @@ namespace Physics
             imat[2, 2] = mass * (2.0f / 5.0f) * (ddr);
             return imat;
         }
+
+        /// <summary>
+        /// 대각 관성텐서의 역행렬. 값이 작아도 예외가 나지 않는다.
+        /// </summary>
+        public static Matrix3x3f InverseDiagonal(Matrix3x3f tensor)
+        {
+            Matrix3x3f inverse = Matrix3x3f.Identity;
+            for (int i = 0; i < 3; i++)
+            {
+                float value = tensor[(uint)i, (uint)i];
+                inverse[(uint)i, (uint)i] = value > 0.0f ? 1.0f / value : 0.0f;
+            }
+            return inverse;
+        }
     }
 }

@@ -36,7 +36,8 @@ namespace Physics
         /// </summary>
         public override void InitInertiaTensor()
         {
-            _inverseInertiaTensor = InertiaTensor.Cube(Mass, _xscale, _yscale, _zscale).Inverse;
+            _inverseInertiaTensor = InertiaTensor.InverseDiagonal(
+     InertiaTensor.Cube(Mass, 2 * _xscale, 2 * _yscale, 2 * _zscale));
         }
 
         /// <summary>

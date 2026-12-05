@@ -27,7 +27,7 @@ namespace Physics
 
         public override void InitInertiaTensor()
         {
-            _inverseInertiaTensor = InertiaTensor.Sphere(Mass, _radius).Inverse;
+            _inverseInertiaTensor = InertiaTensor.InverseDiagonal(InertiaTensor.Sphere(Mass, _radius));
         }
 
         /// <summary>

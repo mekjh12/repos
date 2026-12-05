@@ -273,6 +273,7 @@ namespace csgl3d
             _shadow = new ShadowManager();   // 캐스터는 Start() 에서 등록한다
 
             InitActor();   // 캐릭터 (FormTerrain2.Actor.cs)
+            InitPhysics(); // 물리 (FormTerrain2.Physics.cs)
 
             _isLoaded = true;
         }
@@ -351,6 +352,11 @@ namespace csgl3d
             using (new Probe("Update_Actor"))
             {
                 UpdateActor(deltaTime, camera);
+            }
+
+            using (new Probe("Update_Physics"))
+            {
+                UpdatePhysics(duration, camera);
             }
 
             _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera, scaled: 0.6f);
@@ -582,6 +588,12 @@ namespace csgl3d
                 }
             }
 
+            // 물리 물체 (FormTerrain2.Physics.cs): 지형 깊이를 복사한 뒤에 그린다
+            using (new Probe("Blit_Physics"))
+            {
+                RenderPhysics(camera);
+            }
+
             if (_isVisibleWorldAxis)
                 _worldAxisRenderer.Render(camera.VPMatrix);
 
@@ -645,6 +657,7 @@ namespace csgl3d
 
         public void KeyUpEvent(object sender, KeyEventArgs e)
         {
+            if (HandlePhysicsKey(e)) return; // 물리 키 (U I O K)
             if (HandleActorKey(e)) return;   // 캐릭터 키 (숫자패드)
 
             // 디버그 키는 FormTerrain2.Debug.cs 에서 먼저 처리한다
@@ -767,6 +780,7 @@ namespace csgl3d
                 IniFile.WritePrivateProfileString("sunlight", "Elevation", _sunLight.Elevation);
             }
 
+            DisposePhysics();
             _cloudRenderer?.Dispose();
             _forestPass?.Dispose();
             _forestPass = null;
