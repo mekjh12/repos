@@ -1,0 +1,136 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{8AD32533-C55B-451A-887F-FB644B2F0B9F}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <AppDesignerFolder>Properties</AppDesignerFolder>
+    <RootNamespace>Physics</RootNamespace>
+    <AssemblyName>Physics</AssemblyName>
+    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="OpenGL.Net, Version=0.8.4.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>..\csgl3d\packages\OpenGL.Net.0.8.4\lib\net461\OpenGL.Net.dll</HintPath>
+    </Reference>
+    <Reference Include="OpenGL.Net.Math, Version=0.8.4.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>..\csgl3d\packages\OpenGL.Net.Math.0.8.4\lib\net461\OpenGL.Net.Math.dll</HintPath>
+    </Reference>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Numerics" />
+    <Reference Include="System.Numerics.Vectors, Version=4.1.2.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL">
+      <HintPath>..\csgl3d\packages\System.Numerics.Vectors.4.3.0\lib\net46\System.Numerics.Vectors.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Runtime.CompilerServices.Unsafe, Version=4.0.2.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL">
+      <HintPath>..\csgl3d\packages\System.Runtime.CompilerServices.Unsafe.4.3.0\lib\netstandard1.0\System.Runtime.CompilerServices.Unsafe.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Data.DataSetExtensions" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Xml" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Ballistic.cs" />
+    <Compile Include="Collision\CollisionBox.cs" />
+    <Compile Include="Collision\CollisionData.cs" />
+    <Compile Include="Collision\CollisionDetector.cs" />
+    <Compile Include="Collision\CollisionPlane.cs" />
+    <Compile Include="Collision\CollisionPrimitive.cs" />
+    <Compile Include="Collision\CollisionPrimitiveSet.cs" />
+    <Compile Include="Collision\CollisionSphere.cs" />
+    <Compile Include="Collision\Contact.cs" />
+    <Compile Include="Collision\Grid.cs" />
+    <Compile Include="Collision\GridCell.cs" />
+    <Compile Include="Collision\ICollisionable.cs" />
+    <Compile Include="Collision\IntersectionTest.cs" />
+    <Compile Include="Collision\RigidBodyPair.cs" />
+    <Compile Include="Collision\SpatialGrid.cs" />
+    <Compile Include="ContactResolver.cs" />
+    <Compile Include="Firework.cs" />
+    <Compile Include="FireworkSet.cs" />
+    <Compile Include="Force\BaseForce.cs" />
+    <Compile Include="Force\Buoyancy.cs" />
+    <Compile Include="Force\ForceRegistration.cs" />
+    <Compile Include="Force\Gravity.cs" />
+    <Compile Include="Force\IForceGenerator.cs" />
+    <Compile Include="Matter\Matter.cs" />
+    <Compile Include="Matter\MatterInfinity.cs" />
+    <Compile Include="Matter\MatterIron.cs" />
+    <Compile Include="Matter\MatterTree.cs" />
+    <Compile Include="Matter\MatterWater.cs" />
+    <Compile Include="Matter\SpecificGravityList.cs" />
+    <Compile Include="Particle\IParticleForceGenerator.cs" />
+    <Compile Include="Particle\Particle.cs" />
+    <Compile Include="Particle\ParticleAnchoredSpring.cs" />
+    <Compile Include="Particle\ParticleBungee.cs" />
+    <Compile Include="Particle\ParticleBuoyancy.cs" />
+    <Compile Include="Particle\ParticleDrag.cs" />
+    <Compile Include="Particle\ParticleForceRegistration.cs" />
+    <Compile Include="Particle\ParticleForceRegistry.cs" />
+    <Compile Include="Particle\ParticleGravity.cs" />
+    <Compile Include="Particle\ParticleSpring.cs" />
+    <Compile Include="PhysicEngine.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Rendering\ColorShader.cs" />
+    <Compile Include="Rendering\PhysicsRenderer.cs" />
+    <Compile Include="Rigid\BaseRigidBody.cs" />
+    <Compile Include="Rigid\InertiaTensor.cs" />
+    <Compile Include="Rigid\IRigidBody.cs" />
+    <Compile Include="Rigid\RigidBody.cs" />
+    <Compile Include="Rigid\RigidCone.cs" />
+    <Compile Include="Rigid\RigidCube.cs" />
+    <Compile Include="Rigid\RigidCylinder.cs" />
+    <Compile Include="Rigid\RigidPlane.cs" />
+    <Compile Include="Rigid\RigidSphere.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Common\Common.csproj">
+      <Project>{bab3bc69-5b76-496c-8838-0d7073281c2e}</Project>
+      <Name>Common</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\FastMath\FastMath.csproj">
+      <Project>{2b46b1c7-b698-4cde-9d5e-af2bbdd735be}</Project>
+      <Name>FastMath</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Geometry\Geometry.csproj">
+      <Project>{f41bf79d-42ed-43a1-83dd-aedab56023c6}</Project>
+      <Name>Geometry</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\ZetaExt\ZetaExt.csproj">
+      <Project>{21d594fb-f58e-49d5-803a-3e18f7fe3d3b}</Project>
+      <Name>ZetaExt</Name>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="app.config" />
+    <None Include="Force\ForceDiagram.cd" />
+    <None Include="packages.config" />
+  </ItemGroup>
+  <ItemGroup />
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>
