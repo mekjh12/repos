@@ -1,9 +1,4 @@
 ﻿using OpenGL;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace Physics.Collision
 {
@@ -12,10 +7,7 @@ namespace Physics.Collision
     /// </summary>
     public class CollisionSphere : CollisionPrimitive
     {
-        /// <summary>
-        /// 반지름
-        /// </summary>
-        protected float _radius;
+        float _radius;   // 반지름
 
         /// <summary>
         /// 구의 반지름
@@ -29,11 +21,19 @@ namespace Physics.Collision
         /// <summary>
         /// 생성자
         /// </summary>
-        /// <param name="position"></param>
-        public CollisionSphere(Vertex3f position) : base(position)
+        /// <param name="body">연결할 강체</param>
+        /// <param name="radius">반지름</param>
+        public CollisionSphere(RigidBody body, float radius) : base(body, PrimitiveType.Sphere)
         {
-
+            _radius = radius;
         }
 
+        /// <summary>
+        /// 강체의 위치로 갱신한다.
+        /// </summary>
+        public override void Refresh()
+        {
+            _position = _body.Position;
+        }
     }
 }

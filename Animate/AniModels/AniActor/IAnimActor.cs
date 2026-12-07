@@ -10,6 +10,7 @@ namespace Animate
         AnimRig AniRig { get; }
         Animator Animator { get; }
         Transform Transform { get; }
+        ActorCollider Collider { get; }
         float MotionTime { get; }
         Motionable CurrentMotion { get; }
         Matrix4x4f[] AnimatedTransforms { get; }

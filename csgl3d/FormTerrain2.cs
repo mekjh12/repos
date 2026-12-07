@@ -54,7 +54,7 @@ namespace csgl3d
 
         // 토글
         private bool _isVisibleWorldAxis = false;
-        private bool _isVisibleTrees = false;
+        private bool _isVisibleTrees = true;
 
         // HiZ
         private HiZPass _hiZ;
@@ -210,6 +210,8 @@ namespace csgl3d
                         _hudGroup.AddText(id, x: x, y: y, fontSize: fontSize, maxChars: maxChars);
                 },
                 setText: (id, text) => _hudGroup.SetText(id, text));
+
+            _perfHud.Hide();
         }
 
         // ── Init3d ───────────────────────────────────────────────────
@@ -405,11 +407,6 @@ namespace csgl3d
         }
 
         /// <summary>
-        /// 같은 이름으로 CPU(PerfTimer)와 GPU(GpuTimerManager)를 함께 측정한다.
-        /// GpuTimer 는 타임스탬프 쿼리라 중첩해도 오류는 없지만, 겹치면 접두사 합계에 이중으로 더해지므로 겹치지 않게 쓴다.
-        /// _isProbeEnabled 가 false 면 아무것도 측정하지 않는다 (_name == null 로 표시).
-        /// </summary>
-        /// <summary>
         /// 프레임 전체 측정. UpdateFrame 맨 앞에서 부른다.
         /// 지난 프레임의 Frame_All(과 BlitToScreen 까지 못 간 Frame_Code)을 닫고, 이번 프레임 것을 연다.
         /// Frame_All − Frame_Code = GlControl3 가 BlitToScreen 뒤에 하는 일 + SwapBuffers + GPU 대기.
@@ -445,6 +442,11 @@ namespace csgl3d
             _frameCodeOpen = false;
         }
 
+        /// <summary>
+        /// 같은 이름으로 CPU(PerfTimer)와 GPU(GpuTimerManager)를 함께 측정한다.
+        /// GpuTimer 는 타임스탬프 쿼리라 중첩해도 오류는 없지만, 겹치면 접두사 합계에 이중으로 더해지므로 겹치지 않게 쓴다.
+        /// _isProbeEnabled 가 false 면 아무것도 측정하지 않는다 (_name == null 로 표시).
+        /// </summary>
         private readonly struct Probe : IDisposable
         {
             private readonly string _name;           // null = 측정 안 함
@@ -527,10 +529,10 @@ namespace csgl3d
                 RenderActor(camera);
             }
 
-            // 원거리 지형은 맨 마지막: 근·중거리·나무가 그리지 않은 픽셀만 셰이딩한다 (스텐실)
-            using (new Probe("Render_Far"))
+            // 물리 물체 (FormTerrain2.Physics.cs): 캐릭터와 같이 G-버퍼에 그려서 조명·그림자를 받게 한다
+            using (new Probe("Render_Physics"))
             {
-                _terrainRenderer.RenderFar(camera, _glControl3.CameraUBO);
+                RenderPhysics(camera);
             }
 
             _gbuffer.Unbind();
@@ -574,7 +576,10 @@ namespace csgl3d
                 {
                     Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _gbuffer.FramebufferId);
                     Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
-                    Gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, ClearBufferMask.DepthBufferBit, BlitFramebufferFilter.Nearest);
+                    // G-버퍼에는 RenderFrame 이 축소 크기(rw×rh)로 그렸다 → 그 범위를 화면 전체로 늘려 복사 (깊이는 Nearest 만 허용)
+                    int rw = Math.Max(16, (int)(w * _renderScale));
+                    int rh = Math.Max(16, (int)(h * _renderScale));
+                    Gl.BlitFramebuffer(0, 0, rw, rh, 0, 0, w, h, ClearBufferMask.DepthBufferBit, BlitFramebufferFilter.Nearest);
                     Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
                 }
 
@@ -586,12 +591,6 @@ namespace csgl3d
                         _cloudRenderer.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
                     }
                 }
-            }
-
-            // 물리 물체 (FormTerrain2.Physics.cs): 지형 깊이를 복사한 뒤에 그린다
-            using (new Probe("Blit_Physics"))
-            {
-                RenderPhysics(camera);
             }
 
             if (_isVisibleWorldAxis)

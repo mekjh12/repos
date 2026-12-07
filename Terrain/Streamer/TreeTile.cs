@@ -58,6 +58,9 @@ namespace Terrain.Streamer
         public float OriginX => _originX;
         public float OriginY => _originY;
 
+        /// <summary>충돌 색인. 스트리머가 백그라운드에서 만들어 붙인다 (없으면 null = 충돌 없음).</summary>
+        public TreeCollisionIndex Collision { get; set; }
+
         // ── IFadableTile ─────────────────────────────────────────────
         public float BlendFactor { get; set; } = 0f;
         public float FadeSpeed { get; } = 2.0f;

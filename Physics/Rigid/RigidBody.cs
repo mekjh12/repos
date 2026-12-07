@@ -1,6 +1,7 @@
 ﻿using Geometry;
 using OpenGL;
 using Physics.Collision;
+using Physics.Mathematics;
 using Physics.Rigid;
 using System;
 using ZetaExt;
@@ -10,7 +11,7 @@ namespace Physics
     /// <summary>
     /// 강체 클래스
     /// </summary>
-    public abstract class RigidBody: BaseRigidBody, IRigidBody, ICollisionable
+    public abstract class RigidBody : BaseRigidBody, IRigidBody, ICollisionable
     {
         protected Matter _matter;                                     // 물질 정보
         protected float _volume = 0.0f;                               // 부피
@@ -18,16 +19,17 @@ namespace Physics
         protected float _linearDamping = 0.99f;                       // 선형 감쇠 계수
         protected float _angularDamping = 0.79f;                      // 각 감쇠 계수
         protected Vertex3f _position = Vertex3f.Zero;                 // 위치
-        protected Vertex3f _velocity = Vertex3f.Zero;                 // 속도 
+        protected Vertex3f _velocity = Vertex3f.Zero;                 // 속도
         protected Vertex3f _rotation = Vertex3f.Zero;                 // 회전 각도
 
-        protected Quaternion4 _orientation = Quaternion4.Identity;     // 방향 쿼터니언
+        protected Quat _orientation = Quat.Identity;                  // 방향 쿼터니언 (값 형식, 제자리 갱신)
         protected Matrix4x4f _transformMatrix = Matrix4x4f.Identity;   // 변환 행렬
 
         protected Matrix3x3f _inverseInertiaTensor = Matrix3x3f.Identity;        // 관성 텐서 역행렬
         protected Matrix3x3f _inverseInertiaTensorWorld = Matrix3x3f.Identity;   // 월드 공간 관성 텐서 역행렬
 
-        protected AABB _aabb;                                         // 바운딩 박스
+        protected Aabb _aabb;                                         // 바운딩 박스 (값 형식)
+        protected bool _hasBounds = false;                            // 바운딩 박스가 한 번이라도 계산되었는지 여부
         protected CollisionPrimitive _primitive;                      // 충돌 프리미티브
 
         protected bool _isAwake = true;                              // 활성화 상태
@@ -45,7 +47,7 @@ namespace Physics
         /// <summary>
         /// 월드공간에서의 강체의 회전자세 쿼터니온
         /// </summary>
-        public Quaternion4 Orientation
+        public Quat Orientation
         {
             get => _orientation;
             set => _orientation = value;
@@ -90,7 +92,7 @@ namespace Physics
         /// </summary>
         public Vertex3f Acceleration
         {
-            get => _acceleration; 
+            get => _acceleration;
             set => _acceleration = value;
         }
 
@@ -131,11 +133,20 @@ namespace Physics
         }
 
         /// <summary>
-        /// 바운딩 박스
+        /// 월드공간의 바운딩 박스 (값 형식이므로 복사본이 반환된다)
         /// </summary>
-        public AABB AABB
+        public Aabb AABB
         {
             get => _aabb;
+        }
+
+        /// <summary>
+        /// 바운딩 박스가 계산되었는지 여부. 첫 Integrate 전에는 false이며,
+        /// 이때는 넓은 단계 충돌 검사에서 제외된다.
+        /// </summary>
+        public bool HasBounds
+        {
+            get => _hasBounds;
         }
 
         /// <summary>
@@ -188,6 +199,11 @@ namespace Physics
         }
 
         /// <summary>
+        /// 강체의 물질 (비중, 마찰계수, 반발계수)
+        /// </summary>
+        public Matter Matter => _matter;
+
+        /// <summary>
         /// 강체의 월드공간에서의 위치
         /// </summary>
         public Vertex3f Position
@@ -202,41 +218,7 @@ namespace Physics
         public RigidBody(Matter matter) : base()
         {
             _matter = matter;
-            _orientation = Quaternion4.Identity;
-        }
-
-        /// <summary>
-        /// 강체의 월드변환행렬, 월드관성텐서, 바운딩볼륨, 충돌원형을 계산한다.
-        /// </summary>
-        protected void CalculateDerivedData()
-        {
-            // 강체의 자세 변환 행렬을 계산한다.
-            _orientation.Normalize();
-            _transformMatrix = _orientation.ToMatrixt4x4f(_position);
-
-            // 강체의 월드공간에서의 관성텐서를 계산한다.
-            _inverseInertiaTensorWorld = TransformInertiaTensor(_inverseInertiaTensor, _transformMatrix);
-
-            // 강체의 모양에 따라 바운딩볼륨을 계산한다.
-            CalculateBoundingVolume();
-
-            // 강체의 모양에 따라 충돌 원형을 계산한다.
-            CalculatePrimitive();
-        }
-
-        /// <summary>
-        /// 강체의 월드공간에서의 관성텐서를 계산한다.
-        /// </summary>
-        /// <param name="inertiaLocalTensor"></param>
-        /// <param name="worldTransMatrix"></param>
-        /// <returns></returns>
-        protected Matrix3x3f TransformInertiaTensor(Matrix3x3f inertiaLocalTensor, Matrix4x4f worldTransMatrix)
-        {
-            // W = RBR^{-1}
-            // B 기본 관성텐서
-            // R 강체의 월드변환행렬
-            Matrix3x3f rot = worldTransMatrix.Rot3x3f();
-            return rot * inertiaLocalTensor * rot.Inverse;
+            _orientation = Quat.Identity;
         }
 
         /// <summary>
@@ -246,11 +228,11 @@ namespace Physics
         public void Integrate(float duration)
         {
             // 입력된 힘에 의해 선형 가속도를 계산한다.
-            // 다음 프레임에서 사용한 선형 가속도를 이용할 때 
+            // 다음 프레임에서 사용한 선형 가속도를 이용할 때
             // _lastFrameAcceleration 변수를 사용할 수 있다.
 
             // 강체의 힘생성기외에 힘이 작용할 수도 있으므로
-            _lastFrameAcceleration = _acceleration; 
+            _lastFrameAcceleration = _acceleration;
             _lastFrameAcceleration += _forceAccum * _inverseMass;
 
             // 입력된 토크에 의해 관성텐서를 이용하여 각가속도를 계산한다.
@@ -270,11 +252,9 @@ namespace Physics
             // 위치를 보정한다.
             _position += _velocity * duration;
 
-            // 방향쿼터니온을 업데이트한다.
+            // 방향쿼터니온을 제자리에서 업데이트한다. (임시 객체 없음)
             // q = q + deltaT/2 * w * q
-            Quaternion4 q = new Quaternion4(_rotation) * duration;
-            q *= _orientation;
-            _orientation += q * 0.5f;
+            _orientation.AddScaledVector(_rotation, duration);
 
             // 방향을 정규화하고, 새로운 위치와 방향으로 행렬을 업데이트한다.
             // 강체의 월드변환행렬, 월드관성텐서, 바운딩볼륨, 충돌원형을 계산한다.
@@ -285,20 +265,14 @@ namespace Physics
         }
 
         /// <summary>
-        /// 누적기를 초기화한다.
-        /// </summary>
-        private void ClearAccumulator()
-        {
-            _forceAccum = Vertex3f.Zero;
-            _torgueAccum = Vertex3f.Zero;
-        }
-
-        /// <summary>
         /// 강체에 힘을 준다.
         /// </summary>
         /// <param name="force">월드공간에서의 힘벡터</param>
         public void AddForce(Vertex3f force)
         {
+            // 질량이 무한대인 정적 물체는 힘을 받지 않는다. (무한대 힘 x 역질량 0 = NaN 방지)
+            if (_inverseMass == 0.0f) return;
+
             _forceAccum += force;
         }
 
@@ -311,6 +285,9 @@ namespace Physics
         /// <param name="point"></param>
         public void AddForceAtPoint(Vertex3f force, Vertex3f point)
         {
+            // 질량이 무한대인 정적 물체는 힘을 받지 않는다.
+            if (_inverseMass == 0.0f) return;
+
             Vertex3f pt = point;
             pt -= _position;
 
@@ -374,6 +351,7 @@ namespace Physics
 
         /// <summary>
         /// 강체의 모양에 따라 AABB 바운딩볼륨을 계산한다.
+        /// 구현은 _aabb에 Aabb.From* 결과를 대입한다.
         /// </summary>
         public abstract void CalculateBoundingVolume();
 
@@ -381,5 +359,49 @@ namespace Physics
         /// 매 프레임마다 강체의 모양에 따라 충돌 원형을 계산한다.
         /// </summary>
         public abstract void CalculatePrimitive();
+
+        /// <summary>
+        /// 강체의 월드변환행렬, 월드관성텐서, 바운딩볼륨, 충돌원형을 계산한다.
+        /// </summary>
+        protected void CalculateDerivedData()
+        {
+            // 강체의 자세 변환 행렬을 계산한다.
+            _orientation.Normalize();
+            _transformMatrix = _orientation.ToMatrix4x4f(_position);
+
+            // 강체의 월드공간에서의 관성텐서를 계산한다.
+            _inverseInertiaTensorWorld = TransformInertiaTensor(_inverseInertiaTensor, _transformMatrix);
+
+            // 강체의 모양에 따라 바운딩볼륨을 계산한다.
+            CalculateBoundingVolume();
+            _hasBounds = true;
+
+            // 강체의 모양에 따라 충돌 원형을 계산한다.
+            CalculatePrimitive();
+        }
+
+        /// <summary>
+        /// 강체의 월드공간에서의 관성텐서를 계산한다.
+        /// </summary>
+        /// <param name="inertiaLocalTensor"></param>
+        /// <param name="worldTransMatrix"></param>
+        /// <returns></returns>
+        protected Matrix3x3f TransformInertiaTensor(Matrix3x3f inertiaLocalTensor, Matrix4x4f worldTransMatrix)
+        {
+            // W = RBR^{-1} = RBR^T   (R은 정규직교 회전행렬이라 역행렬이 전치행렬과 같고, 전치가 훨씬 싸다.)
+            // B 기본 관성텐서
+            // R 강체의 월드변환행렬
+            Matrix3x3f rot = worldTransMatrix.Rot3x3f();
+            return rot * inertiaLocalTensor * rot.Transposed;
+        }
+
+        /// <summary>
+        /// 누적기를 초기화한다.
+        /// </summary>
+        private void ClearAccumulator()
+        {
+            _forceAccum = Vertex3f.Zero;
+            _torgueAccum = Vertex3f.Zero;
+        }
     }
 }

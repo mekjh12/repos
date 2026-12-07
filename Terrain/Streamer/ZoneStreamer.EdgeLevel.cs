@@ -30,8 +30,7 @@ namespace Terrain.Streamer
         private readonly Queue<uint> _edgeTexPool = new Queue<uint>(TEX_POOL_SIZE);
         private readonly Queue<(int, int)> _edgeLevelQueue = new Queue<(int, int)>();
         private readonly HashSet<(int, int)> _edgeLevelQueued = new HashSet<(int, int)>();
-        private readonly Dictionary<ZoneCachedTile, EdgeLevelEntry> _edgeLevels
-            = new Dictionary<ZoneCachedTile, EdgeLevelEntry>();
+        private readonly Dictionary<ZoneCachedTile, EdgeLevelEntry> _edgeLevels = new Dictionary<ZoneCachedTile, EdgeLevelEntry>();
 
         // ── 속성 ─────────────────────────────────────────────────────
         public int EdgeLevelQueueCount => _edgeLevelQueue.Count;

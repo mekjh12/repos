@@ -47,6 +47,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Animate", "..\Animate\Anima
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Physics", "..\Physics\Physics.csproj", "{8AD32533-C55B-451A-887F-FB644B2F0B9F}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AccelStruct", "..\AccelStruct\AccelStruct.csproj", "{993CD9FB-0316-4A2D-A0CF-FA2BDDA925E5}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -231,6 +233,14 @@ Global
 		{8AD32533-C55B-451A-887F-FB644B2F0B9F}.Release|Any CPU.Build.0 = Release|Any CPU
 		{8AD32533-C55B-451A-887F-FB644B2F0B9F}.Release|x64.ActiveCfg = Release|Any CPU
 		{8AD32533-C55B-451A-887F-FB644B2F0B9F}.Release|x64.Build.0 = Release|Any CPU
+		{993CD9FB-0316-4A2D-A0CF-FA2BDDA925E5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{993CD9FB-0316-4A2D-A0CF-FA2BDDA925E5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{993CD9FB-0316-4A2D-A0CF-FA2BDDA925E5}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{993CD9FB-0316-4A2D-A0CF-FA2BDDA925E5}.Debug|x64.Build.0 = Debug|Any CPU
+		{993CD9FB-0316-4A2D-A0CF-FA2BDDA925E5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{993CD9FB-0316-4A2D-A0CF-FA2BDDA925E5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{993CD9FB-0316-4A2D-A0CF-FA2BDDA925E5}.Release|x64.ActiveCfg = Release|Any CPU
+		{993CD9FB-0316-4A2D-A0CF-FA2BDDA925E5}.Release|x64.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

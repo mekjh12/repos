@@ -87,6 +87,10 @@ namespace Foliage
             int[] dataToRenderer = MapDataSpecies(dataSpeciesToCatalog, catalogToRenderer);
             Console.WriteLine($"[Forest] 수종 {sources.Count}/{catalog.Length}  데이터→렌더러 [{string.Join(", ", dataToRenderer)}]");
 
+            // ── 충돌용 수종 표 (3단계에서 나무 스트리머에 넘긴다) ──
+            TreeCollisionSpecies collision = BuildCollisionSpecies(dataToRenderer, sources, scaleMin, scaleMax);
+            collision.PrintSummary();
+
             TreeForestRenderer forest = null;
             ForestTileBinder binder = null;
             try
@@ -95,6 +99,7 @@ namespace Foliage
                 forest.SetSpeciesStreaming(sources, ForestTileBinder.SLOT_COUNT, TreeTile.SLOT_CAPACITY);
                 binder = new ForestTileBinder(forest, terrain,
                     dataToRenderer, scaleMin.ToArray(), scaleMax.ToArray());
+                terrain.NearTreeStreamer?.SetCollisionSpecies(collision);   // 나무 충돌 수종 표
                 return new ForestLoadResult(forest, binder, baker);
             }
             catch (Exception ex)
@@ -104,6 +109,26 @@ namespace Foliage
                 Console.WriteLine($"[Forest] 초기화 실패: {ex.Message}");
                 return null;
             }
+        }
+
+        /// <summary>수종 소스에서 줄기 값을 모아 충돌용 수종 표를 만든다.</summary>
+        private static TreeCollisionSpecies BuildCollisionSpecies(
+            int[] dataToRenderer, List<TreeSpeciesSource> sources, List<float> scaleMin, List<float> scaleMax)
+        {
+            int n = sources.Count;
+            var radius = new float[n];
+            var offsetX = new float[n];
+            var offsetY = new float[n];
+            var height = new float[n];
+            for (int s = 0; s < n; s++)
+            {
+                radius[s] = sources[s].TrunkRadius;
+                offsetX[s] = sources[s].TrunkOffsetX;
+                offsetY[s] = sources[s].TrunkOffsetY;
+                height[s] = sources[s].TreeHeight;
+            }
+            return new TreeCollisionSpecies(dataToRenderer, scaleMin.ToArray(), scaleMax.ToArray(),
+                radius, offsetX, offsetY, height);
         }
 
         /// <summary>임포스터 굽기 준비 (실패해도 메시 LOD 숲은 동작하므로 null 을 돌려준다).</summary>

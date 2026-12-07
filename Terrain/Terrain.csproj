@@ -98,6 +98,9 @@
     <Compile Include="Loader2\ZoneCachedTile.cs" />
     <Compile Include="Loader2\ZoneFormat.cs" />
     <Compile Include="Streamer\TilePackReader.cs" />
+    <Compile Include="Streamer\TreeCollisionHit.cs" />
+    <Compile Include="Streamer\TreeCollisionIndex.cs" />
+    <Compile Include="Streamer\TreeCollisionSpecies.cs" />
     <Compile Include="Streamer\TreeStreamer.cs" />
     <Compile Include="Streamer\TreeTile.cs" />
     <Compile Include="Streamer\WaterTileStreamer.cs" />
@@ -217,6 +220,7 @@
     <None Include="GpuShader\terrain_mid.vert" />
     <Compile Include="TerrainGPUCuller.Debug.cs" />
     <None Include="GpuShader\cull_mid_terrain.comp" />
+    <Compile Include="Streamer\TreeStreamer.Collision.cs" />
     <None Include="WaterSim\display.frag" />
     <None Include="WaterSim\display.vert" />
     <None Include="WaterSim\river_mask_pass1.comp" />

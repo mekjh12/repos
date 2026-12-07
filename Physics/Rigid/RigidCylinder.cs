@@ -1,19 +1,34 @@
 ﻿using FastMath;
 using Geometry;
 using OpenGL;
+using Physics.Collision;
+using Physics.Mathematics;
 using System;
 using ZetaExt;
 
 namespace Physics
 {
-    public class RigidCylinder: RigidBody
+    /// <summary>
+    /// 원기둥 강체. 축은 로컬 Z축이며 높이는 전체 높이이다.
+    /// </summary>
+    public class RigidCylinder : RigidBody
     {
-        float _radius;
-        float _height;
+        float _radius; // 반지름
+        float _height; // 전체 높이 (로컬 Z축 방향)
 
+        /// <summary>
+        /// 원기둥의 반지름
+        /// </summary>
         public float Radius => _radius;
+
+        /// <summary>
+        /// 원기둥의 전체 높이
+        /// </summary>
         public float Height => _height;
 
+        /// <summary>
+        /// 생성자
+        /// </summary>
         public RigidCylinder(Matter matter, float radius, float height) : base(matter)
         {
             _radius = radius;
@@ -25,41 +40,34 @@ namespace Physics
 
             // 로컬공간 관성텐서를 지정한다.
             InitInertiaTensor();
+
+            // 충돌 원형을 한 번만 만들어 연결한다.
+            _primitive = new CollisionCylinder(this, _radius, _height * 0.5f);
         }
 
+        /// <summary>
+        /// 강체의 모양에 따라 관성텐서를 지정한다.
+        /// </summary>
         public override void InitInertiaTensor()
         {
-            _inverseInertiaTensor = InertiaTensor.Cylinder(Mass, _radius, _height).Inverse;
+            _inverseInertiaTensor = InertiaTensor.InverseDiagonal(InertiaTensor.Cylinder(Mass, _radius, _height));
         }
 
         /// <summary>
         /// 강체의 모양에 따라 AABB 바운딩볼륨을 계산한다.
+        /// 회전한 원기둥의 정확한 AABB를 해석식으로 구한다. (외접 박스보다 작다)
         /// </summary>
         public override void CalculateBoundingVolume()
         {
-            float _xscale = _radius;
-            float _yscale = _radius;
-            float _zscale = _height;
-
-            Vertex3f[] p = new Vertex3f[8];
-            p[0] = (_transformMatrix * new Vertex4f(-_xscale, -_yscale, -_zscale, 1.0f)).xyz();
-            p[1] = (_transformMatrix * new Vertex4f(_xscale, -_yscale, -_zscale, 1.0f)).xyz();
-            p[2] = (_transformMatrix * new Vertex4f(-_xscale, _yscale, -_zscale, 1.0f)).xyz();
-            p[3] = (_transformMatrix * new Vertex4f(_xscale, _yscale, -_zscale, 1.0f)).xyz();
-            p[4] = (_transformMatrix * new Vertex4f(-_xscale, -_yscale, _zscale, 1.0f)).xyz();
-            p[5] = (_transformMatrix * new Vertex4f(_xscale, -_yscale, _zscale, 1.0f)).xyz();
-            p[6] = (_transformMatrix * new Vertex4f(-_xscale, _yscale, _zscale, 1.0f)).xyz();
-            p[7] = (_transformMatrix * new Vertex4f(_xscale, _yscale, _zscale, 1.0f)).xyz();
-
-            Vertex3f minVec = Vertex3f.Min(p);
-            Vertex3f maxVec = Vertex3f.Max(p);
-
-            _aabb = new AABB(minVec, maxVec);
+            _aabb = Aabb.FromCylinder(_transformMatrix, _radius, _height * 0.5f);
         }
 
+        /// <summary>
+        /// 충돌 원형(CollisionCylinder)의 위치와 축을 갱신한다. 원형은 생성자에서 한 번만 만든다.
+        /// </summary>
         public override void CalculatePrimitive()
         {
-            
+            _primitive.Refresh();
         }
     }
 }

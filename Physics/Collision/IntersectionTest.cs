@@ -35,24 +35,22 @@ namespace Physics.Collision
             if (two.Axisx * normal < 0) vertex.x *= -1.0f;
             if (two.AxisY * normal < 0) vertex.y *= -1.0f;
             if (two.AxisZ * normal < 0) vertex.z *= -1.0f;
-            Vertex3f contactPoint = two.RigidBody.TransformMatrix.Transform(vertex);
+            Vertex3f contactPoint = two.Transform.Transform(vertex);
 
             //접촉 데이터를 추가한다. 평면 방향으로의 법선을 가진다.
-            Contact contact = new Contact()
-            {
-                ContactNormal = normal,
-                ContactPoint = contactPoint,
-                Penetration = penetration,
-            };
-            contact.SetBodyData(one.RigidBody, two.RigidBody, data.Friction, data.Restitution);
-            data.AddContact(contact);
+            Contact contact = data.Acquire();
+            if (contact == null) return;
+            contact.ContactNormal = normal;
+            contact.ContactPoint = contactPoint;
+            contact.Penetration = penetration;
+            contact.SetBodyData(one.RigidBody, two.RigidBody);
 
             // 디버깅을 위한 접촉점 보이기
             if (CollisionDetector.VisibleContactPoint) CollisionDetector.AddDebugContact(contact);
         }
 
         /// <summary>
-        /// 
+        /// 두 모서리(선분)의 최근접 지점에서의 접촉점을 가져온다.
         /// </summary>
         /// <param name="pOne"></param>
         /// <param name="dOne"></param>
@@ -110,7 +108,7 @@ namespace Physics.Collision
             Vertex3f unitAxis = axis.Normalized;
 
             float penetration = PenetrationOnAxis(one, two, unitAxis);
-            if (penetration < 0 ) return false;
+            if (penetration < 0) return false;
 
             if (penetration < smallestPenetration)
             {
@@ -118,6 +116,47 @@ namespace Physics.Collision
                 smallestCase = index;
             }
             return true;
+        }
+
+        /// <summary>
+        /// 박스와 반평면과의 교차여부를 반환한다.
+        /// </summary>
+        /// <param name="box"></param>
+        /// <param name="plane"></param>
+        /// <returns></returns>
+        public static bool BoxAndHalfSpace(CollisionBox box, CollisionPlane plane)
+        {
+            float projectedRadius = TransformToAxis(box, plane.Normal);
+            float boxDistance = plane.SignedDistance(box.Position) - projectedRadius;
+            return boxDistance <= 0.0f;
+        }
+
+        /// <summary>
+        /// 박스와 박스가 교차하는지 여부를 검사한다. 단, 충돌점은 검출 할 수 없다.
+        /// </summary>
+        /// <param name="one"></param>
+        /// <param name="two"></param>
+        /// <returns></returns>
+        public static bool BoxAndBox(CollisionBox one, CollisionBox two)
+        {
+            return
+                OverlapOnAxis(one, two, one.Axisx) &&
+                OverlapOnAxis(one, two, one.AxisY) &&
+                OverlapOnAxis(one, two, one.AxisZ) &&
+
+                OverlapOnAxis(one, two, two.Axisx) &&
+                OverlapOnAxis(one, two, two.AxisY) &&
+                OverlapOnAxis(one, two, two.AxisZ) &&
+
+                OverlapOnAxis(one, two, one.Axisx.Cross(two.Axisx)) &&
+                OverlapOnAxis(one, two, one.Axisx.Cross(two.AxisY)) &&
+                OverlapOnAxis(one, two, one.Axisx.Cross(two.AxisZ)) &&
+                OverlapOnAxis(one, two, one.AxisY.Cross(two.Axisx)) &&
+                OverlapOnAxis(one, two, one.AxisY.Cross(two.AxisY)) &&
+                OverlapOnAxis(one, two, one.AxisY.Cross(two.AxisZ)) &&
+                OverlapOnAxis(one, two, one.AxisZ.Cross(two.Axisx)) &&
+                OverlapOnAxis(one, two, one.AxisZ.Cross(two.AxisY)) &&
+                OverlapOnAxis(one, two, one.AxisZ.Cross(two.AxisZ));
         }
 
         /// <summary>
@@ -158,19 +197,6 @@ namespace Physics.Collision
         }
 
         /// <summary>
-        /// 박스와 반평면과의 교차여부를 반환한다.
-        /// </summary>
-        /// <param name="box"></param>
-        /// <param name="plane"></param>
-        /// <returns></returns>
-        public static bool BoxAndHalfSpace(CollisionBox box, CollisionPlane plane)
-        {
-            float projectedRadius = TransformToAxis(box, plane.Normal);
-            float boxDistance = plane.SignedDistance(box.Position) - projectedRadius;
-            return boxDistance <= 0.0f;
-        }
-
-        /// <summary>
         /// 박스의 축 방향으로의 정사형의 양의 반의 길이
         /// </summary>
         /// <param name="box"></param>
@@ -182,34 +208,5 @@ namespace Physics.Collision
                 box.HalfSize.y * MathFast.Abs(axis * box.AxisY) +
                 box.HalfSize.z * MathFast.Abs(axis * box.AxisZ);
         }
-
-        /// <summary>
-        /// 박스와 박스가 교차하는지 여부를 검사한다. 단, 충돌점은 검출 할 수 없다.
-        /// </summary>
-        /// <param name="one"></param>
-        /// <param name="two"></param>
-        /// <returns></returns>
-        public static bool BoxAndBox(CollisionBox one, CollisionBox two)
-        {
-            return
-                OverlapOnAxis(one, two, one.Axisx) &&
-                OverlapOnAxis(one, two, one.AxisY) &&
-                OverlapOnAxis(one, two, one.AxisZ) &&
-
-                OverlapOnAxis(one, two, two.Axisx) &&
-                OverlapOnAxis(one, two, two.AxisY) &&
-                OverlapOnAxis(one, two, two.AxisZ) &&
-
-                OverlapOnAxis(one, two, one.Axisx.Cross(two.Axisx)) &&
-                OverlapOnAxis(one, two, one.Axisx.Cross(two.AxisY)) &&
-                OverlapOnAxis(one, two, one.Axisx.Cross(two.AxisZ)) &&
-                OverlapOnAxis(one, two, one.AxisY.Cross(two.Axisx)) &&
-                OverlapOnAxis(one, two, one.AxisY.Cross(two.AxisY)) &&
-                OverlapOnAxis(one, two, one.AxisY.Cross(two.AxisZ)) &&
-                OverlapOnAxis(one, two, one.AxisZ.Cross(two.Axisx)) &&
-                OverlapOnAxis(one, two, one.AxisZ.Cross(two.AxisY)) &&
-                OverlapOnAxis(one, two, one.AxisZ.Cross(two.AxisZ));
-        }
-
     }
 }

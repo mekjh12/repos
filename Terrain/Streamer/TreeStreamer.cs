@@ -21,7 +21,7 @@ namespace Terrain.Streamer
     /// · 은퇴/TTL/페이드는 AsyncTileStreamerBase 를 그대로 쓴다.
     /// · GPU 단계에서는 ReleaseGpu / DrainUploadQueue 에 슬롯 할당·해제만 추가하면 된다.
     /// </summary>
-    public sealed class TreeStreamer : AsyncTileStreamerBase<TreeTile>
+    public sealed partial class TreeStreamer : AsyncTileStreamerBase<TreeTile>
     {
         // ── 반경 ─────────────────────────────────────────────────────
         public const int RADIUS_CRITICAL = 1;
@@ -320,9 +320,14 @@ namespace Terrain.Streamer
                     res.Error = "pack 읽기 실패";
                 }
                 else if (!TreeTile.TryParse(tx, ty, buf, res.Bytes, _worldTileSizeF,
-                                            out res.Tile, out string err))
+                            out res.Tile, out string err))
                 {
                     res.Error = err;
+                }
+                else
+                {
+                    // 충돌 색인 (백그라운드). 타일이 결과 큐로 넘어가기 전에 붙이므로 메인 스레드는 완성본만 본다
+                    res.Tile.Collision = TreeCollisionIndex.Build(res.Tile, _worldTileSizeF);
                 }
             }
             catch (Exception ex)

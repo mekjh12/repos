@@ -10,8 +10,8 @@ namespace Animate
     /// </summary>
     public class AnimateShader : ShaderProgramBase
     {
-        const string VERTEX_FILE = @"\Shader\AnimateShader\ani.vert"; // 정점 셰이더 경로
-        const string FRAGMENT_FILE = @"\Shader\AnimateShader\ani.frag"; // 프래그먼트 셰이더 경로
+        const string VERTEX_FILE = @"\Animate\Shader\ani.vert"; // 정점 셰이더 경로
+        const string FRAGMENT_FILE = @"\Animate\Shader\ani.frag"; // 프래그먼트 셰이더 경로
 
         private readonly BoneMatrixUBO _boneUBO = new BoneMatrixUBO(); // 본 행렬 버퍼
         private int _locVP; // mat4 vp

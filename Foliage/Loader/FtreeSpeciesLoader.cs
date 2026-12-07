@@ -17,6 +17,8 @@ namespace Foliage
     /// </summary>
     public static class FtreeSpeciesLoader
     {
+        private const float TRUNK_BAND_RATIO = 0.05f;   // 밑동 반지름을 재는 띠 높이 = TreeHeight × 이 값 (줄기 최저점부터 위로)
+
         /// <param name="ftreePath">.ftree 경로</param>
         /// <param name="baker">임포스터 굽기/캐시 (null 이면 임포스터 없음)</param>
         /// <param name="optionsScale">옵션 Scale 기본값 (파일 OPTS 에 Scale 이 있으면 그 값이 우선)</param>
@@ -173,8 +175,12 @@ namespace Foliage
                     }
                 }
 
+                // ── 줄기 밑동 반지름 (충돌용): LOD0 줄기 정점에서 잰다 ──
+                MeasureTrunk(mesh0, out float trunkRadius, out float trunkOffsetX, out float trunkOffsetY);
+
                 Console.WriteLine($"[FtreeLoader] {ftreePath}  높이 {data.Mesh.TreeHeight:F2}  " +
                                   $"LOD {lods.Count}단  임포스터 {(imp != null ? "있음" : "없음")}");
+                Console.WriteLine($"[FtreeLoader]   줄기 반지름 {trunkRadius:F3}  중심 오프셋 ({trunkOffsetX:F3}, {trunkOffsetY:F3})  (메시 단위, 인스턴스 스케일 곱하기 전)");
 
                 return new TreeSpeciesSource
                 {
@@ -186,6 +192,10 @@ namespace Foliage
                     BarkTileU = opt.BarkURepeat,
                     BarkTileV = opt.BarkVRepeat,
                     Impostor = imp,
+                    TrunkRadius = trunkRadius,
+                    TrunkOffsetX = trunkOffsetX,
+                    TrunkOffsetY = trunkOffsetY,
+                    TreeHeight = mesh0.TreeHeight,
                 };
             }
             catch (Exception ex)
@@ -279,6 +289,75 @@ namespace Foliage
                 done[v] = true;
                 int o = v * stride + uvOffset;
                 mesh.Vertices[o] = mesh.Vertices[o] * scale + offset;
+            }
+        }
+
+        /// <summary>
+        /// LOD0 줄기(Bark) 정점으로 밑동 반지름과 줄기 중심 오프셋을 잰다 (메시 좌표, 인스턴스 스케일 곱하기 전).
+        /// 줄기 정점 중 가장 낮은 z 에서 TreeHeight × TRUNK_BAND_RATIO 안에 있는 정점들의
+        /// XY 평균 = 중심, 중심에서 수평 거리 최댓값 = 반지름. 정점 위치는 속성 0 (정점 맨 앞 float 3개), Z-up.
+        /// 측정할 수 없으면 radius = 0 (충돌 없음으로 취급).
+        /// </summary>
+        private static void MeasureTrunk(TreeMeshData mesh, out float radius, out float offsetX, out float offsetY)
+        {
+            radius = 0f;
+            offsetX = 0f;
+            offsetY = 0f;
+            if (mesh == null || mesh.Vertices == null || mesh.Indices == null) return;
+
+            int stride = mesh.Stride;
+            int vcount = mesh.VertexCount;
+            int end = Math.Min(mesh.Indices.Length, mesh.StemIndexCount);
+            if (stride < 3 || vcount == 0 || end <= 0) return;
+
+            // 1) 줄기 정점 표시 + 가장 낮은 z
+            var used = new bool[vcount];
+            float zMin = float.MaxValue;
+            for (int i = 0; i < end; i++)
+            {
+                int v = (int)mesh.Indices[i];
+                if ((uint)v >= (uint)vcount || used[v]) continue;
+                used[v] = true;
+                float z = mesh.Vertices[v * stride + 2];
+                if (z < zMin) zMin = z;
+            }
+            if (zMin == float.MaxValue) return;
+
+            float zTop = zMin + Math.Max(mesh.TreeHeight * TRUNK_BAND_RATIO, 0.01f);
+
+            // 2) 띠 안 정점의 XY 평균 = 줄기 중심
+            double sumX = 0, sumY = 0;
+            int n = 0;
+            for (int v = 0; v < vcount; v++)
+            {
+                if (!used[v]) continue;
+                int o = v * stride;
+                if (mesh.Vertices[o + 2] > zTop) continue;
+                sumX += mesh.Vertices[o];
+                sumY += mesh.Vertices[o + 1];
+                n++;
+            }
+            if (n == 0) return;
+            float cx = (float)(sumX / n), cy = (float)(sumY / n);
+
+            // 3) 중심에서 수평 거리 최댓값 = 반지름
+            float maxD2 = 0f;
+            for (int v = 0; v < vcount; v++)
+            {
+                if (!used[v]) continue;
+                int o = v * stride;
+                if (mesh.Vertices[o + 2] > zTop) continue;
+                float dx = mesh.Vertices[o] - cx, dy = mesh.Vertices[o + 1] - cy;
+                float d2 = dx * dx + dy * dy;
+                if (d2 > maxD2) maxD2 = d2;
+            }
+            radius = (float)Math.Sqrt(maxD2);
+
+            // 중심이 반지름의 10% 넘게 벗어난 줄기만 오프셋을 쓴다 (나머지는 원점 = 0)
+            if (cx * cx + cy * cy > radius * radius * 0.01f)
+            {
+                offsetX = cx;
+                offsetY = cy;
             }
         }
 

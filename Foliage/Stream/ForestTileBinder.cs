@@ -29,8 +29,6 @@ namespace Foliage
         public const float SCALE_MIN = 0.8f;               // Scale01(0~1) → 실제 스케일 기본 최솟값 (수종별 범위를 안 주면 사용)
         public const float SCALE_MAX = 1.2f;               // 같은 기본 최댓값
 
-        private const int DATA_SPECIES_RANGE = 256;        // 데이터 수종 번호 범위 (레코드 u8)
-
         // =================================================================
         //  구조체
         // =================================================================
@@ -52,7 +50,7 @@ namespace Foliage
         private readonly int _speciesCount;                                    // 렌더러 수종 수
 
         // ── 수종 (다수종) ────────────────────────────────────────────
-        private readonly byte[] _speciesLut = new byte[DATA_SPECIES_RANGE];    // 데이터 수종 번호 → 렌더러 수종 번호 (256칸, 굽기에서 바로 찾기)
+        private readonly byte[] _speciesLut;                                   // 데이터 수종 번호 → 렌더러 수종 번호 (256칸, 굽기에서 바로 찾기). 충돌 표와 같은 함수로 만든다.
         private readonly float[] _scaleMin;                                    // [렌더러 수종] 인스턴스 스케일 최솟값
         private readonly float[] _scaleMax;                                    // [렌더러 수종] 인스턴스 스케일 최댓값
         private readonly float _maxProbeRadius;                                // 모든 수종 중 가장 큰 측정 반경 [m] (사전 검사에서 귀퉁이를 안쪽으로 들이는 데 사용)
@@ -81,6 +79,7 @@ namespace Foliage
 
         // ── 굽기 작업 ────────────────────────────────────────────────
         private readonly GpuInstance[] _scratch = new GpuInstance[TreeTile.SLOT_CAPACITY];   // TryBake 가 채우는 임시 배열. 성공하면 UploadSlot 으로 올린다
+        private readonly float[] _scratchBaseZ = new float[TreeTile.SLOT_CAPACITY];          // TryBake 가 채우는 밑동 높이 (레코드 순서). 굽기가 끝까지 성공하면 타일의 충돌 색인에 복사
         private int _rebakeCursor;                                             // 다시 굽기 검색 시작 슬롯. 실패해도 다음 슬롯부터 돌려 한 슬롯만 굶기지 않게 한다
 
         // =================================================================
@@ -168,14 +167,8 @@ namespace Foliage
                 maxScale = Math.Max(maxScale, Math.Max(_scaleMin[s], _scaleMax[s]));
             _maxProbeRadius = TRUNK_PROBE_RADIUS * maxScale;
 
-            // 데이터 수종 번호 → 렌더러 수종 번호 표 (256칸, 굽기에서 바로 찾기)
-            for (int id = 0; id < DATA_SPECIES_RANGE; id++)
-            {
-                int r;
-                if (dataToRenderer == null || dataToRenderer.Length == 0) r = id;
-                else r = dataToRenderer[id % dataToRenderer.Length];
-                _speciesLut[id] = (byte)Math.Max(0, Math.Min(r, _speciesCount - 1));
-            }
+            // 데이터 수종 번호 → 렌더러 수종 번호 표 (256칸, 굽기에서 바로 찾기). 충돌 수종 표와 같은 함수
+            _speciesLut = TreeCollisionSpecies.BuildSpeciesLut(dataToRenderer, _speciesCount);
 
             for (int i = 0; i < SLOT_COUNT; i++) _slotSpeciesCounts[i] = new int[_speciesCount];
             _bakeSpeciesCounts = new int[_speciesCount];
@@ -444,6 +437,8 @@ namespace Foliage
                 }
 
                 float zMin = Math.Min(Math.Min(Math.Min(h0.Value, h1.Value), Math.Min(h2.Value, h3.Value)), h4.Value);
+                float baseZ = zMin + HEIGHT_OFFSET;   // 화면에 그려지는 뿌리 높이 = 충돌 밑동 높이
+                _scratchBaseZ[i] = baseZ;
 
                 // 타일 로컬 양자화 좌표 (u16 little-endian) → 같은 나무는 항상 같은 바람 위상
                 int o = i * TreeTile.RECORD_BYTES;
@@ -455,7 +450,7 @@ namespace Foliage
                 {
                     X = x,
                     Y = y,
-                    Z = zMin + HEIGHT_OFFSET,
+                    Z = baseZ,
                     Scale = scale,
                     RotZ = t.Yaw,
                     TimeOffset = (h & 0xFFFF) / 65535f * 10f,
@@ -466,6 +461,10 @@ namespace Foliage
             }
 
             hiRes = HasZoneHeightAtCenter(tile);
+
+            // 끝까지 성공했을 때만 충돌 색인에 넣는다 (중간에 실패하면 이전 값을 그대로 둔다).
+            // 저해상도 → 고해상도 다시 굽기도 같은 경로라 화면의 나무와 충돌 높이가 항상 같다.
+            tile.Collision?.CommitBaseZ(_scratchBaseZ);
             return true;
         }
 

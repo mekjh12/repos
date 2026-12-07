@@ -57,6 +57,8 @@
   <ItemGroup>
     <Compile Include="Ballistic.cs" />
     <Compile Include="Collision\CollisionBox.cs" />
+    <Compile Include="Collision\CollisionCone.cs" />
+    <Compile Include="Collision\CollisionCylinder.cs" />
     <Compile Include="Collision\CollisionData.cs" />
     <Compile Include="Collision\CollisionDetector.cs" />
     <Compile Include="Collision\CollisionPlane.cs" />
@@ -78,6 +80,8 @@
     <Compile Include="Force\ForceRegistration.cs" />
     <Compile Include="Force\Gravity.cs" />
     <Compile Include="Force\IForceGenerator.cs" />
+    <Compile Include="Mathematics\Aabb.cs" />
+    <Compile Include="Mathematics\Quat.cs" />
     <Compile Include="Matter\Matter.cs" />
     <Compile Include="Matter\MatterInfinity.cs" />
     <Compile Include="Matter\MatterIron.cs" />

@@ -130,7 +130,7 @@ namespace ZetaExt
 
         private readonly ProcessStats _proc = new ProcessStats();
 
-        private bool _visible = true;
+        private bool _visible = false;
         private float _timer;
 
         // ─────────────────────────────────────────────────────────────
@@ -267,6 +267,9 @@ namespace ZetaExt
         }
 
         public void Toggle() { Visible = !Visible; }
+
+        public void Hide() { Visible = false; }
+        public void Show() { Visible = true; }
 
         // ── 매 프레임 ─────────────────────────────────────────────────
         /// <summary>UpdateFrame 에서 호출. 설정한 주기마다 텍스트를 갱신하고 그래프에 한 점을 추가한다.</summary>

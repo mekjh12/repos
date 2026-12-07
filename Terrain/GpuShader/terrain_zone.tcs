@@ -13,6 +13,7 @@
 //  레벨 = 셀 코너의 3D 거리 → 2의 거듭제곱 스냅
 //
 //  Inner : clamp(거리, 오차 맵 Inner 하한(A), 오차 맵 Inner 상한(R))
+//          단, 근거리(최대 레벨 구간)는 오차 맵 무시 → uTessMax 고정
 //  Outer : Inner 와 동일값 — 균열 없음, 계산 단순화
 //
 //  ※ 비동기
@@ -118,9 +119,18 @@ void main()
 
     float innerVal = max(max(l0, l1), max(l2, l3));
 
+    gl_TessLevelOuter[0] = innerVal;
+    gl_TessLevelOuter[1] = innerVal;
+    gl_TessLevelOuter[2] = innerVal;
+    gl_TessLevelOuter[3] = innerVal;
+
     // ── 오차 맵 : Inner clamp(거리, 하한(A), 상한(R)) ───────
+    //    근거리(가장 가까운 코너가 최대 레벨 구간)는 오차 맵과 무관하게
+    //    거리 기반 레벨(= uTessMax)을 그대로 사용한다.
+    bool isNear = (innerVal >= uTessMax);
+
     uvec2 ch = tcs_in[0].curvHandle;
-    if (IsValid(ch))
+    if (!isNear && IsValid(ch))
     {
         vec4 cMain = texelFetch(sampler2D(ch), ivec2(cx, cy), 0);
         // 하한(A) = cMain.a, 상한(R) = cMain.r
@@ -128,10 +138,7 @@ void main()
     }
 
     // ── Outer = Inner : 균열 없음 ───────────────────────────
-    gl_TessLevelOuter[0] = innerVal;
-    gl_TessLevelOuter[1] = innerVal;
-    gl_TessLevelOuter[2] = innerVal;
-    gl_TessLevelOuter[3] = innerVal;
+
 
     gl_TessLevelInner[0] = innerVal;
     gl_TessLevelInner[1] = innerVal;

@@ -24,5 +24,5 @@ void main(void)
 
     gAlbedo = vec4(color.rgb, 1.0);
     gNormal = GBufPackNormal(n, GM_OPAQUE, 0.0);
-    gDepth  = GBufEncodeDepth(pass_viewZ);
+    gDepth  = GBufEncodeDepth(pass_viewZ); 
 }

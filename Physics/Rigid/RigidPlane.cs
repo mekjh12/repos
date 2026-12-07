@@ -2,40 +2,58 @@
 using Geometry;
 using OpenGL;
 using Physics.Collision;
+using Physics.Mathematics;
 using ZetaExt;
 
 namespace Physics
 {
     public class RigidPlane : RigidBody
     {
-        Vertex3f _normal;
-        float _width;
-        float _height;
-        bool _isHalfPlane;
+        const float THICKNESS = 0.01f;   // 평면의 로컬 z 반 두께 (바운딩·관성텐서용)
 
+        Vertex3f _normal;     // 월드 법선
+        float _width;         // 가로 크기
+        float _height;        // 세로 크기
+        bool _isHalfPlane;    // 반평면 여부
+
+        /// <summary>
+        /// 평면의 법선
+        /// </summary>
         public Vertex3f Normal
         {
             get => _normal;
         }
 
+        /// <summary>
+        /// 평면의 가로 크기
+        /// </summary>
         public float Width
         {
-            get => _width; 
+            get => _width;
             set => _width = value;
         }
 
+        /// <summary>
+        /// 평면의 세로 크기
+        /// </summary>
         public float Height
         {
             get => _height;
             set => _height = value;
         }
 
+        /// <summary>
+        /// 반평면 여부
+        /// </summary>
         public bool IsHalfPlane
         {
             get => _isHalfPlane;
             set => _isHalfPlane = value;
         }
 
+        /// <summary>
+        /// 생성자
+        /// </summary>
         public RigidPlane(Matter matter, Vertex3f normal, Vertex3f position, float width, float height, bool isHalfPlane = true) : base(matter)
         {
             _normal = normal;
@@ -44,13 +62,14 @@ namespace Physics
             _position = position;
             _isHalfPlane = isHalfPlane;
 
+            // 법선이 로컬 z축이 되는 자세를 만든다. (Quat은 값 형식이므로 공유 Identity 오염이 없다.)
             Matrix3x3f rot = new Matrix3x3f();
             Vertex3f z = _normal.Normalized;
             Vertex3f reference = System.Math.Abs(z.z) > 0.99f ? Vertex3f.UnitX : Vertex3f.UnitZ;
             Vertex3f x = z.Cross(reference).Normalized;
             Vertex3f y = z.Cross(x).Normalized;
             rot.Framed(x, y, z);
-            _orientation = Quaternion4.ToQuaternion(rot);
+            _orientation = Quat.FromMatrix3x3f(rot);
 
             // 부피를 계산한다.
             _volume = _width * _height;
@@ -59,6 +78,13 @@ namespace Physics
             // 로컬공간 관성텐서를 지정한다.
             InitInertiaTensor();
             IsHalfPlane = isHalfPlane;
+
+            // 평면은 움직이지 않는 정적 물체이다. 질량과 관성이 무한대이므로 역수는 0이다.
+            _inverseMass = 0.0f;
+            _inverseInertiaTensor = new Matrix3x3f();
+
+            // 충돌 원형을 한 번만 만들어 연결한다.
+            _primitive = new CollisionPlane(this);
         }
 
         /// <summary>
@@ -68,50 +94,31 @@ namespace Physics
         {
             float w = _width * 0.5f;
             float h = _height * 0.5f;
-            _inverseInertiaTensor = InertiaTensor.InverseDiagonal(InertiaTensor.Cube(Mass, w, h, 0.01f));
+            _inverseInertiaTensor = InertiaTensor.InverseDiagonal(InertiaTensor.Cube(Mass, w, h, THICKNESS));
         }
 
         /// <summary>
         /// 강체의 모양에 따라 AABB 바운딩볼륨을 계산한다.
+        /// 평면은 얇은 직육면체로 보고 해석식으로 구한다.
         /// </summary>
         public override void CalculateBoundingVolume()
         {
-            Vertex3f[] p = new Vertex3f[8];
             float w = _width * 0.5f;
             float h = _height * 0.5f;
-            p[0] = (_transformMatrix * new Vertex4f(-w, -h, -0.01f, 1.0f)).xyz();
-            p[1] = (_transformMatrix * new Vertex4f(w, -h, -0.01f, 1.0f)).xyz();
-            p[2] = (_transformMatrix * new Vertex4f(-w, h, -0.01f, 1.0f)).xyz();
-            p[3] = (_transformMatrix * new Vertex4f(w, h, -0.01f, 1.0f)).xyz();
-            p[4] = (_transformMatrix * new Vertex4f(-w, -h, 0.01f, 1.0f)).xyz();
-            p[5] = (_transformMatrix * new Vertex4f(w, -h, 0.01f, 1.0f)).xyz();
-            p[6] = (_transformMatrix * new Vertex4f(-w, h, 0.01f, 1.0f)).xyz();
-            p[7] = (_transformMatrix * new Vertex4f(w, h, 0.01f, 1.0f)).xyz();
-
-            Vertex3f minVec = Vertex3f.Min(p);
-            Vertex3f maxVec = Vertex3f.Max(p);
-
-            _aabb = new AABB(minVec, maxVec); 
+            _aabb = Aabb.FromBox(_transformMatrix, new Vertex3f(w, h, THICKNESS));
         }
 
+        /// <summary>
+        /// 충돌 원형(CollisionPlane)의 법선과 거리를 갱신한다. 원형은 생성자에서 한 번만 만든다.
+        /// </summary>
         public override void CalculatePrimitive()
         {
-            CollisionPlane plane = _primitive as CollisionPlane;
+            _primitive.Refresh();
 
-            // 매 프레임마다 자세의 변환가 있을 수 있으므로 법선벡터를 업데이트한다.
-            _normal = _transformMatrix.Column2.xyz();
-
-            // 효율을 위해 반복적으로 생성하지 않는다.
-            if (plane == null)
-            {
-                plane = new CollisionPlane(_normal, _position);
-            }
-
-            // 충돌 평면을 설정한다.
-            plane.Normal = _normal;
-            plane.Position = _position;
-            plane.Distance = _position.Dot(_normal);
-            _primitive = plane;
+            // 매 프레임마다 자세의 변화가 있을 수 있으므로 법선벡터를 업데이트한다.
+            CollisionPlane plane = (CollisionPlane)_primitive;
+            _normal = plane.Normal;
+            plane.IsHalfPlane = _isHalfPlane;
         }
     }
 }

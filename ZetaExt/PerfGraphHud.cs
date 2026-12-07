@@ -155,7 +155,7 @@ namespace ZetaExt
         private readonly float[] _yMax = new float[GRAPHS];
 
         /// <summary>false 면 Render 가 아무것도 그리지 않는다 (Ctrl+H 토글용).</summary>
-        public bool Visible { get; set; } = true;
+        public bool Visible { get; set; } = false;
 
         /// <summary>그래프 하나의 현재 Y축 최대값 (CPU 와 GPU 는 같은 값).</summary>
         public float GetYMax(int graph) { return _yMax[graph]; }

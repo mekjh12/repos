@@ -23,6 +23,14 @@ namespace Foliage
         public float AlphaCutoff = 0.15f;
         /// <summary>LOD3 임포스터 (LOD0 을 구운 것). null 이면 메시 LOD 까지만.</summary>
         public ImpostorData Impostor;
+        /// <summary>줄기 밑동 반지름 [메시 단위, 인스턴스 스케일 곱하기 전]. 0 이면 측정 실패 (충돌 없음).</summary>
+        public float TrunkRadius;
+        /// <summary>줄기 중심의 X 오프셋 [메시 단위]. 중심이 반지름의 10% 이내면 0.</summary>
+        public float TrunkOffsetX;
+        /// <summary>줄기 중심의 Y 오프셋 [메시 단위].</summary>
+        public float TrunkOffsetY;
+        /// <summary>나무 높이 [메시 단위] (LOD0 TreeMeshData.TreeHeight).</summary>
+        public float TreeHeight;
     }
 
     /// <summary>

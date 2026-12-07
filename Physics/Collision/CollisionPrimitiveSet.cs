@@ -1,17 +1,2 @@
-﻿using OpenGL;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-
-namespace Physics.Collision
-{
-    public class CollisionPrimitiveSet : CollisionPrimitive
-    {
-        public CollisionPrimitiveSet(Vertex3f position) : base(position)
-        {
-
-        }
-    }
-}
+﻿// ② 단계에서 사용하지 않는 빈 클래스(CollisionPrimitiveSet)를 제거했다.
+// 이 파일은 비어 있으므로 프로젝트에서 삭제해도 된다.

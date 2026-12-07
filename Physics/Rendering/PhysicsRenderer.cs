@@ -45,14 +45,20 @@ namespace Physics.Rendering
         readonly Mesh _rect = new Mesh(RectVertices());
         readonly Mesh _sphere = new Mesh(SphereVertices(16, 24));
         readonly Mesh _cylinder = new Mesh(CylinderVertices(24));
+        readonly Mesh _cone = new Mesh(ConeVertices(24));
 
         public void Render(PhysicEngine engine, Matrix4x4f proj, Matrix4x4f view)
         {
             _shader.Bind();
             _shader.LoadViewProj(proj * view);
 
-            foreach (RigidBody body in engine.RigidBodies)
+            // 열거자 객체를 만들지 않도록 슬롯을 인덱스로 훑는다.
+            int slotCount = engine.RigidBodySlotCount;
+            for (int i = 0; i < slotCount; i++)
             {
+                RigidBody body = engine.GetRigidBodyAt(i);
+                if (body == null) continue;
+
                 Gl.Disable(EnableCap.CullFace);
 
                 if (body is RigidCube cube)
@@ -61,6 +67,8 @@ namespace Physics.Rendering
                     Draw(_sphere, body, sphere.Radius, sphere.Radius, sphere.Radius);
                 else if (body is RigidCylinder cylinder)
                     Draw(_cylinder, body, cylinder.Radius, cylinder.Radius, cylinder.Height);
+                else if (body is RigidCone cone)
+                    Draw(_cone, body, cone.Radius, cone.Radius, cone.Height, (cone.BaseZ + cone.ApexZ) * 0.5f);   // 메시는 기하 중심 기준이라 무게중심 원점에서 +h/4 이동
                 else if (body is RigidPlane plane)
                 {
                     if (plane.IsHalfPlane) Gl.Enable(EnableCap.CullFace);
@@ -70,8 +78,10 @@ namespace Physics.Rendering
 
             Gl.Disable(EnableCap.CullFace);
 
-            foreach (Particle p in engine.Particles)
+            IReadOnlyList<Particle> particles = engine.Particles;
+            for (int i = 0; i < particles.Count; i++)
             {
+                Particle p = particles[i];
                 Matrix4x4f model = Matrix4x4f.Identity;
                 model.Translate(p.Position.x, p.Position.y, p.Position.z);
                 model.Scale(p.HalfSize, p.HalfSize, p.HalfSize);
@@ -83,9 +93,21 @@ namespace Physics.Rendering
             _shader.Unbind();
         }
 
-        void Draw(Mesh mesh, RigidBody body, float sx, float sy, float sz)
+        public void Dispose()
+        {
+            _cube.Dispose();
+            _rect.Dispose();
+            _sphere.Dispose();
+            _cylinder.Dispose();
+            _cone.Dispose();
+            _shader.Dispose();
+        }
+
+        // zOffset: 메시를 강체의 로컬 z축 방향으로 옮길 거리 (메시 중심이 강체 원점이 아닌 원뿔에서 사용)
+        void Draw(Mesh mesh, RigidBody body, float sx, float sy, float sz, float zOffset = 0.0f)
         {
             Matrix4x4f scale = Matrix4x4f.Identity;
+            if (zOffset != 0.0f) scale.Translate(0.0f, 0.0f, zOffset);
             scale.Scale(sx, sy, sz);
             _shader.LoadModel(body.TransformMatrix * scale);
             _shader.LoadColor(body.Color);
@@ -163,13 +185,22 @@ namespace Physics.Rendering
             return v;
         }
 
-        public void Dispose()
+        // 밑면 반지름 1, 높이 1 (z: -0.5 ~ 0.5), 꼭짓점은 +Z쪽
+        static List<float> ConeVertices(int slices)
         {
-            _cube.Dispose();
-            _rect.Dispose();
-            _sphere.Dispose();
-            _cylinder.Dispose();
-            _shader.Dispose();
+            var v = new List<float>();
+
+            for (int i = 0; i < slices; i++)
+            {
+                double a = 2 * Math.PI * i / slices;
+                double b = 2 * Math.PI * (i + 1) / slices;
+                float ax = (float)Math.Cos(a), ay = (float)Math.Sin(a);
+                float bx = (float)Math.Cos(b), by = (float)Math.Sin(b);
+
+                Add(v, ax, ay, -0.5f, bx, by, -0.5f, 0, 0, 0.5f);
+                Add(v, 0, 0, -0.5f, bx, by, -0.5f, ax, ay, -0.5f);
+            }
+            return v;
         }
     }
 }
