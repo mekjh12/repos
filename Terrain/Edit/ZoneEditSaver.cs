@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Threading;
-using Terrain.Edit;
 
 namespace Terrain.Edit
 {
@@ -77,34 +76,85 @@ namespace Terrain.Edit
         /// </summary>
         public void Enqueue(int zx, int zy, float[] delta)
         {
+            if (delta == null) return;
+
+            lock (_lock)
+            {
+                // 같은 존의 이전 요청은 새 것으로 덮는다
+                _pending[(zx, zy)] = new SaveJob { Zx = zx, Zy = zy, Delta = delta };
+                _idle.Reset();
+            }
+            _signal.Set();
         }
 
         /// <summary>남은 요청을 모두 쓸 때까지 기다린다 (최대 FLUSH_TIMEOUT_MS).</summary>
         public bool FlushAndWait()
         {
-            throw new NotImplementedException();
+            return _idle.WaitOne(FLUSH_TIMEOUT_MS);
         }
 
         /// <summary>남은 요청을 쓰고 스레드를 정지한다.</summary>
         public void Dispose()
         {
+            if (_stopping) return;
+
+            _stopping = true;
+            _signal.Set();
+            FlushAndWait();
+            _thread.Join(FLUSH_TIMEOUT_MS);
+
+            _signal.Dispose();
+            _idle.Dispose();
         }
 
         // ── 비공개 함수 ──────────────────────────────────────────────
         /// <summary>저장 스레드 루프. 요청을 꺼내 쓰고, 없으면 신호를 기다린다.</summary>
         private void ThreadLoop()
         {
+            while (true)
+            {
+                if (TryTakeJob(out SaveJob job))
+                {
+                    WriteJob(job);
+                    continue;
+                }
+
+                // 남은 요청이 없을 때만 멈춘다 (종료 요청이 와도 먼저 다 쓴다)
+                if (_stopping) break;
+                _signal.WaitOne(IDLE_WAIT_MS);
+            }
         }
 
         /// <summary>대기 요청 하나를 꺼낸다. 없으면 false (_idle 신호 설정).</summary>
         private bool TryTakeJob(out SaveJob job)
         {
-            throw new NotImplementedException();
+            lock (_lock)
+            {
+                foreach (KeyValuePair<(int, int), SaveJob> pair in _pending)
+                {
+                    job = pair.Value;
+                    _pending.Remove(pair.Key);
+                    _writing = true;
+                    return true;
+                }
+
+                // 요청도 없고 쓰는 중도 아니다 → FlushAndWait 를 깨운다
+                _writing = false;
+                _idle.Set();
+                job = default(SaveJob);
+                return false;
+            }
         }
 
         /// <summary>요청 하나를 파일로 쓴다. 성공/실패 수를 센다.</summary>
         private void WriteJob(SaveJob job)
         {
+            string path = ZoneEditFile.GetFilePath(_folder, job.Zx, job.Zy);
+
+            if (ZoneEditFile.Write(path, job.Zx, job.Zy, job.Delta, _signature))
+                Interlocked.Increment(ref _savedCount);
+            else
+                Interlocked.Increment(ref _failedCount);
         }
     }
 }

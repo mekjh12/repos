@@ -230,6 +230,9 @@ namespace Terrain.Streamer
                 FadeSpeed = payload.Priority == ZonePriority.High ? 2.0f : 1.0f,
             };
 
+            ApplyEditsOnLoad(payload.Zx, payload.Zy, _cache[key], null);   // 저장된 지형 편집 반영 (ZoneStreamer.Edit.cs)
+            PatchSharedEdgesOnLoad(payload.Zx, payload.Zy, _cache[key]);   // 이웃 편집이 닿은 가장자리 법선 (ZoneStreamer.NormalPatch.cs)
+
             _pendingLoads.Remove(key);
             OnTileGpuUploaded(key);
 

@@ -358,7 +358,7 @@ namespace Terrain.Grass
             _genShader.LoadBlendFactor(blendFactor);
             _genShader.LoadZoneMaskHandles(_streamingManager.NearZoneStreamer.GetFeatureHandle(zx, zy),
                                            _streamingManager.GetZoneNormalHandle(zx, zy));
-
+            _genShader.LoadEditMaskHandle(_streamingManager.NearZoneStreamer.GetEditMaskHandle(zx, zy)); 
             UploadLowTile(FloorDiv(zx, ZONES_PER_TILE), FloorDiv(zy, ZONES_PER_TILE));
 
             Gl.DispatchCompute(GRASS_CELL_DIM, GRASS_CELL_DIM, 1);   // 워크그룹 = 셀 하나

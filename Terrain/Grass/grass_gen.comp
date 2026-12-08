@@ -46,6 +46,7 @@ uniform vec3  uWMax;
 uniform uvec2 uHeightHandle;        // 존 고도맵 (R32f 257×257)
 uniform uvec2 uNormalHandle;        // 존 법선맵 (RGBA8 257×257, 없으면 0)
 uniform uvec2 uZoneFeatureHandle;   // 존 피처맵 (R8ui, WATER_DIST[7:4] WATER[3] ROAD[2:1])
+uniform uvec2 uEditMaskHandle;      // 지형 편집 마스크 (R8 257×257, 없으면 0).
 
 // ── 블렌딩 / 윈도우 (terrain_near.tes 와 같은 이름) ──────────
 uniform float uBlendFactor     = 1.0;
@@ -223,6 +224,10 @@ void main()
     usampler2D featTex  = usampler2D(uZoneFeatureHandle);
     ivec2      featSize = hasFeat ? textureSize(featTex, 0) : ivec2(1);
 
+    bool      hasEdit  = IsValid(uEditMaskHandle);
+    sampler2D editTex  = sampler2D(uEditMaskHandle);
+    vec2      editSize = hasEdit ? vec2(textureSize(editTex, 0)) : vec2(1.0);
+
     // ── 프러스텀 컬링 (리더 스레드 1회) ──────────────────────
     if (gl_LocalInvocationIndex == 0u)
     {
@@ -288,6 +293,14 @@ void main()
         if (hasFeat)
         {
             dens *= GrassFeatureDensityBits(FetchFeatureBits(featTex, featSize, zoneUV, zoneSize, worldXY));
+            if (rk > dens) continue;
+        }
+
+        // ③-2 지형 편집 : 판 곳·올린 곳은 풀이 나지 않는다 (terrain_near.frag 의 흙색과 같은 식)
+        if (hasEdit)
+        {
+            float em = SampleElevFast(editTex, zoneUV, editSize);
+            dens *= 1.0 - smoothstep(0.0, 0.6, em);
             if (rk > dens) continue;
         }
 

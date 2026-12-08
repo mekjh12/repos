@@ -72,6 +72,7 @@
     <Compile Include="Edit\ZoneNormalBuilder.cs" />
     <Compile Include="GpuShader\ZoneEdgeLevelShader.cs" />
     <Compile Include="GpuShader\ZoneErrorMapShader.cs" />
+    <Compile Include="GpuShader\ZoneNormalPatchShader.cs" />
     <Compile Include="Grass\GrassComputeShader.cs" />
     <Compile Include="Grass\GrassDepthShader.cs" />
     <Compile Include="Grass\GrassDrawShader.cs" />
@@ -132,6 +133,7 @@
     <Compile Include="Streamer\ZoneStreamer.EdgeLevel.cs" />
     <Compile Include="Streamer\ZoneStreamer.Edit.cs" />
     <Compile Include="Streamer\ZoneStreamer.EditMask.cs" />
+    <Compile Include="Streamer\ZoneStreamer.NormalPatch.cs" />
     <Compile Include="TerrainDepthRenderData.cs" />
     <Compile Include="Loader2\TerrainPatchMeshFactory.cs" />
     <Compile Include="TerrainGPUCuller.cs" />
@@ -153,6 +155,7 @@
     <None Include="GpuShader\terrain_zone.tcs" />
     <None Include="GpuShader\zone_edge_level.comp" />
     <None Include="GpuShader\zone_error_map.comp" />
+    <None Include="GpuShader\zone_normal_patch.comp" />
     <None Include="Grass\grass.frag" />
     <None Include="Grass\grass.vert" />
     <None Include="Grass\grass_depth.frag" />

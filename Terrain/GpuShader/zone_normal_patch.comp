@@ -1,0 +1,103 @@
+﻿#version 450 core
+#extension GL_ARB_bindless_texture : require
+
+// ══════════════════════════════════════════════════════════════
+//  근거리(존) 법선 부분 패치 — 컴퓨트 셰이더
+//
+//  지형 편집으로 고도가 바뀐 사각형만 법선을 다시 계산해
+//  존 법선 텍스처(RGBA8 257×257)에 덮어쓴다.
+//
+//  계산   : 중앙차분  n = normalize(-dh/dx, -dh/dy × Y_SIGN, 1)   (z 가 위)
+//  인코딩 : rgb = n × 0.5 + 0.5   (프래그먼트의 texture().rgb * 2.0 - 1.0 과 짝)
+//  알파   : 읽어서 그대로 다시 쓴다 (용도를 모르므로 건드리지 않는다)
+//
+//  존 텍셀은 가장자리를 이웃과 공유한다 (257px = 256m + 1, 텍셀 i = 월드 i m).
+//  범위 밖 텍셀은 이웃 존의 안쪽 텍셀을 읽는다:
+//     x = -1  → 왼쪽 존 x = 255        x = 257 → 오른쪽 존 x = 1
+//     y = -1  → 아래 존 y = 255        y = 257 → 위 존    y = 1
+//  이웃 핸들이 0 이면 그 방향은 중심 존의 가장자리 값으로 고정한다.
+//
+//  디스패치 : (ceil(폭 / 8), ceil(높이 / 8), 1),  스레드 1개 = 텍셀 1개
+// ══════════════════════════════════════════════════════════════
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(rgba8, binding = 0) uniform image2D uNormalMap;     // 존 법선 텍스처 (읽기+쓰기)
+
+uniform uvec2 uElevHandle;      // 중심 존 고도맵 bindless 핸들
+uniform uvec2 uLeftHandle;      // 왼쪽 존 (zx-1), 없으면 0
+uniform uvec2 uRightHandle;     // 오른쪽 존 (zx+1), 없으면 0
+uniform uvec2 uDownHandle;      // 아래 존 (zy-1), 없으면 0
+uniform uvec2 uUpHandle;        // 위 존 (zy+1), 없으면 0
+
+uniform int   uRectMinX;        // 패치 사각형 왼쪽 텍셀 (포함)
+uniform int   uRectMinY;        // 패치 사각형 위쪽 텍셀 (포함)
+uniform int   uRectWidth;       // 패치 사각형 가로 텍셀 수
+uniform int   uRectHeight;      // 패치 사각형 세로 텍셀 수
+uniform float uTexelSpacing;    // 텍셀 간격 (m) = 존 크기 / 256
+
+const int   TILE_SIZE = 257;    // 존 한 변 텍셀 수
+const int   TILE_LAST = 256;    // 마지막 텍셀 번호
+const float Y_SIGN    = 1.0;    // 법선 Y 방향 (베이커가 Y 를 뒤집었다면 -1)
+
+// 이웃 핸들이 유효한지 (0 이면 없음)
+bool HasHandle(uvec2 h)
+{
+    return h.x != 0u || h.y != 0u;
+}
+
+// (x, y) 텍셀 고도. 범위 밖이면 이웃 존의 안쪽 텍셀을 읽는다.
+// 이웃이 없는 방향은 ComputeNormal 이 미리 범위 안으로 줄여 두므로 여기까지 오지 않는다.
+// 중앙차분은 한 축으로만 범위를 벗어나므로 축마다 따로 판정한다.
+float FetchHeight(ivec2 p)
+{
+    if (p.x < 0)
+        return texelFetch(sampler2D(uLeftHandle),  ivec2(p.x + TILE_LAST, p.y), 0).r;
+    if (p.x > TILE_LAST)
+        return texelFetch(sampler2D(uRightHandle), ivec2(p.x - TILE_LAST, p.y), 0).r;
+    if (p.y < 0)
+        return texelFetch(sampler2D(uDownHandle),  ivec2(p.x, p.y + TILE_LAST), 0).r;
+    if (p.y > TILE_LAST)
+        return texelFetch(sampler2D(uUpHandle),    ivec2(p.x, p.y - TILE_LAST), 0).r;
+
+    return texelFetch(sampler2D(uElevHandle), p, 0).r;
+}
+
+// (x, y) 텍셀의 법선 (z 가 위, 정규화됨).
+// 이웃이 없는 방향의 가장자리는 한쪽 차분으로 바꾸고 간격도 그만큼 줄여 기울기가 반으로 줄지 않게 한다.
+vec3 ComputeNormal(ivec2 p)
+{
+    ivec2 lo = p - ivec2(1);            // 왼쪽 / 아래쪽 샘플 위치
+    ivec2 hi = p + ivec2(1);            // 오른쪽 / 위쪽 샘플 위치
+
+    if (lo.x < 0         && !HasHandle(uLeftHandle))  lo.x = 0;
+    if (hi.x > TILE_LAST && !HasHandle(uRightHandle)) hi.x = TILE_LAST;
+    if (lo.y < 0         && !HasHandle(uDownHandle))  lo.y = 0;
+    if (hi.y > TILE_LAST && !HasHandle(uUpHandle))    hi.y = TILE_LAST;
+
+    float hl = FetchHeight(ivec2(lo.x, p.y));
+    float hr = FetchHeight(ivec2(hi.x, p.y));
+    float hd = FetchHeight(ivec2(p.x, lo.y));
+    float hu = FetchHeight(ivec2(p.x, hi.y));
+
+    float spanX = float(hi.x - lo.x) * uTexelSpacing;
+    float spanY = float(hi.y - lo.y) * uTexelSpacing;
+
+    float nx = -(hr - hl) / spanX;
+    float ny = -(hu - hd) / spanY * Y_SIGN;
+
+    return normalize(vec3(nx, ny, 1.0));
+}
+
+void main()
+{
+    ivec2 g = ivec2(gl_GlobalInvocationID.xy);
+    if (g.x >= uRectWidth || g.y >= uRectHeight) return;     // 8×8 그룹이 사각형을 넘는 부분
+
+    ivec2 p = ivec2(uRectMinX, uRectMinY) + g;
+
+    vec3  n = ComputeNormal(p);
+    float a = imageLoad(uNormalMap, p).a;                     // 알파는 그대로 보존
+
+    imageStore(uNormalMap, p, vec4(n * 0.5 + 0.5, a));
+}

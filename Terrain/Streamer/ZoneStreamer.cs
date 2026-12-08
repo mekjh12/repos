@@ -5,6 +5,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using Terrain.Edit;
 using Terrain.Loader2;
 using ZetaExt;
 
@@ -142,6 +143,12 @@ namespace Terrain.Streamer
 
             // 오차 맵 컴퓨트 셰이더 초기화 및 풀 생성
             InitErrorMap();
+
+            // 지형 편집 저장소 (백그라운드 스레드가 쓰기 전에 만든다)
+            InitEditStore();
+
+            // 법선 패치 컴퓨트 셰이더 (지형 편집 후 법선 갱신)
+            InitNormalPatch();
 
             // 백그라운드 IO 타일 로드 스레드 시작
             StartBackgroundThread();
@@ -458,6 +465,9 @@ namespace Terrain.Streamer
                 FadeSpeed = 0f,
             };
 
+            ApplyEditsOnLoad(zx, zy, _cache[(zx, zy)], null);   // 저장된 지형 편집 반영 (ZoneStreamer.Edit.cs)
+            PatchSharedEdgesOnLoad(zx, zy, _cache[(zx, zy)]);   // 이웃 편집이 닿은 가장자리 법선 (ZoneStreamer.NormalPatch.cs)
+
             OnTileGpuUploaded((zx, zy));
 
             EnqueueErrorMap((zx, zy));
@@ -675,6 +685,8 @@ namespace Terrain.Streamer
         // ── Dispose ───────────────────────────────────────────────────
         public void Dispose()
         {
+            DisposeEditSave();   // 저장하지 않은 지형 편집을 먼저 파일에 쓴다 (ZoneStreamer.Edit.cs)
+
             foreach (var tile in _cache.Values) ReleaseGpu(tile);
             foreach (var entry in _retiring.Values) ReleaseGpu(entry.Tile);
             _cache.Clear();
@@ -688,6 +700,7 @@ namespace Terrain.Streamer
 
             DisposeErrorMap();
             DisposeEditMask();
+            DisposeNormalPatch();
         }
     }
 }

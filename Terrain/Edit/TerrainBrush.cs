@@ -22,9 +22,9 @@ namespace Terrain.Edit
     public struct TerrainBrush
     {
         // ── 상수 ─────────────────────────────────────────────────────
-        public const float DEFAULT_RADIUS = 0.5f;      // 기본 반경 (m)
-        public const float DEFAULT_DEPTH = 0.2f;       // 기본 1회 깊이 (m)
-        public const float DEFAULT_FALLOFF = 1.0f;     // 감쇠 시작 비율 (0=중심부터 감쇠, 1=경계까지 평평)
+        public const float DEFAULT_RADIUS = 1.5f;      // 기본 반경 (m)
+        public const float DEFAULT_DEPTH = 1.2f;       // 기본 1회 깊이 (m)
+        public const float DEFAULT_FALLOFF = 0.5f;     // 감쇠 시작 비율 (0=중심부터 감쇠, 1=경계까지 평평)
 
         // ── 멤버 ─────────────────────────────────────────────────────
         private readonly BrushMode _mode;       // 파기 / 올리기

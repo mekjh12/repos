@@ -12,7 +12,7 @@ namespace csgl3d
         // ── 상수 ─────────────────────────────────────────────────────
         private const float ACTOR_DIG_REACH = 1.5f;         // 캐릭터 앞 곡괭이 도달 거리 (m)
         private const float ACTOR_DIG_SWING_TIME = 1.2f;    // 곡괭이질 한 번의 전체 시간 (초) — 모션 길이에 맞출 것
-        private const float ACTOR_DIG_IMPACT_TIME = 0.6f;   // 시작 후 곡괭이가 땅에 닿는 시점 (초) — 모션에 맞출 것
+        private const float ACTOR_DIG_IMPACT_TIME = 1.0f;   // 시작 후 곡괭이가 땅에 닿는 시점 (초) — 모션에 맞출 것
         private const AutoGenEnums.HUMAN_ACTION ACTOR_DIG_MOTION = AutoGenEnums.HUMAN_ACTION.DIGGING; // 곡괭이질 모션
 
         // ── 멤버 ─────────────────────────────────────────────────────
