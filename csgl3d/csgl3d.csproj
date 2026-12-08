@@ -108,6 +108,9 @@
     <Compile Include="FormSlopeBlend.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormTerrain2.ActorDig.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="FormTerrain2.cs">
       <SubType>Form</SubType>
     </Compile>

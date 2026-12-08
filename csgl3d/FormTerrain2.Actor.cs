@@ -91,6 +91,7 @@ namespace csgl3d
                 height = _terrainStreamer.SampleHeight(pivot.x, pivot.y);
             }
 
+            // 캐릭터를 지형 위에 배치하고, 풀을 비운다. FollowMovement는 캐릭터가 이미 배치된 뒤에만 부른다.
             if (height != null)
             {
                 float duration = deltaTime * 0.001f;
@@ -102,6 +103,9 @@ namespace csgl3d
                 _terrainRenderer.Grass.ActorPosition = new Vertex3f(pivot.x, pivot.y, height.Value);
                 _terrainRenderer.Grass.ActorRadius = ACTOR_GRASS_RADIUS;
             }
+
+            // 곡괭이질 중이면 지형 브러시를 적용한다. UpdateActorDig는 캐릭터가 배치되지 않아도 부른다.
+            UpdateActorDig(deltaTime * 0.001f);
 
             _human.Update(deltaTime);
         }
@@ -173,25 +177,6 @@ namespace csgl3d
             });
         }
 
-        /// <summary>캐릭터 조작 키를 처리했으면 true.</summary>
-        private bool HandleActorKey(KeyEventArgs e)
-        {
-            if (_human == null) return false;
-
-            switch (e.KeyCode)
-            {
-                case Keys.NumPad1:
-                    _isActorBindPose = !_isActorBindPose;
-                    _isActorRunning = false;
-                    _human.SetMotion(_isActorBindPose ? HUMAN_ACTION.BindPose : HUMAN_ACTION.BREATHING_IDLE);
-                    return true;
-                case Keys.NumPad2:
-                    _isVisibleActorAxis = !_isVisibleActorAxis;
-                    return true;
-            }
-            return false;
-        }
-
         // 직전 위치와 비교해 보는 방향과 동작(대기/달리기)을 정한다.
         private void FollowMovement(Vertex3f target, float duration)
         {
@@ -218,7 +203,7 @@ namespace csgl3d
                 _actorStopTime += duration;
             }
 
-            if (_isActorBindPose) return;
+            if (_isActorBindPose || _isActorDigging) return;   // 곡괭이질 중에는 동작을 바꾸지 않는다
 
             // 동작은 상태가 바뀔 때만 지정한다.
             if (isMoving && !_isActorRunning)

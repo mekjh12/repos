@@ -63,6 +63,13 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Edit\TerrainBrush.cs" />
+    <Compile Include="Edit\TexelRect.cs" />
+    <Compile Include="Edit\ZoneEditData.cs" />
+    <Compile Include="Edit\ZoneEditFile.cs" />
+    <Compile Include="Edit\ZoneEditSaver.cs" />
+    <Compile Include="Edit\ZoneEditStore.cs" />
+    <Compile Include="Edit\ZoneNormalBuilder.cs" />
     <Compile Include="GpuShader\ZoneEdgeLevelShader.cs" />
     <Compile Include="GpuShader\ZoneErrorMapShader.cs" />
     <Compile Include="Grass\GrassComputeShader.cs" />
@@ -123,6 +130,8 @@
     <Compile Include="GpuShader\TerrainCellShader.cs" />
     <Compile Include="GpuShader\TerrainCullComputeShader.cs" />
     <Compile Include="Streamer\ZoneStreamer.EdgeLevel.cs" />
+    <Compile Include="Streamer\ZoneStreamer.Edit.cs" />
+    <Compile Include="Streamer\ZoneStreamer.EditMask.cs" />
     <Compile Include="TerrainDepthRenderData.cs" />
     <Compile Include="Loader2\TerrainPatchMeshFactory.cs" />
     <Compile Include="TerrainGPUCuller.cs" />

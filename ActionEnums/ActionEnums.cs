@@ -193,6 +193,7 @@ namespace AutoGenEnums
             {HUMAN_ACTION.A_T_POSE, "a-T-Pose"},
             {HUMAN_ACTION.BREATHING_IDLE, "Breathing Idle"},
             {HUMAN_ACTION.CROSS_JUMPS_ROTATION, "Cross Jumps Rotation"},
+            {HUMAN_ACTION.DIGGING, "Digging"},
             {HUMAN_ACTION.GOALKEEPER_BODY_BLOCK, "Goalkeeper Body Block"},
             {HUMAN_ACTION.IDLE, "Idle"},
             {HUMAN_ACTION.JUMP, "Jump"},
@@ -207,7 +208,7 @@ namespace AutoGenEnums
         private static readonly Random _random = new Random(); // 랜덤 생성기
 
         public static string GetRandomAction() => ActionMap.Values.Where(v => v != "BindPose").ElementAt(_random.Next(Count));
-        public static int Count => 12;
+        public static int Count => 13;
         public static bool HasAction(HUMAN_ACTION action) => ActionMap.ContainsKey(action);
         public static string GetActionName(HUMAN_ACTION action) => ActionMap.TryGetValue(action, out string name) ? name : null;
     }
@@ -217,15 +218,16 @@ namespace AutoGenEnums
         A_T_POSE = 0,
         BREATHING_IDLE = 1,
         CROSS_JUMPS_ROTATION = 2,
-        GOALKEEPER_BODY_BLOCK = 3,
-        IDLE = 4,
-        JUMP = 5,
-        JUMP_ATTACK = 6,
-        JUMPING = 7,
-        KIP_UP = 8,
-        SKINNING_TEST = 9,
-        SLOW_RUN = 10,
-        STANDING_IDLE = 11,
+        DIGGING = 3,
+        GOALKEEPER_BODY_BLOCK = 4,
+        IDLE = 5,
+        JUMP = 6,
+        JUMP_ATTACK = 7,
+        JUMPING = 8,
+        KIP_UP = 9,
+        SKINNING_TEST = 10,
+        SLOW_RUN = 11,
+        STANDING_IDLE = 12,
 
         // 추가된 액션들
         RANDOM,

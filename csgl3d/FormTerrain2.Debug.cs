@@ -158,28 +158,7 @@ namespace csgl3d
 
                 // ── 지형 디버그 모드 ──
                 case Keys.D1:
-                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.Normal);
-                    _hudGroup.SetText("culled", "렌더링 Normal");
-                    break;
-                case Keys.D2:
-                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.NormalWorld);
-                    _hudGroup.SetText("culled", "디코딩된 월드 법선 — 평지가 푸르면 정상");
-                    break;
-                case Keys.D3:
-                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.NormalRaw);
-                    _hudGroup.SetText("culled", "법선맵 원본 RGB — 마젠타면 핸들 미장착");
-                    break;
-                case Keys.D4:
-                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.FeatureMap);
-                    _hudGroup.SetText("culled", "피처맵 디코딩 — 강=파랑, 도로=종류별 색");
-                    break;
-                case Keys.D5:
-                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.Checker);
-                    _hudGroup.SetText("culled", "체커보드 — 테셀레이션 UV 확인");
-                    break;
-                case Keys.D6:
-                    _terrainRenderer.SetDebugMode(TerrainRenderShader.DebugMode.TileIndex);
-                    _hudGroup.SetText("culled", "타일 인덱스 해시 색 — 타일 경계 확인");
+                    _human.FoldHand(true, 45);
                     break;
 
                 // ── 풀 ──

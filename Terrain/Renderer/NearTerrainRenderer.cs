@@ -190,6 +190,7 @@ namespace Terrain
             shader.LoadZoneFeatureHandle(_streamingManager.NearZoneStreamer.GetFeatureHandle(zx, zy));
             shader.LoadCurvHandle(_streamingManager.NearZoneStreamer.GetErrorMapHandle(zx, zy));
             shader.LoadEdgeHandle(_streamingManager.NearZoneStreamer.GetEdgeLevelHandle(zx, zy));
+            shader.LoadEditMaskHandle(_streamingManager.NearZoneStreamer.GetEditMaskHandle(zx, zy));
             shader.LoadBlendFactor(blendFactor);
 
             // ── 존이 속한 mid 타일 ───────────────────────────────────

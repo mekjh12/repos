@@ -314,7 +314,15 @@ namespace csgl3d
                 = IniFile.GetPrivateProfileString("render_zone", "near", "True") == "True";
 
             Constants.CAMERA_MOVE_DELTA = MOVE_SPEEDS[_moveSpeedIndex];
+
+            Timer timer = new Timer() { Enabled = true, Interval = 1000 };
+            timer.Tick += (o, e) =>
+            {
+                _perfHud?.Toggle();
+            };
+            timer.Start();
         }
+
 
         // ── UpdateFrame ──────────────────────────────────────────────
         public void UpdateFrame(int deltaTime, int width, int height, Camera camera)
@@ -596,7 +604,7 @@ namespace csgl3d
             if (_isVisibleWorldAxis)
                 _worldAxisRenderer.Render(camera.VPMatrix);
 
-            RenderActorAxis(camera);   // 캐릭터 발밑 좌표축 (FormTerrain2.Actor.cs, 숫자패드 2)
+            //RenderActorAxis(camera);   // 캐릭터 발밑 좌표축 (FormTerrain2.Actor.cs, 숫자패드 2)
 
             // ── 2D UI ───────────────────────────────────────────────
             using (new Probe("Blit_UI2D"))
@@ -656,10 +664,12 @@ namespace csgl3d
 
         public void KeyUpEvent(object sender, KeyEventArgs e)
         {
-            if (HandlePhysicsKey(e)) return; // 물리 키 (U I O K)
-            if (HandleActorKey(e)) return;   // 캐릭터 키 (숫자패드)
+            if (e.KeyCode == Keys.D1)
+            {
+                _human.SetMotion(AutoGenEnums.HUMAN_ACTION.DIGGING);
+            }
 
-            // 디버그 키는 FormTerrain2.Debug.cs 에서 먼저 처리한다
+            if (HandlePhysicsKey(e)) return; // 물리 키 (U I O K)
             if (HandleDebugKey(e)) return;
 
             switch (e.KeyCode)
@@ -730,12 +740,16 @@ namespace csgl3d
 
         public void MouseDnEvent(object sender, MouseEventArgs e)
         {
+            if (HandleActorMouseDown(e)) return;
+
             if (e.Button == MouseButtons.Right)
                 _glControl3.MouseMode = GlControl3.MOUSE_GAME_MODE.CAMERA_ROUND_ROT;
         }
 
         public void MouseUpEvent(object sender, MouseEventArgs e)
         {
+            if (HandleActorMouseUp(e)) return;
+
             if (e.Button == MouseButtons.Right)
                 _glControl3.MouseMode = GlControl3.MOUSE_GAME_MODE.NONE;
         }

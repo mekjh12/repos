@@ -45,8 +45,10 @@ in TES_OUT {
 
 // ── 존별 핸들 ─────────────────────────────────────────────────
 uniform uvec2 uNormalHandle;    // 존 법선맵 (RGBA8 257×257, 없으면 0)
+uniform uvec2 uEditMaskHandle;  // 존 편집 마스크 (R8 257×257, 파거나 올린 곳 > 0, 없으면 0)
 
 const float NEAR_ZONE_SIZE = 256.0;     // Constants.TERRAIN_ZONE_SIZE
+const vec3  EDIT_SOIL_COLOR = vec3(0.38, 0.28, 0.20);   // 파거나 올린 곳의 흙색 (단색)
 
 // ── 법선 ─────────────────────────────────────────────────────
 // 존 노멀 + mid 타일 노멀 블렌딩
@@ -102,6 +104,15 @@ void main()
     float grassCover = GrassGroundCover(worldPos.xy, worldPos.z, normal, masks,
                                         distance(worldPos.xy, cameraPos.xy), 1.0);
     color.rgb = ApplyGrassGround(color.rgb, grassCover);
+
+    // ── 편집한 땅 = 흙색 ─────────────────────────────────────────
+    // 도로·수면·풀밭 위에도 덮는다. 마스크 텍셀은 코너 정렬(0..256)이라 UV 를 텍셀 중심으로 맞춘다.
+    if (IsValid(uEditMaskHandle))
+    {
+        vec2  maskUV = uv * (256.0 / 257.0) + vec2(0.5 / 257.0);
+        float dug    = smoothstep(0.0, 0.6, texture(sampler2D(uEditMaskHandle), maskUV).r);
+        color.rgb    = mix(color.rgb, EDIT_SOIL_COLOR, dug);
+    }
 
     color = ApplyDetailMap(color, worldPos);
 

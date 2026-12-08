@@ -553,6 +553,7 @@ namespace Terrain.Streamer
         private void ReleaseGpu(ZoneCachedTile tile)
         {
             ReleaseErrorMap(tile);
+            ReleaseEditMask(tile);
 
             if (tile.ElevHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.ElevHandle);
             if (tile.NormalHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.NormalHandle);
@@ -686,6 +687,7 @@ namespace Terrain.Streamer
             while (_metaTexPool.Count > 0) Gl.DeleteTextures(_metaTexPool.Dequeue());
 
             DisposeErrorMap();
+            DisposeEditMask();
         }
     }
 }

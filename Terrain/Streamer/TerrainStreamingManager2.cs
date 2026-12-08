@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using Terrain.Loader2;
+using Terrain.Edit;
 using Terrain.Streamer;
 using ZetaExt;
 
@@ -189,6 +190,7 @@ namespace Terrain.Streamer
 
             // 3. 근거리 지형 비동기 업데이트
             _nearZoneStreamer.Update(_currentTime, duration, x, y);
+            _nearZoneStreamer.FlushEditUploads();   // 지형 편집분을 GPU 에 올린다
 
             // 4. 근거리 나무 비동기 업데이트
             _nearTreeStreamer.Update(_currentTime, duration, x, y);
@@ -233,6 +235,11 @@ namespace Terrain.Streamer
 
         public void GetZoneCoord(float worldX, float worldY, out int zx, out int zy)
             => _nearZoneStreamer.GetZoneCoord(worldX, worldY, out zx, out zy);
+
+        // ── 지형 편집 API (근거리 존) ─────────────────────────────────
+        /// <summary>브러시를 적용한다. 편집할 수 없으면 false (헛스윙).</summary>
+        public bool ApplyTerrainBrush(float worldX, float worldY, TerrainBrush brush)
+            => _nearZoneStreamer.ApplyBrush(worldX, worldY, brush);
 
         // ── pack 오픈 헬퍼 ────────────────────────────────────────────
         private TilePackReader OpenPack(string fileName)

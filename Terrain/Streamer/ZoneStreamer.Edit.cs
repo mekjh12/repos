@@ -1,0 +1,205 @@
+﻿using OpenGL;
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using Terrain.Edit;
+using Terrain.Loader2;
+
+namespace Terrain.Streamer
+{
+    /// <summary>
+    /// 존 지형 편집 (최소 버전): CPU 고도(ElevCpuData)를 고치고, 바뀐 부분만 GPU 고도 텍스처에 올린다.
+    /// AABB, 법선, 저장은 아직 하지 않는다 (필요할 때 추가).
+    /// 고친 값은 SampleHeight 로 바로 읽힌다 (캐릭터 발 높이, 충돌).
+    /// GPU 업로드는 마우스를 누르는 동안 여러 번 파더라도 프레임당 존마다 한 번만 한다 (FlushEditUploads).
+    ///
+    /// 텍셀 위치 : 코너 정렬. 텍셀 i 의 월드 위치 = 존 원점 + i × 간격 (간격 = 존 크기 / 256).
+    ///             텍셀 256 은 이웃 존의 텍셀 0 과 같은 점이라, 경계에 걸친 브러시는
+    ///             닿는 존 모두에 월드 좌표 기준으로 적용한다.
+    /// 메인 스레드 전용.
+    /// </summary>
+    public partial class ZoneStreamer
+    {
+        // ── 상수 ─────────────────────────────────────────────────────
+        private const int EDIT_TILE_SIZE = 257;             // 존 한 변 텍셀 수 (= 고도 포맷 TileSize)
+
+        // ── 멤버 ─────────────────────────────────────────────────────
+        private readonly List<(int, int)> _editTouched
+            = new List<(int, int)>(4);                      // 브러시가 닿는 존 키 (재사용)
+        private ZoneEditStore _editStore;                   // 존별 편집 델타 저장소 (첫 편집 때 만든다)
+        private readonly System.Diagnostics.Stopwatch _editClock
+            = System.Diagnostics.Stopwatch.StartNew();      // 편집 시각 기준 시계 (초)
+
+        // ── 속성 ─────────────────────────────────────────────────────
+        /// <summary>편집 시계의 현재 시각 (초). ZoneEditData.LastEditTime 과 같은 기준.</summary>
+        public float EditTime => (float)_editClock.Elapsed.TotalSeconds;
+
+        // ── 공개 함수 ────────────────────────────────────────────────
+        /// <summary>
+        /// 브러시를 적용한다.
+        /// 닿는 존이 하나라도 편집할 수 없으면(_cache 에 없거나 CPU 고도 없음) 아무것도 바꾸지 않고 false.
+        /// </summary>
+        public bool ApplyBrush(float worldX, float worldY, TerrainBrush brush)
+        {
+            if (brush.Depth <= 0f) return false;
+            if (!TryCollectEditableZones(worldX, worldY, brush.Radius)) return false;
+
+            bool changed = false;
+            foreach ((int zx, int zy) key in _editTouched)
+            {
+                if (ApplyBrushToZone(_cache[key], key.zx, key.zy, worldX, worldY, brush))
+                    changed = true;
+            }
+            return changed;
+        }
+
+        /// <summary>
+        /// 바뀐 범위를 GPU 고도 텍스처에 올린다. 프레임에 한 번 부른다 (메인 스레드, GL 컨텍스트).
+        /// 텍스처가 아직 없는 존은 범위를 남겨 두고, 캐시에서 사라진 존은 버린다.
+        /// </summary>
+        /// <summary>
+        /// 바뀐 범위를 GPU 고도 텍스처에 올린다. 프레임에 한 번 부른다 (메인 스레드, GL 컨텍스트).
+        /// 텍스처가 아직 없는 존은 범위를 남겨 두고, 캐시에서 사라진 존은 범위를 버린다.
+        /// </summary>
+        public void FlushEditUploads()
+        {
+            if (_editStore == null) return;
+
+            foreach (ZoneEditData data in _editStore.Entries)
+            {
+                if (!data.NeedsGpuFlush) continue;
+
+                if (!_cache.TryGetValue(data.Key, out ZoneCachedTile tile))
+                {
+                    data.TakeGpuDirty();
+                    continue;
+                }
+                if (tile.ElevTexId == 0) continue;
+
+                TexelRect rect = data.TakeGpuDirty();
+                UploadElevRect(tile, rect);
+                UploadEditMaskRect(tile, data, rect);   // 흙색 마스크 (ZoneStreamer.EditMask.cs)
+            }
+        }
+
+        // ── 비공개 함수 ──────────────────────────────────────────────
+        /// <summary>
+        /// 브러시 원이 겹치는 존을 _editTouched 에 모은다.
+        /// 하나라도 편집할 수 없으면 목록을 비우고 false.
+        /// </summary>
+        private bool TryCollectEditableZones(float worldX, float worldY, float radius)
+        {
+            _editTouched.Clear();
+            if (radius <= 0f) return false;
+
+            float size = _worldZoneSize;
+            int minZx = (int)Math.Floor((worldX - radius) / size);
+            int maxZx = (int)Math.Floor((worldX + radius) / size);
+            int minZy = (int)Math.Floor((worldY - radius) / size);
+            int maxZy = (int)Math.Floor((worldY + radius) / size);
+
+            for (int zy = minZy; zy <= maxZy; zy++)
+            {
+                for (int zx = minZx; zx <= maxZx; zx++)
+                {
+                    // 은퇴 중인 존(_retiring)은 곧 해제되므로 _cache 만 본다
+                    if (!_cache.TryGetValue((zx, zy), out var tile)
+                        || tile.ElevCpuData == null
+                        || tile.ElevCpuData.Length != EDIT_TILE_SIZE * EDIT_TILE_SIZE)
+                    {
+                        _editTouched.Clear();
+                        return false;
+                    }
+                    _editTouched.Add((zx, zy));
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// 한 존에 브러시를 적용한다.
+        /// 텍셀의 월드 위치로 중심까지의 거리를 구해 변화량을 ElevCpuData 에 더한다.
+        /// 바뀐 텍셀이 하나라도 있으면 true.
+        /// </summary>
+        private bool ApplyBrushToZone(ZoneCachedTile tile, int zx, int zy,
+            float worldX, float worldY, TerrainBrush brush)
+        {
+            float spacing = _worldZoneSize / (float)(EDIT_TILE_SIZE - 1);
+            float originX = zx * _worldZoneSize;
+            float originY = zy * _worldZoneSize;
+            float radius = brush.Radius;
+
+            // 브러시 원이 존 안에서 차지하는 텍셀 범위 (0~256 으로 자름)
+            TexelRect area = new TexelRect(
+                (int)Math.Floor((worldX - radius - originX) / spacing),
+                (int)Math.Floor((worldY - radius - originY) / spacing),
+                (int)Math.Ceiling((worldX + radius - originX) / spacing),
+                (int)Math.Ceiling((worldY + radius - originY) / spacing)).Clamp(EDIT_TILE_SIZE);
+            if (area.IsEmpty) return false;
+
+            float[] elev = tile.ElevCpuData;
+            float radiusSq = radius * radius;
+            ZoneEditData data = null;                       // 첫 변화가 있을 때 만든다
+
+            for (int y = area.MinY; y <= area.MaxY; y++)
+            {
+                float dy = originY + y * spacing - worldY;
+
+                for (int x = area.MinX; x <= area.MaxX; x++)
+                {
+                    float dx = originX + x * spacing - worldX;
+                    float distSq = dx * dx + dy * dy;
+                    if (distSq >= radiusSq) continue;
+
+                    float change = brush.GetHeightChange((float)Math.Sqrt(distSq));
+                    if (change == 0f) continue;
+
+                    if (data == null)
+                    {
+                        if (_editStore == null) _editStore = new ZoneEditStore(_basePath);
+                        data = _editStore.GetOrCreate(zx, zy);
+                    }
+
+                    int index = y * EDIT_TILE_SIZE + x;
+                    elev[index] += change;
+                    data.Delta[index] += change;
+                }
+            }
+
+            if (data == null) return false;
+
+            data.MarkEdited(area, EditTime);
+            return true;
+        }
+
+        /// <summary>
+        /// CPU 고도 배열의 사각형 한 부분만 고도 텍스처에 올린다.
+        /// 배열 한 줄이 257 이므로 UNPACK_ROW_LENGTH 로 줄 간격을 알려 주고, SKIP 으로 시작 위치를 옮긴다.
+        /// </summary>
+        private void UploadElevRect(ZoneCachedTile tile, TexelRect rect)
+        {
+            Gl.BindBuffer(BufferTarget.PixelUnpackBuffer, 0);
+            Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_ALIGNMENT, 1);
+            Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_ROW_LENGTH, EDIT_TILE_SIZE);
+            Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_SKIP_PIXELS, rect.MinX);
+            Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_SKIP_ROWS, rect.MinY);
+
+            Gl.BindTexture(TextureTarget.Texture2d, tile.ElevTexId);
+            GCHandle pin = GCHandle.Alloc(tile.ElevCpuData, GCHandleType.Pinned);
+            try
+            {
+                Gl.TexSubImage2D(TextureTarget.Texture2d, 0,
+                    rect.MinX, rect.MinY, rect.Width, rect.Height,
+                    PixelFormat.Red, PixelType.Float, pin.AddrOfPinnedObject());
+            }
+            finally { pin.Free(); }
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+
+            // 다른 업로드가 이어받지 않도록 원래 값으로 되돌린다
+            Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_ROW_LENGTH, 0);
+            Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_SKIP_PIXELS, 0);
+            Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_SKIP_ROWS, 0);
+            Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_ALIGNMENT, 4);
+        }
+    }
+}
