@@ -19,16 +19,25 @@ namespace UiText2
     /// row 0 은 격자의 아래쪽 행이다. (원본 gl_FragCoord 기준과 동일)
     ///
     /// GC: 셀 배열·라벨 TextControl 을 모두 생성 시 한 번만 할당한다.
-    ///     SetCell / SetLabel 은 값이 바뀐 경우에만 메시를 다시 만든다.
+    ///     SetLabel 은 값이 바뀐 경우에만 라벨을 다시 설정한다.
     /// </summary>
     public class TileGridControl : UiControl
     {
-        public const int MaxDivision = TileGridShader.MAX_DIVISION;
-        public const int MaxCells = TileGridShader.MAX_CELLS;
+        // ── 상수 ─────────────────────────────────────────────────────
+        public const int MaxDivision = TileGridShader.MAX_DIVISION;   // 분할 수 상한
+        public const int MaxCells = TileGridShader.MAX_CELLS;         // 셀 수 상한
 
-        // ── 격자 ─────────────────────────────────────────────────────
-        private readonly int[] _cells = new int[MaxCells];
-        private int _division;
+        // ── 멤버변수 ─────────────────────────────────────────────────
+        private readonly int[] _cells = new int[MaxCells];   // 셀 색상 인덱스 (row 0 = 아래쪽)
+        private int _division;                                // 분할 수 n
+
+        private readonly TextControl[] _labels;               // 라벨 줄들
+        private readonly string[] _labelText;                 // 줄별 현재 문자열 (같은 값 재설정 방지)
+        private FontFamily _fontFamily;                       // 라벨 폰트
+
+        private Rect _gridWorld;                              // Arrange 에서 계산한 격자 영역
+
+        // ── 속성 ─────────────────────────────────────────────────────
 
         /// <summary>분할 수 n. 1 ~ MaxDivision 으로 클램프된다.</summary>
         public int Division
@@ -45,12 +54,6 @@ namespace UiText2
 
         public int CellCount => _division * _division;
 
-        // ── 라벨 ─────────────────────────────────────────────────────
-        private readonly TextControl[] _labels;
-        private readonly string[] _labelText;
-        private bool _labelsDirty = true;
-        private float _lastLineH = -1f;
-
         /// <summary>라벨 한 줄의 높이 (Bounds.H 대비 비율).</summary>
         public float LabelLineHeight { get; set; } = 0.08f;
 
@@ -59,12 +62,22 @@ namespace UiText2
 
         public int LabelCount => _labels.Length;
 
-        public FontFamily FontFamily { get; set; }
+        /// <summary>라벨 폰트. 설정하면 모든 라벨에 전달된다. null 이면 Fallback 을 쓴다.</summary>
+        public FontFamily FontFamily
+        {
+            get => _fontFamily;
+            set
+            {
+                _fontFamily = value;
+                for (int i = 0; i < _labels.Length; i++)
+                    _labels[i].FontFamily = value;
+            }
+        }
 
         /// <summary>격자 영역 뒤에 깔 배경색. 알파 0 이면 그리지 않는다.</summary>
         public Vertex4f BackgroundColor { get; set; } = new Vertex4f(0f, 0f, 0f, 0f);
 
-        // ─────────────────────────────────────────────────────────────
+        // ── 생성자 ───────────────────────────────────────────────────
 
         public TileGridControl(
             string name,
@@ -76,7 +89,7 @@ namespace UiText2
         {
             _division = division < 1 ? 1 : (division > MaxDivision ? MaxDivision : division);
 
-            // ProgressBar 와 같은 폰트 크기 규약
+            // 라벨 폰트 크기: 글자 줄 높이 = 라벨 줄 높이의 80%
             if (fontSize <= 0f)
                 fontSize = (1f / (float)TextMeshCreator.LINE_HEIGHT) * 0.8f;
 
@@ -129,7 +142,7 @@ namespace UiText2
 
         /// <summary>
         /// 라벨 줄의 문자열을 설정한다.
-        /// 같은 문자열이면 아무 일도 하지 않는다 (메시 재생성 생략).
+        /// 같은 문자열이면 아무 일도 하지 않는다. (GL 호출 없음)
         /// </summary>
         public void SetLabel(int line, string text)
         {
@@ -138,7 +151,7 @@ namespace UiText2
             if (string.Equals(_labelText[line], text, StringComparison.Ordinal)) return;
 
             _labelText[line] = text;
-            _labelsDirty = true;
+            _labels[line].SetText(text);
         }
 
         public void SetLabelColor(int line, Vertex4f color)
@@ -155,55 +168,47 @@ namespace UiText2
         public TextControl GetLabel(int line)
             => (line >= 0 && line < _labels.Length) ? _labels[line] : null;
 
-        // ── 렌더 ─────────────────────────────────────────────────────
+        // ── 배치 / 렌더 ──────────────────────────────────────────────
 
-        public override void Render(Rect parentBounds)
+        /// <summary>격자 영역과 라벨 줄 영역을 계산하고 라벨들을 Arrange 한다.</summary>
+        public override void Arrange(Rect parentWorld)
         {
-            if (!IsVisible) return;
+            base.Arrange(parentWorld);
 
-            Rect world = ResolveWorld(parentBounds);
-            if (world.W <= 0f || world.H <= 0f) return;
+            Rect world = World;
 
             float lineH = LabelLineHeight * world.H;
             float labelsH = _labels.Length * lineH;
             float gridH = world.H - labelsH;
             if (gridH <= 0f) gridH = world.H;   // 라벨이 너무 크면 격자 우선
 
-            Rect gridWorld = new Rect(world.X, world.Y, world.W, gridH);
-
-            if (BackgroundColor.w > 0f)
-                RectRenderer.Shared.Draw(gridWorld, BackgroundColor);
-
-            TileGridRenderer.Shared.Draw(gridWorld, _cells, _division);
-
-            if (_labels.Length == 0) return;
-
-            // 줄 높이가 바뀌었거나 문자열이 바뀐 경우에만 메시를 다시 만든다.
-            // (boundsH 는 월드 높이로 통일 — 상대/월드 혼용 방지)
-            if (_labelsDirty || lineH != _lastLineH)
-            {
-                for (int i = 0; i < _labels.Length; i++)
-                {
-                    if (_labels[i].FontFamily == null)
-                        _labels[i].FontFamily = FontFamily ?? FontFamilySet.Fallback;
-
-                    _labels[i].SetText(_labelText[i], lineH);
-                }
-                _labelsDirty = false;
-                _lastLineH = lineH;
-            }
+            _gridWorld = new Rect(world.X, world.Y, world.W, gridH);
 
             float indent = LabelIndent * world.W;
             for (int i = 0; i < _labels.Length; i++)
             {
-                Rect lineWorld = new Rect(
+                _labels[i].Arrange(new Rect(
                     world.X + indent,
                     world.Y + gridH + i * lineH,
                     world.W - indent,
-                    lineH);
-
-                _labels[i].Render(lineWorld);
+                    lineH));
             }
+        }
+
+        public override void Render()
+        {
+            if (!IsVisible) return;
+
+            Rect world = World;
+            if (world.W <= 0f || world.H <= 0f) return;
+
+            if (BackgroundColor.w > 0f)
+                RectRenderer.Shared.Draw(_gridWorld, BackgroundColor);
+
+            TileGridRenderer.Shared.Draw(_gridWorld, _cells, _division);
+
+            for (int i = 0; i < _labels.Length; i++)
+                _labels[i].Render();
         }
 
         public override void Dispose()

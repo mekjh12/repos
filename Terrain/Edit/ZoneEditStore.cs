@@ -20,9 +20,11 @@ namespace Terrain.Edit
     public sealed class ZoneEditStore
     {
         // ── 상수 ─────────────────────────────────────────────────────
+
         private const string FILE_PATTERN = "*" + ZoneEditFile.FILE_EXT;    // 편집 파일 검색 패턴
 
         // ── 멤버 ─────────────────────────────────────────────────────
+
         private readonly string _folder;                                    // 편집 폴더 경로
         private readonly Dictionary<(int, int), ZoneEditData> _entries
             = new Dictionary<(int, int), ZoneEditData>();                   // 메모리 편집 데이터 (메인 전용)
@@ -30,6 +32,7 @@ namespace Terrain.Edit
             = new HashSet<(int, int)>();                                    // 시작 시 파일이 있던 존 (불변)
 
         // ── 속성 ─────────────────────────────────────────────────────
+
         /// <summary>편집 폴더 경로.</summary>
         public string Folder => _folder;
 
@@ -43,6 +46,7 @@ namespace Terrain.Edit
         public Dictionary<(int, int), ZoneEditData>.ValueCollection Entries => _entries.Values;
 
         // ── 생성자 ───────────────────────────────────────────────────
+
         /// <summary>편집 폴더를 준비(없으면 생성)하고 기존 .edit 파일을 스캔한다.</summary>
         public ZoneEditStore(string basePath)
         {
@@ -51,6 +55,7 @@ namespace Terrain.Edit
         }
 
         // ── 공개 함수 ────────────────────────────────────────────────
+
         /// <summary>시작 시 이 존의 파일이 있었는지. 스레드 안전 (불변 집합).</summary>
         public bool HasFileAtStartup(int zx, int zy)
         {
@@ -88,6 +93,7 @@ namespace Terrain.Edit
         }
 
         // ── 비공개 함수 ──────────────────────────────────────────────
+
         /// <summary>폴더를 만들고 *.edit 파일 이름에서 존 좌표를 모은다. 생성자에서만 호출.</summary>
         private void ScanFolder()
         {

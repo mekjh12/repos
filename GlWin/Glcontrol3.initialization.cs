@@ -5,9 +5,7 @@ using OpenGL;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Runtime.Remoting.Messaging;
 using System.Windows.Forms;
-using Ui2d;
 using ZetaExt;
 
 namespace GlWindow
@@ -97,26 +95,19 @@ namespace GlWindow
         }
 
         /// <summary>
-        /// UI 2D 대화상자 표시 여부 설정
+        /// UI 모드(Tab) 전환. UI 모드에서는 새 UI 가 마우스를 받고 게임 입력은 막힌다.
+        /// 카메라 회전(오른쪽 버튼 드래그)과 휠 줌은 UI 모드에서도 유지된다.
         /// </summary>
         public void ShowUi2dDialog(bool isUi2d)
         {
-            if (!_enableUi2dScreen) return;
+            if (_uiRoot == null) return;
 
             _isUi2dMode = isUi2d;
             SetVisibleMouse(isUi2d);
-            _isEnableCameraMove = !_isUi2dMode;
 
-            if (_isEnableCameraMove)
-            {
-                _camera.CameraYaw = _cameraPrevAngle.x;
-                _camera.CameraPitch = _cameraPrevAngle.y;
+            // UI 모드를 끝내면 마우스를 화면 중앙으로 돌려놓는다
+            if (!_isUi2dMode)
                 SetCursorPos((int)(Width * 0.5f), (int)(Height * 0.5f));
-            }
-            else
-            {
-                _cameraPrevAngle = new Vertex2f(_camera.CameraYaw, _camera.CameraPitch);
-            }
         }
 
         /// <summary>
@@ -185,8 +176,7 @@ namespace GlWindow
                         Console.WriteLine("경고: 컴퓨트 셰이더는 OpenGL 4.3 이상이 필요합니다!");
                     }
                 }
-                string shaderPath = SHADER_UI2D_PATH;
-                InitGlControl(shaderPath);
+                InitGlControl();
                 // 렌더 타겟 초기화
                 if (_useGBuffer)
                 {
@@ -194,6 +184,7 @@ namespace GlWindow
                     _gbuffer.Initialize(Width, Height);
                     Console.WriteLine($"\t- [성공] GlControl3 렌더 타겟 활성화: {Width}x{Height}");
                 }
+                InitUiRoot();   // 새 UI: 사용자 _init2d 보다 먼저 (Init2d 에서 Ui 를 쓸 수 있도록)
                 if (_init2d != null) _init2d(Width, Height);
                 // 카메라 UBO 생성하기
                 _cameraUBO = new CameraUBO();
@@ -205,15 +196,16 @@ namespace GlWindow
             _tick++;
             if (_tick >= uint.MaxValue) _tick = 0;
 
-            using (PerfTimer.Measure("GetMouseInputFromWinAPI"))
-            {
-                GetMouseInputFromWinAPI(Parent.Left, Parent.Top, Width, Height);
-            }
-
             // 엔진 루프, 처음 로딩시 deltaTime이 커지는 것을 방지
             if (FramePerSecond.DeltaTime < 1000)
             {
                 int deltaTime = FramePerSecond.DeltaTime;
+
+                // 새 UI 입력/갱신 (게임 Update 보다 먼저: 이번 프레임의 WantsMouse 가 게임 입력에 반영되도록)
+                using (PerfTimer.Measure("UpdateUi"))
+                {
+                    UpdateUiRoot(deltaTime);
+                }
 
                 if (_update != null)
                 {
@@ -221,13 +213,6 @@ namespace GlWindow
                     {
                         Update(deltaTime);
                     }
-                }
-
-                // UI2D 업데이트
-                using (PerfTimer.Measure("Update2d"))
-                {
-                    Update2d(deltaTime, _mouseWheelValue);
-                    _mouseWheelValue = 0;
                 }
 
                 if (_render != null)
@@ -248,6 +233,12 @@ namespace GlWindow
                         _blitScreen(deltaTime, _camera);
                     }
                     GpuTimerManager.End("BlitScreen");
+                }
+
+                // 새 UI 는 모든 것 위에 그린다 (HUD 위, 커서 포함)
+                using (PerfTimer.Measure("RenderUi"))
+                {
+                    RenderUiRoot();
                 }
             }
 
@@ -273,7 +264,7 @@ namespace GlWindow
         /// <summary>
         /// GL 컨트롤 초기화
         /// </summary>
-        private void InitGlControl(string path)
+        private void InitGlControl()
         {
             // 난수 시스템 초기화
             Rand.InitSeed(500);
@@ -303,18 +294,14 @@ namespace GlWindow
 
             MouseLeave += (s, e) => ShowSystemMouse(true);
             MouseEnter += (s, e) => ShowSystemMouse(false);
-            Resize += (s, e) =>
-            {
-                UIEngine.Width = this.Width;
-                UIEngine.Height = this.Height;
-            };
+            Resize += (s, e) => ResizeUiRoot();
 
-            // 마우스 휠 이벤트
+            // 마우스 휠 이벤트: UI 위에서는 UI 가 쓰고, 그 밖에서는 UI 모드에서도 줌이 된다
             MouseWheel += (s, e) =>
             {
                 OrbitCamera camera = _camera as OrbitCamera;
 
-                if (_isUi2dMode) return;
+                if (UiWantsMouse()) return;
 
                 if (camera is OrbitCamera)
                 {
@@ -346,6 +333,9 @@ namespace GlWindow
 
             KeyUp += (s, e) =>
             {
+                // UI 모드에서는 Tab(모드 해제)만 받는다
+                if (_isUi2dMode && e.KeyCode != Keys.Tab) return;
+
                 if (e.KeyCode == Keys.F)
                 {
                     _polygonMode = _polygonMode == PolygonMode.Fill ? PolygonMode.Line : PolygonMode.Fill;
@@ -361,15 +351,9 @@ namespace GlWindow
                 }
                 else if (e.KeyCode == Keys.Tab)
                 {
-                    ShowUi2dDialog(!_isUi2dMode);
-                }
-                else if (e.KeyCode == Keys.D0)
-                {
-                    //_camera.Position = Vertex3f.Zero;
-                    //if (_camera is OrbitCamera)
-                    //{
-                        //(_camera as OrbitCamera).Distance = 1.0f;
-                    //}
+                    // 모달 대화상자가 열려 있으면 UI 모드를 끌 수 없다
+                    if (!UiHasModal())
+                        ShowUi2dDialog(!_isUi2dMode);
                 }
                 else if (e.KeyCode == Keys.F12)
                 {
@@ -378,7 +362,6 @@ namespace GlWindow
                 else if (e.KeyCode == Keys.F1)
                 {
                     // 전체화면 설정
-                    Form frm = (Form)Parent;
                     _isFullscreen = !_isFullscreen;
                     FullScreen(_isFullscreen);
                 }
@@ -391,16 +374,14 @@ namespace GlWindow
 
             KeyDown += (s, e) =>
             {
+                // UI 모드에서는 게임 키(Esc 포함)를 막는다. 종료하려면 Tab 으로 UI 모드를 끄고 Esc.
+                if (_isUi2dMode) return;
+
                 OrbitCamera camera = (OrbitCamera)_camera;
                 if (e.KeyCode == Keys.Escape)
                 {
-                    _isMouseVisible = false;
-                    _isEnableCameraMove = false;
+                    // 확인 창 동안 시스템 커서를 보이게 한다 (UI 모드는 건드리지 않는다)
                     ShowSystemMouse(true);
-
-                    _isUi2dMode = !_isUi2dMode;
-                    SetVisibleMouse(_isUi2dMode);
-                    _isEnableCameraMove = !_isUi2dMode;
 
                     if (MessageBox.Show("정말로 끝내시겠습니까?", "종료", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                     {
@@ -410,16 +391,16 @@ namespace GlWindow
                         IniFile.WritePrivateProfileString("camera", "z", camera.PivotPosition.z);
                         IniFile.WritePrivateProfileString("camera", "yaw", camera.CameraYaw);
                         IniFile.WritePrivateProfileString("camera", "pitch", camera.CameraPitch);
-                        IniFile.WritePrivateProfileString("camera", "dist", (camera as OrbitCamera).Distance);
+                        IniFile.WritePrivateProfileString("camera", "dist", camera.Distance);
 
                         FileHashManager.Finalize(StrRes.PROJECT_PATH + "\\Shader\\");
 
+                        DisposeUiRoot();
                         Application.Exit();
                     }
                     else
                     {
                         ShowSystemMouse(false);
-                        _isEnableCameraMove = true;
                     }
                 }
 
@@ -428,49 +409,6 @@ namespace GlWindow
                     _keyDown(s, e);
                 }
             };
-
-            // UIEngine 설정
-            int w = Width;
-            int h = Height;
-
-            if (_enableUi2dScreen)
-            {
-                Console.WriteLine("========== UI2d Engine ==========");
-                FontFamilySet.AddFonts(_FontResourceFileName);
-                UIEngine.REOURCES_PATH = _Ui2dResourcePath;
-                UITextureLoader.LoadTexture2d(UIEngine.REOURCES_PATH);
-
-                UIEngine.Add(new UIEngine("sysInfo", w, h, path) { AlwaysRender = true }, w, h);
-
-                UIEngine.DesignInit += (w1, h1) =>
-                {
-                    /*
-                    UIEngine.AddControl("sysInfo", new Ui2d.Label("debug", FontFamilySet.연성체)
-                    {
-                        Align = Ui2d.Control.CONTROL_ALIGN.NONE,
-                        Location = new Vertex2f(0.75f, 0.0f),
-                        Size = new Vertex2f(0.23f, 0.875f),
-                        LineWidthMax = 0.2f,
-                        FontSize = 1.0f,
-                        IsCenter = false,
-                        Margin = 0.0f,
-                        Alpha = 0.3f,
-                        ForeColor = new Vertex3f(1, 1, 1),
-                        BackColor = new Vertex3f(1, 0, 0),
-                        BorderColor = new Vertex3f(0, 0, 0),
-                        BorderWidth = 1.0f,
-                        IsBorder = true,
-                        Padding = 0.01f,
-                        MaxNumOfLine = 45,
-                        AutoSize = false,
-                    });
-                    */
-                };
-
-                UIEngine.InitFrame(Width, Height);
-                UIEngine.StartFrame();
-            }
-            
         }
     }
 }

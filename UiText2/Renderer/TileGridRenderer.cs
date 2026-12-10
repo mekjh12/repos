@@ -15,6 +15,9 @@ namespace UiText2
     ///  v = 0 이 격자의 아래쪽. 즉 row 0 = 아래쪽 행.
     ///  (원본이 gl_FragCoord.y 기준이었으므로 행 순서를 그대로 유지한다)
     ///
+    /// ── GL 상태 ─────────────────────────────────────────────────────────
+    ///  UiRenderState 가 활성이면 상태를 건드리지 않고, 아니면 그리기 1회 안에서만 Begin/End 한다.
+    ///
     /// ── GC ──────────────────────────────────────────────────────────────
     ///  버텍스 배열은 필드로 재사용하고, 셀 배열은 호출자가 소유한다.
     /// </summary>
@@ -40,8 +43,6 @@ namespace UiText2
         // 버텍스 6개 × (x, y, u, v) = 24 float — 재사용
         private readonly float[] _verts = new float[24];
         private readonly uint[] _handle = new uint[1];
-
-        private bool _cullWasOn, _depthWasOn, _blendWasOn;
 
         public TileGridRenderer()
         {
@@ -106,7 +107,8 @@ namespace UiText2
             SetVertex(4, x1, y0, 1f, 1f);   // 우상
             SetVertex(5, x0, y0, 0f, 1f);   // 좌상
 
-            BeginState();
+            bool ownState = !UiRenderState.IsActive;
+            if (ownState) UiRenderState.Begin();
 
             _shader.Bind();
             _shader.LoadDivision(division);
@@ -117,12 +119,13 @@ namespace UiText2
             Gl.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero,
                 (uint)(_verts.Length * sizeof(float)), _verts);
 
+            UiDebugStats.CountDrawCall();
             Gl.DrawArrays(PrimitiveType.Triangles, 0, 6);
 
             Gl.BindVertexArray(0);
             _shader.Unbind();
 
-            EndState();
+            if (ownState) UiRenderState.End();
         }
 
         // ── 내부 ─────────────────────────────────────────────────────────
@@ -134,31 +137,6 @@ namespace UiText2
             _verts[o + 1] = y;
             _verts[o + 2] = u;
             _verts[o + 3] = v;
-        }
-
-        /// <summary>
-        /// UI 는 화면 정렬 2D 쿼드이므로 컬링·깊이 테스트를 끄고 그린다.
-        /// 원래 상태는 EndState 에서 복원한다.
-        /// </summary>
-        private void BeginState()
-        {
-            _cullWasOn = Gl.IsEnabled(EnableCap.CullFace);
-            _depthWasOn = Gl.IsEnabled(EnableCap.DepthTest);
-            _blendWasOn = Gl.IsEnabled(EnableCap.Blend);
-
-            if (_cullWasOn) Gl.Disable(EnableCap.CullFace);
-            if (_depthWasOn) Gl.Disable(EnableCap.DepthTest);
-            if (!_blendWasOn) Gl.Enable(EnableCap.Blend);
-
-            Gl.BlendEquation(BlendEquationMode.FuncAdd);
-            Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
-        }
-
-        private void EndState()
-        {
-            if (_cullWasOn) Gl.Enable(EnableCap.CullFace);
-            if (_depthWasOn) Gl.Enable(EnableCap.DepthTest);
-            if (!_blendWasOn) Gl.Disable(EnableCap.Blend);
         }
 
         public void Dispose()

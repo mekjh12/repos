@@ -72,7 +72,7 @@ namespace Terrain.Edit
         // ── 공개 함수 ────────────────────────────────────────────────
         /// <summary>
         /// 저장을 요청한다. 메인 스레드에서 호출.
-        /// delta 는 사본이어야 한다 (ZoneEditData.TakeSaveSnapshot).
+        /// [중요] delta 는 사본이어야 한다 (ZoneEditData.TakeSaveSnapshot).
         /// </summary>
         public void Enqueue(int zx, int zy, float[] delta)
         {
@@ -88,7 +88,7 @@ namespace Terrain.Edit
         }
 
         /// <summary>남은 요청을 모두 쓸 때까지 기다린다 (최대 FLUSH_TIMEOUT_MS).</summary>
-        public bool FlushAndWait()
+        private bool FlushAndWait()
         {
             return _idle.WaitOne(FLUSH_TIMEOUT_MS);
         }

@@ -190,9 +190,7 @@ namespace Terrain.Streamer
 
             // 3. 근거리 지형 비동기 업데이트
             _nearZoneStreamer.Update(_currentTime, duration, x, y);
-            _nearZoneStreamer.FlushEditUploads();   // 지형 편집분을 GPU 에 올린다
-            _nearZoneStreamer.UpdateEditSave();     // 편집이 멈춘 존을 파일에 저장 요청
-
+            _nearZoneStreamer.UpdateEdits();
 
             // 4. 근거리 나무 비동기 업데이트
             _nearTreeStreamer.Update(_currentTime, duration, x, y);

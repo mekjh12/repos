@@ -1,0 +1,331 @@
+﻿using Common;
+using GlWindow;
+using OpenGL;
+using System;
+using System.Windows.Forms;
+using UiText2;
+using UiButton = UiText2.Button;           // System.Windows.Forms.Button 과 구분
+using UiPanel = UiText2.Panel;             // System.Windows.Forms.Panel 과 구분
+using UiCheckBox = UiText2.CheckBox;       // System.Windows.Forms.CheckBox 와 구분
+using UiRadioButton = UiText2.RadioButton; // System.Windows.Forms.RadioButton 과 구분
+
+namespace csgl3d
+{
+    /// <summary>
+    /// FormTerrain2 의 새 UI(UiText2) 테스트 메뉴. Tab(UI 모드)에서만 보인다.
+    /// 왼쪽 열: 던지기·삭제·풀·성능 HUD·도움말 창 버튼 + 그림자·나무·월드축·그리드 체크박스.
+    /// 오른쪽 열: 이동 속도 라디오 4개 + 태양 고도 슬라이더.
+    /// 단축키와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
+    /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
+    /// 버튼·체크박스에는 툴팁이 있고, "물체 삭제"는 확인 대화상자(모달)를 거친다.
+    /// "도움말 창"은 끌어서 옮길 수 있는 창이다.
+    /// 결과 문구는 기존처럼 HUD 의 "culled" 줄에 표시한다.
+    /// </summary>
+    public partial class FormTerrain2
+    {
+        // ── 상수 ─────────────────────────────────────────────────────
+        private const float UI_MENU_X = 0.01f;       // 메뉴 패널 왼쪽 위치 (화면 비율)
+        private const float UI_MENU_Y = 0.10f;       // 메뉴 패널 위쪽 위치 (화면 비율)
+        private const float UI_MENU_W = 0.30f;       // 메뉴 패널 너비 (화면 비율)
+        private const float UI_MENU_H = 0.58f;       // 메뉴 패널 높이 (화면 비율)
+        private const float UI_MENU_PAD = 0.03f;     // 패널 안쪽 여백 (패널 대비 비율)
+        private const float UI_MENU_GAP = 0.015f;    // 줄 사이 간격 (패널 대비 비율)
+        private const float UI_MENU_COL_GAP = 0.04f; // 두 열 사이 간격 (패널 대비 비율)
+        private const int UI_MENU_ROWS = 12;         // 한 열의 줄 수
+        private const float UI_CAPTION_FONT = 20f;   // 설명 글자 FontSize (= 0.6 / LINE_HEIGHT(0.03), 줄 높이의 60%)
+        private const float SUN_ELEVATION_MIN = 0f;  // 태양 고도 슬라이더 최소(도)
+        private const float SUN_ELEVATION_MAX = 90f; // 태양 고도 슬라이더 최대(도)
+        private const float UI_HELP_X = 0.40f;       // 도움말 창 왼쪽 위치 (화면 비율)
+        private const float UI_HELP_Y = 0.15f;       // 도움말 창 위쪽 위치 (화면 비율)
+        private const float UI_HELP_W = 0.30f;       // 도움말 창 너비 (화면 비율)
+        private const float UI_HELP_H = 0.36f;       // 도움말 창 높이 (화면 비율, 타이틀바 포함)
+        private const float UI_HELP_PAD = 0.05f;     // 도움말 본문 좌우 여백 (본문 대비 비율)
+
+        // ── 멤버 ─────────────────────────────────────────────────────
+        private UiPanel _uiMenu;                     // 메뉴 패널 (null = 아직 만들지 않음)
+        private int _uiRowLeft;                      // 왼쪽 열 다음 줄 번호 (InitUi 중에만 사용)
+        private int _uiRowRight;                     // 오른쪽 열 다음 줄 번호 (InitUi 중에만 사용)
+        private UiCheckBox _uiChkShadow;             // 그림자 체크박스
+        private UiCheckBox _uiChkTrees;              // 나무 체크박스
+        private UiCheckBox _uiChkAxis;               // 월드축 체크박스
+        private UiCheckBox _uiChkGrid;               // 그리드 체크박스
+        private RadioGroup _uiMoveGroup;             // 이동 속도 라디오 그룹 (번호 = MOVE_SPEEDS 번호)
+        private Slider _uiSunSlider;                 // 태양 고도 슬라이더
+        private Window _uiHelpWindow;                // 도움말 창
+        private bool _uiHelpOpen;                    // 사용자가 도움말 창을 열어 둔 상태인가 (UI 모드가 꺼져도 유지)
+        private Action<UiDialogResult> _uiOnClearConfirm;   // "물체 삭제" 확인 결과 처리 (한 번만 만든다)
+
+        // ── 초기화 / 갱신 ────────────────────────────────────────────
+
+        /// <summary>메뉴 패널과 컨트롤을 만든다. Init2d 끝에서 한 번 부른다(_glControl3.Ui 가 준비된 뒤).</summary>
+        private void InitUi()
+        {
+            UiRoot ui = _glControl3.Ui;
+            if (ui == null)
+            {
+                Console.WriteLine("[UI] UiRoot 가 아직 준비되지 않았습니다. 메뉴를 만들지 않습니다.");
+                return;
+            }
+
+            _uiOnClearConfirm = r => { if (r == UiDialogResult.Yes) ClearThrown(); };
+
+            // 배경 알파 > 0 이라 패널 위의 클릭은 게임으로 새지 않는다
+            _uiMenu = ui.Root.AddPanel("uiMenu",
+                new Rect(UI_MENU_X, UI_MENU_Y, UI_MENU_W, UI_MENU_H),
+                new Vertex4f(0f, 0f, 0f, 0.35f));
+            _uiMenu.IsVisible = false;   // UI 모드에서만 보인다 (UpdateUi)
+            _uiRowLeft = 0;
+            _uiRowRight = 0;
+
+            // ── 왼쪽 열: 버튼 ──
+            AddMenuButton("btnBall", "공 던지기", () => RequestThrow(Keys.U), "공을 던집니다 (U)");
+            AddMenuButton("btnBox", "상자 던지기", () => RequestThrow(Keys.I), "상자를 던집니다 (I)");
+            AddMenuButton("btnCylinder", "원기둥 던지기", () => RequestThrow(Keys.Y), "원기둥을 던집니다 (Y)");
+            AddMenuButton("btnCone", "원뿔 던지기", () => RequestThrow(Keys.T), "원뿔을 던집니다 (T)");
+            AddMenuButton("btnClear", "물체 삭제", RequestClearThrown, "던진 물체를 모두 지웁니다 (확인 창)");
+            AddMenuButton("btnGrass", "풀", ToggleGrass, "풀 켜기/끄기 (E)");   // 풀/성능 HUD 는 켜짐 상태를 읽을 수 없어 버튼으로 둔다
+            AddMenuButton("btnPerf", "성능 HUD", TogglePerfHud, "구간별 CPU/GPU 시간 표시 (Q)");
+            AddMenuButton("btnHelp", "도움말 창", ToggleHelpWindow, "조작 방법 창을 열고 닫습니다");
+
+            // ── 왼쪽 열: 체크박스 ──
+            _uiChkShadow = AddMenuCheck("chkShadow", "그림자", ToggleShadow, "그림자 켜기/끄기 (M)");
+            _uiChkTrees = AddMenuCheck("chkTrees", "나무", ToggleTrees, "나무 렌더링 켜기/끄기 (R)");
+            _uiChkAxis = AddMenuCheck("chkAxis", "월드축", ToggleWorldAxis, "월드 좌표축 표시 (?)");
+            _uiChkGrid = AddMenuCheck("chkGrid", "그리드", ToggleGrid, "바닥 그리드 표시 (G)");
+
+            // ── 오른쪽 열: 이동 속도 라디오 ──
+            AddMenuCaption("capMove", "이동 속도");
+            _uiMoveGroup = new RadioGroup();
+            for (int i = 0; i < MOVE_SPEEDS.Length; i++)
+            {
+                UiRadioButton radio = _uiMenu.AddRadioButton("rdoMove" + i, NextRowRect(1),
+                    MOVE_SPEEDS[i].ToString("0") + " m/s", _uiMoveGroup);
+                radio.TooltipText = "카메라 이동 속도 (Space 로 순환)";
+            }
+            _uiMoveGroup.Changed += (g, index) => SetMoveSpeed(index);
+
+            // ── 오른쪽 열: 태양 고도 슬라이더 ──
+            AddMenuCaption("capSun", "태양 고도(도)");
+            _uiSunSlider = _uiMenu.AddSlider("sldSun", NextRowRect(1),
+                SUN_ELEVATION_MIN, SUN_ELEVATION_MAX, (float)_sunLight.Elevation, 1f, showValue: true);
+            _uiSunSlider.TooltipText = "드래그하거나 휠로 태양 고도를 바꿉니다 (방향키 위/아래)";
+            _uiSunSlider.ValueChanged += s => SetSunElevation(s.Value);
+
+            InitHelpWindow(ui);
+        }
+
+        /// <summary>
+        /// 매 프레임: 메뉴 패널·도움말 창의 표시 여부를 UI 모드(_glControl3.IsUi2dMode)와 맞추고,
+        /// 보이는 동안 체크박스·라디오·슬라이더를 게임 상태에 맞춘다(이벤트 없음).
+        /// </summary>
+        private void UpdateUi()
+        {
+            if (_uiMenu == null) return;
+
+            bool visible = _glControl3.IsUi2dMode;
+            _uiMenu.IsVisible = visible;
+            _uiHelpWindow.IsVisible = visible && _uiHelpOpen;
+            if (!visible) return;
+
+            _uiChkShadow.IsChecked = _shadow != null && _shadow.Enabled;
+            _uiChkTrees.IsChecked = _isVisibleTrees;
+            _uiChkAxis.IsChecked = _isVisibleWorldAxis;
+            _uiChkGrid.IsChecked = _glControl3.IsVisibleGrid;
+
+            _uiMoveGroup.SelectedIndex = _moveSpeedIndex;
+
+            if (!_uiSunSlider.IsDragging)   // 드래그 중에는 사용자 입력을 우선
+                _uiSunSlider.Value = (float)_sunLight.Elevation;
+        }
+
+        // ── 동작 (단축키와 UI 가 같이 쓴다) ──────────────────────────
+
+        /// <summary>던지기 요청. key 는 U(공) I(상자) Y(원기둥) T(원뿔). 실제 던지기는 UpdatePhysics 가 처리한다.</summary>
+        private void RequestThrow(Keys key)
+        {
+            _physicsRequest = key;
+        }
+
+        /// <summary>던진 물체를 모두 지운다 (O 키와 같은 동작).</summary>
+        private void ClearThrown()
+        {
+            _physics = null;
+            _hudGroup.SetText("culled", "던진 물체 삭제");
+        }
+
+        /// <summary>"물체 삭제" 버튼: 확인 대화상자(모달)를 띄우고 "예"일 때만 ClearThrown 을 부른다.</summary>
+        private void RequestClearThrown()
+        {
+            UiRoot ui = _glControl3.Ui;
+            if (ui == null) return;
+
+            MessageDialog.Show(ui, "확인", "던진 물체를 모두 삭제할까요?", UiDialogButtons.YesNo, _uiOnClearConfirm);
+        }
+
+        /// <summary>그림자 켜기/끄기 (M 키와 같은 동작). 결과를 HUD 에 표시.</summary>
+        private void ToggleShadow()
+        {
+            if (_shadow == null) return;
+
+            _shadow.Enabled = !_shadow.Enabled;
+            _hudGroup.SetText("culled", $"그림자 {(_shadow.Enabled ? "ON" : "OFF")}");
+        }
+
+        /// <summary>풀 켜기/끄기 (E 키와 같은 동작). 결과를 HUD 에 표시.</summary>
+        private void ToggleGrass()
+        {
+            if (_terrainRenderer == null) return;
+
+            _hudGroup.SetText("culled", $"풀 {(_terrainRenderer.Grass.ToggleEnabled() ? "ON" : "OFF")}");
+        }
+
+        /// <summary>나무 렌더링 켜기/끄기 (R 키와 같은 동작). 결과를 HUD 에 표시.</summary>
+        private void ToggleTrees()
+        {
+            _isVisibleTrees = !_isVisibleTrees;
+            _hudGroup.SetText("culled", $"나무렌더링 {(_isVisibleTrees ? "ON" : "OFF")}");
+        }
+
+        /// <summary>성능 HUD 켜기/끄기 (Q 키와 같은 동작).</summary>
+        private void TogglePerfHud()
+        {
+            _perfHud?.Toggle();
+        }
+
+        /// <summary>월드축 켜기/끄기 (? 키와 같은 동작). 결과를 HUD 에 표시.</summary>
+        private void ToggleWorldAxis()
+        {
+            _isVisibleWorldAxis = !_isVisibleWorldAxis;
+            _hudGroup.SetText("culled", $"월드축 {(_isVisibleWorldAxis ? "ON" : "OFF")}");
+        }
+
+        /// <summary>그리드 켜기/끄기 (G 키와 같은 동작이지만 ini 에는 저장하지 않는다).</summary>
+        private void ToggleGrid()
+        {
+            _glControl3.IsVisibleGrid = !_glControl3.IsVisibleGrid;
+            _hudGroup.SetText("culled", $"그리드 {(_glControl3.IsVisibleGrid ? "ON" : "OFF")}");
+        }
+
+        /// <summary>카메라 이동 속도를 MOVE_SPEEDS[index] 로 바꾼다 (Space 키와 같은 결과).</summary>
+        private void SetMoveSpeed(int index)
+        {
+            if (index < 0 || index >= MOVE_SPEEDS.Length) return;
+
+            _moveSpeedIndex = index;
+            Constants.CAMERA_MOVE_DELTA = MOVE_SPEEDS[index];
+            _hudGroup.SetText("culled", $"이동속도={Constants.CAMERA_MOVE_DELTA}m/s");
+        }
+
+        /// <summary>태양 고도를 target(도)로 맞춘다. SunLight 가 델타 방식이라 차이만큼 움직이고, 한계로 잘리면 다음 프레임 동기화가 바로잡는다.</summary>
+        private void SetSunElevation(float target)
+        {
+            float delta = target - (float)_sunLight.Elevation;
+            if (Math.Abs(delta) < 0.001f) return;
+
+            _sunLight.SetDeltaElevation(delta);
+            ApplySunToLighting();
+            _hudGroup.SetText("culled", $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도");
+        }
+
+        /// <summary>도움말 창 열기/닫기. 열려 있으면 닫고, 닫혀 있으면 열어서 맨 앞으로 가져온다.</summary>
+        private void ToggleHelpWindow()
+        {
+            if (_uiHelpWindow == null) return;
+
+            if (_uiHelpOpen)
+            {
+                _uiHelpWindow.Close();      // Closed 이벤트가 _uiHelpOpen 을 끈다
+            }
+            else
+            {
+                _uiHelpOpen = true;
+                _uiHelpWindow.Show();
+            }
+        }
+
+        // ── 비공개함수 ───────────────────────────────────────────────
+
+        /// <summary>도움말 창(끌어서 이동, 닫기 버튼)을 만든다. 처음엔 숨김. 본문은 글자 몇 줄.</summary>
+        private void InitHelpWindow(UiRoot ui)
+        {
+            _uiHelpWindow = ui.Root.AddWindow("uiHelp",
+                new Rect(UI_HELP_X, UI_HELP_Y, UI_HELP_W, UI_HELP_H), "도움말");
+            _uiHelpWindow.IsVisible = false;
+            _uiHelpWindow.Closed += w => _uiHelpOpen = false;   // 창의 X 로 닫아도 상태를 맞춘다
+
+            string[] lines =
+            {
+                "WASD / QE : 카메라 이동",
+                "오른쪽 버튼 드래그 : 카메라 회전",
+                "마우스 휠 : 줌",
+                "Space : 이동 속도 변경",
+                "M 그림자  R 나무  E 풀  Q 성능",
+                "Tab : UI 모드 켜기/끄기",
+            };
+
+            float rowH = 1f / (lines.Length + 1);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                TextControl line = _uiHelpWindow.Content.AddText("line" + i, lines[i],
+                    UI_HELP_PAD, rowH * (i + 0.5f), 1f - 2f * UI_HELP_PAD, rowH,
+                    64, UI_CAPTION_FONT);
+                line.VAlign = UiVAlign.Middle;
+            }
+        }
+
+        /// <summary>열(0=왼쪽, 1=오른쪽)의 다음 줄 영역(패널 기준 0~1)을 돌려주고 줄 번호를 올린다.</summary>
+        private Rect NextRowRect(int column)
+        {
+            int row = column == 0 ? _uiRowLeft++ : _uiRowRight++;
+            if (row >= UI_MENU_ROWS)
+                Console.WriteLine($"[UI] 메뉴 줄 수({UI_MENU_ROWS})를 넘었습니다: 열 {column}, 줄 {row}");
+
+            float inner = 1f - 2f * UI_MENU_PAD;
+            float colW = (inner - UI_MENU_COL_GAP) * 0.5f;
+            float h = (inner - (UI_MENU_ROWS - 1) * UI_MENU_GAP) / UI_MENU_ROWS;
+            float x = UI_MENU_PAD + column * (colW + UI_MENU_COL_GAP);
+            float y = UI_MENU_PAD + row * (h + UI_MENU_GAP);
+
+            return new Rect(x, y, colW, h);
+        }
+
+        /// <summary>왼쪽 열 다음 줄에 버튼 하나를 만들고 Click 에 onClick 을 연결한다. tooltip 이 있으면 툴팁으로 단다.</summary>
+        private UiButton AddMenuButton(string key, string text, Action onClick, string tooltip = null)
+        {
+            if (_uiMenu == null) return null;
+
+            UiButton btn = _uiMenu.AddButton(key, NextRowRect(0), text);
+            btn.TooltipText = tooltip;
+
+            if (onClick != null)
+                btn.Click += b => onClick();   // 초기화 때 한 번만 만들어지는 델리게이트
+
+            return btn;
+        }
+
+        /// <summary>왼쪽 열 다음 줄에 체크박스 하나를 만들고 Changed 에 onToggle 을 연결한다. 시작 상태는 UpdateUi 가 맞춘다.</summary>
+        private UiCheckBox AddMenuCheck(string key, string text, Action onToggle, string tooltip = null)
+        {
+            if (_uiMenu == null) return null;
+
+            UiCheckBox chk = _uiMenu.AddCheckBox(key, NextRowRect(0), text);
+            chk.TooltipText = tooltip;
+
+            if (onToggle != null)
+                chk.Changed += c => onToggle();   // 사용자 조작일 때만 불린다
+
+            return chk;
+        }
+
+        /// <summary>오른쪽 열 다음 줄에 설명 글자(세로 가운데 정렬)를 만든다.</summary>
+        private TextControl AddMenuCaption(string key, string text)
+        {
+            if (_uiMenu == null) return null;
+
+            Rect r = NextRowRect(1);
+            TextControl caption = _uiMenu.AddText(key, text, r.X, r.Y, r.W, r.H, 32, UI_CAPTION_FONT);
+            caption.VAlign = UiVAlign.Middle;
+            return caption;
+        }
+    }
+}

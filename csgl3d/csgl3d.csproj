@@ -123,6 +123,9 @@
     <Compile Include="FormTerrain2.Physics.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormTerrain2.Ui.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="FormTilePack.cs">
       <SubType>Form</SubType>
     </Compile>

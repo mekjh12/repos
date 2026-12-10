@@ -39,14 +39,14 @@ namespace csgl3d
             // 파일 해시 경로는 셰이더를 만들기 전에 지정한다.
             FileHashManager.ROOT_FILE_PATH = PROJECT_PATH;
 
-            _glControl3 = new GlControl3("characterAnimation", Application.StartupPath, @"\fonts\fontList.txt", @"\Res\")
+            _glControl3 = new GlControl3("characterAnimation", Application.StartupPath, @"\Res\")
             {
                 Location = new System.Drawing.Point(0, 0),
                 Dock = DockStyle.Fill,
                 IsVisibleGrid = true,
                 PolygonMode = PolygonMode.Fill,
                 BackClearColor = new Vertex3f(0, 0, 0),
-                IsVisibleUi2d = true,
+                //IsVisibleUi2d = true,   // 삭제된 속성: 이 주석 줄은 지우셔도 됩니다
             };
 
             _glControl3.Init += (w, h) => Init(w, h);

@@ -14,10 +14,11 @@ namespace UiText2
     ///  CW 로 감으면 GL_CULL_FACE 가 켜진 씬에서 사각형이 통째로 사라진다.
     ///  (TextMeshCreator 의 글리프 쿼드와 동일한 순서)
     ///
+    /// ── GL 상태 ─────────────────────────────────────────────────────────
+    ///  UiRenderState 가 활성이면 상태를 건드리지 않고, 아니면 그리기 1회 안에서만 Begin/End 한다.
+    ///
     /// ── GC 주의사항 ─────────────────────────────────────────────────────
     ///  - 버텍스 배열은 필드로 재사용한다. (매 프레임 float[12] 할당 금지)
-    ///  - 디버그 출력은 [Conditional] 로 분리한다. 문자열 보간은 매 호출마다
-    ///    string + 박싱 쓰레기를 만들고 Console 은 동기 I/O 라 프레임을 잡아먹는다.
     ///  - 인스턴스는 Shared 하나로 공유한다. (컨트롤마다 VAO/VBO 를 만들지 않는다)
     /// </summary>
     internal sealed class RectRenderer : IDisposable
@@ -42,9 +43,6 @@ namespace UiText2
         // 재사용 버퍼 (힙 할당 없음)
         private readonly float[] _verts = new float[12];
         private readonly uint[] _handle = new uint[1];
-
-        // 상태 저장/복원용
-        private bool _cullWasOn, _depthWasOn, _blendWasOn;
 
         public RectRenderer()
         {
@@ -79,7 +77,9 @@ namespace UiText2
 
             ToNdc(rect, out float x0, out float y0, out float x1, out float y1);
 
-            BeginState();
+            bool ownState = !UiRenderState.IsActive;
+            if (ownState) UiRenderState.Begin();
+
             _shader.Bind();
             _shader.LoadColor(color);
             Gl.BindVertexArray(_vao);
@@ -88,9 +88,16 @@ namespace UiText2
 
             Gl.BindVertexArray(0);
             _shader.Unbind();
-            EndState();
+
+            if (ownState) UiRenderState.End();
         }
 
+        /// <summary>
+        /// 사각형 테두리를 안쪽으로 그린다.
+        /// thickness 는 화면 높이 대비 비율이다. 가로 두께는 thickness / aspect 로 보정해
+        /// 가로세로 선이 같은 굵기로 보이게 하고, 각 축 최소 1픽셀을 보장한다.
+        /// 네 변은 모서리에서 겹치지 않게 그려 반투명 색이 모서리에서 진해지지 않는다.
+        /// </summary>
         public void DrawOutline(Rect rect, Vertex4f color, float thickness = 0.001f)
         {
             if (_shader == null) return;
@@ -98,22 +105,39 @@ namespace UiText2
             if (rect.W <= 0f || rect.H <= 0f) return;
 
             ToNdc(rect, out float x0, out float y0, out float x1, out float y1);
-            float t = thickness * 2f;
+
+            float tY = thickness < UiScreen.OnePixelY ? UiScreen.OnePixelY : thickness;
+            float tX = thickness / UiScreen.Aspect;
+            if (tX < UiScreen.OnePixelX) tX = UiScreen.OnePixelX;
+
+            float tx2 = tX * 2f;   // NDC 폭은 0~1 비율의 2배
+            float ty2 = tY * 2f;
+
+            bool ownState = !UiRenderState.IsActive;
+            if (ownState) UiRenderState.Begin();
 
             // 셰이더/VAO 는 4개 변을 통틀어 한 번만 바인딩한다.
-            BeginState();
             _shader.Bind();
             _shader.LoadColor(color);
             Gl.BindVertexArray(_vao);
 
-            DrawQuad(x0, y0, x1, y0 - t);   // 상단
-            DrawQuad(x0, y1 + t, x1, y1);   // 하단
-            DrawQuad(x0, y0, x0 + t, y1);   // 좌측
-            DrawQuad(x1 - t, y0, x1, y1);   // 우측
+            if (y0 - y1 <= ty2 * 2f || x1 - x0 <= tx2 * 2f)
+            {
+                // 테두리가 사각형보다 두꺼우면 통째로 채운다.
+                DrawQuad(x0, y0, x1, y1);
+            }
+            else
+            {
+                DrawQuad(x0, y0, x1, y0 - ty2);                    // 상단
+                DrawQuad(x0, y1 + ty2, x1, y1);                    // 하단
+                DrawQuad(x0, y0 - ty2, x0 + tx2, y1 + ty2);        // 좌측 (상·하단 사이)
+                DrawQuad(x1 - tx2, y0 - ty2, x1, y1 + ty2);        // 우측 (상·하단 사이)
+            }
 
             Gl.BindVertexArray(0);
             _shader.Unbind();
-            EndState();
+
+            if (ownState) UiRenderState.End();
         }
 
         // ── 내부 ─────────────────────────────────────────────────────────
@@ -149,33 +173,8 @@ namespace UiText2
             Gl.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero,
                 (uint)(v.Length * sizeof(float)), v);
 
+            UiDebugStats.CountDrawCall();
             Gl.DrawArrays(PrimitiveType.Triangles, 0, 6);
-        }
-
-        /// <summary>
-        /// UI 는 화면 정렬 2D 쿼드이므로 컬링·깊이 테스트를 끄고 그린다.
-        /// 3D 패스가 켜 둔 상태를 그대로 물려받으면 사각형이 잘려 사라진다.
-        /// 원래 상태는 EndState 에서 복원한다.
-        /// </summary>
-        private void BeginState()
-        {
-            _cullWasOn = Gl.IsEnabled(EnableCap.CullFace);
-            _depthWasOn = Gl.IsEnabled(EnableCap.DepthTest);
-            _blendWasOn = Gl.IsEnabled(EnableCap.Blend);
-
-            if (_cullWasOn) Gl.Disable(EnableCap.CullFace);
-            if (_depthWasOn) Gl.Disable(EnableCap.DepthTest);
-            if (!_blendWasOn) Gl.Enable(EnableCap.Blend);
-
-            Gl.BlendEquation(BlendEquationMode.FuncAdd);
-            Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
-        }
-
-        private void EndState()
-        {
-            if (_cullWasOn) Gl.Enable(EnableCap.CullFace);
-            if (_depthWasOn) Gl.Enable(EnableCap.DepthTest);
-            if (!_blendWasOn) Gl.Disable(EnableCap.Blend);
         }
 
         public void Dispose()

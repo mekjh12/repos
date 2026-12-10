@@ -78,7 +78,7 @@
     <Compile Include="Glcontrol3.rendering.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Glcontrol3.ui.cs">
+    <Compile Include="GlControl3.uiroot.cs">
       <SubType>UserControl</SubType>
     </Compile>
     <Compile Include="Glcontrol3.update.cs">
@@ -113,6 +113,10 @@
     <ProjectReference Include="..\Ui2d\Ui2d.csproj">
       <Project>{3f7a8f7e-8337-4ecf-af6d-957df950f279}</Project>
       <Name>Ui2d</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\UiText2\UiText2.csproj">
+      <Project>{a4b036b0-3511-4a6c-a9ad-df2ed57b7044}</Project>
+      <Name>UiText2</Name>
     </ProjectReference>
     <ProjectReference Include="..\ZetaExt\ZetaExt.csproj">
       <Project>{21d594fb-f58e-49d5-803a-3e18f7fe3d3b}</Project>

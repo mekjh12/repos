@@ -685,7 +685,7 @@ namespace Terrain.Streamer
         // ── Dispose ───────────────────────────────────────────────────
         public void Dispose()
         {
-            DisposeEditSave();   // 저장하지 않은 지형 편집을 먼저 파일에 쓴다 (ZoneStreamer.Edit.cs)
+            DisposeEditSaver();   // 저장하지 않은 지형 편집을 먼저 파일에 쓴다 (ZoneStreamer.Edit.cs)
 
             foreach (var tile in _cache.Values) ReleaseGpu(tile);
             foreach (var entry in _retiring.Values) ReleaseGpu(entry.Tile);

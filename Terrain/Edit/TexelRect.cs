@@ -9,12 +9,14 @@ namespace Terrain.Edit
     public struct TexelRect
     {
         // ── 멤버 ─────────────────────────────────────────────────────
+
         public int MinX;    // 왼쪽 텍셀 (포함)
         public int MinY;    // 위쪽 텍셀 (포함)
         public int MaxX;    // 오른쪽 텍셀 (포함)
         public int MaxY;    // 아래쪽 텍셀 (포함)
 
         // ── 속성 ─────────────────────────────────────────────────────
+
         /// <summary>비어 있는 사각형 (Min &gt; Max).</summary>
         public static TexelRect Empty => new TexelRect(int.MaxValue, int.MaxValue, int.MinValue, int.MinValue);
 
@@ -28,6 +30,7 @@ namespace Terrain.Edit
         public int Height => IsEmpty ? 0 : MaxY - MinY + 1;
 
         // ── 생성자 ───────────────────────────────────────────────────
+
         public TexelRect(int minX, int minY, int maxX, int maxY)
         {
             MinX = minX;
@@ -37,6 +40,7 @@ namespace Terrain.Edit
         }
 
         // ── 공개 함수 ────────────────────────────────────────────────
+
         /// <summary>두 사각형을 모두 포함하는 사각형을 반환한다.</summary>
         public TexelRect Union(TexelRect other)
         {

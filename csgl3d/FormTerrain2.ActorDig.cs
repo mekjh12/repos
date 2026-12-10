@@ -12,7 +12,7 @@ namespace csgl3d
         // ── 상수 ─────────────────────────────────────────────────────
         private const float ACTOR_DIG_REACH = 1.5f;         // 캐릭터 앞 곡괭이 도달 거리 (m)
         private const float ACTOR_DIG_SWING_TIME = 1.2f;    // 곡괭이질 한 번의 전체 시간 (초) — 모션 길이에 맞출 것
-        private const float ACTOR_DIG_IMPACT_TIME = 1.0f;   // 시작 후 곡괭이가 땅에 닿는 시점 (초) — 모션에 맞출 것
+        private const float ACTOR_DIG_IMPACT_TIME = 1.2f;   // 시작 후 곡괭이가 땅에 닿는 시점 (초) — 모션에 맞출 것
         private const AutoGenEnums.HUMAN_ACTION ACTOR_DIG_MOTION = AutoGenEnums.HUMAN_ACTION.DIGGING; // 곡괭이질 모션
 
         // ── 멤버 ─────────────────────────────────────────────────────
@@ -58,12 +58,14 @@ namespace csgl3d
 
             _actorDigTime += duration;
 
+            // 곡괭이가 땅에 닿는 시점에 지형 브러시를 적용한다. (임팩트 시점은 모션에 맞춰 조정)
             if (!_isDigImpactDone && _actorDigTime >= ACTOR_DIG_IMPACT_TIME)
             {
                 _isDigImpactDone = true;
                 ApplyActorDigImpact();
             }
 
+            // 스윙이 끝나면 곡괭이질을 끝내고, 버튼을 계속 누르고 있으면 바로 다음 스윙을 시작한다.
             if (_actorDigTime >= ACTOR_DIG_SWING_TIME)
             {
                 EndActorDig();
@@ -81,6 +83,7 @@ namespace csgl3d
             _isDigImpactDone = false;
             _actorDigTime = 0f;
             _isActorRunning = false;
+
             _human.SetMotion(ACTOR_DIG_MOTION);
         }
 

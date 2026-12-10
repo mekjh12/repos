@@ -1,7 +1,6 @@
 ﻿using Camera3d;
 using Common;
 using System.Windows.Input;
-using Ui2d;
 
 namespace GlWindow
 {
@@ -52,35 +51,16 @@ namespace GlWindow
         }
 
         /// <summary>
-        /// UI2D 업데이트
-        /// </summary>
-        private void Update2d(int deltaTime, float mouseWheelValue)
-        {
-            int glLeftMargin = Parent.Width - this.Width;
-            int glTopMargin = Parent.Height - this.Height;
-
-            // 디버깅 텍스트 업데이트
-            if (_isVisibleDebug)
-            {
-                //CLabel("debug").Text = Debug.Text;
-            }
-
-            // 마우스 위치 업데이트
-            UIEngine.MouseUpdateFrame(Parent.Left + glLeftMargin, Parent.Top + glTopMargin, Width, Height, mouseWheelValue);
-
-            // UI2d 컨트롤 업데이트
-            UIEngine.UpdateFrame(deltaTime);
-        }
-
-        /// <summary>
-        /// 키보드 입력 검사 및 처리
+        /// 키보드 입력 검사 및 처리 (UI 모드에서는 카메라 이동 키를 막는다)
         /// </summary>
         private void CheckKeyBoardToDo()
         {
+            if (_isUi2dMode) return;
+
             if (_camera is OrbitCamera)
             {
                 OrbitCamera orbitCamera = (OrbitCamera)_camera;
-                
+
                 if (Keyboard.IsKeyDown(Key.W)) orbitCamera.GoForward(Constants.CAMERA_MOVE_DELTA);
                 if (Keyboard.IsKeyDown(Key.S)) orbitCamera.GoForward(-Constants.CAMERA_MOVE_DELTA);
                 if (Keyboard.IsKeyDown(Key.D)) orbitCamera.GoRight(Constants.CAMERA_MOVE_DELTA);

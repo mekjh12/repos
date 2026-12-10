@@ -10,7 +10,7 @@ namespace Terrain.Streamer
 {
     /// <summary>
     /// 존 지형 편집 (최소 버전): CPU 고도(ElevCpuData)를 고치고, 같은 변화량을 존별 델타(ZoneEditData)에 쌓는다.
-    /// 바뀐 부분만 GPU 고도 텍스처에 올리고, 편집이 멈추면 .edit 파일로 저장한다 (UpdateEditSave).
+    /// 바뀐 부분만 GPU 고도 텍스처에 올리고, 편집이 멈추면 .edit 파일로 저장한다 (EnqueueIdleEditSaves).
     /// 존이 로드될 때 델타(메모리 우선, 없으면 .edit 파일)를 원본에 더해 GPU 까지 반영한다 (ApplyEditsOnLoad).
     /// AABB, 법선은 아직 하지 않는다 (필요할 때 추가).
     /// 고친 값은 SampleHeight 로 바로 읽힌다 (캐릭터 발 높이, 충돌).
@@ -24,11 +24,13 @@ namespace Terrain.Streamer
     public partial class ZoneStreamer
     {
         // ── 상수 ─────────────────────────────────────────────────────
+
         private const int EDIT_TILE_SIZE = 257;             // 존 한 변 텍셀 수 (= 고도 포맷 TileSize)
         private const string EDIT_ELEV_PACK_NAME = "near_elev.pack";    // 원본 고도 pack 파일 이름 (서명용)
         private const float EDIT_SAVE_DELAY = 2f;           // 마지막 편집 후 저장까지 기다리는 시간 (초)
 
         // ── 멤버 ─────────────────────────────────────────────────────
+
         private readonly List<(int, int)> _editTouched = new List<(int, int)>(4);  // 브러시가 닿는 존 키 (재사용)
         private ZoneEditStore _editStore;                   // 존별 편집 델타 저장소 (첫 편집 때 만든다)
         private ZoneEditSaver _editSaver;                   // .edit 파일 백그라운드 저장기 (첫 편집 때 만든다)
@@ -41,6 +43,7 @@ namespace Terrain.Streamer
         public float EditTime => (float)_editClock.Elapsed.TotalSeconds;
 
         // ── 공개 함수 ────────────────────────────────────────────────
+
         /// <summary>
         /// 브러시를 적용한다.
         /// 닿는 존이 하나라도 편집할 수 없으면(_cache 에 없거나 CPU 고도 없음) 아무것도 바꾸지 않고 false.
@@ -61,15 +64,27 @@ namespace Terrain.Streamer
         }
 
         /// <summary>
+        /// 업로드와 저장 요청을 한다. 프레임에 한 번 부른다 (메인 스레드, GL 컨텍스트).
+        /// </summary>
+        public void UpdateEdits()
+        {
+            FlushEditUploads();     // 지형 편집분을 GPU 에 올린다
+            EnqueueIdleEditSaves(); // 편집이 멈춘 존을 파일에 저장 요청
+        }
+
+        // ── 비공개 함수 ──────────────────────────────────────────────
+
+        /// <summary>
         /// 바뀐 범위를 GPU 고도 텍스처에 올린다. 프레임에 한 번 부른다 (메인 스레드, GL 컨텍스트).
         /// 텍스처가 아직 없는 존은 범위를 남겨 두고, 캐시에서 사라진 존은 범위를 버린다.
         /// </summary>
-        public void FlushEditUploads()
+        private void FlushEditUploads()
         {
             if (_editStore == null) return;
 
             foreach (ZoneEditData data in _editStore.Entries)
             {
+                // gpu플러시가 필요한 경우만 처리한다.
                 if (!data.NeedsGpuFlush) continue;
 
                 if (!_cache.TryGetValue(data.Key, out ZoneCachedTile tile))
@@ -94,7 +109,7 @@ namespace Terrain.Streamer
         /// 마지막 편집 후 EDIT_SAVE_DELAY 초가 지난 존을 저장 요청한다. 프레임에 한 번 부른다.
         /// 델타 사본을 만들어 넘기므로 저장 중에도 계속 편집할 수 있다.
         /// </summary>
-        public void UpdateEditSave()
+        private void EnqueueIdleEditSaves()
         {
             if (_editStore == null || _editSaver == null) return;
 
@@ -107,9 +122,6 @@ namespace Terrain.Streamer
             }
         }
 
-
-        // ── 비공개 함수 ──────────────────────────────────────────────
-
         /// <summary>
         /// 편집 저장소를 만든다 (생성자에서 한 번). 백그라운드 로드 스레드가 시작 전에 파일 목록을 물을 수 있어야 하므로
         /// 첫 편집을 기다리지 않는다. 원본 고도 pack 의 크기·수정시각을 서명으로 기록해 둔다.
@@ -121,7 +133,7 @@ namespace Terrain.Streamer
         }
 
         /// <summary>저장소와 저장기를 준비한다 (이미 있으면 아무것도 하지 않는다). 첫 편집 때 부른다.</summary>
-        private void EnsureEditStorage()
+        private void EnsureEditSaver()
         {
             if (_editStore == null) InitEditStore();
             if (_editSaver == null) _editSaver = new ZoneEditSaver(_editStore.Folder, _editPackSignature);
@@ -132,7 +144,7 @@ namespace Terrain.Streamer
         /// 원본 pack 서명이 달라졌으면 경고만 남기고 그대로 쓴다.
         /// 스레드 안전: 백그라운드 로드 스레드에서도 부른다 (저장소의 파일 목록은 시작 후 바뀌지 않는다).
         /// </summary>
-        private float[] LoadEditDelta(int zx, int zy)
+        private float[] ReadEditDeltaFile(int zx, int zy)
         {
             if (_editStore == null || !_editStore.HasFileAtStartup(zx, zy)) return null;
 
@@ -158,7 +170,7 @@ namespace Terrain.Streamer
 
             if (!_editStore.TryGet(zx, zy, out ZoneEditData data))
             {
-                float[] delta = fileDelta ?? LoadEditDelta(zx, zy);
+                float[] delta = fileDelta ?? ReadEditDeltaFile(zx, zy);
                 if (delta == null) return;
 
                 data = _editStore.RegisterFromFile(zx, zy, delta);
@@ -237,6 +249,7 @@ namespace Terrain.Streamer
             float radiusSq = radius * radius;
             ZoneEditData data = null;                       // 첫 변화가 있을 때 만든다
 
+            // 브러시가 닿는 텍셀에 변화량을 더한다. 변화량이 0이면 델타에 기록하지 않는다.
             for (int y = area.MinY; y <= area.MaxY; y++)
             {
                 float dy = originY + y * spacing - worldY;
@@ -252,7 +265,7 @@ namespace Terrain.Streamer
 
                     if (data == null)
                     {
-                        EnsureEditStorage();
+                        EnsureEditSaver();
                         data = _editStore.GetOrCreate(zx, zy);
                     }
 
@@ -302,7 +315,7 @@ namespace Terrain.Streamer
         /// 종료 시: 저장하지 않은 편집을 모두 요청하고, 다 쓸 때까지 기다린 뒤 저장기를 멈춘다.
         /// ZoneStreamer.Dispose 에서 부른다.
         /// </summary>
-        private void DisposeEditSave()
+        protected void DisposeEditSaver()
         {
             if (_editStore == null || _editSaver == null) return;
 

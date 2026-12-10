@@ -19,7 +19,7 @@ namespace UiText2
         {
             _screenW = screenWidth;
             _screenH = screenHeight;
-            TextGLConfig.Aspect = (float)screenWidth / screenHeight;
+            UiScreen.Resize(screenWidth, screenHeight);
         }
 
         /// <summary>그룹 전체 표시 여부</summary>
@@ -57,7 +57,7 @@ namespace UiText2
 
         /// <summary>
         /// Text를 생성하고 그룹에 추가합니다.
-        /// x, y는 0~1 정규화 좌표 (0,0 = 좌하단, 1,1 = 우상단)
+        /// x, y는 0~1 정규화 좌표 (Y 는 top-down: 0,0 = 좌상단)
         /// </summary>
         public Text AddText(
             string key, string initialText = "",
@@ -69,19 +69,11 @@ namespace UiText2
         {
             var text = new Text(key, maxChars, fontSize);
             text.Position = new OpenGL.Vertex2f(x, y);  // 이미 정규화된 값 그대로
-            text.FontFamily = fontFamily ?? FontFamilySet.Font("yeonsung");
+            text.FontFamily = fontFamily ?? FontFamilySet.Fallback;
             if (color.HasValue) text.Color = color.Value;
 
-            if (!string.IsNullOrEmpty(initialText))
-            {
-                text.SetText(initialText);
-                text.FontFamily?.Apply(text, Bounds.H);
-            }
-            else
-            {
-                text.SetText(key);
-                text.FontFamily?.Apply(text, Bounds.H);
-            }
+            // 메시 생성은 렌더 직전(EnsureMesh)에 일어난다.
+            text.SetText(string.IsNullOrEmpty(initialText) ? key : initialText);
 
             return Add(text.Name, text);
         }
@@ -124,13 +116,18 @@ namespace UiText2
         public void UpdateText(string key, string text)
         {
             if (_items.TryGetValue(key, out var item))
-            {
-                item.Value = text;
-                int len = Math.Min(text.Length, item.MaxChars);
-                text.CopyTo(0, item.CharBuffer, 0, len);
-                item.CharCount = len;
-                item.FontFamily?.Apply(item, Bounds.H);  // ← Bounds.H 전달
-            }
+                item.SetText(text);
+            else
+                throw new KeyNotFoundException($"키를 찾을 수 없음: '{key}'");
+        }
+
+        /// <summary>
+        /// 키로 텍스트 내용을 변경합니다. (char[] 버전 — string 할당 없음)
+        /// </summary>
+        public void UpdateText(string key, char[] source, int length)
+        {
+            if (_items.TryGetValue(key, out var item))
+                item.SetText(source, length);
             else
                 throw new KeyNotFoundException($"키를 찾을 수 없음: '{key}'");
         }
@@ -163,17 +160,14 @@ namespace UiText2
         public bool Contains(string key) => _items.ContainsKey(key);
 
         /// <summary>
-        /// 화면 크기 변경 시 전체 항목에 전파합니다.
+        /// 화면 크기 변경 시 호출합니다. 글자 크기·비율은 렌더 시점에 uniform 으로 반영되므로
+        /// 메시를 다시 만들지 않습니다.
         /// </summary>
         public void OnScreenResize(int width, int height)
         {
             _screenW = width;
             _screenH = height;
-            TextGLConfig.Aspect = (float)width / height;
-            foreach (var item in _items.Values)
-            {
-                item.FontFamily?.Apply(item, Bounds.H);
-            }
+            UiScreen.Resize(width, height);
         }
 
         /// <summary>
@@ -191,14 +185,23 @@ namespace UiText2
 
         /// <summary>
         /// 그룹 내 모든 텍스트를 렌더링합니다.
+        /// GL 상태는 그룹 전체에 대해 한 번만 저장·복원합니다.
         /// </summary>
         public void Render()
         {
             if (!_isVisible) return;
 
-            foreach (var item in _items.Values)
+            UiRenderState.Begin();
+            try
             {
-                _fontRenderer.Render(item, Bounds);
+                foreach (var item in _items.Values)
+                {
+                    _fontRenderer.Render(item, Bounds);
+                }
+            }
+            finally
+            {
+                UiRenderState.End();
             }
         }
 

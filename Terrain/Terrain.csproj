@@ -69,7 +69,6 @@
     <Compile Include="Edit\ZoneEditFile.cs" />
     <Compile Include="Edit\ZoneEditSaver.cs" />
     <Compile Include="Edit\ZoneEditStore.cs" />
-    <Compile Include="Edit\ZoneNormalBuilder.cs" />
     <Compile Include="GpuShader\ZoneEdgeLevelShader.cs" />
     <Compile Include="GpuShader\ZoneErrorMapShader.cs" />
     <Compile Include="GpuShader\ZoneNormalPatchShader.cs" />

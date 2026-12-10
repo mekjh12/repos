@@ -46,7 +46,7 @@ namespace csgl3d
             InitializeComponent();
 
             // GL 생성
-            _glControl3 = new GlControl3("UnifiedModel", Application.StartupPath, @"\fonts\fontList.txt", @"\Res\", 
+            _glControl3 = new GlControl3("UnifiedModel", Application.StartupPath, @"\Res\",
                 useGBuffer: true, autoBlitToScreen: false);
 
             _glControl3.Init += (w, h) => Init(w, h);

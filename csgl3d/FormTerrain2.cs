@@ -126,9 +126,8 @@ namespace csgl3d
             FileHashManager.ROOT_FILE_PATH = StrRes.PROJECT_PATH;
             LogProfile.Create(StrRes.PROJECT_PATH + "\\log.txt");
 
-            _glControl3 = new GlControl3(TITLE, Application.StartupPath,
-                StrRes.FONT_RESOURCES_FILENAME, @"\Res\",
-                useUi2dScreen: false, useGBuffer: true, autoBlitToScreen: false);
+            _glControl3 = new GlControl3(TITLE, Application.StartupPath, @"\Res\",
+                useGBuffer: true, autoBlitToScreen: false);
 
             _glControl3.Init += (w, h) => Init(w, h);
             _glControl3.Init3d += (w, h) => Init3d(w, h);
@@ -212,6 +211,8 @@ namespace csgl3d
                 setText: (id, text) => _hudGroup.SetText(id, text));
 
             _perfHud.Hide();
+
+            InitUi();   // 새 UI 테스트 메뉴 (FormTerrain2.Ui.cs). _glControl3.Ui 는 이 시점에 준비되어 있다
         }
 
         // ── Init3d ───────────────────────────────────────────────────
@@ -412,6 +413,8 @@ namespace csgl3d
 
             // 구간별 성능 HUD (텍스트 + 그래프): 문자열 할당이 있으므로 내부에서 0.5초 주기로만 갱신한다
             _perfHud?.Update(duration);
+
+            UpdateUi();   // 새 UI 테스트 메뉴 표시 여부 (FormTerrain2.Ui.cs)
         }
 
         /// <summary>
@@ -644,6 +647,8 @@ namespace csgl3d
 
         public void KeyDownEvent(object sender, KeyEventArgs e)
         {
+            if (_glControl3.IsUi2dMode) return;   // UI 모드에서는 게임 키 무시 (Tab 은 GlControl3 가 처리)
+
             float deltaTheta = 3;
             bool needUpdate = false;
 
@@ -664,6 +669,8 @@ namespace csgl3d
 
         public void KeyUpEvent(object sender, KeyEventArgs e)
         {
+            if (_glControl3.IsUi2dMode) return;   // UI 모드에서는 게임 키 무시 (Tab 은 GlControl3 가 처리)
+
             if (e.KeyCode == Keys.D1)
             {
                 _human.SetMotion(AutoGenEnums.HUMAN_ACTION.DIGGING);
@@ -678,7 +685,7 @@ namespace csgl3d
                     GpuTimerManager.PrintAll();
                     break;
                 case Keys.Q:
-                    _perfHud?.Toggle();
+                    TogglePerfHud();   // FormTerrain2.Ui.cs (버튼과 같은 동작)
                     break;
                 case Keys.T:
                     // 나무 통계 (컬링 원자 연산 + GPU 리드백) 토글
@@ -712,15 +719,13 @@ namespace csgl3d
                     break;
                 // G(그리드)는 GlControl3 가 직접 처리한다. 여기서도 뒤집으면 두 번 뒤집혀 꺼지지 않았다.
                 case Keys.R:
-                    _isVisibleTrees = !_isVisibleTrees;
-                    _hudGroup.SetText("culled", $"나무렌더링 {(_isVisibleTrees ? "ON" : "OFF")}");
+                    ToggleTrees();   // FormTerrain2.Ui.cs (버튼과 같은 동작)
                     break;
                 case Keys.M:
-                    _shadow.Enabled = !_shadow.Enabled;
-                    _hudGroup.SetText("culled", $"그림자 {(_shadow.Enabled ? "ON" : "OFF")}");
+                    ToggleShadow();  // FormTerrain2.Ui.cs (버튼과 같은 동작)
                     break;
                 case Keys.E:
-                    _hudGroup.SetText("culled", $"풀 {(_terrainRenderer.Grass.ToggleEnabled() ? "ON" : "OFF")}");
+                    ToggleGrass();   // FormTerrain2.Ui.cs (버튼과 같은 동작)
                     break;
                 case Keys.B:
                     // 지형 디버그 오버레이(존·타일·피처·물 그리드 + 진행바) 전체 표시 토글 — 기본 꺼짐
@@ -740,6 +745,16 @@ namespace csgl3d
 
         public void MouseDnEvent(object sender, MouseEventArgs e)
         {
+            // UI 모드: 곡괭이질 등 게임 마우스는 막고, 카메라 회전(오른쪽 버튼)만 허용한다.
+            // UI 위에서 누른 오른쪽 버튼은 회전을 시작하지 않는다.
+            if (_glControl3.IsUi2dMode)
+            {
+                bool overUi = _glControl3.Ui != null && _glControl3.Ui.WantsMouse;
+                if (e.Button == MouseButtons.Right && !overUi)
+                    _glControl3.MouseMode = GlControl3.MOUSE_GAME_MODE.CAMERA_ROUND_ROT;
+                return;
+            }
+
             if (HandleActorMouseDown(e)) return;
 
             if (e.Button == MouseButtons.Right)
@@ -805,6 +820,9 @@ namespace csgl3d
             _perfHud?.Dispose();
             _perfHud = null;
             _hudGroup?.Dispose();
+
+            // 새 UI(UiRoot)는 공용 렌더러(RectRenderer/ImageRenderer)도 함께 해제하므로 다른 UI 해제 뒤에 부른다
+            _glControl3.DisposeUiRoot();
 
             // 임시 쉐이더 파일 정리
             ShaderManager.CleanupTempShaderFiles();

@@ -15,10 +15,12 @@ namespace Terrain.Edit
     public sealed class ZoneEditData
     {
         // ── 상수 ─────────────────────────────────────────────────────
+
         public const int TILE_SIZE = 257;                       // 존 한 변 텍셀 수
         public const int TEXEL_COUNT = TILE_SIZE * TILE_SIZE;   // 66,049
 
         // ── 멤버 ─────────────────────────────────────────────────────
+
         private readonly int _zx;                   // 존 X 좌표
         private readonly int _zy;                   // 존 Y 좌표
         private readonly float[] _delta;            // 고도 델타 (편집 − 원본)
@@ -29,6 +31,7 @@ namespace Terrain.Edit
         private float _lastEditTime;                // 마지막 편집 시각 (초)
 
         // ── 속성 ─────────────────────────────────────────────────────
+
         /// <summary>존 X 좌표.</summary>
         public int Zx => _zx;
 
@@ -57,6 +60,7 @@ namespace Terrain.Edit
         public float LastEditTime => _lastEditTime;
 
         // ── 생성자 ───────────────────────────────────────────────────
+
         /// <summary>
         /// 편집 데이터를 만든다.
         /// delta 가 null 이면 0 으로 채운 새 배열을, 아니면 전달된 배열(파일에서 읽은 것)을 그대로 쓴다.
@@ -74,6 +78,7 @@ namespace Terrain.Edit
         }
 
         // ── 공개 함수 ────────────────────────────────────────────────
+
         /// <summary>
         /// 편집이 일어났음을 기록한다.
         /// GpuDirty 에 rect 를 합치고, Settle / Save 필요로 표시하고, 시각을 갱신한다.
@@ -105,9 +110,9 @@ namespace Terrain.Edit
 
         /// <summary>
         /// 저장용 델타 사본을 만들고 Save 필요 표시를 지운다.
-        /// 사본은 저장 스레드로 넘어가므로 원본 배열은 계속 편집해도 된다.
-        /// 사본을 뜬 뒤 다시 편집하면 MarkEdited 가 Save 를 다시 켠다.
         /// </summary>
+        // 사본은 저장 스레드로 넘어가므로 원본 배열은 계속 편집해도 된다.
+        // 사본을 뜬 뒤 다시 편집하면 MarkEdited 가 Save 를 다시 켠다.
         public float[] TakeSaveSnapshot()
         {
             var copy = new float[TEXEL_COUNT];
@@ -123,6 +128,7 @@ namespace Terrain.Edit
         }
 
         // ── 정적 함수 ────────────────────────────────────────────────
+
         /// <summary>
         /// 델타 배열의 0 이 아닌 텍셀을 감싸는 사각형. 전부 0 이면 Empty.
         /// 배열이 null 이거나 길이가 TEXEL_COUNT 가 아니면 Empty.

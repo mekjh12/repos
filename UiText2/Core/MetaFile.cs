@@ -6,7 +6,9 @@ using System.IO;
 namespace UiText2
 {
     /// <summary>
-    /// .fnt 파일을 파싱하여 각 문자의 픽셀 데이터를 스크린 좌표로 변환·저장한다.
+    /// .fnt 파일을 파싱하여 각 문자의 크기·오프셋·advance 를 em 단위로 저장한다.
+    /// em 단위: 줄 높이(lineHeight - 세로 padding) = 1.0.
+    /// 화면 비율·글자 크기는 여기서 다루지 않는다. (렌더 시점에 uniform 으로 적용)
     /// </summary>
     public class MetaFile
     {
@@ -15,15 +17,13 @@ namespace UiText2
         private static readonly int PAD_BOTTOM = 2;
         private static readonly int PAD_RIGHT = 3;
 
-        private const int DESIRED_PADDING = 3;
+        private const int DESIRED_PADDING = 3;   // SDF 아틀라스 전제 패딩(px). 글리프 쿼드를 이만큼 키워 읽는다
 
         private static readonly char[] SPLITTER = { ' ' };
         private static readonly char[] NUMBER_SEPARATOR = { ',' };
 
-        private readonly double aspectRatio;
-        private double verticalPerPixelSize;
-        private double horizontalPerPixelSize;
-        private double spaceWidth;
+        private double perPixelSize;     // 1px 가 em 으로 얼마인지 (1 / 줄 높이 픽셀)
+        private double spaceWidth;       // 공백 advance (em)
         private int[] padding = { 0, 0, 0, 0 };
         private int paddingWidth;
         private int paddingHeight;
@@ -40,10 +40,9 @@ namespace UiText2
         public double SpaceWidth => spaceWidth;
         public int CharacterCount => metaData.Count;
 
+        /// <summary>aspectRatio 는 호환을 위해 받기만 하고 쓰지 않는다. (가로 비율은 렌더 시점에 UiScreen 이 결정)</summary>
         public MetaFile(string file, float aspectRatio)
         {
-            this.aspectRatio = aspectRatio <= 0f ? 1.0 : aspectRatio;
-
             if (!OpenFile(file)) return;
 
             try
@@ -52,7 +51,6 @@ namespace UiText2
                 if (!LoadLineSizes()) return;
 
                 // 비정사각 아틀라스를 위해 scaleW / scaleH 를 각각 읽는다.
-                // (scaleW 하나로 Y 까지 나누면 세로 텍스처 좌표가 틀어진다)
                 int imageWidth = GetInt("scaleW", 0);
                 int imageHeight = GetInt("scaleH", imageWidth);
                 if (imageWidth <= 0 || imageHeight <= 0)
@@ -65,7 +63,7 @@ namespace UiText2
 
                 // space 글리프가 없는 폰트 대비 (SpaceWidth 0 이면 단어가 전부 붙어버린다)
                 if (spaceWidth <= 0.0)
-                    spaceWidth = 0.3 * lineHeightPixels * horizontalPerPixelSize;
+                    spaceWidth = 0.3;   // em 단위
 
                 IsValid = metaData.Count > 0;
                 if (!IsValid)
@@ -194,8 +192,8 @@ namespace UiText2
                     return false;
                 }
 
-                verticalPerPixelSize = TextMeshCreator.LINE_HEIGHT / lineHeightPixels;
-                horizontalPerPixelSize = verticalPerPixelSize / aspectRatio;
+                // 줄 높이 = 1.0 (em). 가로·세로 모두 같은 비율로 환산한다.
+                perPixelSize = 1.0 / lineHeightPixels;
                 return true;
             }
 
@@ -205,13 +203,10 @@ namespace UiText2
 
         private void LoadCharacterData(int imageWidth, int imageHeight)
         {
-            // 기존 코드는 ProcessNextLine() 2회로 page/chars 줄을 건너뛰고
-            // 이후 모든 줄을 char 로 간주했다. BMFont 가 kernings 를 함께 export 하면
-            // "kerning first=.. second=.." 줄에서 values["id"] 가 없어 터진다.
-            // → id 키가 있는 줄만 글리프로 처리한다.
+            // id 키가 있는 줄만 글리프로 처리한다. (page / chars / kerning 줄 방어)
             while (ProcessNextLine())
             {
-                if (!Has("id") || !Has("xadvance")) continue;   // page / chars / kernings 방어
+                if (!Has("id") || !Has("xadvance")) continue;
 
                 Character c = LoadCharacter(imageWidth, imageHeight);
                 if (c != null) metaData[c.ID] = c;
@@ -225,7 +220,7 @@ namespace UiText2
 
             if (id == TextMeshCreator.SPACE_ASCII)
             {
-                spaceWidth = (GetInt("xadvance") - paddingWidth) * horizontalPerPixelSize;
+                spaceWidth = (GetInt("xadvance") - paddingWidth) * perPixelSize;
                 return null;
             }
 
@@ -236,14 +231,14 @@ namespace UiText2
             int height = GetInt("height") - (paddingHeight - (2 * DESIRED_PADDING));
             if (width <= 0 || height <= 0) return null;
 
-            double quadW = width * horizontalPerPixelSize;
-            double quadH = height * verticalPerPixelSize;
+            double quadW = width * perPixelSize;      // em
+            double quadH = height * perPixelSize;     // em
             double xTexSize = width / (double)imageWidth;
             double yTexSize = height / (double)imageHeight;   // ← scaleH 기준
 
-            double xOff = (GetInt("xoffset") + padding[PAD_LEFT] - DESIRED_PADDING) * horizontalPerPixelSize;
-            double yOff = (GetInt("yoffset") + padding[PAD_TOP] - DESIRED_PADDING) * verticalPerPixelSize;
-            double xAdv = (GetInt("xadvance") - paddingWidth) * horizontalPerPixelSize;
+            double xOff = (GetInt("xoffset") + padding[PAD_LEFT] - DESIRED_PADDING) * perPixelSize;
+            double yOff = (GetInt("yoffset") + padding[PAD_TOP] - DESIRED_PADDING) * perPixelSize;
+            double xAdv = (GetInt("xadvance") - paddingWidth) * perPixelSize;
 
             return new Character(id, xTex, yTex, xTexSize, yTexSize, xOff, yOff, quadW, quadH, xAdv);
         }

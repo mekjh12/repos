@@ -19,30 +19,35 @@ namespace Terrain.Streamer
     public partial class ZoneStreamer
     {
         // ── 상수 ─────────────────────────────────────────────────────
+
         private const float EDIT_MASK_GAIN = 10f;           // 델타(m) → 마스크 배율 (0.1m 이상 바뀌면 완전한 흙색)
 
         // ── 구조체 ───────────────────────────────────────────────────
+
         /// <summary>존 하나의 편집 마스크 텍스처.</summary>
-        private sealed class EditMaskEntry
+        private sealed class EditMaskTexture
         {
             public uint TexId;      // 텍스처 ID (R8, LINEAR)
             public ulong Handle;    // bindless 핸들
         }
 
         // ── 멤버 ─────────────────────────────────────────────────────
-        private readonly Dictionary<ZoneCachedTile, EditMaskEntry> _editMasks
-            = new Dictionary<ZoneCachedTile, EditMaskEntry>();  // 존 → 편집 마스크
+
+        private readonly Dictionary<ZoneCachedTile, EditMaskTexture> _editMasks
+            = new Dictionary<ZoneCachedTile, EditMaskTexture>();  // 존 → 편집 마스크
         private byte[] _editMaskBuf;                            // 바뀐 사각형을 마스크 값으로 바꿔 담는 임시 버퍼 (재사용)
 
         // ── 공개 함수 ────────────────────────────────────────────────
+
         /// <summary>존 편집 마스크 bindless 핸들. 편집된 적 없거나 존이 없으면 0.</summary>
         public ulong GetEditMaskHandle(int zx, int zy)
         {
-            return TryGetZone((zx, zy), out ZoneCachedTile tile) && _editMasks.TryGetValue(tile, out EditMaskEntry entry)
-                ? entry.Handle : 0UL;
+            return TryGetZone((zx, zy), out ZoneCachedTile tile) && _editMasks.TryGetValue(tile, out EditMaskTexture mask)
+                ? mask.Handle : 0UL;
         }
 
         // ── 비공개 함수 ──────────────────────────────────────────────
+
         /// <summary>
         /// 델타의 바뀐 사각형을 마스크 값으로 바꿔 텍스처에 올린다.
         /// 텍스처가 없으면 만들고(전체 0으로 채움) 핸들을 발급한다.
@@ -53,7 +58,7 @@ namespace Terrain.Streamer
             if (rect.IsEmpty) return;
 
             // 처음 만들 때는 전체를 델타로 채운다 (이미 편집된 값이 있을 수 있다)
-            if (!_editMasks.TryGetValue(tile, out EditMaskEntry entry))
+            if (!_editMasks.TryGetValue(tile, out EditMaskTexture mask))
             {
                 uint texId = CreateEditMaskTexture();
                 ulong handle = MakeResident(texId);
@@ -62,8 +67,8 @@ namespace Terrain.Streamer
                     Gl.DeleteTextures(texId);
                     return;
                 }
-                entry = new EditMaskEntry { TexId = texId, Handle = handle };
-                _editMasks[tile] = entry;
+                mask = new EditMaskTexture { TexId = texId, Handle = handle };
+                _editMasks[tile] = mask;
                 rect = new TexelRect(0, 0, EDIT_TILE_SIZE - 1, EDIT_TILE_SIZE - 1);
             }
 
@@ -87,7 +92,7 @@ namespace Terrain.Streamer
             Gl.BindBuffer(BufferTarget.PixelUnpackBuffer, 0);
             Gl.PixelStore((PixelStoreParameter)Gl.UNPACK_ALIGNMENT, 1);
 
-            Gl.BindTexture(TextureTarget.Texture2d, entry.TexId);
+            Gl.BindTexture(TextureTarget.Texture2d, mask.TexId);
             GCHandle pin = GCHandle.Alloc(_editMaskBuf, GCHandleType.Pinned);
             try
             {
@@ -118,20 +123,20 @@ namespace Terrain.Streamer
         /// <summary>존 해제 시 마스크를 함께 해제한다 (ReleaseGpu 에서 호출).</summary>
         private void ReleaseEditMask(ZoneCachedTile tile)
         {
-            if (tile == null || !_editMasks.TryGetValue(tile, out EditMaskEntry entry)) return;
+            if (tile == null || !_editMasks.TryGetValue(tile, out EditMaskTexture mask)) return;
 
-            if (entry.Handle != 0) Gl.MakeTextureHandleNonResidentARB(entry.Handle);
-            Gl.DeleteTextures(entry.TexId);
+            if (mask.Handle != 0) Gl.MakeTextureHandleNonResidentARB(mask.Handle);
+            Gl.DeleteTextures(mask.TexId);
             _editMasks.Remove(tile);
         }
 
         /// <summary>모든 마스크를 해제한다 (Dispose 에서 호출).</summary>
         private void DisposeEditMask()
         {
-            foreach (EditMaskEntry entry in _editMasks.Values)
+            foreach (EditMaskTexture mask in _editMasks.Values)
             {
-                if (entry.Handle != 0) Gl.MakeTextureHandleNonResidentARB(entry.Handle);
-                Gl.DeleteTextures(entry.TexId);
+                if (mask.Handle != 0) Gl.MakeTextureHandleNonResidentARB(mask.Handle);
+                Gl.DeleteTextures(mask.TexId);
             }
             _editMasks.Clear();
             _editMaskBuf = null;
