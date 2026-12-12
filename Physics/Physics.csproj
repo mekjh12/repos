@@ -73,6 +73,7 @@
     <Compile Include="Collision\RigidBodyPair.cs" />
     <Compile Include="Collision\SpatialGrid.cs" />
     <Compile Include="ContactResolver.cs" />
+    <Compile Include="Core\PhysicsBody.cs" />
     <Compile Include="Firework.cs" />
     <Compile Include="FireworkSet.cs" />
     <Compile Include="Force\BaseForce.cs" />

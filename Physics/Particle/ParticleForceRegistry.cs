@@ -3,6 +3,24 @@ using System.Linq;
 
 namespace Physics
 {
+    /// <summary>
+    /// # 입자 힘 등록소 (ParticleForceRegistry)
+    /// 입자와 힘 발생기의 짝을 등록해 두고 매 스텝 힘을 준다
+    ///
+    /// ## 사용 순서
+    /// 1. `AddParticle` 로 입자 등록
+    /// 2. `AddForce` 로 힘 발생기 연결 (입자를 먼저 등록해야 한다)
+    /// 3. 매 스텝 `UpdateForces` -> `Update`
+    ///
+    /// ## 속성 한눈에 보기
+    /// - `ParticleForceCount` : 마지막 갱신에서 적용한 힘의 수
+    /// - `ParticleCount` : 등록된 입자 수
+    /// - `Particles` : 등록된 입자의 열거
+    ///
+    /// ---
+    /// ! 슬롯이 가득 차면 가장 오래된 입자부터 밀려난다 (순환 슬롯)
+    /// TODO: `PhysicsBody` 기준 힘 발생기로 합치면 이 클래스는 필요 없어진다
+    /// </summary>
     public class ParticleForceRegistry
     {
         const int MAX_PARTICLE_COUNT = 1024;
@@ -14,8 +32,13 @@ namespace Physics
         int _particleForceCount = 0;
         int _particleCount = 0;
 
+        /// <summary>마지막 갱신에서 적용한 힘의 수</summary>
         public int ParticleForceCount => _particleForceCount;
+
+        /// <summary>등록된 입자 수</summary>
         public int ParticleCount => _particleCount;
+
+        /// <summary>등록된 입자의 열거</summary>
         public IEnumerable<Particle> Particles => _particles.Where(p => p != null);
 
         /// <summary>
@@ -33,7 +56,7 @@ namespace Physics
         /// <param name="particle"></param>
         public void AddParticle(Particle particle)
         {
-            particle.IsRegisty = true;
+            particle.IsRegistered = true;
 
             // 입자를 지정할 위치가 비워있지 않으면 이전에 위치한 입자를 제거한다.
             if (_particles[_nextParticle] != null)
@@ -55,7 +78,7 @@ namespace Physics
         public void AddForce(Particle particle, IParticleForceGenerator fg)
         {
             // 입자가 등록되어 있는지 검사한다.
-            if (!particle.IsRegisty)
+            if (!particle.IsRegistered)
             {
                 throw new System.Exception("입자에 힘을 주기 위해서는 입자를 먼저 등록해야 합니다.");
             }
@@ -64,7 +87,7 @@ namespace Physics
             ParticleForceRegistration particleForceRegistration = new ParticleForceRegistration();
             particleForceRegistration.Particle = particle;
             particleForceRegistration.ForceGenerator = fg;
-            _particleForceRegistrations[_nextParticleForce] = particleForceRegistration;            
+            _particleForceRegistrations[_nextParticleForce] = particleForceRegistration;
             particle.AddForceRegistration(_nextParticleForce); // 삭제를 위한 힘등록기를 입자가 가지고 있는다.
 
             _nextParticleForce = (_nextParticleForce + 1) % MAX_PARTICLE_FORCE_COUNT;

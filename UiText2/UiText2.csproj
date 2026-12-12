@@ -60,9 +60,11 @@
     <Compile Include="Core\Character.cs" />
     <Compile Include="Core\FontFamily.cs" />
     <Compile Include="Core\FontFamilySet.cs" />
+    <Compile Include="Core\SlotContent.cs" />
     <Compile Include="Core\ToggleBase.cs" />
     <Compile Include="Core\UiAlign.cs" />
     <Compile Include="Core\UiDebugStats.cs" />
+    <Compile Include="Core\UiDrag.cs" />
     <Compile Include="Core\UiFormat.cs" />
     <Compile Include="Core\UiRenderState.cs" />
     <Compile Include="Core\UiScreen.cs" />
@@ -75,6 +77,7 @@
     <Compile Include="Input\UiMouseButton.cs" />
     <Compile Include="Input\UiNative.cs" />
     <Compile Include="Input\UiStyle.cs" />
+    <Compile Include="ItemSlot.cs" />
     <Compile Include="MessageDialog.cs" />
     <Compile Include="RadioButton.cs" />
     <Compile Include="RadioGroup.cs" />
@@ -92,6 +95,7 @@
     <Compile Include="Shader\ImageShader.cs" />
     <Compile Include="Shader\RectShader.cs" />
     <Compile Include="Slider.cs" />
+    <Compile Include="SlotBar.cs" />
     <Compile Include="Text.cs" />
     <Compile Include="TextControl.cs" />
     <Compile Include="Core\TextGLConfig.cs" />

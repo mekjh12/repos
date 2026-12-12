@@ -19,7 +19,7 @@ namespace csgl3d
         // 엔진의 그리드 범위가 한정되어 있어 지형의 월드 좌표를 그대로 쓰지 않는다.
 
         private const float PHYSICS_STEP = 1.0f / 60.0f;    // 고정 시간 간격(초)
-        private const int PHYSICS_MAX_STEPS = 4;             // 한 프레임에서 따라잡는 최대 횟수
+        private const int PHYSICS_MAX_STEPS = 2;             // 한 프레임에서 따라잡는 최대 횟수
         private const float THROW_SPEED = 15.0f;             // 던지는 속도 (m/s)
         private const float THROW_LIFE = 30.0f;              // 물체 수명 (초)
         private const float PHYSICS_AREA = 60.0f;            // 원점에서 이보다 멀어지면 장면을 새로 만든다

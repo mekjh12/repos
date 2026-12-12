@@ -38,6 +38,8 @@ namespace Physics.Collision
         Vertex3f _tangent0 = Vertex3f.Zero;   // 접촉 좌표의 y축 (접선)
         Vertex3f _tangent1 = Vertex3f.Zero;   // 접촉 좌표의 z축 (접선)
         readonly float[] _deltaVelocity = new float[9];   // 마찰 충격량 계산용 속도변화 행렬 (행 우선 3x3)
+        internal int SolverIndex0 = -1;   // 해소기의 강체 번호 (첫 번째 강체, 없으면 -1)
+        internal int SolverIndex1 = -1;   // 해소기의 강체 번호 (두 번째 강체, 없으면 -1)
 
         // ApplyPositionChange 내부 계산용 임시 배열 (접촉이 풀에서 재사용되므로 생성 때 한 번만 할당한다)
         readonly float[] _angularMove = new float[2];     // 강체별 각운동 이동량
@@ -159,6 +161,8 @@ namespace Physics.Collision
             _contactClosedVelocity = Vertex3f.Zero;
             _tangent0 = Vertex3f.Zero;
             _tangent1 = Vertex3f.Zero;
+            SolverIndex0 = -1;
+            SolverIndex1 = -1;
         }
 
         /// <summary>

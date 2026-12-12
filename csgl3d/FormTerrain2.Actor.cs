@@ -3,9 +3,7 @@ using AutoGenEnums;
 using Common;
 using Common.Abstractions;
 using OpenGL;
-using Shader;
 using System.IO;
-using System.Windows.Forms;
 using Terrain.Streamer;
 
 namespace csgl3d
@@ -15,7 +13,11 @@ namespace csgl3d
     {
         private const string ACTOR_FILE = @"Res\Actor\abe\abe.dae"; // 캐릭터 모델
         private const string ACTOR_MOTION_FOLDER = @"Res\Action\Human\"; // 믹사모 모션 폴더
+        private const string ACTOR_DONKEY_FILE = @"Res\Actor\Donkey\donkey.dae"; // 캐릭터 모델
+        private const string ACTOR_DONKEY_MOTION_FOLDER = @"Res\Action\Donkey\"; // 믹사모 모션 폴더
+
         private const string ACTOR_HIP_BONE = "mixamorig_Hips"; // 엉덩이 본 이름
+        private const string ACTOR_DONKEY_HIP_BONE = "Armature"; // 오른손 본 이름
         private const float ACTOR_CAMERA_HEIGHT = 1.2f; // 발에서 카메라 피봇까지의 높이 (m)
         private const float ACTOR_MOVE_THRESHOLD = 0.1f; // 이 속도(m/s)보다 빠르면 이동 중
         private const float ACTOR_STOP_DELAY = 0.15f; // 멈춘 뒤 대기 동작으로 바꾸기까지의 시간 (초)
@@ -32,6 +34,7 @@ namespace csgl3d
         private AnimateShader _animateShader; // 스키닝 셰이더
         private AxisShader _axisShader; // 디버그 좌표축 셰이더
         private Human _human; // 캐릭터 (null = 불러오지 못함)
+        private Donkey _donkey;// 당나귀 (null = 불러오지 못함)
         private bool _isActorPlaced = false; // 지형 위에 배치했는가
         private bool _isActorRunning = false; // 달리기 동작 중인가
         private bool _isActorBindPose = false; // BindPose 확인 중인가
@@ -42,11 +45,13 @@ namespace csgl3d
         /// <summary>셰이더, 모델, 모션을 불러온다. Init3d에서 한 번 부른다.</summary>
         private void InitActor()
         {
+            // 셰이더를 먼저 불러야 모델이 스키닝 셰이더를 쓸 수 있다
             ShaderManager.Instance.AddShader(new AnimateShader(StrRes.PROJECT_PATH));
             _animateShader = ShaderManager.Instance.GetShader<AnimateShader>();
             ShaderManager.Instance.AddShader(new AxisShader(StrRes.PROJECT_PATH));
             _axisShader = ShaderManager.Instance.GetShader<AxisShader>();
 
+            // 캐릭터의 모델과 모션을 불러온다.
             string actorFile = Path.Combine(StrRes.PROJECT_PATH, ACTOR_FILE);
             string motionFolder = Path.Combine(StrRes.PROJECT_PATH, ACTOR_MOTION_FOLDER);
 
@@ -68,6 +73,29 @@ namespace csgl3d
             _human = new Human("abe", rig);
             _human.Collider = new ActorCollider(ACTOR_COLLISION_RADIUS, ACTOR_HEIGHT);
             _human.SetMotion(HUMAN_ACTION.BREATHING_IDLE);
+
+            // 당나귀 모델과 모션도 불러온다. (캐릭터와 같은 방식)
+            string actorDonkeyFile = Path.Combine(StrRes.PROJECT_PATH, ACTOR_DONKEY_FILE);
+            string motionDonkeyFolder = Path.Combine(StrRes.PROJECT_PATH, ACTOR_DONKEY_MOTION_FOLDER);
+
+            if (!File.Exists(actorDonkeyFile) || !Directory.Exists(motionDonkeyFolder))
+            {
+                System.Console.WriteLine($"[경고] 당나귀 리소스 누락: {actorDonkeyFile} 또는 {motionDonkeyFolder}");
+                return;
+            }
+
+            DonkeyRig donkeyRig = new DonkeyRig(actorDonkeyFile, ACTOR_DONKEY_HIP_BONE, isLoadAnimation: false);
+
+            MixamoRotMotionStorage donkeyStorage = new MixamoRotMotionStorage();
+            foreach (string fileName in Directory.GetFiles(motionDonkeyFolder, "*.dae"))
+            {
+                donkeyStorage.AddMotion(MotionLoader.LoadMixamoMotion(donkeyRig, fileName));
+            }
+            donkeyStorage.TransferRetargetMotions(targetAniRig: donkeyRig, sourceAniRig: donkeyRig);
+
+            _donkey = new Donkey("donkey", donkeyRig);
+            _donkey.Collider = new ActorCollider(ACTOR_COLLISION_RADIUS, ACTOR_HEIGHT);
+            _donkey.SetMotion(DONKEY_ACTION.H_AMBLE);
 
             System.Console.WriteLine($"[Actor] 로드 완료: 메시 {rig.TexturedModels.Count}개, 본 {_human.BoneCount}개");
         }

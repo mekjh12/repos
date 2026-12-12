@@ -9,21 +9,24 @@ using ZetaExt;
 namespace Physics
 {
     /// <summary>
-    /// 원기둥 강체. 축은 로컬 Z축이며 높이는 전체 높이이다.
+    /// # 원기둥 강체 (RigidCylinder)
+    /// 축은 로컬 Z축이며 높이는 전체 높이이다
+    ///
+    /// ## 속성 한눈에 보기
+    /// > `RigidBody` 의 속성은 그대로 쓴다
+    ///
+    /// - `Radius` : 원기둥의 반지름
+    /// - `Height` : 원기둥의 전체 높이 (로컬 Z축 방향)
     /// </summary>
     public class RigidCylinder : RigidBody
     {
         float _radius; // 반지름
         float _height; // 전체 높이 (로컬 Z축 방향)
 
-        /// <summary>
-        /// 원기둥의 반지름
-        /// </summary>
+        /// <summary>원기둥의 반지름</summary>
         public float Radius => _radius;
 
-        /// <summary>
-        /// 원기둥의 전체 높이
-        /// </summary>
+        /// <summary>원기둥의 전체 높이</summary>
         public float Height => _height;
 
         /// <summary>
@@ -35,14 +38,14 @@ namespace Physics
             _height = height;
 
             // 부피를 계산한다.
-            _volume = (float)(MathFast.PI * _radius * _radius * _height);
+            Volume = (float)(MathFast.PI * _radius * _radius * _height);
             CalculateMass();
 
             // 로컬공간 관성텐서를 지정한다.
             InitInertiaTensor();
 
             // 충돌 원형을 한 번만 만들어 연결한다.
-            _primitive = new CollisionCylinder(this, _radius, _height * 0.5f);
+            Primitive = new CollisionCylinder(this, _radius, _height * 0.5f);
         }
 
         /// <summary>
@@ -55,11 +58,11 @@ namespace Physics
 
         /// <summary>
         /// 강체의 모양에 따라 AABB 바운딩볼륨을 계산한다.
-        /// 회전한 원기둥의 정확한 AABB를 해석식으로 구한다. (외접 박스보다 작다)
+        /// - 회전한 원기둥의 정확한 AABB 를 해석식으로 구한다 (외접 박스보다 작다)
         /// </summary>
         public override void CalculateBoundingVolume()
         {
-            _aabb = Aabb.FromCylinder(_transformMatrix, _radius, _height * 0.5f);
+            AABB = Aabb.FromCylinder(TransformMatrix, _radius, _height * 0.5f);
         }
 
         /// <summary>
@@ -67,7 +70,7 @@ namespace Physics
         /// </summary>
         public override void CalculatePrimitive()
         {
-            _primitive.Refresh();
+            Primitive.Refresh();
         }
     }
 }

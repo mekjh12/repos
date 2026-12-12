@@ -1,75 +1,46 @@
-﻿using OpenGL;
-using System;
-using System.Collections.Generic;
-using ZetaExt;
+﻿using System.Collections.Generic;
 
 namespace Physics
 {
-    public class Particle
+    /// <summary>
+    /// # 입자 (Particle)
+    /// 점 질량 입자. 회전과 충돌 모양이 없다
+    ///
+    /// ## 역할
+    /// - 선운동·질량·힘 누적·적분은 `PhysicsBody` 에 있다
+    /// - 여기서는 그리기용 크기와 힘 등록 번호만 더한다
+    ///
+    /// ## 속성 한눈에 보기
+    /// > `PhysicsBody` 의 속성(`Position`, `Velocity`, `InverseMass` 등)은 그대로 쓴다
+    ///
+    /// - `HalfSize` : 그리기용 반크기(m). 물리에는 영향이 없다
+    /// - `Forces` : 이 입자에 걸린 힘 등록 번호 목록 (읽기 전용 목록)
+    ///
+    /// ---
+    /// ! 충돌 모양이 없으므로 강체와 충돌하지 않는다
+    /// TODO: 지형·나무와의 충돌 (정적층 질의)
+    /// </summary>
+    public class Particle : PhysicsBody
     {
-        static int GUID = 0;
+        /// <summary>그리기용 반크기</summary>
+        public float HalfSize { get; set; } = 0.1f;
 
-        protected Vertex3f _position = Vertex3f.Zero;
-        protected Vertex3f _velocity = Vertex3f.Zero;
-        protected Vertex3f _acceleration = Vertex3f.Zero;
-        protected Vertex3f _forceAccum = Vertex3f.Zero;
-        protected Vertex3f _color = Vertex3f.Zero;
-        protected float _inverseMass = 1.0f;
-        protected float _damping = 0.99f;
-        protected float _life = float.MaxValue;
-        protected List<int> _forceRegistrations = new List<int>();
-        int _guid;
-        bool _isRegisty = false;
-        float _halfSize = 0.1f;
-
-        public int Guid => _guid;
-        public List<int> Forces => _forceRegistrations;
-
-        public float HalfSize { get => _halfSize; set => _halfSize = value; }
-        public bool IsRegisty { get => _isRegisty; set => _isRegisty = value; }
-        public float Life { get => _life; set => _life = value; }
-        public Vertex3f Color { get => _color; set => _color = value; }
-        public Vertex3f Position { get => _position; set => _position = value; }
-        public Vertex3f Velocity { get => _velocity; set => _velocity = value; }
-        public Vertex3f Acceleration { get => _acceleration; set => _acceleration = value; }
-        public float Damping { get => _damping; set => _damping = value; }
-        public float InverseMass { get => _inverseMass; set => _inverseMass = value; }
+        /// <summary>이 입자에 걸린 힘 등록 번호 목록 (ParticleForceRegistry 가 입자를 지울 때 힘도 함께 지우기 위해 쓴다)</summary>
+        public List<int> Forces { get; } = new List<int>();
 
         /// <summary>
-        /// 질량. 무한 질량은 역질량 0으로 표현한다.
+        /// 생성자
         /// </summary>
-        public float Mass
+        public Particle() : base()
         {
-            get => _inverseMass <= 0.0f ? float.MaxValue : 1.0f / _inverseMass;
-            set => _inverseMass = (value <= 0.0f || value == float.MaxValue) ? 0.0f : 1.0f / value;
         }
 
-        public bool HasFiniteMass => _inverseMass > 0.0f;
-
-        public Particle()
+        /// <summary>
+        /// 힘 등록 번호를 기록한다.
+        /// </summary>
+        public void AddForceRegistration(int index)
         {
-            _guid = ++GUID;
-            _color = Rand.NextColor3f;
+            Forces.Add(index);
         }
-
-        public void Integrate(float duration)
-        {
-            if (_inverseMass <= 0.0f) return;
-            Assert.Notify(duration > 0.0f);
-
-            _position += _velocity * duration;
-
-            Vertex3f resultingAcc = _acceleration + _forceAccum * _inverseMass;
-            _velocity += resultingAcc * duration;
-            _velocity *= Math.Pow(_damping, duration);
-
-            ClearAccumulator();
-        }
-
-        public void ClearAccumulator() => _forceAccum = Vertex3f.Zero;
-
-        public void AddForce(Vertex3f force) => _forceAccum += force;
-
-        public void AddForceRegistration(int index) => _forceRegistrations.Add(index);
     }
 }

@@ -180,6 +180,14 @@ namespace UiText2
             return Add(key, slider);
         }
 
+        /// <summary>핫바(슬롯 줄)를 만들어 추가한다. 화면 전체를 덮는 투명 패널이며 슬롯은 화면 하단 가운데에 놓인다. style 이 null 이면 UiStyle.Default.</summary>
+        public SlotBar AddSlotBar(string key, int slotCount = 9, UiStyle style = null)
+        {
+            var bar = new SlotBar(key, slotCount);
+            if (style != null) bar.SlotStyle = style;
+            return Add(key, bar);
+        }
+
         /// <summary>자식을 렌더 순서의 맨 뒤(가장 위에 그려지고 히트테스트도 가장 먼저)로 옮긴다. 자식이 아니면 무시.</summary>
         public void BringChildToFront(UiControl child)
         {

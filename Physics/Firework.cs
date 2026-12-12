@@ -3,15 +3,31 @@ using ZetaExt;
 
 namespace Physics
 {
-    public class Firework: Particle
+    /// <summary>
+    /// # 불꽃 (Firework)
+    /// 심지가 타는 동안 날다가 수명이 다하면 규칙에 따라 새 불꽃으로 터지는 입자
+    ///
+    /// ## 동작
+    /// 1. `FireWorkRule.Create` 가 규칙에 맞춰 위치·속도·수명·감쇠를 정한다
+    /// 2. `Update` 가 적분하고 `Life` 를 줄인다
+    /// 3. `Life` 가 0보다 작아지면 `true` 를 돌려준다 -> 호출한 쪽이 페이로드를 만든다
+    ///
+    /// ## 속성 한눈에 보기
+    /// > `Particle` 과 `PhysicsBody` 의 속성(`Position`, `Velocity`, `Life`, `LinearDamping` 등)은 그대로 쓴다
+    ///
+    /// - `Type` : 불꽃의 종류 번호. 0이면 쓰지 않는 불꽃
+    /// </summary>
+    public class Firework : Particle
     {
         /// <summary>
-        /// 불꽃놀이 규칙에 의해 심지의 지속 시간과 어떤 입자로 바뀌는지를 제어한다.
+        /// ## 불꽃 규칙 (FireWorkRule)
+        /// 불꽃 종류마다 심지의 지속 시간, 속도 범위, 터질 때 만들 입자를 정한다
         /// </summary>
         public struct FireWorkRule
         {
             /// <summary>
-            /// 페이로드는 심지가 다 타서 화약이 폭발하면 발생할 새로운 불꽃이다.
+            /// ## 페이로드 (PayLoad)
+            /// 심지가 다 타서 화약이 폭발하면 발생할 새로운 불꽃
             /// </summary>
             public struct PayLoad
             {
@@ -26,10 +42,10 @@ namespace Physics
                 public uint Count;
 
                 /// <summary>
-                /// 생성자
+                /// 종류와 개수를 지정한다.
                 /// </summary>
-                /// <param name="type"></param>
-                /// <param name="count"></param>
+                /// <param name="type">생성할 입자의 종류</param>
+                /// <param name="count">생성할 입자의 개수</param>
                 public void Set(uint type, uint count)
                 {
                     Type = type;
@@ -63,7 +79,7 @@ namespace Physics
             public Vertex3f MaxVelocity;
 
             /// <summary>
-            /// 불꽃의 댐핑 계수
+            /// 불꽃의 댐핑 계수 (불꽃의 `LinearDamping` 으로 들어간다)
             /// </summary>
             public float Damping;
 
@@ -112,7 +128,7 @@ namespace Physics
                 firework.Velocity = vel;
 
                 firework.Mass = 1.0f;
-                firework.Damping = Damping;
+                firework.LinearDamping = Damping;
                 firework.Acceleration = new Vertex3f(0, 0, -1);
                 firework.ClearAccumulator();
             }
@@ -120,17 +136,21 @@ namespace Physics
 
         uint _type;
 
+        /// <summary>불꽃의 종류 번호. 0이면 쓰지 않는 불꽃</summary>
         public uint Type
         {
             get => _type;
             set => _type = value;
         }
 
+        /// <summary>
+        /// 적분하고 수명을 줄인다. 수명이 다했으면 true
+        /// </summary>
         public bool Update(float duration)
         {
             Integrate(duration);
-            _life -= duration;
-            return (_life < 0.0f);
+            Life -= duration;
+            return (Life < 0.0f);
         }
     }
 }

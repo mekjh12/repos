@@ -6,6 +6,41 @@ using static Physics.Ballistic;
 
 namespace Physics
 {
+    /// <summary>
+    /// # 물리 엔진 (PhysicEngine)
+    /// 강체와 입자를 등록받아 한 스텝씩 갱신하는 진입점
+    ///
+    /// ## 갱신 순서 (`Update`)
+    /// 1. `UpdateForces` : 등록된 힘 발생기를 모두 적용
+    /// 2. `_ballistic.Update` : 입자 갱신
+    /// 3. `UpdateRigidBodies` : 강체 적분과 수명 처리
+    /// 4. `_grid.Update` : 공간 그리드 갱신 -> 충돌 후보 쌍 만들기
+    /// 5. `_collisionDetector.Update` : 미세 충돌 검출 -> 접촉 해소
+    ///
+    /// ## 사용 순서
+    /// 1. `Init` 으로 월드 범위와 셀 크기 지정
+    /// 2. `AddRigidBody` / `AddParticle` 로 등록
+    /// 3. `AddForce` 로 힘 발생기 연결 (강체를 먼저 등록해야 한다)
+    /// 4. 매 프레임 `Update`
+    ///
+    /// ## 속성 한눈에 보기
+    /// ### 개수
+    /// - `RigidbodyCount` : 등록된 강체 수
+    /// - `ForceCount` : 마지막 갱신에서 적용한 힘의 수
+    /// - `RigidBodySlotCount` : 강체 슬롯의 개수 (`GetRigidBodyAt` 으로 훑을 때 사용)
+    ///
+    /// ### 목록
+    /// - `FirstRigidBody` : 처음 등록된 슬롯의 강체. 없으면 null
+    /// - `RigidBodies` : 등록된 강체의 열거
+    /// - `Particles` : 입자 목록
+    /// - `Contacts` : 마지막 갱신의 접촉 목록
+    ///
+    /// ---
+    /// ! `RigidBodies` 는 호출할 때마다 열거자 객체가 만들어진다
+    ///   - 매 프레임 호출하는 곳에서는 `RigidBodySlotCount` 와 `GetRigidBodyAt` 을 쓴다
+    /// ! `Contacts` 는 다음 갱신에서 재사용되므로 참조를 보관하지 않는다
+    /// ! 슬롯이 가득 차면 가장 오래된 강체부터 밀려난다 (순환 슬롯)
+    /// </summary>
     public class PhysicEngine
     {
         const int MAX_RIGIDBODY_COUNT = 1024;                  // 동시에 등록할 수 있는 최대 강체 수
@@ -23,24 +58,16 @@ namespace Physics
         readonly Dictionary<RigidBody, List<int>> _addrForceList = new Dictionary<RigidBody, List<int>>();   // 강체별 힘 슬롯 목록
         readonly Ballistic _ballistic = new Ballistic();       // 입자 탄도 시스템
 
-        /// <summary>
-        /// 마지막 갱신에서 적용한 힘의 수
-        /// </summary>
+        /// <summary>마지막 갱신에서 적용한 힘의 수</summary>
         public int ForceCount => _forceCount;
 
-        /// <summary>
-        /// 등록된 강체 수
-        /// </summary>
+        /// <summary>등록된 강체 수</summary>
         public int RigidbodyCount => _rigidCount;
 
-        /// <summary>
-        /// 강체 슬롯의 개수. 0 ~ RigidBodySlotCount-1 을 GetRigidBodyAt으로 훑으면 할당 없이 모든 강체를 순회할 수 있다.
-        /// </summary>
+        /// <summary>강체 슬롯의 개수. 0 ~ RigidBodySlotCount-1 을 `GetRigidBodyAt` 으로 훑으면 할당 없이 순회한다</summary>
         public int RigidBodySlotCount => MAX_RIGIDBODY_COUNT;
 
-        /// <summary>
-        /// 처음 등록된 슬롯의 강체. 없으면 null
-        /// </summary>
+        /// <summary>처음 등록된 슬롯의 강체. 없으면 null</summary>
         public RigidBody FirstRigidBody
         {
             get
@@ -53,10 +80,7 @@ namespace Physics
             }
         }
 
-        /// <summary>
-        /// 등록된 강체의 열거. 호출할 때마다 열거자 객체가 만들어지므로 매 프레임 호출하는 곳에서는
-        /// RigidBodySlotCount와 GetRigidBodyAt을 쓴다.
-        /// </summary>
+        /// <summary>등록된 강체의 열거. 호출할 때마다 열거자 객체가 만들어진다</summary>
         public IEnumerable<RigidBody> RigidBodies
         {
             get
@@ -68,14 +92,10 @@ namespace Physics
             }
         }
 
-        /// <summary>
-        /// 입자 목록
-        /// </summary>
+        /// <summary>입자 목록</summary>
         public IReadOnlyList<Particle> Particles => _ballistic.Particles;
 
-        /// <summary>
-        /// 마지막 갱신의 접촉 목록 (다음 갱신에서 재사용되므로 참조를 보관하지 않는다)
-        /// </summary>
+        /// <summary>마지막 갱신의 접촉 목록 (다음 갱신에서 재사용되므로 참조를 보관하지 않는다)</summary>
         public IReadOnlyList<Contact> Contacts => _collisionDetector.Contacts;
 
         /// <summary>
@@ -107,7 +127,7 @@ namespace Physics
 
             if (_rigidBodies[_nextRigidBody] != null) RemoveRigidBody(_nextRigidBody);
 
-            rigidBody.IsRegisty = true;
+            rigidBody.IsRegistered = true;
             _rigidBodies[_nextRigidBody] = rigidBody;
             _nextRigidBody = (_nextRigidBody + 1) % MAX_RIGIDBODY_COUNT;
             _rigidCount++;
@@ -120,7 +140,7 @@ namespace Physics
 
         public void AddForce(RigidBody rigidBody, IForceGenerator fg)
         {
-            if (!rigidBody.IsRegisty)
+            if (!rigidBody.IsRegistered)
                 throw new InvalidOperationException("강체를 먼저 등록해야 합니다.");
 
             _forceRegistrations[_nextRigidBodyForce] =
@@ -164,7 +184,7 @@ namespace Physics
             }
 
             _grid.Remove(body);
-            body.IsRegisty = false;
+            body.IsRegistered = false;
             _rigidBodies[index] = null;
             _rigidCount--;
         }
@@ -185,9 +205,9 @@ namespace Physics
         {
             for (int i = 0; i < _rigidBodies.Length; i++)
             {
-                if (_rigidBodies[i] == null) continue;
-
                 RigidBody body = _rigidBodies[i];
+                if (body == null) continue;
+
                 body.Integrate(duration);
                 body.Life -= duration;
 

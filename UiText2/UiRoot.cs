@@ -158,6 +158,7 @@ namespace UiText2
             {
                 Root.Render();
                 Overlay.Render();
+                UiDrag.Render();   // 끌고 있는 아이콘은 모든 UI 위, 커서 아래
 
                 if (IsInputEnabled)
                 {
@@ -432,6 +433,8 @@ namespace UiText2
         {
             if (_captured == null)
                 return;
+
+            UiDrag.Cancel();   // 강제로 캡처를 푸는 경로(입력 취소·비활성화)에서는 드래그를 놓기 없이 끝낸다
 
             UiControl c = _captured;
             UiMouseButton button = _capturedButton;

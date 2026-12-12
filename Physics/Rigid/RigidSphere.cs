@@ -8,13 +8,23 @@ using ZetaExt;
 
 namespace Physics
 {
+    /// <summary>
+    /// # 구 강체 (RigidSphere)
+    /// 반지름 하나로 정해지는 구
+    ///
+    /// ## 속성 한눈에 보기
+    /// > `RigidBody` 의 속성은 그대로 쓴다
+    ///
+    /// - `Radius` : 구의 반지름 (읽기 전용)
+    ///
+    /// ---
+    /// > 구는 회전과 무관하므로 AABB 는 중심 ± 반지름이다
+    /// </summary>
     public class RigidSphere : RigidBody
     {
         float _radius;   // 반지름
 
-        /// <summary>
-        /// 구의 반지름
-        /// </summary>
+        /// <summary>구의 반지름</summary>
         public float Radius => _radius;
 
         /// <summary>
@@ -25,14 +35,14 @@ namespace Physics
             _radius = radius;
 
             // 부피를 계산한다.
-            _volume = (float)(1.3333333f * MathFast.PI * _radius * _radius * _radius);
+            Volume = (float)(1.3333333f * MathFast.PI * _radius * _radius * _radius);
             CalculateMass();
 
             // 로컬공간 관성텐서를 지정한다.
             InitInertiaTensor();
 
             // 충돌 원형을 한 번만 만들어 연결한다.
-            _primitive = new CollisionSphere(this, _radius);
+            Primitive = new CollisionSphere(this, _radius);
         }
 
         /// <summary>
@@ -45,11 +55,11 @@ namespace Physics
 
         /// <summary>
         /// 강체의 모양에 따라 AABB 바운딩볼륨을 계산한다.
-        /// 구는 회전과 무관하므로 중심 ± 반지름이다.
+        /// - 구는 회전과 무관하므로 중심 ± 반지름이다
         /// </summary>
         public override void CalculateBoundingVolume()
         {
-            _aabb = Aabb.FromSphere(_position, _radius);
+            AABB = Aabb.FromSphere(Position, _radius);
         }
 
         /// <summary>
@@ -57,7 +67,7 @@ namespace Physics
         /// </summary>
         public override void CalculatePrimitive()
         {
-            _primitive.Refresh();
+            Primitive.Refresh();
         }
     }
 }

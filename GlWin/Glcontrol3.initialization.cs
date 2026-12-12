@@ -18,6 +18,10 @@ namespace GlWindow
         // 예: 5초마다 출력 (60 FPS 기준 300프레임)
         public const int PRINT_INTERVAL_FRAMES = 10_000;
 
+        private bool _pendingExit = false;                     // 종료 예약 (프레임 끝에서 UI 해제 후 Application.Exit)
+        private bool _exitUiWasOn = false;                     // 종료 확인 창을 띄울 때 UI 모드가 이미 켜져 있었는가
+        private Action<UiText2.UiDialogResult> _onExitResult;          // 종료 확인 결과 콜백 (한 번만 만든다)
+
         /// <summary>
         /// 엔진 시작
         /// </summary>
@@ -108,6 +112,51 @@ namespace GlWindow
             // UI 모드를 끝내면 마우스를 화면 중앙으로 돌려놓는다
             if (!_isUi2dMode)
                 SetCursorPos((int)(Width * 0.5f), (int)(Height * 0.5f));
+        }
+
+        /// <summary>
+        /// 종료 확인 창(새 UI 모달)을 띄운다. Esc 키와 메뉴의 "끝내기" 버튼이 같이 쓴다.
+        /// "예"면 설정을 저장하고 프레임이 끝날 때 종료한다. "아니오"(또는 X)면 창만 닫고,
+        /// 확인 창 때문에 UI 모드가 켜진 경우에는 원래 모드로 되돌린다.
+        /// 확인 창이 이미 열려 있거나 UI 가 아직 준비되지 않았으면 무시한다.
+        /// </summary>
+        public void RequestExit()
+        {
+            if (_uiRoot == null || _uiRoot.HasModal) return;
+
+            _exitUiWasOn = _isUi2dMode;
+            if (_onExitResult == null)
+                _onExitResult = OnExitResult;
+
+            UiText2.MessageDialog.Show(_uiRoot, "종료", "정말로 끝내시겠습니까?", UiText2.UiDialogButtons.YesNo, _onExitResult);
+        }
+
+        /// <summary>종료 확인 결과 처리. 예 → 종료 예약, 아니오 → 필요하면 UI 모드 복원.</summary>
+        private void OnExitResult(UiText2.UiDialogResult result)
+        {
+            if (result == UiText2.UiDialogResult.Yes)
+                ExitApplication();
+            else if (!_exitUiWasOn)
+                ShowUi2dDialog(false);
+        }
+
+        /// <summary>카메라 등 설정을 저장하고 종료를 예약한다(실제 종료는 UI 갱신이 끝난 프레임 끝에서 한다).</summary>
+        private void ExitApplication()
+        {
+            OrbitCamera camera = _camera as OrbitCamera;
+            if (camera != null)
+            {
+                IniFile.WritePrivateProfileString("camera", "x", camera.PivotPosition.x);
+                IniFile.WritePrivateProfileString("camera", "y", camera.PivotPosition.y);
+                IniFile.WritePrivateProfileString("camera", "z", camera.PivotPosition.z);
+                IniFile.WritePrivateProfileString("camera", "yaw", camera.CameraYaw);
+                IniFile.WritePrivateProfileString("camera", "pitch", camera.CameraPitch);
+                IniFile.WritePrivateProfileString("camera", "dist", camera.Distance);
+            }
+
+            FileHashManager.Finalize(StrRes.PROJECT_PATH + "\\Shader\\");
+
+            _pendingExit = true;
         }
 
         /// <summary>
@@ -242,6 +291,15 @@ namespace GlWindow
                 }
             }
 
+            // 종료 예약: UI 콜백(확인 창의 버튼 처리) 안에서 UiRoot 를 해제하지 않도록 프레임 끝에서 처리한다
+            if (_pendingExit)
+            {
+                _pendingExit = false;
+                DisposeUiRoot();
+                Application.Exit();
+                return;
+            }
+
             // FPS 업데이트
             FramePerSecond.Update();
             MemoryProfiler.CheckFrameGC();
@@ -374,35 +432,12 @@ namespace GlWindow
 
             KeyDown += (s, e) =>
             {
-                // UI 모드에서는 게임 키(Esc 포함)를 막는다. 종료하려면 Tab 으로 UI 모드를 끄고 Esc.
-                if (_isUi2dMode) return;
-
-                OrbitCamera camera = (OrbitCamera)_camera;
+                // Esc: 새 UI 종료 확인 창 (UI 모드에서도 동작)
                 if (e.KeyCode == Keys.Escape)
-                {
-                    // 확인 창 동안 시스템 커서를 보이게 한다 (UI 모드는 건드리지 않는다)
-                    ShowSystemMouse(true);
+                    RequestExit();
 
-                    if (MessageBox.Show("정말로 끝내시겠습니까?", "종료", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-                    {
-                        // 종료 시 설정 저장
-                        IniFile.WritePrivateProfileString("camera", "x", camera.PivotPosition.x);
-                        IniFile.WritePrivateProfileString("camera", "y", camera.PivotPosition.y);
-                        IniFile.WritePrivateProfileString("camera", "z", camera.PivotPosition.z);
-                        IniFile.WritePrivateProfileString("camera", "yaw", camera.CameraYaw);
-                        IniFile.WritePrivateProfileString("camera", "pitch", camera.CameraPitch);
-                        IniFile.WritePrivateProfileString("camera", "dist", camera.Distance);
-
-                        FileHashManager.Finalize(StrRes.PROJECT_PATH + "\\Shader\\");
-
-                        DisposeUiRoot();
-                        Application.Exit();
-                    }
-                    else
-                    {
-                        ShowSystemMouse(false);
-                    }
-                }
+                // UI 모드에서는 나머지 게임 키를 막는다
+                if (_isUi2dMode) return;
 
                 if (_keyDown != null)
                 {

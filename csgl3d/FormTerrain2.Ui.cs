@@ -14,11 +14,13 @@ namespace csgl3d
     /// <summary>
     /// FormTerrain2 의 새 UI(UiText2) 테스트 메뉴. Tab(UI 모드)에서만 보인다.
     /// 왼쪽 열: 던지기·삭제·풀·성능 HUD·도움말 창 버튼 + 그림자·나무·월드축·그리드 체크박스.
-    /// 오른쪽 열: 이동 속도 라디오 4개 + 태양 고도 슬라이더.
+    /// 오른쪽 열: 이동 속도 라디오 4개 + 태양 고도 슬라이더 + 끝내기 버튼(Esc 와 같은 종료 확인 창).
     /// 단축키와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
     /// 버튼·체크박스에는 툴팁이 있고, "물체 삭제"는 확인 대화상자(모달)를 거친다.
     /// "도움말 창"은 끌어서 옮길 수 있는 창이다.
+    /// 화면 하단 핫바(SlotBar): 처음 배치는 1 곡괭이, 2 공, 3 상자, 4 원기둥, 5 원뿔. 숫자 키 1~9 또는 클릭으로 사용하고,
+    /// UI 모드(Tab)에서 칸을 끌어 다른 칸에 놓으면 아이템이 이동(빈 칸)하거나 맞바뀐다(차 있는 칸).
     /// 결과 문구는 기존처럼 HUD 의 "culled" 줄에 표시한다.
     /// </summary>
     public partial class FormTerrain2
@@ -40,6 +42,14 @@ namespace csgl3d
         private const float UI_HELP_W = 0.30f;       // 도움말 창 너비 (화면 비율)
         private const float UI_HELP_H = 0.36f;       // 도움말 창 높이 (화면 비율, 타이틀바 포함)
         private const float UI_HELP_PAD = 0.05f;     // 도움말 본문 좌우 여백 (본문 대비 비율)
+        private const int HOTBAR_SLOT_COUNT = 9;     // 핫바 슬롯 개수 (숫자 키 1~9)
+        private const int ITEM_PICKAXE = 1;         // 아이템 번호: 곡괭이 (칸을 옮겨도 따라간다)
+        private const int ITEM_BALL = 2;            // 아이템 번호: 공
+        private const int ITEM_BOX = 3;             // 아이템 번호: 상자
+        private const int ITEM_CYLINDER = 4;        // 아이템 번호: 원기둥
+        private const int ITEM_CONE = 5;            // 아이템 번호: 원뿔
+        private static readonly string[] HOTBAR_NAMES = { "곡괭이", "공", "상자", "원기둥", "원뿔" };   // 아이템 번호 - 1 → 이름 (툴팁·HUD 문구)
+        private static readonly string[] HOTBAR_LABELS = { "곡", "공", "상", "기", "뿔" };            // 아이템 번호 - 1 → 아이콘 대용 글자
 
         // ── 멤버 ─────────────────────────────────────────────────────
         private UiPanel _uiMenu;                     // 메뉴 패널 (null = 아직 만들지 않음)
@@ -54,6 +64,7 @@ namespace csgl3d
         private Window _uiHelpWindow;                // 도움말 창
         private bool _uiHelpOpen;                    // 사용자가 도움말 창을 열어 둔 상태인가 (UI 모드가 꺼져도 유지)
         private Action<UiDialogResult> _uiOnClearConfirm;   // "물체 삭제" 확인 결과 처리 (한 번만 만든다)
+        private SlotBar _uiHotbar;                   // 화면 하단 핫바 (UI 모드와 상관없이 항상 보인다. null = 아직 만들지 않음)
 
         // ── 초기화 / 갱신 ────────────────────────────────────────────
 
@@ -68,6 +79,8 @@ namespace csgl3d
             }
 
             _uiOnClearConfirm = r => { if (r == UiDialogResult.Yes) ClearThrown(); };
+
+            InitHotbar(ui);
 
             // 배경 알파 > 0 이라 패널 위의 클릭은 게임으로 새지 않는다
             _uiMenu = ui.Root.AddPanel("uiMenu",
@@ -111,6 +124,9 @@ namespace csgl3d
             _uiSunSlider.TooltipText = "드래그하거나 휠로 태양 고도를 바꿉니다 (방향키 위/아래)";
             _uiSunSlider.ValueChanged += s => SetSunElevation(s.Value);
 
+            // ── 오른쪽 열: 끝내기 ──
+            AddMenuButton("btnExit", "끝내기", () => _glControl3.RequestExit(), "프로그램을 종료합니다 (Esc)", 1);
+
             InitHelpWindow(ui);
         }
 
@@ -139,6 +155,42 @@ namespace csgl3d
         }
 
         // ── 동작 (단축키와 UI 가 같이 쓴다) ──────────────────────────
+
+        /// <summary>
+        /// 핫바 칸을 "사용"한다. 칸 번호가 아니라 칸 안의 ItemId 로 동작을 정하므로 드래그로 칸을 옮겨도 아이콘과 동작이 같이 간다.
+        /// 곡괭이는 곡괭이질 동작, 나머지는 던지기. 빈 칸이면 아무것도 하지 않는다.
+        /// </summary>
+        private void ActivateHotbarSlot(int index)
+        {
+            ItemSlot slot = _uiHotbar.GetSlot(index);
+            if (slot == null) return;
+
+            int id = slot.ItemId;
+            switch (id)
+            {
+                case ITEM_PICKAXE: StartDigging(); break;
+                case ITEM_BALL: RequestThrow(Keys.U); break;
+                case ITEM_BOX: RequestThrow(Keys.I); break;
+                case ITEM_CYLINDER: RequestThrow(Keys.Y); break;
+                case ITEM_CONE: RequestThrow(Keys.T); break;
+                default: return;
+            }
+
+            _hudGroup.SetText("culled", $"{index + 1}번: {HOTBAR_NAMES[id - 1]}");
+        }
+
+        /// <summary>숫자 키 1~9 를 핫바 선택으로 넘긴다. 처리했으면 true (Ctrl/Alt/Shift 와 함께 누른 건 무시).</summary>
+        private bool HandleHotbarKey(KeyEventArgs e)
+        {
+            if (_uiHotbar == null) return false;
+            if (e.Control || e.Alt || e.Shift) return false;
+
+            int index = (int)e.KeyCode - (int)Keys.D1;   // D1~D9 는 연속된 값
+            if (index < 0 || index >= HOTBAR_SLOT_COUNT) return false;
+
+            _uiHotbar.SelectByKey(index);
+            return true;
+        }
 
         /// <summary>던지기 요청. key 는 U(공) I(상자) Y(원기둥) T(원뿔). 실제 던지기는 UpdatePhysics 가 처리한다.</summary>
         private void RequestThrow(Keys key)
@@ -245,6 +297,27 @@ namespace csgl3d
 
         // ── 비공개함수 ───────────────────────────────────────────────
 
+        /// <summary>화면 하단 핫바를 만들고 칸 0~4 에 도구를 채운다. 칸을 고르면(클릭·숫자 키) ActivateHotbarSlot 이 실행된다.</summary>
+        private void InitHotbar(UiRoot ui)
+        {
+            _uiHotbar = ui.Root.AddSlotBar("hotbar", HOTBAR_SLOT_COUNT);
+
+            Vertex4f[] colors =
+            {
+                new Vertex4f(0.55f, 0.38f, 0.20f, 1f),   // 곡괭이
+                new Vertex4f(0.80f, 0.30f, 0.30f, 1f),   // 공
+                new Vertex4f(0.75f, 0.60f, 0.30f, 1f),   // 상자
+                new Vertex4f(0.30f, 0.55f, 0.75f, 1f),   // 원기둥
+                new Vertex4f(0.45f, 0.70f, 0.40f, 1f),   // 원뿔
+            };
+
+            // 처음엔 아이템 번호 i+1 을 i번 칸에 둔다. 사용자가 칸을 옮기면 ItemId 가 같이 이동한다 (툴팁에 칸 번호를 넣지 않는 이유)
+            for (int i = 0; i < HOTBAR_NAMES.Length; i++)
+                _uiHotbar.SetSlot(i, HOTBAR_LABELS[i], colors[i], 1, HOTBAR_NAMES[i], i + 1);
+
+            _uiHotbar.SlotActivated += (bar, index) => ActivateHotbarSlot(index);
+        }
+
         /// <summary>도움말 창(끌어서 이동, 닫기 버튼)을 만든다. 처음엔 숨김. 본문은 글자 몇 줄.</summary>
         private void InitHelpWindow(UiRoot ui)
         {
@@ -289,12 +362,12 @@ namespace csgl3d
             return new Rect(x, y, colW, h);
         }
 
-        /// <summary>왼쪽 열 다음 줄에 버튼 하나를 만들고 Click 에 onClick 을 연결한다. tooltip 이 있으면 툴팁으로 단다.</summary>
-        private UiButton AddMenuButton(string key, string text, Action onClick, string tooltip = null)
+        /// <summary>열(기본 0=왼쪽)의 다음 줄에 버튼 하나를 만들고 Click 에 onClick 을 연결한다. tooltip 이 있으면 툴팁으로 단다.</summary>
+        private UiButton AddMenuButton(string key, string text, Action onClick, string tooltip = null, int column = 0)
         {
             if (_uiMenu == null) return null;
 
-            UiButton btn = _uiMenu.AddButton(key, NextRowRect(0), text);
+            UiButton btn = _uiMenu.AddButton(key, NextRowRect(column), text);
             btn.TooltipText = tooltip;
 
             if (onClick != null)

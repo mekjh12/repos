@@ -6,25 +6,33 @@ using ZetaExt;
 
 namespace Physics
 {
+    /// <summary>
+    /// # 직육면체 강체 (RigidCube)
+    /// 세 축의 반 크기로 정해지는 상자
+    ///
+    /// ## 속성 한눈에 보기
+    /// > `RigidBody` 의 속성은 그대로 쓴다
+    ///
+    /// - `Xscale` : x축 반 크기
+    /// - `Yscale` : y축 반 크기
+    /// - `Zscale` : z축 반 크기
+    ///
+    /// ---
+    /// > AABB 는 꼭짓점 배열 없이 해석식으로 구하므로 힙 할당이 없다
+    /// </summary>
     public class RigidCube : RigidBody
     {
         float _xscale;   // x축 반 크기
         float _yscale;   // y축 반 크기
         float _zscale;   // z축 반 크기
 
-        /// <summary>
-        /// x축 반 크기
-        /// </summary>
+        /// <summary>x축 반 크기</summary>
         public float Xscale => _xscale;
 
-        /// <summary>
-        /// y축 반 크기
-        /// </summary>
+        /// <summary>y축 반 크기</summary>
         public float Yscale => _yscale;
 
-        /// <summary>
-        /// z축 반 크기
-        /// </summary>
+        /// <summary>z축 반 크기</summary>
         public float Zscale => _zscale;
 
         /// <summary>
@@ -37,14 +45,14 @@ namespace Physics
             _zscale = zscale;
 
             // 부피를 계산한다.
-            _volume = 2.0f * _xscale * 2.0f * _yscale * 2.0f * _zscale;
+            Volume = 2.0f * _xscale * 2.0f * _yscale * 2.0f * _zscale;
             CalculateMass();
 
             // 로컬공간 관성텐서를 지정한다.
             InitInertiaTensor();
 
             // 충돌 원형을 한 번만 만들어 연결한다.
-            _primitive = new CollisionBox(this, new Vertex3f(_xscale, _yscale, _zscale));
+            Primitive = new CollisionBox(this, new Vertex3f(_xscale, _yscale, _zscale));
         }
 
         /// <summary>
@@ -58,11 +66,11 @@ namespace Physics
 
         /// <summary>
         /// 강체의 회전과 이동을 고려하여 AABB(Axis-Aligned Bounding Box) 바운딩 볼륨을 계산한다.
-        /// 꼭짓점 배열 없이 해석식(월드 반폭_i = Σ|R_ij|·half_j)으로 구하므로 힙 할당이 없다.
+        /// - 꼭짓점 배열 없이 해석식(월드 반폭_i = Σ|R_ij|·half_j)으로 구하므로 힙 할당이 없다
         /// </summary>
         public override void CalculateBoundingVolume()
         {
-            _aabb = Aabb.FromBox(_transformMatrix, new Vertex3f(_xscale, _yscale, _zscale));
+            AABB = Aabb.FromBox(TransformMatrix, new Vertex3f(_xscale, _yscale, _zscale));
         }
 
         /// <summary>
@@ -70,7 +78,7 @@ namespace Physics
         /// </summary>
         public override void CalculatePrimitive()
         {
-            _primitive.Refresh();
+            Primitive.Refresh();
         }
     }
 }

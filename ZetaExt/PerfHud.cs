@@ -237,6 +237,11 @@ namespace ZetaExt
             ResetGcBaseline();
             _proc.Reset();
             _timer = _s.UpdateInterval;   // 첫 Update 에서 바로 한 번 갱신
+
+            // 꺼진 상태(_visible == false)로 시작하므로 Hide() 는 값이 같아 아무것도 하지 않는다.
+            // 그래서 여기서 직접 비워 둔다 (안 그러면 라벨·범례 글자와 id 문구가 첫 화면에 남는다).
+            _graph.Visible = false;
+            ClearTexts();
         }
 
         // ── 표시 여부 ─────────────────────────────────────────────────

@@ -316,12 +316,7 @@ namespace csgl3d
 
             Constants.CAMERA_MOVE_DELTA = MOVE_SPEEDS[_moveSpeedIndex];
 
-            Timer timer = new Timer() { Enabled = true, Interval = 1000 };
-            timer.Tick += (o, e) =>
-            {
-                _perfHud?.Toggle();
-            };
-            timer.Start();
+            // 성능 HUD 는 꺼진 상태로 시작한다 (Init2d 에서 Hide). 켜려면 Q 키 또는 메뉴의 "성능 HUD" 버튼.
         }
 
 
@@ -671,10 +666,7 @@ namespace csgl3d
         {
             if (_glControl3.IsUi2dMode) return;   // UI 모드에서는 게임 키 무시 (Tab 은 GlControl3 가 처리)
 
-            if (e.KeyCode == Keys.D1)
-            {
-                _human.SetMotion(AutoGenEnums.HUMAN_ACTION.DIGGING);
-            }
+            if (HandleHotbarKey(e)) return;   // 숫자 키 1~9: 핫바 (1 = 곡괭이질이 예전 D1 동작을 대신한다)
 
             if (HandlePhysicsKey(e)) return; // 물리 키 (U I O K)
             if (HandleDebugKey(e)) return;
@@ -767,6 +759,12 @@ namespace csgl3d
 
             if (e.Button == MouseButtons.Right)
                 _glControl3.MouseMode = GlControl3.MOUSE_GAME_MODE.NONE;
+        }
+
+        /// <summary>캐릭터가 땅을 파는 동작을 시작한다 (핫바 1번. 예전 숫자 키 1 의 동작).</summary>
+        private void StartDigging()
+        {
+            _human.SetMotion(AutoGenEnums.HUMAN_ACTION.DIGGING);
         }
 
         // ── 창 관련 ─────────────────────────────────────────────────────
