@@ -62,7 +62,11 @@ namespace Physics
         /// <summary>질량의 역수 (0 = 무한 질량)</summary>
         public float InverseMass { get; set; } = 1.0f;
 
-        /// <summary>선형 감쇠 계수 (1초 뒤 남는 속도 비율, 1 = 감쇠 없음)</summary>
+        /// <summary>
+        /// 선형 감쇠 계수 (1초 뒤 남는 속도 비율, 1 = 감쇠 없음)
+        /// Damping(감쇠)은 가만히 둬도 속도가 조금씩 줄어들게 하는 장치입니다. 
+        /// 공기 저항 같은 것을 아주 단순하게 흉내 낸다고 보면 됩니다
+        /// </summary>
         public float LinearDamping { get; set; } = 0.99f;
 
         /// <summary>깨어 있는지 여부 (false = 잠자기)</summary>
@@ -112,14 +116,20 @@ namespace Physics
         /// </summary>
         protected virtual void IntegrateVelocity(float duration)
         {
+            // 무한 질량이면 가속하지 않는다. (속도는 그대로 두므로 직접 준 속도로는 움직인다.)
             if (InverseMass <= 0.0f)
             {
                 LastFrameAcceleration = Vertex3f.Zero;
                 return;
             }
 
+            // 이번 스텝에 실제로 쓴 가속도 = 일정 가속도 + 힘 × 역질량
             LastFrameAcceleration = Acceleration + _forceAccum * InverseMass;
+
+            // 이번 스텝에 실제로 쓴 가속도로 속도를 갱신
             Velocity += LastFrameAcceleration * duration;
+
+            // 감쇠 적용 (1초 뒤 남는 속도 비율)
             Velocity *= (float)Math.Pow(LinearDamping, duration);
         }
 
@@ -136,7 +146,10 @@ namespace Physics
         /// </summary>
         public void AddForce(Vertex3f force)
         {
+            // 무한 질량이면 힘을 더하지 않는다. (속도는 그대로 두므로 직접 준 속도로는 움직인다.)
             if (InverseMass <= 0.0f) return;
+
+            // 여러 힘이 누적되어도 힘의 총합이 벡터의 합이므로 그냥 더한다. 별도로 힘을 합치는 로직은 필요 없다.
             _forceAccum += force;
         }
 

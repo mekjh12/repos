@@ -10,6 +10,7 @@ namespace Physics
     /// <summary>
     /// # 평면 강체 (RigidPlane)
     /// 움직이지 않는 정적 평면. 질량과 관성이 무한대이다 (역수 0)
+    /// - `BodyType` 은 `Static` 으로 정해진다 -> 엔진 그리드의 정적 목록에 들어간다
     ///
     /// ## 속성 한눈에 보기
     /// > `RigidBody` 의 속성은 그대로 쓴다
@@ -77,7 +78,7 @@ namespace Physics
             Vertex3f x = z.Cross(reference).Normalized;
             Vertex3f y = z.Cross(x).Normalized;
             rot.Framed(x, y, z);
-            Orientation = Quat.FromMatrix3x3f(rot);
+            Orientation = Quaternion32.FromMatrix3x3f(rot);
 
             // 부피를 계산한다.
             Volume = _width * _height;
@@ -88,6 +89,7 @@ namespace Physics
             IsHalfPlane = isHalfPlane;
 
             // 평면은 움직이지 않는 정적 물체이다. 질량과 관성이 무한대이므로 역수는 0이다.
+            BodyType = BodyType.Static;
             InverseMass = 0.0f;
             _inverseInertiaTensor = new Matrix3x3f();
 
@@ -98,7 +100,7 @@ namespace Physics
         /// <summary>
         /// 강체의 모양에 따라 관성텐서를 지정한다.
         /// </summary>
-        public override void InitInertiaTensor()
+        protected override void InitInertiaTensor()
         {
             float w = _width * 0.5f;
             float h = _height * 0.5f;
@@ -109,7 +111,7 @@ namespace Physics
         /// 강체의 모양에 따라 AABB 바운딩볼륨을 계산한다.
         /// - 평면은 얇은 직육면체로 보고 해석식으로 구한다
         /// </summary>
-        public override void CalculateBoundingVolume()
+        protected override void CalculateBoundingVolume()
         {
             float w = _width * 0.5f;
             float h = _height * 0.5f;
@@ -119,9 +121,9 @@ namespace Physics
         /// <summary>
         /// 충돌 원형(CollisionPlane)의 법선과 거리를 갱신한다. 원형은 생성자에서 한 번만 만든다.
         /// </summary>
-        public override void CalculatePrimitive()
+        protected override void CalculatePrimitive()
         {
-            Primitive.Refresh();
+            Primitive.UpdatePose();
 
             // 매 프레임마다 자세의 변화가 있을 수 있으므로 법선벡터를 업데이트한다.
             CollisionPlane plane = (CollisionPlane)Primitive;

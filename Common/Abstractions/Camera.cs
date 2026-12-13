@@ -1,266 +1,256 @@
 ﻿using OpenGL;
 using System;
-using System.Diagnostics;
-using System.Resources;
 using ZetaExt;
 
 namespace Common.Abstractions
 {
     /// <summary>
     /// 3D 카메라의 기본 기능을 제공하는 추상 클래스입니다.
-    /// 카메라의 위치, 방향, 투영 행렬 등을 처리합니다.
-    /// 
-    /// 일반적인 경우:
-    /// * 16:9 화면비, 60도 수직 FOV → 약 90도 수평 FOV
-    /// * 21:9 화면비, 60도 수직 FOV → 약 100도 수평 FOV
-    /// * 4:3 화면비, 60도 수직 FOV → 약 74도 수평 FOV
-    /// 게임 엔진에서는 보통 수직 FOV를 기준으로 projection matrix를 만들고, 
-    /// aspect ratio에 따라 수평 FOV가 자동으로 조정되는 구조를 사용합니다.
+    /// 좌표계는 Z-up이며 위치, 방향, 뷰/투영 행렬을 처리합니다.
     /// </summary>
-    /// <summary>3D 카메라의 기본 기능을 제공하는 추상 클래스입니다.</summary>
+    /// <remarks>
+    /// 수직 FOV 60도 기준의 수평 FOV (aspect ratio에 따라 자동 조정):
+    /// * 4:3  → 약 75도
+    /// * 16:9 → 약 91도
+    /// * 21:9 → 약 107도
+    /// </remarks>
     public abstract class Camera : ICamera
     {
-        private readonly string[] directions = new string[] { "동", "북동", "북", "북서", "서", "남서", "남", "남동" };
+        private static readonly string[] DirectionNames = { "동", "북동", "북", "북서", "서", "남서", "남", "남동" };
 
         private const float MAX_VARIANCE = 20;          // 프레임당 최대 회전 각도 (도)
+        private const float SAME_FORWARD_DOT = 0.99999f; // 이보다 작으면 방향이 바뀐 것으로 간주 (0.999는 수직 이동시 업데이트가 끊김)
+
+        protected const float SENSITIVITY = 1.0f;       // 카메라 회전 감도
+        protected const float MAX_PITCH = 89;           // 최대 상하 회전 각도 (도)
 
         protected string _name = "";                    // 카메라 식별자
-        protected const float SENSITIVITY = 1.0f;       // 카메라 회전 감도
 
-        protected float FOV_DEGREE = 60;               // 시야각 (도)
-        protected float NEAR_PLANE = 0.1f;             // 근평면 거리
-        protected float FAR_PLANE = 10 * 1000.0f;        // 원평면 거리(최대 10km)
+        protected float FOV_DEGREE = 60;                // 시야각 (도)
+        protected float NEAR_PLANE = 0.1f;              // 근평면 거리
+        protected float FAR_PLANE = 10 * 1000.0f;       // 원평면 거리(최대 10km)
 
-        protected int _width;                          // 뷰포트 너비
-        protected int _height;                         // 뷰포트 높이
+        protected int _width;                           // 뷰포트 너비
+        protected int _height;                          // 뷰포트 높이
 
         // 카메라 기저 벡터
-        protected Vertex3f _cameraForward = Vertex3f.UnitZ;  // 전방 벡터 
+        protected Vertex3f _cameraForward = Vertex3f.UnitZ;  // 전방 벡터
         protected Vertex3f _cameraUp = Vertex3f.UnitY;       // 상향 벡터
         protected Vertex3f _cameraRight = Vertex3f.UnitX;    // 우측 벡터
         protected Vertex3f _position;                        // 카메라 위치
         protected float _distance = 0.0f;                    // 초점까지의 거리
 
-        protected const float MAX_PITCH = 89;          // 최대 상하 회전 각도 (도)
-        protected float _pitch = 0.0f;                 // 현재 상하 회전 각도
-        protected float _yaw = 0.0f;                   // 현재 좌우 회전 각도
+        protected float _pitch = 0.0f;                  // 현재 상하 회전 각도
+        protected float _yaw = 0.0f;                    // 현재 좌우 회전 각도
 
-        Vertex3f _prevCameraPosition;                   // 이전 카메라 위치
-        Vertex3f _prevCameraFoward;                     // 이전 카메라 전방 벡터
+        private Vertex3f _prevEyePosition;              // 이전 카메라(눈) 위치
+        private Vertex3f _prevForward;                  // 이전 카메라 전방 벡터
+        // 이전 Update 시점의 투영 설정. 렌더 중 NEAR/FAR를 잠깐 바꿨다가 되돌리는 것은 변경으로 보지 않음
+        private float _prevFov, _prevNear, _prevFar;
+        private int _prevWidth, _prevHeight;
         protected bool _isCameraFrameMoved = true;      // 카메라 프레임이 이동했는지 여부
 
+        // Direction 문자열 캐시 (값이 바뀔 때만 새로 생성)
+        private int _directionKey = -1;
+        private string _directionText;
+
         // ── 타이머 ──────────────────────────────────────────
-        private float _time = 0.0f;
-        private bool _timePaused = false;
-
-        public bool IsCameraFrameMoved { get => _isCameraFrameMoved; set => _isCameraFrameMoved = value; }
-
-        public int Width => _width;                    // 뷰포트 너비
-        public int Height => _height;                  // 뷰포트 높이
-
-        /// <summary>초점거리: 1/tan(fov/2)</summary>
-        public float FocalLength => 1.0f / (float)Math.Tan((FOV_DEGREE * 0.5f).ToRadian());
-
-        /// <summary>초점과의 거리</summary>
-        public float FocusDistance => 1.0f / (float)Math.Tan((FOV_DEGREE * 0.5f).ToRadian());
-
-        /// <summary>종횡비 (width/height)</summary>
-        public float AspectRatio => ((float)_width / (float)_height);
-
-        // 상하 회전각
-        public float CameraPitch { get => _pitch; set => _pitch = value; }
-        // 좌우 회전각
-        public float CameraYaw { get => _yaw; set => _yaw = value; }
-        public float Time => _time;
-
-        /// <summary>
-        /// 현재 yaw 각도를 8방향(동, 북동, 북, 북서, 서, 남서, 남, 남동)으로 변환하여 반환합니다.
-        /// 좌표계: x축 양의 방향 = 동쪽(0°), y축 양의 방향 = 북쪽(90°)
-        /// </summary>
-        public string Direction
-        {
-            get
-            {
-                const float CIRCLE = 360.0f;      // 원 각도
-                const float STEP = 45.0f;         // 방위각 간격
-                const float RANGE = 22.5f;        // 방위 범위
-
-                // yaw 각도 정규화 (0~360도 범위로)
-                float angle = _yaw % CIRCLE;
-                if (angle < 0) angle += CIRCLE;
-
-                // 각 방향은 다음과 같은 각도 범위를 가짐:
-                // 동(0°), 북동(45°), 북(90°), 북서(135°), 서(180°), 남서(225°), 남(270°), 남동(315°)
-
-                for (int i = 0; i < directions.Length; i++)
-                {
-                    float centerAngle = STEP * i;         // 방위 중심각
-                    float startAngle = centerAngle - RANGE;    // 방위 시작각
-                    float endAngle = centerAngle + RANGE;      // 방위 종료각
-
-                    // 각도가 방위 범위 내에 있는지 확인
-                    if (startAngle <= angle && angle < endAngle)
-                    {
-                        return $"{directions[i]}({angle:F1}°)";
-                    }
-                }
-
-                // 남동-동 경계 케이스 처리 (337.5° ~ 360° 및 0° ~ 22.5°)
-                if (angle >= 337.5f || angle < 22.5f)
-                {
-                    return $"{directions[0]}({angle:F1}°)";
-                }
-
-                // 기본값 (도달하지 않아야 함)
-                return $"방향 미정({angle:F1}°)";
-            }
-        }
-
-        /// <summary>시야각 (도)</summary>
-        public float FOV { get => FOV_DEGREE; set => FOV_DEGREE = value; }
-
-        // 카메라 이름
-        public string Name => _name;
-
-        // 근평면 거리
-        public float NEAR { get => NEAR_PLANE; set => NEAR_PLANE = value; }
-        // 원평면 거리
-        public float FAR { get => FAR_PLANE; set => FAR_PLANE = value; }
-
-        // 카메라 위치
-        public virtual Vertex3f Position { get => _position; set => _position = value; }
-        // 피봇 위치 (일반카메라는 카메라의 위치와 같음)
-        public virtual Vertex3f PivotPosition { get => _position; set => _position = value; }
-        // 전방 벡터
-        public Vertex3f Forward { get => _cameraForward; set => _cameraForward = value; }
-        // 상향 벡터
-        public Vertex3f Up { get => _cameraUp; set => _cameraUp = value; }
-        // 우측 벡터
-        public Vertex3f Right { get => _cameraRight; set => _cameraRight = value; }
-
-        // 모델 행렬
-        public virtual Matrix4x4f ModelMatrix => ViewMatrix.Inverse;
-
-        // 뷰*투영 행렬
-        public virtual Matrix4x4f VPMatrix
-        {
-            get
-            {
-                _vpMatrix = ProjectiveMatrix * ViewMatrix;
-                return _vpMatrix;
-            }
-        }
-        public Matrix4x4f InverseViewProjectionMatrix => _vpMatrix.Inversed();
-
-
-        protected Matrix4x4f _vpMatrix;
-
-        // 모델*뷰*투영 행렬
-        public Matrix4x4f MVPMatrix => ProjectiveMatrix * ViewMatrix * ModelMatrix;
-
-        /// <summary>카메라의 뷰 행렬을 계산합니다.</summary>
-        public virtual Matrix4x4f ViewMatrix => Matrix4x4f.LookAtDirection(Position, _cameraForward, _cameraUp);
-        /// <summary>피봇 위치를 기준으로 한 뷰 행렬을 계산합니다.</summary>
-
-        /// <summary>투영 행렬을 계산합니다.</summary>
-        public Matrix4x4f ProjectiveMatrix
-        {
-            get
-            {
-                float s = (float)_width / (float)_height;      // 종횡비
-                return Matrix4x4F.CreateProjectionMatrix(FOV, s, NEAR, FAR);
-            }
-        }
-
-        // 역투영 행렬
-        public abstract Matrix4x4f ProjectiveRevMatrix { get; }
-
-        // 초점까지의 거리
-        public float Distance
-        {
-            get => _distance;
-            set => _distance = value;
-        }
+        private double _time;                           // float 누적은 장시간 실행시 정밀도가 떨어짐
+        private bool _timePaused;
 
         /// <summary>카메라를 초기화합니다.</summary>
-        public Camera(string name, float x, float y, float z)
+        protected Camera(string name, float x, float y, float z)
         {
             _name = name;
             _position = new Vertex3f(x, y, z);
         }
 
+        public bool IsCameraFrameMoved { get => _isCameraFrameMoved; set => _isCameraFrameMoved = value; }
+
+        public string Name => _name;
+        public int Width => _width;                     // 뷰포트 너비
+        public int Height => _height;                   // 뷰포트 높이
+        public float Time => (float)_time;
+
+        /// <summary>초점거리: 1/tan(fov/2)</summary>
+        public float FocalLength => 1.0f / (float)Math.Tan((FOV_DEGREE * 0.5f).ToRadian());
+
+        /// <summary>초점과의 거리 (FocalLength와 같은 값)</summary>
+        public float FocusDistance => FocalLength;
+
+        /// <summary>종횡비 (width/height)</summary>
+        public float AspectRatio => (float)_width / _height;
+
+        /// <summary>시야각 (도)</summary>
+        public float FOV { get => FOV_DEGREE; set => FOV_DEGREE = value; }
+
+        /// <summary>근평면 거리</summary>
+        public float NEAR { get => NEAR_PLANE; set => NEAR_PLANE = value; }
+
+        /// <summary>원평면 거리</summary>
+        public float FAR { get => FAR_PLANE; set => FAR_PLANE = value; }
+
+        /// <summary>상하 회전각 (도). ±89도로 제한 (90도에서는 Right 벡터를 만들 수 없음)</summary>
+        public float CameraPitch { get => _pitch; set => _pitch = value.Clamp(-MAX_PITCH, MAX_PITCH); }
+
+        /// <summary>좌우 회전각 (도)</summary>
+        public float CameraYaw { get => _yaw; set => _yaw = value; }
+
+        /// <summary>카메라(눈) 위치</summary>
+        public virtual Vertex3f Position { get => _position; set => _position = value; }
+
+        /// <summary>피봇 위치 (일반 카메라는 카메라의 위치와 같음)</summary>
+        public virtual Vertex3f PivotPosition { get => _position; set => _position = value; }
+
+        public Vertex3f Forward { get => _cameraForward; set => _cameraForward = value; }
+        public Vertex3f Up { get => _cameraUp; set => _cameraUp = value; }
+        public Vertex3f Right { get => _cameraRight; set => _cameraRight = value; }
+
+        /// <summary>초점까지의 거리</summary>
+        public virtual float Distance { get => _distance; set => _distance = value; }
+
+        /// <summary>
+        /// 바라보는 방향의 8방위 이름. 할당이 없습니다.
+        /// x축 양의 방향 = 동쪽(0°), y축 양의 방향 = 북쪽(90°)
+        /// </summary>
+        public string DirectionName => DirectionNames[ToSector(Heading)];
+
+        /// <summary>8방위 이름과 각도. 0.1도 단위로 값이 바뀔 때만 문자열을 생성합니다.</summary>
+        public string Direction
+        {
+            get
+            {
+                float heading = Heading;
+                int key = (int)Math.Round(heading * 10.0f) % 3600;
+                if (key != _directionKey)
+                {
+                    _directionKey = key;
+                    float shown = key / 10.0f;
+                    _directionText = $"{DirectionNames[ToSector(shown)]}({shown:F1}°)";
+                }
+                return _directionText;
+            }
+        }
+
+        // 전방 벡터 기준 방위각 (0~360도)
+        private float Heading
+        {
+            get
+            {
+                float angle = (float)(Math.Atan2(_cameraForward.y, _cameraForward.x) * (180.0 / Math.PI));
+                return angle < 0 ? angle + 360.0f : angle;
+            }
+        }
+
+        private static int ToSector(float heading) => (int)((heading + 22.5f) / 45.0f) % 8;
+
+        /// <summary>뷰 행렬</summary>
+        public virtual Matrix4x4f ViewMatrix
+            => Matrix4x4F.CreateViewMatrix(Position, _cameraRight, _cameraUp, _cameraForward);
+
+        /// <summary>투영 행렬</summary>
+        public Matrix4x4f ProjectiveMatrix => Matrix4x4F.CreateProjectionMatrix(FOV, AspectRatio, NEAR, FAR);
+
+        /// <summary>모델 행렬 (뷰 행렬의 역행렬)</summary>
+        public virtual Matrix4x4f ModelMatrix => ViewMatrix.Inverse;
+
+        /// <summary>뷰*투영 행렬</summary>
+        public virtual Matrix4x4f VPMatrix => ProjectiveMatrix * ViewMatrix;
+
+        /// <summary>뷰*투영 행렬의 역행렬</summary>
+        public Matrix4x4f InverseViewProjectionMatrix => VPMatrix.Inversed();
+
+        /// <summary>모델*뷰*투영 행렬</summary>
+        public Matrix4x4f MVPMatrix => ProjectiveMatrix * ViewMatrix * ModelMatrix;
+
+        /// <summary>역투영 행렬. 지원하는 카메라에서만 재정의합니다.</summary>
+        public virtual Matrix4x4f ProjectiveRevMatrix
+            => throw new NotSupportedException($"{GetType().Name}는 역투영 행렬을 지원하지 않습니다.");
+
         public virtual void Init(int width, int height) => SetResolution(width, height);
 
-        /// <summary>뷰포트 해상도를 설정합니다.</summary>
+        /// <summary>뷰포트 해상도를 설정합니다. 창 최소화 등으로 0 이하가 들어오면 무시합니다.</summary>
         public virtual void SetResolution(int width, int height)
         {
+            if (width <= 0 || height <= 0) return;
             _width = width;
             _height = height;
         }
 
-        // 카메라 시작
         public virtual void Start() { }
-        // 카메라 정지
         public virtual void Stop() => _timePaused = true;
         public virtual void Resume() => _timePaused = false;
-        public virtual void ShutDown() => _time = 0.0f;
+        public virtual void ShutDown() => _time = 0.0;
 
         public virtual void Update(int deltaTime)
         {
-            if (!_timePaused) _time += deltaTime * 0.001f;
+            if (!_timePaused) _time += deltaTime * 0.001;
 
             UpdateCameraVectors();
 
-            if (_prevCameraPosition != _position 
-                || Math.Abs(_prevCameraFoward.Dot(_cameraForward)) < 0.99999f)
-            // 이 정도 정확성을 넘어가면 방향이 바뀐 것으로 간주
-            // 0.999는 수직 이동시 업데이트가 끊김
-            {
-                _isCameraFrameMoved = true;
-                _prevCameraPosition = _position;
-                _prevCameraFoward = _cameraForward;
-            }
-            else
-            {
-                _isCameraFrameMoved = false;
-            }
+            Vertex3f eye = Position;
+            bool projectionChanged = _prevFov != FOV_DEGREE || _prevNear != NEAR_PLANE || _prevFar != FAR_PLANE
+                || _prevWidth != _width || _prevHeight != _height;
+            _isCameraFrameMoved = projectionChanged
+                || _prevEyePosition != eye
+                || _prevForward.Dot(_cameraForward) < SAME_FORWARD_DOT;
 
+            if (_isCameraFrameMoved)
+            {
+                _prevFov = FOV_DEGREE;
+                _prevNear = NEAR_PLANE;
+                _prevFar = FAR_PLANE;
+                _prevWidth = _width;
+                _prevHeight = _height;
+                _prevEyePosition = eye;
+                _prevForward = _cameraForward;
+            }
         }
 
         /// <summary>카메라의 기저 벡터들을 갱신합니다.</summary>
         public abstract void UpdateCameraVectors();
 
+        /// <summary>yaw/pitch가 가리키는 단위 방향 벡터</summary>
+        protected Vertex3f DirectionFromAngles()
+        {
+            double yaw = _yaw.ToRadian();
+            double pitch = _pitch.ToRadian();
+            return new Vertex3f(
+                (float)(Math.Cos(yaw) * Math.Cos(pitch)),
+                (float)(Math.Sin(yaw) * Math.Cos(pitch)),
+                (float)Math.Sin(pitch)).Normalized;
+        }
+
+        /// <summary>전방 벡터로부터 Right, Up을 만듭니다 (월드 Z-up).</summary>
+        protected void SetBasis(Vertex3f forward)
+        {
+            _cameraForward = forward;
+            _cameraRight = forward.Cross(Vertex3f.UnitZ).Normalized;
+            _cameraUp = _cameraRight.Cross(forward).Normalized;
+        }
+
         /// <summary>좌우 회전 (도)</summary>
         public virtual void Yaw(float deltaDegree)
         {
-            if (Math.Abs(deltaDegree) > MAX_VARIANCE)
-            {
-                deltaDegree = MAX_VARIANCE;
-            }
-
-            _yaw += SENSITIVITY * deltaDegree;
-            if (_yaw < -180) _yaw += 360;         // -180도 미만이면 360도 더함
-            if (_yaw > 180) _yaw -= 360;          // 180도 초과면 360도 뺌
+            _yaw += SENSITIVITY * deltaDegree.Clamp(-MAX_VARIANCE, MAX_VARIANCE);
+            if (_yaw < -180) _yaw += 360;
+            if (_yaw > 180) _yaw -= 360;
         }
+
+        /// <summary>상하 회전 (도)</summary>
+        public virtual void Pitch(float deltaDegree)
+            => CameraPitch = _pitch + SENSITIVITY * deltaDegree.Clamp(-MAX_VARIANCE, MAX_VARIANCE);
 
         /// <summary>z축 기준 회전 (도)</summary>
         public virtual void Roll(float deltaDegree) { }
 
-        /// <summary>상하 회전 (도)</summary>
-        public virtual void Pitch(float deltaDegree)
-        {
-            if (Math.Abs(deltaDegree) > MAX_VARIANCE) return;
-            _pitch += SENSITIVITY * deltaDegree;
-            _pitch = _pitch.Clamp(-MAX_PITCH, MAX_PITCH);     // -89도에서 89도 사이로 제한
-        }
-
-        /// <summary>전방 이동</summary>
+        /// <summary>전방 이동 (거리)</summary>
         public virtual void GoForward(float deltaDistance) => _position += _cameraForward * deltaDistance;
 
-        /// <summary>상향 이동</summary>
+        /// <summary>상향 이동 (거리)</summary>
         public virtual void GoUp(float deltaDistance) => _position += _cameraUp * deltaDistance;
 
-        /// <summary>우측 이동</summary>
+        /// <summary>우측 이동 (거리)</summary>
         public virtual void GoRight(float deltaDistance) => _position += _cameraRight * deltaDistance;
 
         /// <summary>지정된 위치로 이동</summary>

@@ -1,10 +1,13 @@
 ﻿using Common.Abstractions;
 using OpenGL;
-using System;
 using ZetaExt;
 
 namespace Camera3d
 {
+    /// <summary>
+    /// 피봇을 중심으로 도는 카메라.
+    /// _position은 피봇, Position(눈 위치)은 피봇에서 Forward 반대로 Distance만큼 떨어진 점입니다.
+    /// </summary>
     public class OrbitCamera : Camera
     {
         // ═══════════════════════════════════════════════════════════════════
@@ -37,15 +40,19 @@ namespace Camera3d
         public static float Epsilon = 0.5f;
         private const float MIN_FARAWAY_DISTANCE = 0.1f;
         private const float MAX_FARAWAY_DISTANCE = 200_000.0f;
-        private Vertex3f _orbitPosition;
-        private float _prevCameraDistance;                   // 이전 카메라 피봇 거리
-        private int _deltaTime = 0;  // 필드 추가
+        private int _deltaTime;                              // 마지막 Update의 경과 시간 (ms)
 
+        public OrbitCamera(string name, float x, float y, float z, float distance) : base(name, x, y, z)
+        {
+            Distance = distance;
+            UpdateCameraVectors();
+        }
 
-        public override Vertex3f Position 
+        /// <summary>눈 위치. 설정하면 눈이 그 위치에 오도록 피봇을 옮깁니다.</summary>
+        public override Vertex3f Position
         {
             get => _position - _cameraForward * _distance;
-            set => _orbitPosition = value;
+            set => _position = value + _cameraForward * _distance;
         }
 
         public override Vertex3f PivotPosition
@@ -54,88 +61,31 @@ namespace Camera3d
             set => _position = value;
         }
 
-        public OrbitCamera(string name, float x, float y, float z, float distance) : base(name, x, y, z)
+        public override float Distance
         {
-            _distance = distance;
+            get => _distance;
+            set => _distance = value.Clamp(MIN_FARAWAY_DISTANCE, MAX_FARAWAY_DISTANCE);
         }
 
-        // 모델*뷰*투영 행렬
+        /// <summary>눈 위치의 모델 행렬 (ModelMatrix와 같음)</summary>
+        public Matrix4x4f OrbitModelMatrix => ModelMatrix;
 
-        public Matrix4x4f OrbitModelMatrix
-        {
-            get
-            {
-                return Matrix4x4F.CreateViewMatrix(_orbitPosition, _cameraRight, _cameraUp, _cameraForward).Inverse;
-            }
-        }
-
+        /// <summary>피봇 위치의 모델 행렬</summary>
         public Matrix4x4f CameraModelMatrix
-        {
-            get
-            {
-                return Matrix4x4F.CreateViewMatrix(_position, _cameraRight, _cameraUp, _cameraForward).Inverse;
-            }
-        }
-
-        public override Matrix4x4f ViewMatrix
-            => Matrix4x4F.CreateViewMatrix(_orbitPosition, _cameraRight, _cameraUp, _cameraForward);
-
-
-        /// <summary>
-        /// 역투영 행렬을 계산합니다.
-        /// </summary>
-        public override Matrix4x4f ProjectiveRevMatrix
-        {
-            get
-            {
-                throw new NotImplementedException();
-                return Matrix4x4f.Identity;
-                float s = (float)_width / (float)_height;
-                //return ProjectionMatrix4x4.MakeRevFrustumProjection(FOV, s, NEAR, FAR);
-            }
-        }
+            => Matrix4x4F.CreateViewMatrix(_position, _cameraRight, _cameraUp, _cameraForward).Inverse;
 
         public override void Update(int deltaTime)
         {
-            _deltaTime = deltaTime;  // ← 추가
-
+            _deltaTime = deltaTime;
             base.Update(deltaTime);
-            _orbitPosition = _position - _cameraForward * _distance;
-
-            // 카메라 프레임 이동(피봇과 카메라의 거리) 체크
-            if (Math.Abs(_prevCameraDistance - _distance) > 0.01f)
-            {
-                _isCameraFrameMoved = true;
-                _prevCameraDistance = _distance;
-            }
         }
 
-        public override void UpdateCameraVectors()
-        {
-            Vertex3f direction = Vertex3f.Zero;
-            float yawRad = _yaw.ToRadian();
-            float pitchRad = _pitch.ToRadian();
-            direction.x = Cos(yawRad) * Cos(pitchRad);
-            direction.y = Sin(yawRad) * Cos(pitchRad);
-            direction.z = Sin(pitchRad);
+        // yaw/pitch는 피봇에서 카메라를 향하는 방향이므로, 전방 벡터는 그 반대입니다.
+        public override void UpdateCameraVectors() => SetBasis(-DirectionFromAngles());
 
-            // 카메라 앞 방향이 반대방향인 이유는 **카메라 위치에서 피봇 위치로 향하는 벡터**이기 때문
-            _cameraForward = -direction.Normalized;
-            _cameraRight = _cameraForward.Cross(Vertex3f.UnitZ).Normalized;
-            _cameraUp = _cameraRight.Cross(_cameraForward).Normalized;
+        public void FarAway(float deltaDistance) => Distance = _distance + deltaDistance;
 
-            float Cos(float radian) => (float)Math.Cos(radian);
-            float Sin(float radian) => (float)Math.Sin(radian);
-        }
-
-        public void FarAway(float deltaDistance)
-        {
-            _distance += deltaDistance;
-            if (_distance < MIN_FARAWAY_DISTANCE) { _distance = MIN_FARAWAY_DISTANCE; }
-            else if (_distance > MAX_FARAWAY_DISTANCE) { _distance = MAX_FARAWAY_DISTANCE; }
-        }
-
-        // speed: m/s 단위, 내부에서 deltaTime 곱해 실제 이동거리 계산
+        // 주의: 아래 세 메서드의 인자는 거리가 아니라 속도(m/s)입니다. 수평면 위에서 피봇을 이동합니다.
         public override void GoForward(float speed)
         {
             Vertex3f forward = new Vertex3f(_cameraForward.x, _cameraForward.y, 0.0f);
@@ -147,10 +97,7 @@ namespace Camera3d
             Vertex3f right = new Vertex3f(_cameraRight.x, _cameraRight.y, 0.0f);
             _position += right.Normalized * speed * (_deltaTime / 1000.0f);
         }
-        public override void GoUp(float speed)
-        {
-            _position.z += speed * (_deltaTime / 1000.0f);
-        }
 
+        public override void GoUp(float speed) => _position.z += speed * (_deltaTime / 1000.0f);
     }
 }

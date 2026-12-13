@@ -36,6 +36,8 @@ namespace Physics
 
             // 부피를 계산한다.
             Volume = (float)(1.3333333f * MathFast.PI * _radius * _radius * _radius);
+
+            // 질량을 계산한다.
             CalculateMass();
 
             // 로컬공간 관성텐서를 지정한다.
@@ -48,7 +50,7 @@ namespace Physics
         /// <summary>
         /// 강체의 모양에 따라 관성텐서를 지정한다.
         /// </summary>
-        public override void InitInertiaTensor()
+        protected override void InitInertiaTensor()
         {
             _inverseInertiaTensor = InertiaTensor.InverseDiagonal(InertiaTensor.Sphere(Mass, _radius));
         }
@@ -57,7 +59,7 @@ namespace Physics
         /// 강체의 모양에 따라 AABB 바운딩볼륨을 계산한다.
         /// - 구는 회전과 무관하므로 중심 ± 반지름이다
         /// </summary>
-        public override void CalculateBoundingVolume()
+        protected override void CalculateBoundingVolume()
         {
             AABB = Aabb.FromSphere(Position, _radius);
         }
@@ -65,9 +67,9 @@ namespace Physics
         /// <summary>
         /// 충돌 원형(CollisionSphere)의 위치를 갱신한다. 원형은 생성자에서 한 번만 만든다.
         /// </summary>
-        public override void CalculatePrimitive()
+        protected override void CalculatePrimitive()
         {
-            Primitive.Refresh();
+            Primitive.UpdatePose();
         }
     }
 }

@@ -7,6 +7,7 @@ using Physics;
 using Physics.Rendering;
 using System;
 using System.Windows.Forms;
+using Terrain.Streamer;
 using ZetaExt;
 
 namespace csgl3d
@@ -14,34 +15,37 @@ namespace csgl3d
     public partial class FormTerrain2
     {
         // ── 물리 테스트 (던지기 + 지형 충돌) ─────────────────────────
-        // 키: U=공, I=상자, Y=원기둥, T=원뿔 던지기, O=삭제, K=깊이검사 켜기/끄기
-        // 물리 좌표는 _physicsOrigin 기준의 지역 좌표다.
+        // 지형 충돌은 엔진의 월드 콜라이더(HeightFieldCollider)가 맡는다. 접촉은 엔진 해소기가 다른 강체 접촉과 함께 푼다.
+        // 키: U=공, I=상자, Y=원기둥, T=원뿔 던지기, O=삭제, K=깊이검사 켜기/끄기, B=해소기 측정(화면이 잠시 멈춤), C=캐릭터 몸체 켜기/끄기
+        // 물리 좌표는 _physics.WorldOrigin 기준의 지역 좌표다.
         // 엔진의 그리드 범위가 한정되어 있어 지형의 월드 좌표를 그대로 쓰지 않는다.
+        // 원점에서 멀어지면 엔진을 새로 만들지 않고 ShiftOrigin 으로 원점만 옮긴다.
 
         private const float PHYSICS_STEP = 1.0f / 60.0f;    // 고정 시간 간격(초)
         private const int PHYSICS_MAX_STEPS = 2;             // 한 프레임에서 따라잡는 최대 횟수
         private const float THROW_SPEED = 15.0f;             // 던지는 속도 (m/s)
         private const float THROW_LIFE = 30.0f;              // 물체 수명 (초)
-        private const float PHYSICS_AREA = 60.0f;            // 원점에서 이보다 멀어지면 장면을 새로 만든다
+        private const float PHYSICS_AREA = 60.0f;            // 원점에서 이보다 멀어지면 원점을 옮긴다
         private const float BALL_RADIUS = 0.3f;
         private const float BOX_HALF = 0.3f;
         private const float CYLINDER_RADIUS = 0.25f;        // 원기둥 반지름
         private const float CYLINDER_HEIGHT = 0.8f;         // 원기둥 전체 높이
         private const float CONE_RADIUS = 0.3f;             // 원뿔 밑면 반지름
         private const float CONE_HEIGHT = 0.7f;             // 원뿔 전체 높이
-        private const int RIM_SAMPLES = 8;                  // 원형 테두리 한 바퀴의 접촉 후보점 수
-        private const int MAX_TERRAIN_HITS = 16;            // 한 물체의 최대 지형 접촉점 수 (원기둥: 테두리 2개)
 
-        private const float TERRAIN_RESTITUTION = 0.35f;     // 반발계수
-        private const float TERRAIN_FRICTION = 0.6f;         // 마찰계수
-        private const int TERRAIN_ITERATIONS = 4;
+        private const float CHARACTER_RADIUS = 0.3f;         // 캐릭터 물리 몸체 반지름 (나무 충돌 반지름과 같게)
+        private const float CHARACTER_HEIGHT = 1.8f;         // 캐릭터 물리 몸체 전체 높이
 
-        private PhysicEngine _physics;                       // null = 아직 던진 물체 없음
+        private const float TERRAIN_RESTITUTION = 0.35f;     // 지형 반발계수 (HeightFieldCollider 에 넘긴다)
+        private const float TERRAIN_FRICTION = 0.6f;         // 지형 마찰계수 (HeightFieldCollider 에 넘긴다)
+
+        private PhysicEngine _physics;                       // null = 아직 던진 물체 없음 (한 번 만들면 계속 쓴다)
         private PhysicsRenderer _physicsRenderer;
-        private Vertex3f _physicsOrigin;
         private float _physicsAccumulator;
         private Keys _physicsRequest = Keys.None;            // 카메라가 필요하므로 Update 에서 처리
         private bool _physicsDepthTest = true;
+        private CharacterBody _character;                    // 캐릭터 물리 몸체 (null = 한 번도 켠 적 없음)
+        private bool _characterEnabled = false;              // 캐릭터 몸체를 물리 세계에 올려 두었는가
 
         /// <summary>Init3d 에서 부른다 (GL 컨텍스트 필요).</summary>
         private void InitPhysics()
@@ -60,9 +64,17 @@ namespace csgl3d
                 case Keys.T:      // 원뿔 던지기
                     _physicsRequest = e.KeyCode;
                     return true;
+                case Keys.C:      // 캐릭터 몸체 켜기/끄기 (카메라가 필요하므로 Update 에서 처리)
+                    _physicsRequest = e.KeyCode;
+                    return true;
                 case Keys.O:      // 던진 물체 삭제
-                    _physics = null;
+                    _physics?.Clear();
+                    _character?.Reset();
                     _hudGroup.SetText("culled", "던진 물체 삭제");
+                    return true;
+                case Keys.B:      // 해소기 측정 (콘솔과 resolver_benchmark.txt 에 결과를 남긴다)
+                    ResolverBenchmark.RunAll();
+                    _hudGroup.SetText("culled", "해소기 측정 끝 (resolver_benchmark.txt)");
                     return true;
                 case Keys.K:      // 깊이검사 토글 (진단용)
                     _physicsDepthTest = !_physicsDepthTest;
@@ -75,7 +87,12 @@ namespace csgl3d
 
         private void UpdatePhysics(float duration, Camera camera)
         {
-            if (_physicsRequest != Keys.None)
+            if (_physicsRequest == Keys.C)
+            {
+                ToggleCharacter(camera);
+                _physicsRequest = Keys.None;
+            }
+            else if (_physicsRequest != Keys.None)
             {
                 Throw(camera, _physicsRequest);
                 _physicsRequest = Keys.None;
@@ -83,13 +100,74 @@ namespace csgl3d
 
             if (_physics == null) return;
 
+            UpdateCharacterBody(duration, camera);
+
             _physicsAccumulator = Math.Min(_physicsAccumulator + duration, PHYSICS_STEP * PHYSICS_MAX_STEPS);
             while (_physicsAccumulator >= PHYSICS_STEP)
             {
                 _physics.Update(PHYSICS_STEP);
-                CollideWithTerrain();
                 _physicsAccumulator -= PHYSICS_STEP;
             }
+        }
+
+        // ── 엔진 준비 / 캐릭터 몸체 ──────────────────────────────────
+        /// <summary>엔진이 없으면 만들고, 있으면 원점에서 멀어졌을 때 원점만 옮긴다.</summary>
+        private void EnsureEngine(Vertex3f pivot)
+        {
+            if (_physics == null)
+            {
+                _physics = new PhysicEngine();
+                _physics.Init(-100, 100, 5);
+                _physics.ShiftOrigin(pivot);
+                _physics.AddWorldCollider(new HeightFieldCollider((wx, wy) => _terrainStreamer.SampleHeight(wx, wy))
+                {
+                    Friction = TERRAIN_FRICTION,
+                    Restitution = TERRAIN_RESTITUTION
+                });
+                _physics.AddWorldCollider(new VerticalCylinderCollider(QueryTreeCylinders));   // 나무 (MatterTree 의 마찰 0.5, 반발 0.4 가 기본값)
+                _physicsAccumulator = 0.0f;
+            }
+            else
+            {
+                // 원점에서 멀어졌으면 원점만 옮긴다. 던져 둔 물체는 월드 위치 그대로 남는다.
+                Vertex3f far = pivot - _physics.WorldOrigin;
+                if (far.x * far.x + far.y * far.y > PHYSICS_AREA * PHYSICS_AREA)
+                {
+                    _physics.ShiftOrigin(far);
+                }
+            }
+        }
+
+        /// <summary>월드 사각형 안의 나무를 세운 원기둥으로 채운다. 나무 스트리머가 없으면 0.</summary>
+        private int QueryTreeCylinders(float minX, float minY, float maxX, float maxY, float[] output)
+        {
+            TreeStreamer trees = _terrainStreamer.NearTreeStreamer;
+            return trees == null ? 0 : trees.QueryCylinders(minX, minY, maxX, maxY, output);
+        }
+
+        /// <summary>캐릭터 몸체를 켜거나 끈다. 끄면 엔진에서 빼지는 않고 위치 갱신만 멈춘다.</summary>
+        private void ToggleCharacter(Camera camera)
+        {
+            _characterEnabled = !_characterEnabled;
+            if (_characterEnabled)
+            {
+                EnsureEngine(camera.PivotPosition);
+                if (_character == null) _character = new CharacterBody(CHARACTER_RADIUS, CHARACTER_HEIGHT);
+                _character.Reset();
+            }
+            _hudGroup.SetText("culled", $"캐릭터 몸체 {(_characterEnabled ? "ON" : "OFF")}");
+        }
+
+        /// <summary>캐릭터 몸체를 지금 발 위치로 옮긴다. 켜져 있고 지형 높이가 있을 때만.</summary>
+        private void UpdateCharacterBody(float duration, Camera camera)
+        {
+            if (!_characterEnabled || _character == null) return;
+
+            Vertex3f pivot = camera.PivotPosition;
+            float? height = _terrainStreamer.SampleHeight(pivot.x, pivot.y);
+            if (height == null) return;
+
+            _character.Place(_physics, new Vertex3f(pivot.x, pivot.y, height.Value), duration);
         }
 
         // ── 던지기 ───────────────────────────────────────────────────
@@ -97,15 +175,7 @@ namespace csgl3d
         {
             Vertex3f pivot = camera.PivotPosition;
 
-            float dx = pivot.x - _physicsOrigin.x;
-            float dy = pivot.y - _physicsOrigin.y;
-            if (_physics == null || dx * dx + dy * dy > PHYSICS_AREA * PHYSICS_AREA)
-            {
-                _physics = new PhysicEngine();
-                _physics.Init(-100, 100, 5);
-                _physicsOrigin = pivot;
-                _physicsAccumulator = 0.0f;
-            }
+            EnsureEngine(pivot);
 
             // 뷰 행렬의 셋째 행은 카메라의 뒤쪽 방향이다. (행렬 인덱스는 [열, 행])
             Matrix4x4f view = camera.ViewMatrix;
@@ -139,7 +209,7 @@ namespace csgl3d
             }
 
             Vertex3f start = pivot + forward * 1.0f + new Vertex3f(0, 0, 0.5f);
-            body.Position = start - _physicsOrigin;
+            body.Position = start - _physics.WorldOrigin;
             body.Velocity = forward * THROW_SPEED + new Vertex3f(0, 0, 3.0f);
             if (key != Keys.U) body.Rotation = new Vertex3f(2.0f, 3.0f, 1.0f);
             body.Color = color;
@@ -149,164 +219,6 @@ namespace csgl3d
             _physics.AddForce(body, new Gravity());
 
             _hudGroup.SetText("culled", $"{name} 던지기 (물체 {_physics.RigidbodyCount}개)");
-        }
-
-        // ── 지형 충돌 ────────────────────────────────────────────────
-        private struct TerrainHit
-        {
-            public Vertex3f Point;      // 접촉점 (지역 좌표)
-            public Vertex3f Normal;     // 지면 법선
-            public float Depth;         // 관통 깊이
-            public float Target;        // 충돌 후 목표 법선 속도
-            public float Impulse;       // 누적 법선 충격량
-        }
-
-        private readonly TerrainHit[] _terrainHits = new TerrainHit[MAX_TERRAIN_HITS];
-
-        private void CollideWithTerrain()
-        {
-            foreach (RigidBody body in _physics.RigidBodies)
-            {
-                int count = 0;
-
-                if (body is RigidSphere sphere)
-                {
-                    Vertex3f p = body.Position;
-                    if (TrySampleGround(p, out float h, out Vertex3f n))
-                    {
-                        float depth = sphere.Radius - (p.z - h) * n.z;
-                        if (depth > 0) AddHit(ref count, p - n * sphere.Radius, n, depth);
-                    }
-                }
-                else if (body is RigidCube cube)
-                {
-                    Matrix4x4f m = body.TransformMatrix;
-                    for (int i = 0; i < 8; i++)
-                    {
-                        AddPointHit(ref count, m,
-                            (i & 1) == 0 ? -cube.Xscale : cube.Xscale,
-                            (i & 2) == 0 ? -cube.Yscale : cube.Yscale,
-                            (i & 4) == 0 ? -cube.Zscale : cube.Zscale);
-                    }
-                }
-                else if (body is RigidCylinder cylinder)
-                {
-                    // 위아래 두 원형 테두리의 점들이 지형에 닿는지 검사한다.
-                    Matrix4x4f m = body.TransformMatrix;
-                    float halfHeight = cylinder.Height * 0.5f;
-                    AddRimHits(ref count, m, cylinder.Radius, -halfHeight);
-                    AddRimHits(ref count, m, cylinder.Radius, halfHeight);
-                }
-                else if (body is RigidCone cone)
-                {
-                    // 밑면 테두리와 꼭짓점(+Z)이 지형에 닿는지 검사한다.
-                    Matrix4x4f m = body.TransformMatrix;
-                    float halfHeight = cone.Height * 0.5f;
-                    AddRimHits(ref count, m, cone.Radius, -halfHeight);
-                    AddPointHit(ref count, m, 0.0f, 0.0f, halfHeight);
-                }
-
-                if (count > 0) ResolveTerrainHits(body, count);
-            }
-        }
-
-        private void AddHit(ref int count, Vertex3f point, Vertex3f normal, float depth)
-        {
-            if (count >= MAX_TERRAIN_HITS) return;
-            _terrainHits[count++] = new TerrainHit { Point = point, Normal = normal, Depth = depth };
-        }
-
-        /// <summary>강체의 로컬 좌표점이 지면 아래에 있으면 접촉으로 추가한다.</summary>
-        private void AddPointHit(ref int count, Matrix4x4f m, float lx, float ly, float lz)
-        {
-            Vertex4f w = m * new Vertex4f(lx, ly, lz, 1.0f);
-            Vertex3f p = new Vertex3f(w.x, w.y, w.z);
-
-            if (TrySampleGround(p, out float h, out Vertex3f n) && p.z < h)
-                AddHit(ref count, p, n, (h - p.z) * n.z);
-        }
-
-        /// <summary>로컬 높이 z 의 원형 테두리를 RIM_SAMPLES 개의 점으로 나누어 접촉을 검사한다.</summary>
-        private void AddRimHits(ref int count, Matrix4x4f m, float radius, float z)
-        {
-            for (int i = 0; i < RIM_SAMPLES; i++)
-            {
-                float angle = 2.0f * (float)Math.PI * i / RIM_SAMPLES;
-                AddPointHit(ref count, m, radius * (float)Math.Cos(angle), radius * (float)Math.Sin(angle), z);
-            }
-        }
-
-        /// <summary>지역 좌표 p 아래의 지면 높이(지역 좌표)와 법선을 구한다.</summary>
-        private bool TrySampleGround(Vertex3f p, out float height, out Vertex3f normal)
-        {
-            const float D = 0.5f;
-            float x = p.x + _physicsOrigin.x;
-            float y = p.y + _physicsOrigin.y;
-
-            height = 0.0f;
-            normal = Vertex3f.UnitZ;
-
-            float? h = _terrainStreamer.SampleHeight(x, y);
-            if (h == null) return false;
-
-            float hx0 = _terrainStreamer.SampleHeight(x - D, y) ?? h.Value;
-            float hx1 = _terrainStreamer.SampleHeight(x + D, y) ?? h.Value;
-            float hy0 = _terrainStreamer.SampleHeight(x, y - D) ?? h.Value;
-            float hy1 = _terrainStreamer.SampleHeight(x, y + D) ?? h.Value;
-
-            height = h.Value - _physicsOrigin.z;
-            normal = new Vertex3f((hx0 - hx1) / (2 * D), (hy0 - hy1) / (2 * D), 1.0f).Normalized;
-            return true;
-        }
-
-        /// <summary>접촉점마다 현재 속도를 다시 계산하며 충격량을 나누어 적용한다.</summary>
-        private void ResolveTerrainHits(RigidBody body, int count)
-        {
-            int deepest = 0;
-            for (int i = 0; i < count; i++)
-            {
-                float vn = body.GetWorldVelocity(_terrainHits[i].Point) * _terrainHits[i].Normal;
-                _terrainHits[i].Target = vn < -1.0f ? -TERRAIN_RESTITUTION * vn : 0.0f;
-                if (_terrainHits[i].Depth > _terrainHits[deepest].Depth) deepest = i;
-            }
-
-            for (int iteration = 0; iteration < TERRAIN_ITERATIONS; iteration++)
-            {
-                for (int i = 0; i < count; i++)
-                {
-                    Vertex3f point = _terrainHits[i].Point;
-                    Vertex3f n = _terrainHits[i].Normal;
-
-                    // 법선 방향 (누적 충격량은 음수가 될 수 없다)
-                    float vn = body.GetWorldVelocity(point) * n;
-                    float j = (_terrainHits[i].Target - vn) / body.GetVelocityPerUnitImpulse(point, n);
-                    float total = Math.Max(0.0f, _terrainHits[i].Impulse + j);
-                    j = total - _terrainHits[i].Impulse;
-                    _terrainHits[i].Impulse = total;
-                    ApplyImpulse(body, point, n * j);
-
-                    // 마찰
-                    Vertex3f v = body.GetWorldVelocity(point);
-                    Vertex3f tangent = v - n * (v * n);
-                    float speed = (float)Math.Sqrt(tangent * tangent);
-                    if (speed < 0.0001f) continue;
-
-                    tangent = tangent * (1.0f / speed);
-                    float jt = speed / body.GetVelocityPerUnitImpulse(point, tangent);
-                    jt = Math.Min(jt, TERRAIN_FRICTION * total / TERRAIN_ITERATIONS);
-                    ApplyImpulse(body, point, tangent * -jt);
-                }
-            }
-
-            // 가장 깊은 접촉만큼 지면 밖으로 밀어낸다.
-            body.Position += _terrainHits[deepest].Normal * _terrainHits[deepest].Depth;
-        }
-
-        private static void ApplyImpulse(RigidBody body, Vertex3f point, Vertex3f impulse)
-        {
-            Vertex3f r = point - body.Position;
-            body.Velocity += impulse * body.InverseMass;
-            body.Rotation += body.InverseInertiaTensorWorld * r.Cross(impulse);
         }
 
         // ── 렌더링 ───────────────────────────────────────────────────
@@ -324,8 +236,9 @@ namespace csgl3d
             Gl.Disable(EnableCap.Blend);
             Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode);
 
+            Vertex3f worldOrigin = _physics.WorldOrigin;
             Matrix4x4f origin = Matrix4x4f.Identity;
-            origin.Translate(_physicsOrigin.x, _physicsOrigin.y, _physicsOrigin.z);
+            origin.Translate(worldOrigin.x, worldOrigin.y, worldOrigin.z);
 
             // 복사해 온 깊이(지형·풀·캐릭터)는 근거리 패스 클립으로 기록돼 있으므로 같은 클립으로 투영한다 (RenderActor 와 같음)
             float baseNear = camera.NEAR;
@@ -345,6 +258,8 @@ namespace csgl3d
         private void DisposePhysics()
         {
             _physics = null;
+            _character = null;
+            _characterEnabled = false;
             _physicsRenderer?.Dispose();
             _physicsRenderer = null;
         }

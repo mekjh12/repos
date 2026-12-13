@@ -29,7 +29,7 @@ namespace Physics.Rendering
             public void Draw()
             {
                 Gl.BindVertexArray(_vao);
-                Gl.DrawArrays(PrimitiveType.Triangles, 0, _count);
+                Gl.DrawArrays(OpenGL.PrimitiveType.Triangles, 0, _count);
                 Gl.BindVertexArray(0);
             }
 
@@ -69,6 +69,8 @@ namespace Physics.Rendering
                     Draw(_cylinder, body, cylinder.Radius, cylinder.Radius, cylinder.Height);
                 else if (body is RigidCone cone)
                     Draw(_cone, body, cone.Radius, cone.Radius, cone.Height, (cone.BaseZ + cone.ApexZ) * 0.5f);   // 메시는 기하 중심 기준이라 무게중심 원점에서 +h/4 이동
+                else if (body is RigidCapsule capsule)
+                    DrawCapsule(body, capsule.Radius, capsule.HalfLength);
                 else if (body is RigidPlane plane)
                 {
                     if (plane.IsHalfPlane) Gl.Enable(EnableCap.CullFace);
@@ -112,6 +114,14 @@ namespace Physics.Rendering
             _shader.LoadModel(body.TransformMatrix * scale);
             _shader.LoadColor(body.Color);
             mesh.Draw();
+        }
+
+        // 캡슐 = 가운데 원기둥 + 양 끝 구. 구는 반구 부분만 바깥에 보이므로 안쪽 절반은 원기둥에 가려진다.
+        void DrawCapsule(RigidBody body, float radius, float halfLength)
+        {
+            if (halfLength > 0.0f) Draw(_cylinder, body, radius, radius, halfLength * 2.0f);
+            Draw(_sphere, body, radius, radius, radius, halfLength);
+            Draw(_sphere, body, radius, radius, radius, -halfLength);
         }
 
         static void Add(List<float> v, params float[] values) => v.AddRange(values);

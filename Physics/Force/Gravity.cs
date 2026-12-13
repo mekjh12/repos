@@ -5,7 +5,7 @@ namespace Physics
     /// <summary>
     /// 중력힘 발생기
     /// </summary>
-    public class Gravity : BaseForce, IForceGenerator
+    public class Gravity : BaseForce
     {
         /// <summary>
         /// 중력은 기본 -Z방향
@@ -22,7 +22,7 @@ namespace Physics
             _gravity = gravity;
         }   
 
-        public override void UpdateForce(RigidBody rigidBody, float duration)
+        public override void UpdateForce(PhysicsBody rigidBody, float duration)
         {
             if (!rigidBody.HasFiniteMass) return;
             rigidBody.AddForce(_gravity * rigidBody.Mass);

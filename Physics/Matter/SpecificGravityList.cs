@@ -12,6 +12,6 @@
         public static float Aluminum = 2.7f;    // 알루미늄
         public static float Grass = 2.5f;       // 유리
         public static float Tree = 0.45f;       // 나무
-        public static float Infinity = 1000 * 1000.0f;
+        public static float Infinity = float.MaxValue;
     }
 }

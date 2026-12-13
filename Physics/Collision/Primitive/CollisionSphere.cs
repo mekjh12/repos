@@ -3,20 +3,18 @@
 namespace Physics.Collision
 {
     /// <summary>
-    /// 충돌 구
+    /// # 충돌 구 (CollisionSphere)
+    /// 반지름 하나로 정해지는 구
+    ///
+    /// ## 속성 한눈에 보기
+    /// > `CollisionPrimitive` 의 `Position`, `RigidBody` 는 그대로 쓴다
+    ///
+    /// - `Radius` : 구의 반지름
     /// </summary>
     public class CollisionSphere : CollisionPrimitive
     {
-        float _radius;   // 반지름
-
-        /// <summary>
-        /// 구의 반지름
-        /// </summary>
-        public float Radius
-        {
-            get => _radius;
-            set => _radius = value;
-        }
+        /// <summary>구의 반지름</summary>
+        public float Radius { get; set; }
 
         /// <summary>
         /// 생성자
@@ -25,15 +23,15 @@ namespace Physics.Collision
         /// <param name="radius">반지름</param>
         public CollisionSphere(RigidBody body, float radius) : base(body, PrimitiveType.Sphere)
         {
-            _radius = radius;
+            Radius = radius;
         }
 
         /// <summary>
         /// 강체의 위치로 갱신한다.
         /// </summary>
-        public override void Refresh()
+        public override void UpdatePose()
         {
-            _position = _body.Position;
+            Position = RigidBody.Position;
         }
     }
 }

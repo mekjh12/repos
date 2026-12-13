@@ -2,6 +2,6 @@
 {
     public interface IForceGenerator
     {
-         void UpdateForce(RigidBody rigidBody, float duration);
+         void UpdateForce(PhysicsBody rigidBody, float duration);
     }
 }

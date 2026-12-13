@@ -11,23 +11,47 @@ namespace Physics
     /// 강체와 입자를 등록받아 한 스텝씩 갱신하는 진입점
     ///
     /// ## 갱신 순서 (`Update`)
-    /// 1. `UpdateForces` : 등록된 힘 발생기를 모두 적용
+    /// 1. `UpdateForces` : 등록된 힘 발생기를 동적 강체에 적용
     /// 2. `_ballistic.Update` : 입자 갱신
-    /// 3. `UpdateRigidBodies` : 강체 적분과 수명 처리
-    /// 4. `_grid.Update` : 공간 그리드 갱신 -> 충돌 후보 쌍 만들기
-    /// 5. `_collisionDetector.Update` : 미세 충돌 검출 -> 접촉 해소
+    /// 3. `UpdateRigidBodies` : 동적 강체의 적분과 수명 처리
+    ///   - 월드 콜라이더가 `HasData` 로 false 를 돌려주는 강체(지형이 아직 로드되지 않은 곳)는 적분하지 않고 멈춘다
+    /// 4. `_grid.Update` : 공간 그리드 갱신 -> 충돌 후보 쌍 만들기 (동적 × 동적, 동적 × 정적)
+    /// 5. `_collisionDetector.FineTest` : 강체쌍 미세 충돌 검출
+    /// 6. `_collisionDetector.CollideWorld` : 동적 강체와 월드 콜라이더(지형 등)의 접촉 (상대 null)
+    /// 7. `_collisionDetector.Resolve` : 5와 6의 접촉을 한꺼번에 해소
+    ///
+    /// ## 몸체 종류별 처리
+    /// | 종류 | 힘 | 적분·수명 | 그리드 |
+    /// |---|---|---|---|
+    /// | `Dynamic` | 적용 | 함 | 동적 목록 (매 갱신) |
+    /// | `Kinematic` | 건너뜀 | 건너뜀 | 동적 목록 (매 갱신) |
+    /// | `Static` | 건너뜀 | 건너뜀 | 정적 목록 (등록할 때 한 번) |
+    ///
+    /// ## 원점 (`WorldOrigin`)
+    /// 엔진 안의 좌표는 모두 `WorldOrigin` 을 기준으로 한 지역 좌표이다
+    /// - 월드 좌표 = 지역 좌표 + `WorldOrigin`
+    /// - 그리드 범위(`Init` 의 min, max)는 원점 기준 그대로이다
+    /// - 멀리 가면 `ShiftOrigin` 으로 원점을 옮긴다 -> 엔진을 새로 만들지 않아 던진 물체가 남는다
     ///
     /// ## 사용 순서
     /// 1. `Init` 으로 월드 범위와 셀 크기 지정
     /// 2. `AddRigidBody` / `AddParticle` 로 등록
+    ///   - 강체의 `BodyType` 은 등록하기 전에 정한다
     /// 3. `AddForce` 로 힘 발생기 연결 (강체를 먼저 등록해야 한다)
-    /// 4. 매 프레임 `Update`
+    /// 4. `AddWorldCollider` 로 월드 콜라이더(지형 등) 연결 (강체와 무관하게 언제든)
+    /// 5. 매 프레임 `Update`
     ///
     /// ## 속성 한눈에 보기
     /// ### 개수
     /// - `RigidbodyCount` : 등록된 강체 수
     /// - `ForceCount` : 마지막 갱신에서 적용한 힘의 수
     /// - `RigidBodySlotCount` : 강체 슬롯의 개수 (`GetRigidBodyAt` 으로 훑을 때 사용)
+    ///
+    /// ### 월드
+    /// - `WorldColliderCount` : 연결된 월드 콜라이더 수
+    ///
+    /// ### 원점
+    /// - `WorldOrigin` : 지역 좌표 (0, 0, 0) 의 월드 좌표. `ShiftOrigin` 으로만 바뀐다
     ///
     /// ### 목록
     /// - `FirstRigidBody` : 처음 등록된 슬롯의 강체. 없으면 null
@@ -36,6 +60,12 @@ namespace Physics
     /// - `Contacts` : 마지막 갱신의 접촉 목록
     ///
     /// ---
+    /// > 등록할 때 강체의 `RefreshDerivedData` 를 한 번 불러 AABB 를 만든다 (정적·키네마틱은 적분하지 않으므로)
+    /// ! `ShiftOrigin` 은 위치를 직접 들고 있는 바깥 객체(위치 기반 힘 발생기, 월드 콜라이더 등)는 옮기지 않는다
+    /// ! `ShiftOrigin` 직후의 `Contacts` 는 옛 좌표이다 (디버그 그리기용이라 다음 `Update` 에서 다시 채워진다)
+    /// ! 정적 강체의 위치·자세를 바꿨다면 `RefreshStaticBody` 를 불러야 그리드에 반영된다
+    /// ! 키네마틱 강체를 옮긴 쪽(캐릭터 컨트롤러)이 `RefreshDerivedData` 를 불러야 AABB 가 따라온다
+    /// ! 월드 콜라이더는 `Clear` 로 지워지지 않는다 (강체만 지운다). 빼려면 `RemoveWorldCollider`
     /// ! `RigidBodies` 는 호출할 때마다 열거자 객체가 만들어진다
     ///   - 매 프레임 호출하는 곳에서는 `RigidBodySlotCount` 와 `GetRigidBodyAt` 을 쓴다
     /// ! `Contacts` 는 다음 갱신에서 재사용되므로 참조를 보관하지 않는다
@@ -53,10 +83,15 @@ namespace Physics
         int _forceCount = 0;                                   // 마지막 갱신에서 적용한 힘의 수
         int _rigidCount = 0;                                   // 등록된 강체 수
 
-        readonly RigidBody[] _rigidBodies = new RigidBody[MAX_RIGIDBODY_COUNT];                       // 강체 슬롯 (빈 슬롯은 null)
-        readonly ForceRegistration[] _forceRegistrations = new ForceRegistration[MAX_RIGIDBODY_FORCE_COUNT];   // 힘 등록 슬롯
-        readonly Dictionary<RigidBody, List<int>> _addrForceList = new Dictionary<RigidBody, List<int>>();   // 강체별 힘 슬롯 목록
+        readonly RigidBody[] _rigidBodies
+            = new RigidBody[MAX_RIGIDBODY_COUNT];                       // 강체 슬롯 (빈 슬롯은 null)
+        readonly ForceRegistration[] _forceRegistrations
+            = new ForceRegistration[MAX_RIGIDBODY_FORCE_COUNT];   // 힘 등록 슬롯
+        readonly Dictionary<RigidBody, List<int>> _addrForceList
+            = new Dictionary<RigidBody, List<int>>();   // 강체별 힘 슬롯 목록
         readonly Ballistic _ballistic = new Ballistic();       // 입자 탄도 시스템
+        readonly List<IWorldCollider> _worldColliders
+            = new List<IWorldCollider>();                      // 월드 콜라이더 목록 (지형, 나무 등. 엔진 밖의 색인을 질의한다)
 
         /// <summary>마지막 갱신에서 적용한 힘의 수</summary>
         public int ForceCount => _forceCount;
@@ -92,8 +127,20 @@ namespace Physics
             }
         }
 
+        /// <summary>충돌 검출기 (진단용. 같은 어셈블리의 측정 코드가 해소기 통계를 읽는다)</summary>
+        internal CollisionDetector Detector => _collisionDetector;
+
+        /// <summary>공간 그리드 (진단용. 같은 어셈블리의 측정 코드가 검사 횟수를 읽는다)</summary>
+        internal SpatialGrid Grid => _grid;
+
         /// <summary>입자 목록</summary>
         public IReadOnlyList<Particle> Particles => _ballistic.Particles;
+
+        /// <summary>연결된 월드 콜라이더 수</summary>
+        public int WorldColliderCount => _worldColliders.Count;
+
+        /// <summary>지역 좌표 (0, 0, 0) 의 월드 좌표. 월드 좌표 = 지역 좌표 + WorldOrigin. ShiftOrigin 으로만 바뀐다.</summary>
+        public Vertex3f WorldOrigin { get; private set; } = Vertex3f.Zero;
 
         /// <summary>마지막 갱신의 접촉 목록 (다음 갱신에서 재사용되므로 참조를 보관하지 않는다)</summary>
         public IReadOnlyList<Contact> Contacts => _collisionDetector.Contacts;
@@ -127,6 +174,9 @@ namespace Physics
 
             if (_rigidBodies[_nextRigidBody] != null) RemoveRigidBody(_nextRigidBody);
 
+            // 정적·키네마틱은 적분하지 않으므로 AABB 를 등록할 때 한 번 만들어 둔다. (그리드가 AABB 로 셀을 정한다.)
+            rigidBody.RefreshDerivedData();
+
             rigidBody.IsRegistered = true;
             _rigidBodies[_nextRigidBody] = rigidBody;
             _nextRigidBody = (_nextRigidBody + 1) % MAX_RIGIDBODY_COUNT;
@@ -149,6 +199,72 @@ namespace Physics
             _nextRigidBodyForce = (_nextRigidBodyForce + 1) % MAX_RIGIDBODY_FORCE_COUNT;
         }
 
+        /// <summary>
+        /// 월드 콜라이더(지형, 나무 등)를 연결한다. 이미 연결되어 있으면 아무것도 하지 않는다.
+        /// </summary>
+        /// <param name="collider">연결할 월드 콜라이더</param>
+        public void AddWorldCollider(IWorldCollider collider)
+        {
+            if (collider == null) throw new ArgumentNullException(nameof(collider));
+            if (_worldColliders.Contains(collider)) return;
+
+            _worldColliders.Add(collider);
+        }
+
+        /// <summary>
+        /// 월드 콜라이더를 뺀다. 없으면 아무것도 하지 않는다.
+        /// </summary>
+        /// <param name="collider">뺄 월드 콜라이더</param>
+        public void RemoveWorldCollider(IWorldCollider collider)
+        {
+            _worldColliders.Remove(collider);
+        }
+
+        /// <summary>
+        /// 정적 강체의 위치·자세를 바꾼 뒤 부른다. AABB 를 다시 계산하고 그리드의 정적 목록에서 빼고 다시 넣는다.
+        /// - 정적이 아니거나 등록되지 않은 강체이면 아무것도 하지 않는다
+        /// </summary>
+        /// <param name="rigidBody">옮긴 정적 강체</param>
+        public void RefreshStaticBody(RigidBody rigidBody)
+        {
+            if (_grid == null || rigidBody == null) return;
+            if (!rigidBody.IsRegistered || rigidBody.BodyType != BodyType.Static) return;
+
+            rigidBody.RefreshDerivedData();
+            _grid.UpdateStatic(rigidBody);
+        }
+
+        /// <summary>
+        /// 원점을 delta 만큼 옮긴다. 월드에서의 위치는 그대로이고 지역 좌표만 -delta 만큼 바뀐다.
+        /// 1. 모든 강체와 입자의 위치에서 delta 를 뺀다
+        /// 2. 강체의 변환 행렬과 AABB 를 다시 계산한다
+        /// 3. 정적 강체는 그리드의 정적 목록에서 빼고 다시 넣는다
+        /// 4. `WorldOrigin` 에 delta 를 더한다
+        /// - 처음 원점을 정할 때는 비어 있는 엔진에 `ShiftOrigin(원점)` 을 부르면 된다
+        /// </summary>
+        /// <param name="delta">원점이 움직인 양 (월드 좌표)</param>
+        public void ShiftOrigin(Vertex3f delta)
+        {
+            for (int i = 0; i < _rigidBodies.Length; i++)
+            {
+                RigidBody body = _rigidBodies[i];
+                if (body == null) continue;
+
+                body.Position -= delta;
+                body.RefreshDerivedData();
+
+                if (body.BodyType == BodyType.Static) _grid.UpdateStatic(body);
+            }
+
+            IReadOnlyList<Particle> particles = _ballistic.Particles;
+            for (int i = 0; i < particles.Count; i++)
+            {
+                particles[i].Position -= delta;
+            }
+
+            WorldOrigin += delta;
+        }
+
         public void Clear()
         {
             for (int i = 0; i < _rigidBodies.Length; i++)
@@ -167,7 +283,9 @@ namespace Physics
             _ballistic.Update(duration);
             UpdateRigidBodies(duration);
             _grid.Update(duration);
-            _collisionDetector.Update(_grid.CollisedRigidBodyPaired, duration);
+            _collisionDetector.FineTest(_grid.CollisedRigidBodyPaired);
+            _collisionDetector.CollideWorld(_rigidBodies, _worldColliders, WorldOrigin);
+            _collisionDetector.Resolve(duration);
         }
 
         public void DebugGridMap() => _grid?.ToMap();
@@ -196,6 +314,10 @@ namespace Physics
             foreach (ForceRegistration item in _forceRegistrations)
             {
                 if (item == null) continue;
+
+                // 정적·키네마틱은 힘을 받지 않는다.
+                if (item.RigidBody.BodyType != BodyType.Dynamic) continue;
+
                 item.ForceGenerator.UpdateForce(item.RigidBody, duration);
                 _forceCount++;
             }
@@ -208,11 +330,36 @@ namespace Physics
                 RigidBody body = _rigidBodies[i];
                 if (body == null) continue;
 
-                body.Integrate(duration);
+                // 정적·키네마틱은 적분하지 않고 수명도 깎지 않는다.
+                if (body.BodyType != BodyType.Dynamic) continue;
+
+                if (HasWorldData(body))
+                {
+                    body.Integrate(duration);
+                }
+                else
+                {
+                    // 발밑 데이터(지형 등)가 아직 없으면 멈춰 둔다. 쌓인 힘은 버린다. (속도는 그대로 두고, 데이터가 오면 다시 움직인다.)
+                    body.ClearAccumulator();
+                }
+
                 body.Life -= duration;
 
                 if (body.Life < 0) RemoveRigidBody(i);
             }
+        }
+
+        /// <summary>
+        /// 강체 둘레에 월드 데이터가 모두 있는지. 월드 콜라이더가 하나라도 없다고 하면 false.
+        /// </summary>
+        private bool HasWorldData(RigidBody body)
+        {
+            for (int i = 0; i < _worldColliders.Count; i++)
+            {
+                if (!_worldColliders[i].HasData(body.Position, WorldOrigin)) return false;
+            }
+
+            return true;
         }
     }
 }
