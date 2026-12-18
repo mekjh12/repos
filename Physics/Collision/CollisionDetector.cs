@@ -56,7 +56,7 @@ namespace Physics
 
         static readonly double TICK_TO_MS = 1000.0 / Stopwatch.Frequency;   // 시계 눈금 -> 밀리초
 
-        ContactBuffer _buffer;             // 이번 갱신의 접촉을 담는 버퍼 (접촉 객체 풀 포함)
+        ContactPoolBuffer _buffer;             // 이번 갱신의 접촉을 담는 버퍼 (접촉 객체 풀 포함)
         ContactResolver _contactResolver;  // 충돌 처리
 
         /// <summary>마지막 갱신의 접촉 목록. 다음 갱신에서 같은 객체가 재사용된다.</summary>
@@ -79,7 +79,7 @@ namespace Physics
         /// </summary>
         public CollisionDetector()
         {
-            _buffer = new ContactBuffer(MAX_CONTACT_COUNT);
+            _buffer = new ContactPoolBuffer(MAX_CONTACT_COUNT);
             _contactResolver = new ContactResolver();
         }
 

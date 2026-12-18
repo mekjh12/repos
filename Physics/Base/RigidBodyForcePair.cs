@@ -3,7 +3,7 @@
     /// <summary>
     /// 강체와 힘의 순서쌍
     /// </summary>
-    public class ForceRegistration
+    public struct RigidBodyForcePair
     {
         public RigidBody RigidBody;
         public IForceGenerator ForceGenerator;

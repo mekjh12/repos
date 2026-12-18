@@ -62,6 +62,7 @@
     <Compile Include="Collision\CollisionDetector.Capsule.cs" />
     <Compile Include="Collision\CollisionDetector.Dispatch.cs" />
     <Compile Include="Collision\CollisionDetector.Static.cs" />
+    <Compile Include="Collision\ContactPoolBuffer.cs" />
     <Compile Include="Collision\Primitive\CollisionCapsule.cs" />
     <Compile Include="Collision\Primitive\VerticalCylinderCollider.cs" />
     <Compile Include="Mathematics\CapsuleMath.cs" />
@@ -69,7 +70,6 @@
     <Compile Include="Collision\Primitive\CollisionBox.cs" />
     <Compile Include="Collision\Primitive\CollisionCone.cs" />
     <Compile Include="Collision\Primitive\CollisionCylinder.cs" />
-    <Compile Include="Collision\ContactBuffer.cs" />
     <Compile Include="Collision\CollisionDetector.cs" />
     <Compile Include="Collision\Primitive\CollisionPlane.cs" />
     <Compile Include="Collision\Primitive\CollisionPrimitive.cs" />
@@ -86,7 +86,7 @@
     <Compile Include="Particle\FireworkSet.cs" />
     <Compile Include="Force\BaseForce.cs" />
     <Compile Include="Force\Buoyancy.cs" />
-    <Compile Include="Force\ForceRegistration.cs" />
+    <Compile Include="Base\RigidBodyForcePair.cs" />
     <Compile Include="Force\Gravity.cs" />
     <Compile Include="Force\IForceGenerator.cs" />
     <Compile Include="Mathematics\Aabb.cs" />
@@ -103,7 +103,7 @@
     <Compile Include="Particle\ParticleBungee.cs" />
     <Compile Include="Particle\ParticleBuoyancy.cs" />
     <Compile Include="Particle\ParticleDrag.cs" />
-    <Compile Include="Particle\ParticleForceRegistration.cs" />
+    <Compile Include="Base\ParticleForcePair.cs" />
     <Compile Include="Particle\ParticleForceRegistry.cs" />
     <Compile Include="Particle\ParticleGravity.cs" />
     <Compile Include="Particle\ParticleSpring.cs" />

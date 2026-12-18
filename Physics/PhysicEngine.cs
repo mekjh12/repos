@@ -85,8 +85,8 @@ namespace Physics
 
         readonly RigidBody[] _rigidBodies
             = new RigidBody[MAX_RIGIDBODY_COUNT];                       // 강체 슬롯 (빈 슬롯은 null)
-        readonly ForceRegistration[] _forceRegistrations
-            = new ForceRegistration[MAX_RIGIDBODY_FORCE_COUNT];   // 힘 등록 슬롯
+        readonly RigidBodyForcePair[] _rigidBodyForcePairs
+            = new RigidBodyForcePair[MAX_RIGIDBODY_FORCE_COUNT];   // 강체와 힘 생성기 쌍 슬롯 (빈 슬롯은 RigidBody 가 null)
         readonly Dictionary<RigidBody, List<int>> _addrForceList
             = new Dictionary<RigidBody, List<int>>();   // 강체별 힘 슬롯 목록
         readonly Ballistic _ballistic = new Ballistic();       // 입자 탄도 시스템
@@ -193,8 +193,8 @@ namespace Physics
             if (!rigidBody.IsRegistered)
                 throw new InvalidOperationException("강체를 먼저 등록해야 합니다.");
 
-            _forceRegistrations[_nextRigidBodyForce] =
-                new ForceRegistration { RigidBody = rigidBody, ForceGenerator = fg };
+            _rigidBodyForcePairs[_nextRigidBodyForce] =
+                new RigidBodyForcePair { RigidBody = rigidBody, ForceGenerator = fg };
             _addrForceList[rigidBody].Add(_nextRigidBodyForce);
             _nextRigidBodyForce = (_nextRigidBodyForce + 1) % MAX_RIGIDBODY_FORCE_COUNT;
         }
@@ -297,7 +297,7 @@ namespace Physics
             if (_addrForceList.TryGetValue(body, out List<int> slots))
             {
                 foreach (int i in slots)
-                    if (_forceRegistrations[i]?.RigidBody == body) _forceRegistrations[i] = null;
+                    if (_rigidBodyForcePairs[i].RigidBody == body) _rigidBodyForcePairs[i] = default;
                 _addrForceList.Remove(body);
             }
 
@@ -311,9 +311,9 @@ namespace Physics
         {
             _forceCount = 0;
 
-            foreach (ForceRegistration item in _forceRegistrations)
+            foreach (RigidBodyForcePair item in _rigidBodyForcePairs)
             {
-                if (item == null) continue;
+                if (item.RigidBody == null) continue;
 
                 // 정적·키네마틱은 힘을 받지 않는다.
                 if (item.RigidBody.BodyType != BodyType.Dynamic) continue;

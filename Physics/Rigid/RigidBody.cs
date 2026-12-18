@@ -150,12 +150,12 @@ namespace Physics
         /// <summary>
         /// 강체의 모양에 따라 AABB 바운딩볼륨을 계산한다. 구현은 AABB 에 Aabb.From* 결과를 대입한다.
         /// </summary>
-        protected abstract void CalculateBoundingVolume();
+        protected abstract void CalculateAABB();
 
         /// <summary>
         /// 강체의 모양에 따라 충돌 원형을 갱신한다.
         /// </summary>
-        protected abstract void CalculatePrimitive();
+        protected abstract void CalculateCollisionPrimitive();
 
         /// <summary>
         /// 선속도(PhysicsBody)에 더해 토크로 각속도를 갱신하고 각 감쇠를 적용한다.
@@ -280,11 +280,11 @@ namespace Physics
             InverseInertiaTensorWorld = TransformInertiaTensor(_inverseInertiaTensor, TransformMatrix);
 
             // 월드 바운딩 박스를 계산한다. (값 형식이므로 복사본을 고쳐서 되돌려 넣는다.)
-            CalculateBoundingVolume();
+            CalculateAABB();
             HasBounds = true;
 
             // 충돌 원형을 갱신한다. (값 형식이므로 복사본을 고쳐서 되돌려 넣는다.)
-            CalculatePrimitive();
+            CalculateCollisionPrimitive();
         }
 
         /// <summary>

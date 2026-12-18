@@ -68,7 +68,7 @@ namespace Physics
         /// 강체의 회전과 이동을 고려하여 AABB(Axis-Aligned Bounding Box) 바운딩 볼륨을 계산한다.
         /// - 꼭짓점 배열 없이 해석식(월드 반폭_i = Σ|R_ij|·half_j)으로 구하므로 힙 할당이 없다
         /// </summary>
-        protected override void CalculateBoundingVolume()
+        protected override void CalculateAABB()
         {
             AABB = Aabb.FromBox(TransformMatrix, new Vertex3f(_xscale, _yscale, _zscale));
         }
@@ -76,7 +76,7 @@ namespace Physics
         /// <summary>
         /// 충돌 원형(CollisionBox)의 위치와 축을 갱신한다. 원형은 생성자에서 한 번만 만든다.
         /// </summary>
-        protected override void CalculatePrimitive()
+        protected override void CalculateCollisionPrimitive()
         {
             Primitive.UpdatePose();
         }

@@ -36,7 +36,7 @@ namespace Physics
         /// <param name="sphere">구</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint CapsuleAndSphere(CollisionCapsule capsule, CollisionSphere sphere, ref ContactBuffer buffer)
+        public static uint CapsuleAndSphere(CollisionCapsule capsule, CollisionSphere sphere, ref ContactPoolBuffer buffer)
         {
             if (buffer.Remaining == 0) return 0;
 
@@ -68,7 +68,7 @@ namespace Physics
         /// <param name="plane">평면</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint CapsuleAndHalfPlane(CollisionCapsule capsule, CollisionPlane plane, ref ContactBuffer buffer)
+        public static uint CapsuleAndHalfPlane(CollisionCapsule capsule, CollisionPlane plane, ref ContactPoolBuffer buffer)
         {
             if (buffer.Remaining == 0) return 0;
 
@@ -86,7 +86,7 @@ namespace Physics
         /// <param name="two">두번째 캡슐 (body[1])</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint CapsuleAndCapsule(CollisionCapsule one, CollisionCapsule two, ref ContactBuffer buffer)
+        public static uint CapsuleAndCapsule(CollisionCapsule one, CollisionCapsule two, ref ContactPoolBuffer buffer)
         {
             if (buffer.Remaining == 0) return 0;
 
@@ -132,7 +132,7 @@ namespace Physics
         /// <param name="box">상자 (body[1])</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint CapsuleAndBox(CollisionCapsule capsule, CollisionBox box, ref ContactBuffer buffer)
+        public static uint CapsuleAndBox(CollisionCapsule capsule, CollisionBox box, ref ContactPoolBuffer buffer)
         {
             if (buffer.Remaining == 0) return 0;
 
@@ -167,7 +167,7 @@ namespace Physics
         /// 캡슐 끝 구가 평면 뒤쪽으로 들어갔으면 접촉을 추가한다.
         /// > 법선은 평면(body[1])에서 캡슐(body[0]) 쪽이다
         /// </summary>
-        private static bool AddCapsulePlaneContact(ContactBuffer buffer, CollisionCapsule capsule, CollisionPlane plane, Vertex3f end)
+        private static bool AddCapsulePlaneContact(ContactPoolBuffer buffer, CollisionCapsule capsule, CollisionPlane plane, Vertex3f end)
         {
             float distance = plane.SignedDistance(end);
             float depth = distance - capsule.Radius;   // 음수이면 파고든 것이다.
@@ -179,7 +179,7 @@ namespace Physics
         /// <summary>
         /// 첫 캡슐 축 위 s1 지점과 그에 가장 가까운 둘째 캡슐 축 위의 점으로 접촉을 추가한다. (평행 캡슐용)
         /// </summary>
-        private static bool AddCapsuleCapsuleContact(ContactBuffer buffer, CollisionCapsule one, CollisionCapsule two, float s1, float total)
+        private static bool AddCapsuleCapsuleContact(ContactPoolBuffer buffer, CollisionCapsule one, CollisionCapsule two, float s1, float total)
         {
             Vertex3f p1 = one.Position + one.Axis * s1;
             float s2 = CapsuleMath.ClosestParam(two.Position, two.Axis, two.HalfLength, p1);
@@ -191,7 +191,7 @@ namespace Physics
         /// 두 중심 선분 위의 점 p1, p2 로 캡슐-캡슐 접촉을 추가한다. 거리가 반지름의 합 이상이면 추가하지 않는다.
         /// > 법선은 p2 에서 p1 쪽이다
         /// </summary>
-        private static bool AddCapsulePairContact(ContactBuffer buffer, CollisionCapsule one, CollisionCapsule two, Vertex3f p1, Vertex3f p2, float total)
+        private static bool AddCapsulePairContact(ContactPoolBuffer buffer, CollisionCapsule one, CollisionCapsule two, Vertex3f p1, Vertex3f p2, float total)
         {
             Vertex3f diff = p1 - p2;
             float distance = diff.Magnitude();
@@ -218,7 +218,7 @@ namespace Physics
         /// - 점이 상자 바깥이면 상자 위 최근접점에서 점으로 향하는 방향이 법선이다
         /// - 점이 상자 안이면 가장 얕은 면 쪽으로 밀어낸다 (관통깊이에 반지름을 더한다)
         /// </summary>
-        private static bool AddCapsuleBoxPointContact(ContactBuffer buffer, CollisionCapsule capsule, CollisionBox box, Vertex3f local, float radius)
+        private static bool AddCapsuleBoxPointContact(ContactPoolBuffer buffer, CollisionCapsule capsule, CollisionBox box, Vertex3f local, float radius)
         {
             Vertex3f half = box.HalfSize;
             Vertex3f closest = new Vertex3f(

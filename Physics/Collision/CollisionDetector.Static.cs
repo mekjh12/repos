@@ -63,7 +63,7 @@ namespace Physics
         /// <param name="two">두번째 원형</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint BoxAndBox(CollisionBox one, CollisionBox two, ref ContactBuffer buffer)
+        public static uint BoxAndBox(CollisionBox one, CollisionBox two, ref ContactPoolBuffer buffer)
         {
             // 두 중심 사이의 벡터 (one ---> two)
             Vertex3f toCenter = two.Position - one.Position;
@@ -157,7 +157,7 @@ namespace Physics
         /// <param name="sphere">구</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint BoxAndSphere(CollisionBox box, CollisionSphere sphere, ref ContactBuffer buffer)
+        public static uint BoxAndSphere(CollisionBox box, CollisionSphere sphere, ref ContactPoolBuffer buffer)
         {
             // 접촉이 발생했는지 확인한다.
             if (buffer.Remaining == 0) return 0;
@@ -203,7 +203,7 @@ namespace Physics
         /// <param name="plane">평면</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint BoxAndHalfPlane(CollisionBox box, CollisionPlane plane, ref ContactBuffer buffer)
+        public static uint BoxAndHalfPlane(CollisionBox box, CollisionPlane plane, ref ContactPoolBuffer buffer)
         {
             // 접촉이 발생했는지 확인한다.
             if (buffer.Remaining == 0) return 0;
@@ -238,7 +238,7 @@ namespace Physics
         /// <param name="two">두번째 원형</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint SphereAndSphere(CollisionSphere one, CollisionSphere two, ref ContactBuffer buffer)
+        public static uint SphereAndSphere(CollisionSphere one, CollisionSphere two, ref ContactPoolBuffer buffer)
         {
             // 접촉이 발생했는지 확인한다.
             if (buffer.Remaining == 0) return 0;
@@ -265,7 +265,7 @@ namespace Physics
         /// <param name="plane">평면</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint SphereAndTruePlane(CollisionSphere sphere, CollisionPlane plane, ref ContactBuffer buffer)
+        public static uint SphereAndTruePlane(CollisionSphere sphere, CollisionPlane plane, ref ContactPoolBuffer buffer)
         {
             // 접촉이 발생했는지 확인한다.
             if (buffer.Remaining == 0) return 0;
@@ -300,7 +300,7 @@ namespace Physics
         /// <param name="plane">평면</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint SphereAndHalfPlane(CollisionSphere sphere, CollisionPlane plane, ref ContactBuffer buffer)
+        public static uint SphereAndHalfPlane(CollisionSphere sphere, CollisionPlane plane, ref ContactPoolBuffer buffer)
         {
             // 접촉이 발생했는지 확인한다.
             if (buffer.Remaining == 0) return 0;
@@ -325,7 +325,7 @@ namespace Physics
         /// <param name="cylinder">원기둥</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint SphereAndCylinder(CollisionSphere sphere, CollisionCylinder cylinder, ref ContactBuffer buffer)
+        public static uint SphereAndCylinder(CollisionSphere sphere, CollisionCylinder cylinder, ref ContactPoolBuffer buffer)
         {
             // 접촉이 발생했는지 확인한다.
             if (buffer.Remaining == 0) return 0;
@@ -406,7 +406,7 @@ namespace Physics
         /// <param name="cone">원뿔</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint SphereAndCone(CollisionSphere sphere, CollisionCone cone, ref ContactBuffer buffer)
+        public static uint SphereAndCone(CollisionSphere sphere, CollisionCone cone, ref ContactPoolBuffer buffer)
         {
             // 접촉이 발생했는지 확인한다.
             if (buffer.Remaining == 0) return 0;
@@ -514,7 +514,7 @@ namespace Physics
         /// <param name="plane">평면</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint CylinderAndHalfPlane(CollisionCylinder cylinder, CollisionPlane plane, ref ContactBuffer buffer)
+        public static uint CylinderAndHalfPlane(CollisionCylinder cylinder, CollisionPlane plane, ref ContactPoolBuffer buffer)
         {
             // 접촉이 발생했는지 확인한다.
             if (buffer.Remaining == 0) return 0;
@@ -570,7 +570,7 @@ namespace Physics
         /// <param name="plane">평면</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint ConeAndHalfPlane(CollisionCone cone, CollisionPlane plane, ref ContactBuffer buffer)
+        public static uint ConeAndHalfPlane(CollisionCone cone, CollisionPlane plane, ref ContactPoolBuffer buffer)
         {
             // 접촉이 발생했는지 확인한다.
             if (buffer.Remaining == 0) return 0;
@@ -631,7 +631,7 @@ namespace Physics
         /// <param name="point">접촉점 (월드)</param>
         /// <param name="penetration">관통깊이</param>
         /// <returns>접촉을 추가했으면 true, 풀이 가득 차 있으면 false</returns>
-        private static bool AddContact(ContactBuffer buffer, RigidBody one, RigidBody two, Vertex3f normal, Vertex3f point, float penetration)
+        private static bool AddContact(ContactPoolBuffer buffer, RigidBody one, RigidBody two, Vertex3f normal, Vertex3f point, float penetration)
         {
             Contact contact = buffer.Acquire();
             if (contact == null) return false;
@@ -656,7 +656,7 @@ namespace Physics
         /// <param name="plane">평면</param>
         /// <param name="point">물체 위의 후보점</param>
         /// <returns>접촉을 추가했으면 true</returns>
-        private static bool AddPlaneContact(ContactBuffer buffer, RigidBody body, CollisionPlane plane, Vertex3f point)
+        private static bool AddPlaneContact(ContactPoolBuffer buffer, RigidBody body, CollisionPlane plane, Vertex3f point)
         {
             float distance = plane.SignedDistance(point);
             if (distance > 0.0f) return false;

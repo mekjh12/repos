@@ -60,7 +60,7 @@ namespace Physics
         /// 강체의 모양에 따라 AABB 바운딩볼륨을 계산한다.
         /// - 회전한 원기둥의 정확한 AABB 를 해석식으로 구한다 (외접 박스보다 작다)
         /// </summary>
-        protected override void CalculateBoundingVolume()
+        protected override void CalculateAABB()
         {
             AABB = Aabb.FromCylinder(TransformMatrix, _radius, _height * 0.5f);
         }
@@ -68,7 +68,7 @@ namespace Physics
         /// <summary>
         /// 충돌 원형(CollisionCylinder)의 위치와 축을 갱신한다. 원형은 생성자에서 한 번만 만든다.
         /// </summary>
-        protected override void CalculatePrimitive()
+        protected override void CalculateCollisionPrimitive()
         {
             Primitive.UpdatePose();
         }

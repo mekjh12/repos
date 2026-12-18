@@ -38,7 +38,7 @@ namespace Physics.Collision
         /// <param name="data">접촉을 담을 버퍼</param>
         /// <param name="best">최적 축 번호 (`one` 의 면축은 `best % 3`)</param>
         /// <param name="penetration">관통깊이</param>
-        public static void FillPointFaceBoxBox(CollisionBox one, CollisionBox two, Vertex3f toCentre, ref ContactBuffer data, int best, float penetration)
+        public static void FillPointFaceBoxBox(CollisionBox one, CollisionBox two, Vertex3f toCentre, ref ContactPoolBuffer data, int best, float penetration)
         {
             // 첫번째 상자의 최적 면축이 두번째에서 첫번째 상자를 향하도록, toCentre 와 둔각을 이루게 부호를 맞춘다.
             Vertex3f normal = one.Axis(best % 3);

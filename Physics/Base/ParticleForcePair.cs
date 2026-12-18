@@ -1,6 +1,6 @@
 ﻿namespace Physics
 {
-    public class ParticleForceRegistration
+    public struct ParticleForcePair
     {
         public Particle Particle;
         public IParticleForceGenerator ForceGenerator;

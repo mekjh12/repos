@@ -28,7 +28,7 @@ namespace Physics
         int _nextParticle = 0;
         int _nextParticleForce = 0;
         Particle[] _particles;
-        ParticleForceRegistration[] _particleForceRegistrations;
+        ParticleForcePair[] _particleForcePairs;
         int _particleForceCount = 0;
         int _particleCount = 0;
 
@@ -47,7 +47,7 @@ namespace Physics
         public ParticleForceRegistry()
         {
             _particles = new Particle[MAX_PARTICLE_COUNT];
-            _particleForceRegistrations = new ParticleForceRegistration[MAX_PARTICLE_FORCE_COUNT];
+            _particleForcePairs = new ParticleForcePair[MAX_PARTICLE_FORCE_COUNT];
         }
 
         /// <summary>
@@ -84,11 +84,11 @@ namespace Physics
             }
 
             // 입자와 힘의 순서쌍을 만들어 등록한다.
-            ParticleForceRegistration particleForceRegistration = new ParticleForceRegistration();
-            particleForceRegistration.Particle = particle;
-            particleForceRegistration.ForceGenerator = fg;
-            _particleForceRegistrations[_nextParticleForce] = particleForceRegistration;
-            particle.AddForceRegistration(_nextParticleForce); // 삭제를 위한 힘등록기를 입자가 가지고 있는다.
+            ParticleForcePair particleForcePair = new ParticleForcePair();
+            particleForcePair.Particle = particle;
+            particleForcePair.ForceGenerator = fg;
+            _particleForcePairs[_nextParticleForce] = particleForcePair;
+            particle.AddForceRegistration(_nextParticleForce); // 삭제를 위한 힘 쌍 슬롯 번호를 입자가 가지고 있는다.
 
             _nextParticleForce = (_nextParticleForce + 1) % MAX_PARTICLE_FORCE_COUNT;
         }
@@ -101,10 +101,10 @@ namespace Physics
         {
             Particle particle = _particles[index];
 
-            // 힘등록기에서 입자에 해당하는 힘을 모두 제거한다.
-            foreach (int forceRegistration in _particles[index].Forces)
+            // 힘 쌍 슬롯에서 입자에 해당하는 힘을 모두 제거한다.
+            foreach (int forcePairIndex in _particles[index].Forces)
             {
-                _particleForceRegistrations[forceRegistration] = null;
+                _particleForcePairs[forcePairIndex] = default;
             }
 
             // 입자를 제거한다.
@@ -118,9 +118,9 @@ namespace Physics
                 _particles[i] = null;
             }
 
-            for (int i = 0; i < _particleForceRegistrations.Length; i++)
+            for (int i = 0; i < _particleForcePairs.Length; i++)
             {
-                _particleForceRegistrations[i] = null;
+                _particleForcePairs[i] = default;
             }
 
             _particleCount = 0;
@@ -136,12 +136,10 @@ namespace Physics
             _particleForceCount = 0;
 
             // 입자에 힘을 준다.
-            foreach (ParticleForceRegistration item in _particleForceRegistrations)
+            for (int i = 0; i < _particleForcePairs.Length; i++)
             {
-                if (item == null) continue;
-                Particle particle = item.Particle;
-                IParticleForceGenerator fg = item.ForceGenerator;
-                fg.UpdateForce(particle, duration);
+                if (_particleForcePairs[i].Particle == null) continue;
+                _particleForcePairs[i].ForceGenerator.UpdateForce(_particleForcePairs[i].Particle, duration);
                 _particleForceCount++;
             }
         }

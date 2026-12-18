@@ -72,7 +72,7 @@ namespace Physics
         /// - 꼭짓점과 밑면 원판을 함께 감싸는 정확한 AABB 를 해석식으로 구한다
         /// - 강체 원점이 무게중심이므로 밑면 z = -h/4, 꼭짓점 z = +3h/4 이다
         /// </summary>
-        protected override void CalculateBoundingVolume()
+        protected override void CalculateAABB()
         {
             AABB = Aabb.FromCone(TransformMatrix, _radius, BaseZ, ApexZ);
         }
@@ -80,7 +80,7 @@ namespace Physics
         /// <summary>
         /// 충돌 원형(CollisionCone)의 위치와 축을 갱신한다. 원형은 생성자에서 한 번만 만든다.
         /// </summary>
-        protected override void CalculatePrimitive()
+        protected override void CalculateCollisionPrimitive()
         {
             Primitive.UpdatePose();
         }

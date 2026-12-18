@@ -67,7 +67,7 @@ namespace Physics
         /// <summary>
         /// 강체가 땅과 닿는 접촉을 버퍼에 추가한다. 접촉의 두 번째 강체는 null 이다.
         /// </summary>
-        public uint Collide(RigidBody body, Vertex3f origin, ContactBuffer buffer)
+        public uint Collide(RigidBody body, Vertex3f origin, ContactPoolBuffer buffer)
         {
             if (body == null || body.Primitive == null) return 0;
             if (buffer.Remaining == 0) return 0;

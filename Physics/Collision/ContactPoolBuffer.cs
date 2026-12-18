@@ -3,7 +3,7 @@
 namespace Physics
 {
     /// <summary>
-    /// # 접촉 버퍼 (ContactBuffer)
+    /// # 접촉 버퍼 (ContactPoolBuffer)
     /// 물리 갱신 한 번(`PhysicEngine.Update` 호출 한 번)의 접촉을 담는다
     ///
     /// ## 동작
@@ -22,7 +22,7 @@ namespace Physics
     /// ! `Update` 를 건너뛰면 `Clear` 도 불리지 않아 직전 갱신의 접촉이 그대로 남는다
     /// ! 한 프레임에 `Update` 를 여러 번 부르면 프레임 끝에는 마지막 갱신의 접촉만 남는다
     /// </summary>
-    public class ContactBuffer
+    public class ContactPoolBuffer
     {
         readonly Contact[] _pool;   // 미리 만들어 둔 접촉 객체 (길이 = 한 번의 갱신에 담을 수 있는 최대 접촉 수)
 
@@ -36,7 +36,7 @@ namespace Physics
         /// 생성자
         /// </summary>
         /// <param name="maxCount">한 번의 갱신에 담을 수 있는 최대 접촉 수</param>
-        public ContactBuffer(uint maxCount)
+        public ContactPoolBuffer(uint maxCount)
         {
             _pool = new Contact[maxCount];
             for (int i = 0; i < _pool.Length; i++)

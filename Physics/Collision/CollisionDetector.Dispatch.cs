@@ -56,7 +56,7 @@ namespace Physics
         /// <param name="b">종류 값이 크거나 같은 원형</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        delegate uint CollideFunc(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer);
+        delegate uint CollideFunc(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer);
 
         // 원형 종류별 충돌 함수 테이블 [작은 종류, 큰 종류]. 델리게이트는 한 번만 만든다.
         static readonly CollideFunc[,] DISPATCH = BuildDispatchTable();
@@ -70,7 +70,7 @@ namespace Physics
         /// <param name="plane">평면</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가된 접촉 수</returns>
-        public static uint CollideWithPlane(CollisionPrimitive primitive, CollisionPlane plane, ContactBuffer buffer)
+        public static uint CollideWithPlane(CollisionPrimitive primitive, CollisionPlane plane, ContactPoolBuffer buffer)
         {
             if (primitive == null || plane == null) return 0;
 
@@ -123,57 +123,57 @@ namespace Physics
             return table;
         }
 
-        private static uint CollideSphereSphere(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideSphereSphere(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return SphereAndSphere((CollisionSphere)a, (CollisionSphere)b, ref buffer);
         }
 
-        private static uint CollideSphereBox(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideSphereBox(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return BoxAndSphere((CollisionBox)b, (CollisionSphere)a, ref buffer);
         }
 
-        private static uint CollideSphereCylinder(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideSphereCylinder(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return SphereAndCylinder((CollisionSphere)a, (CollisionCylinder)b, ref buffer);
         }
 
-        private static uint CollideSphereCone(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideSphereCone(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return SphereAndCone((CollisionSphere)a, (CollisionCone)b, ref buffer);
         }
 
-        private static uint CollideSphereCapsule(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideSphereCapsule(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return CapsuleAndSphere((CollisionCapsule)b, (CollisionSphere)a, ref buffer);
         }
 
-        private static uint CollideBoxCapsule(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideBoxCapsule(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return CapsuleAndBox((CollisionCapsule)b, (CollisionBox)a, ref buffer);
         }
 
-        private static uint CollideCylinderCapsule(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideCylinderCapsule(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return CapsuleAndBox((CollisionCapsule)b, ((CollisionCylinder)a).Proxy, ref buffer);
         }
 
-        private static uint CollideConeCapsule(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideConeCapsule(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return CapsuleAndBox((CollisionCapsule)b, ((CollisionCone)a).Proxy, ref buffer);
         }
 
-        private static uint CollideCapsuleCapsule(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideCapsuleCapsule(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return CapsuleAndCapsule((CollisionCapsule)a, (CollisionCapsule)b, ref buffer);
         }
 
-        private static uint CollideCapsulePlane(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideCapsulePlane(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return CapsuleAndHalfPlane((CollisionCapsule)a, (CollisionPlane)b, ref buffer);
         }
 
-        private static uint CollideSpherePlane(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideSpherePlane(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             CollisionSphere sphere = (CollisionSphere)a;
             CollisionPlane plane = (CollisionPlane)b;
@@ -184,47 +184,47 @@ namespace Physics
                 return SphereAndTruePlane(sphere, plane, ref buffer);
         }
 
-        private static uint CollideBoxBox(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideBoxBox(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return BoxAndBox((CollisionBox)a, (CollisionBox)b, ref buffer);
         }
 
-        private static uint CollideBoxCylinder(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideBoxCylinder(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return BoxAndBox((CollisionBox)a, ((CollisionCylinder)b).Proxy, ref buffer);
         }
 
-        private static uint CollideBoxCone(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideBoxCone(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return BoxAndBox((CollisionBox)a, ((CollisionCone)b).Proxy, ref buffer);
         }
 
-        private static uint CollideBoxPlane(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideBoxPlane(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return BoxAndHalfPlane((CollisionBox)a, (CollisionPlane)b, ref buffer);
         }
 
-        private static uint CollideCylinderCylinder(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideCylinderCylinder(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return BoxAndBox(((CollisionCylinder)a).Proxy, ((CollisionCylinder)b).Proxy, ref buffer);
         }
 
-        private static uint CollideCylinderCone(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideCylinderCone(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return BoxAndBox(((CollisionCylinder)a).Proxy, ((CollisionCone)b).Proxy, ref buffer);
         }
 
-        private static uint CollideCylinderPlane(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideCylinderPlane(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return CylinderAndHalfPlane((CollisionCylinder)a, (CollisionPlane)b, ref buffer);
         }
 
-        private static uint CollideConeCone(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideConeCone(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return BoxAndBox(((CollisionCone)a).Proxy, ((CollisionCone)b).Proxy, ref buffer);
         }
 
-        private static uint CollideConePlane(CollisionPrimitive a, CollisionPrimitive b, ContactBuffer buffer)
+        private static uint CollideConePlane(CollisionPrimitive a, CollisionPrimitive b, ContactPoolBuffer buffer)
         {
             return ConeAndHalfPlane((CollisionCone)a, (CollisionPlane)b, ref buffer);
         }

@@ -44,6 +44,6 @@ namespace Physics
         /// <param name="origin">엔진의 월드 원점</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가한 접촉 수</returns>
-        uint Collide(RigidBody body, Vertex3f origin, ContactBuffer buffer);
+        uint Collide(RigidBody body, Vertex3f origin, ContactPoolBuffer buffer);
     }
 }

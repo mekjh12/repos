@@ -64,7 +64,7 @@ namespace Physics
         /// <summary>
         /// 정적층에 등록된 강체 한 개의 기록. 그리드를 다시 만들 때 다시 넣고, 뺄 때 걸친 셀 범위를 알려 준다.
         /// </summary>
-        class StaticItem
+        class StaticBody
         {
             public RigidBody Body;   // 정적 강체
             public bool Placed;      // 지금 셀의 정적 목록에 들어 있는지
@@ -75,7 +75,7 @@ namespace Physics
         }
 
         readonly List<RigidBody> _bodies;          // 관리할 동적·키네마틱 강체 목록
-        readonly List<StaticItem> _statics;        // 정적층에 등록된 강체 기록 (정적 강체는 드물어 선형 탐색으로 충분하다)
+        readonly List<StaticBody> _statics;        // 정적층에 등록된 강체 기록 (정적 강체는 드물어 선형 탐색으로 충분하다)
         readonly List<RigidBodyPair> _pairs;       // 충돌 가능성이 있는 강체 쌍 목록 (재사용)
         GridCell[] _cells;                         // 공간을 분할한 그리드 셀 배열 (셀은 처음 쓸 때 한 번만 만든다)
         int[] _usedCells;                          // 이번 갱신에 동적 강체가 들어간 셀 인덱스 목록 (재사용)
@@ -130,7 +130,7 @@ namespace Physics
             _cellSize = Vertex2f.One;
             _pairs = new List<RigidBodyPair>();
             _bodies = new List<RigidBody>();
-            _statics = new List<StaticItem>();
+            _statics = new List<StaticBody>();
         }
 
         /// <summary>
@@ -145,7 +145,7 @@ namespace Physics
 
             if (r.BodyType == BodyType.Static)
             {
-                StaticItem item = new StaticItem { Body = r };
+                StaticBody item = new StaticBody { Body = r };
                 _statics.Add(item);
                 PlaceStatic(item);
                 return;
@@ -186,7 +186,7 @@ namespace Physics
             int index = FindStatic(r);
             if (index < 0) return;
 
-            StaticItem item = _statics[index];
+            StaticBody item = _statics[index];
             UnplaceStatic(item);
             PlaceStatic(item);
         }
@@ -401,7 +401,7 @@ namespace Physics
         /// - 그리드가 아직 만들어지지 않았거나(`EnsureGrid` 가 나중에 넣는다) AABB 가 없으면 아무것도 하지 않는다
         /// </summary>
         /// <param name="item">정적층 기록</param>
-        private void PlaceStatic(StaticItem item)
+        private void PlaceStatic(StaticBody item)
         {
             if (item.Placed) return;
             if (_gridDirty || _cells == null) return;
@@ -431,7 +431,7 @@ namespace Physics
         /// 정적 강체를 들어 있던 셀의 정적 목록에서 뺀다. 들어 있지 않으면 아무것도 하지 않는다.
         /// </summary>
         /// <param name="item">정적층 기록</param>
-        private void UnplaceStatic(StaticItem item)
+        private void UnplaceStatic(StaticBody item)
         {
             if (!item.Placed) return;
 

@@ -111,7 +111,7 @@ namespace Physics
         /// 강체의 모양에 따라 AABB 바운딩볼륨을 계산한다.
         /// - 평면은 얇은 직육면체로 보고 해석식으로 구한다
         /// </summary>
-        protected override void CalculateBoundingVolume()
+        protected override void CalculateAABB()
         {
             float w = _width * 0.5f;
             float h = _height * 0.5f;
@@ -121,7 +121,7 @@ namespace Physics
         /// <summary>
         /// 충돌 원형(CollisionPlane)의 법선과 거리를 갱신한다. 원형은 생성자에서 한 번만 만든다.
         /// </summary>
-        protected override void CalculatePrimitive()
+        protected override void CalculateCollisionPrimitive()
         {
             Primitive.UpdatePose();
 

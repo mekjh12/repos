@@ -99,7 +99,7 @@ namespace Physics
         /// 강체의 모양에 따라 AABB 바운딩볼륨을 계산한다.
         /// - 월드 반폭_i = |축_i| * 반길이 + 반지름 (중심 선분의 두 끝 구를 감싼다)
         /// </summary>
-        protected override void CalculateBoundingVolume()
+        protected override void CalculateAABB()
         {
             Vertex3f axis = TransformMatrix.Column2.xyz();
             Vertex3f half = new Vertex3f(
@@ -113,7 +113,7 @@ namespace Physics
         /// <summary>
         /// 충돌 원형(CollisionCapsule)의 위치와 축을 갱신한다. 원형은 생성자에서 한 번만 만든다.
         /// </summary>
-        protected override void CalculatePrimitive()
+        protected override void CalculateCollisionPrimitive()
         {
             Primitive.UpdatePose();
         }
