@@ -127,11 +127,11 @@ namespace Physics
         /// <returns>측정 결과 글</returns>
         public static string Run(Scene scene, int boxCount, int steps)
         {
-            PhysicEngine engine = new PhysicEngine();
-            engine.Init(-100, 100, 5);
+            PhysicsActiveArea physicsActiveArea = new  PhysicsActiveArea();
+            physicsActiveArea.Init(-100, 100, 5);
 
             // 바닥 평면 (정적)
-            engine.AddRigidBody(new RigidPlane(new MatterInfinity(), Vertex3f.UnitZ, Vertex3f.Zero, 200.0f, 200.0f, true));
+            physicsActiveArea.AddRigidBody(new RigidPlane(new MatterInfinity(), Vertex3f.UnitZ, Vertex3f.Zero, 200.0f, 200.0f, true));
 
             List<RigidBody> boxes = new List<RigidBody>();
             Random random = new Random(1234);
@@ -140,8 +140,8 @@ namespace Physics
             {
                 RigidBody box = new RigidCube(new MatterTree(), BOX_HALF, BOX_HALF, BOX_HALF);
                 box.Position = ScenePosition(scene, i, random);
-                engine.AddRigidBody(box);
-                engine.AddForce(box, new Gravity());
+                physicsActiveArea.AddRigidBody(box);
+                physicsActiveArea.AddForce(box, new Gravity());
                 boxes.Add(box);
             }
 
@@ -156,17 +156,17 @@ namespace Physics
             for (int step = 0; step < steps; step++)
             {
                 long begin = Stopwatch.GetTimestamp();
-                engine.Update(STEP);
+                physicsActiveArea.Update(STEP);
                 long finish = Stopwatch.GetTimestamp();
 
                 double total = (finish - begin) * 1000.0 / Stopwatch.Frequency;
-                Collect(step < half ? early : late, engine, total);
+                Collect(step < half ? early : late, physicsActiveArea, total);
             }
 
             int gcCount = GC.CollectionCount(0) - gcBefore;
 
             // 마지막 갱신의 최대 관통
-            IReadOnlyList<Contact> contacts = engine.Contacts;
+            IReadOnlyList<Contact> contacts = physicsActiveArea.Contacts;
             for (int i = 0; i < contacts.Count; i++)
             {
                 if (deepest == null || contacts[i].Penetration > lastMaxPenetration)
@@ -213,11 +213,11 @@ namespace Physics
         /// <summary>
         /// 이번 갱신의 측정값을 모은다.
         /// </summary>
-        private static void Collect(Stats s, PhysicEngine engine, double total)
+        private static void Collect(Stats s, PhysicsActiveArea physicsActiveArea, double total)
         {
-            CollisionDetector detector = engine.Detector;
+            CollisionDetector detector = physicsActiveArea.Detector;
             ContactResolver resolver = detector.Resolver;
-            SpatialGrid grid = engine.Grid;
+            SpatialGrid grid = physicsActiveArea.Grid;
 
             s.Count++;
             s.TotalSum += total;

@@ -73,6 +73,7 @@ namespace Physics
 
         internal int SolverIndex;                                              // 해소기가 이번 스텝에 붙인 번호
         internal int SolverStamp;                                              // SolverIndex 가 유효한 스텝 번호
+        internal int EngineSlot = -1;                                          // 엔진의 강체 슬롯 번호 (미등록이면 -1)
 
         /// <summary>강체의 물질 (비중, 마찰계수, 반발계수)</summary>
         public Matter Matter { get; }

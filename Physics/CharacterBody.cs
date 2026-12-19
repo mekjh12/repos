@@ -61,10 +61,10 @@ namespace Physics
         /// <summary>
         /// 발 위치를 정하고 속도를 갱신한다. 엔진에서 밀려났으면 다시 등록한다.
         /// </summary>
-        /// <param name="engine">물리 엔진</param>
+        /// <param name="physicsActiveArea">물리 엔진</param>
         /// <param name="footWorld">발 위치 (월드 좌표)</param>
         /// <param name="duration">지난 시간 (초)</param>
-        public void Place(PhysicEngine engine, Vertex3f footWorld, float duration)
+        public void Place(PhysicsActiveArea physicsActiveArea, Vertex3f footWorld, float duration)
         {
             Vertex3f velocity = Vertex3f.Zero;
             if (_hasLast && duration > MIN_STEP)
@@ -75,17 +75,17 @@ namespace Physics
                 if (speed > MaxSpeed) velocity = velocity * (MaxSpeed / speed);
             }
 
-            Apply(engine, footWorld, velocity);
+            Apply(physicsActiveArea, footWorld, velocity);
         }
 
         /// <summary>
         /// 속도 없이 발 위치를 정한다. (최초 배치, 순간이동)
         /// </summary>
-        /// <param name="engine">물리 엔진</param>
+        /// <param name="physicsActiveArea">물리 엔진</param>
         /// <param name="footWorld">발 위치 (월드 좌표)</param>
-        public void Teleport(PhysicEngine engine, Vertex3f footWorld)
+        public void Teleport(PhysicsActiveArea physicsActiveArea, Vertex3f footWorld)
         {
-            Apply(engine, footWorld, Vertex3f.Zero);
+            Apply(physicsActiveArea, footWorld, Vertex3f.Zero);
         }
 
         /// <summary>
@@ -99,17 +99,17 @@ namespace Physics
         /// <summary>
         /// 위치와 속도를 몸체에 적용한다.
         /// </summary>
-        private void Apply(PhysicEngine engine, Vertex3f footWorld, Vertex3f velocity)
+        private void Apply(PhysicsActiveArea physicsActiveArea, Vertex3f footWorld, Vertex3f velocity)
         {
             _lastFoot = footWorld;
             _hasLast = true;
 
-            Vertex3f center = footWorld + new Vertex3f(0.0f, 0.0f, _body.Height * 0.5f) - engine.WorldOrigin;
+            Vertex3f center = footWorld + new Vertex3f(0.0f, 0.0f, _body.Height * 0.5f) - physicsActiveArea.WorldOrigin;
             _body.Position = center;
             _body.Velocity = velocity;
 
             bool wasRegistered = _body.IsRegistered;
-            if (!wasRegistered) engine.AddRigidBody(_body);   // 등록하면서 파생 데이터도 계산한다
+            if (!wasRegistered) physicsActiveArea.AddRigidBody(_body);   // 등록하면서 파생 데이터도 계산한다
             else _body.RefreshDerivedData();                  // 이미 등록되어 있으면 위치만 바뀌었으니 AABB 와 자세를 다시 계산한다
         }
     }
