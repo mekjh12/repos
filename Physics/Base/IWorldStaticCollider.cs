@@ -18,7 +18,7 @@ namespace Physics
     /// | 접촉을 만드는 길 | 광역 쌍 검사 -> `FineTest` | `CollideWorld` 가 동적 강체마다 직접 묻는다 |
     ///
     /// ## 좌표
-    /// - 엔진 안의 좌표는 모두 `PhysicEngine.WorldOrigin` 을 기준으로 한 지역 좌표이다
+    /// - 엔진 안의 좌표는 모두 `PhysicsActiveArea.WorldOrigin` 을 기준으로 한 지역 좌표이다
     /// - 월드 좌표 = 지역 좌표 + `origin`
     /// - `Collide` 가 만드는 접촉점과 법선은 지역 좌표로 돌려준다
     ///

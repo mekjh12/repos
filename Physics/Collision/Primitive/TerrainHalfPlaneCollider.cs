@@ -6,7 +6,7 @@ using System;
 namespace Physics
 {
     /// <summary>
-    /// # 높이장 콜라이더 (HeightFieldCollider)
+    /// # 지형 반평면 콜라이더 (TerrainHalfPlaneCollider)
     /// 높이를 돌려주는 함수만 있으면 되는 지형 콜라이더. 강체 아래의 땅을 평면 한 장으로 근사해 기존 평면 충돌 함수에 맡긴다
     ///
     /// ## 동작 (`Collide`)

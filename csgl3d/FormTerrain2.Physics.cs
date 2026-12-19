@@ -15,11 +15,11 @@ namespace csgl3d
     public partial class FormTerrain2
     {
         // ── 물리 테스트 (던지기 + 지형 충돌) ─────────────────────────
-        // 지형 충돌은 엔진의 월드 콜라이더(HeightFieldCollider)가 맡는다. 접촉은 엔진 해소기가 다른 강체 접촉과 함께 푼다.
+        // 지형 충돌은 엔진의 월드 콜라이더(TerrainHalfPlaneCollider)가 맡는다. 접촉은 엔진 해소기가 다른 강체 접촉과 함께 푼다.
         // 키: U=공, I=상자, Y=원기둥, T=원뿔 던지기, O=삭제, K=깊이검사 켜기/끄기, B=해소기 측정(화면이 잠시 멈춤), C=캐릭터 몸체 켜기/끄기
         // 물리 좌표는 _physics.WorldOrigin 기준의 지역 좌표다.
         // 엔진의 그리드 범위가 한정되어 있어 지형의 월드 좌표를 그대로 쓰지 않는다.
-        // 원점에서 멀어지면 엔진을 새로 만들지 않고 ShiftOrigin 으로 원점만 옮긴다.
+        // 원점에서 멀어지면 엔진을 새로 만들지 않고 RebaseOrigin 으로 원점만 옮긴다.
 
         private const float PHYSICS_STEP = 1.0f / 60.0f;    // 고정 시간 간격(초)
         private const int PHYSICS_MAX_STEPS = 2;             // 한 프레임에서 따라잡는 최대 횟수
@@ -36,8 +36,8 @@ namespace csgl3d
         private const float CHARACTER_RADIUS = 0.3f;         // 캐릭터 물리 몸체 반지름 (나무 충돌 반지름과 같게)
         private const float CHARACTER_HEIGHT = 1.8f;         // 캐릭터 물리 몸체 전체 높이
 
-        private const float TERRAIN_RESTITUTION = 0.35f;     // 지형 반발계수 (HeightFieldCollider 에 넘긴다)
-        private const float TERRAIN_FRICTION = 0.6f;         // 지형 마찰계수 (HeightFieldCollider 에 넘긴다)
+        private const float TERRAIN_RESTITUTION = 0.35f;     // 지형 반발계수 (TerrainHalfPlaneCollider 에 넘긴다)
+        private const float TERRAIN_FRICTION = 0.6f;         // 지형 마찰계수 (TerrainHalfPlaneCollider 에 넘긴다)
 
         private PhysicsActiveArea _physicsActiveArea;       // null = 아직 던진 물체 없음 (한 번 만들면 계속 쓴다)
         private PhysicsRenderer _physicsRenderer;

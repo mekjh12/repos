@@ -127,7 +127,7 @@ namespace Physics
         /// <returns>측정 결과 글</returns>
         public static string Run(Scene scene, int boxCount, int steps)
         {
-            PhysicsActiveArea physicsActiveArea = new  PhysicsActiveArea();
+            PhysicsActiveArea physicsActiveArea = new PhysicsActiveArea();
             physicsActiveArea.Init(-100, 100, 5);
 
             // 바닥 평면 (정적)

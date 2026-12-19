@@ -22,6 +22,7 @@ namespace Physics
     /// - `IsRegistered` : 엔진에 등록되었는지. 등록해야 힘을 걸 수 있다
     /// - `Life` : 남은 수명(초). 0보다 작아지면 엔진이 제거한다
     /// - `Color` : 디버그 그리기 색. 물리에는 영향이 없다
+    /// - `Visible` : 디버그 그리기에 그릴지. false 여도 충돌은 그대로 처리된다
     ///
     /// ### 움직임 상태
     /// - `Position` : 무게중심의 위치(m)
@@ -77,6 +78,9 @@ namespace Physics
 
         /// <summary>디버그 렌더링 색상 (물리와 무관)</summary>
         public Vertex3f Color { get; set; } = Vertex3f.Zero;
+
+        /// <summary>디버그 렌더링에 그릴지 여부 (물리와 무관. false 여도 충돌은 그대로 처리된다)</summary>
+        public bool Visible { get; set; } = true;
 
         /// <summary>남은 수명 (초, 0보다 작아지면 엔진이 제거)</summary>
         public float Life { get; set; } = float.MaxValue;

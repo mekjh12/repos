@@ -4,7 +4,7 @@ namespace Physics
 {
     /// <summary>
     /// # 접촉 버퍼 (ContactPoolBuffer)
-    /// 물리 갱신 한 번(`PhysicEngine.Update` 호출 한 번)의 접촉을 담는다
+    /// 물리 갱신 한 번(`PhysicsActiveArea.Update` 호출 한 번)의 접촉을 담는다
     ///
     /// ## 동작
     /// 1. 접촉 객체는 생성 때 최대 개수만큼 미리 만들어 둔다

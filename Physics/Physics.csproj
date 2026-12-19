@@ -86,7 +86,6 @@
     <Compile Include="Particle\FireworkSet.cs" />
     <Compile Include="Force\BaseForce.cs" />
     <Compile Include="Force\Buoyancy.cs" />
-    <Compile Include="Base\RigidBodyForcePair.cs" />
     <Compile Include="Force\Gravity.cs" />
     <Compile Include="Force\IForceGenerator.cs" />
     <Compile Include="Mathematics\Aabb.cs" />

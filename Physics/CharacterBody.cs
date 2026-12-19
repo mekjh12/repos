@@ -11,7 +11,7 @@ namespace Physics
     /// 1. 게임(폼)이 매 프레임 캐릭터의 월드 발 위치를 정한다 (`Place`)
     /// 2. 캡슐 중심 = 발 + 위쪽으로 `Height / 2`, 자세는 항상 똑바로 선 상태
     /// 3. 이동량 / 시간으로 속도를 정해 둔다 -> 해소기가 이 속도로 상대를 밀어낸다
-    /// 4. 월드 좌표에서 속도를 구하므로 `ShiftOrigin` 이 일어나도 속도가 튀지 않는다
+    /// 4. 월드 좌표에서 속도를 구하므로 `RebaseOrigin` 이 일어나도 속도가 튀지 않는다
     ///
     /// ## 속성 한눈에 보기
     /// | 이름 | 설명 |
@@ -19,9 +19,10 @@ namespace Physics
     /// | `Body` | 엔진에 등록할 키네마틱 캡슐 강체 |
     /// | `Radius` / `Height` | 캡슐 반지름 / 전체 높이 |
     /// | `MaxSpeed` | 속도 상한 (순간이동으로 상대가 튕겨 나가지 않게 한다) |
+    /// | `Visible` | 디버그 그리기에 캡슐을 그릴지. 기본 false (충돌은 그대로 처리된다) |
     ///
     /// ---
-    /// ! 엔진의 강체 슬롯은 돌려쓰므로 오래되면 몸체가 밀려날 수 있다 -> 매 프레임 `Place` 가 등록 여부를 확인해 다시 올린다
+    /// ! 엔진이 가득 차면 수명이 유한한 동적 강체부터 밀어내므로 키네마틱인 이 몸체는 밀려나지 않는다 (`Place` 가 등록 여부는 계속 확인한다)
     /// ! 위치를 크게 옮길 때(순간이동, 최초 배치)는 `Teleport` 를 쓴다. 속도가 0 이 된다
     /// > 캐릭터와 지형·나무의 충돌은 폼이 따로 처리한다 (이 몸체는 지형 콜라이더와 충돌하지 않는다)
     /// </summary>
@@ -45,6 +46,13 @@ namespace Physics
         /// <summary>속도 상한 (m/s). 이보다 빨리 움직여도 상대에게 주는 속도는 이 값으로 자른다.</summary>
         public float MaxSpeed { get; set; } = 12.0f;
 
+        /// <summary>디버그 그리기에 캡슐을 그릴지 여부. 기본 false (그리지 않아도 충돌은 그대로 처리된다)</summary>
+        public bool Visible
+        {
+            get => _body.Visible;
+            set => _body.Visible = value;
+        }
+
         /// <summary>
         /// 생성자
         /// </summary>
@@ -56,12 +64,13 @@ namespace Physics
             _body.BodyType = BodyType.Kinematic;
             _body.Life = float.MaxValue;
             _body.Color = new Vertex3f(0.3f, 1.0f, 0.4f);
+            _body.Visible = false;
         }
 
         /// <summary>
         /// 발 위치를 정하고 속도를 갱신한다. 엔진에서 밀려났으면 다시 등록한다.
         /// </summary>
-        /// <param name="physicsActiveArea">물리 엔진</param>
+        /// <param name="physicsActiveArea">물리 활성 영역</param>
         /// <param name="footWorld">발 위치 (월드 좌표)</param>
         /// <param name="duration">지난 시간 (초)</param>
         public void Place(PhysicsActiveArea physicsActiveArea, Vertex3f footWorld, float duration)
@@ -81,7 +90,7 @@ namespace Physics
         /// <summary>
         /// 속도 없이 발 위치를 정한다. (최초 배치, 순간이동)
         /// </summary>
-        /// <param name="physicsActiveArea">물리 엔진</param>
+        /// <param name="physicsActiveArea">물리 활성 영역</param>
         /// <param name="footWorld">발 위치 (월드 좌표)</param>
         public void Teleport(PhysicsActiveArea physicsActiveArea, Vertex3f footWorld)
         {

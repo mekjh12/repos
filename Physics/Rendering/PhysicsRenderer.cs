@@ -47,17 +47,18 @@ namespace Physics.Rendering
         readonly Mesh _cylinder = new Mesh(CylinderVertices(24));
         readonly Mesh _cone = new Mesh(ConeVertices(24));
 
-        public void Render(PhysicsActiveArea engActiveArea, Matrix4x4f proj, Matrix4x4f view)
+        public void Render(PhysicsActiveArea area, Matrix4x4f proj, Matrix4x4f view)
         {
             _shader.Bind();
             _shader.LoadViewProj(proj * view);
 
             // 열거자 객체를 만들지 않도록 슬롯을 인덱스로 훑는다.
-            int slotCount = engActiveArea.RigidBodySlotCount;
+            int slotCount = area.RigidBodySlotCount;
             for (int i = 0; i < slotCount; i++)
             {
-                RigidBody body = engActiveArea.GetRigidBodyAt(i);
+                RigidBody body = area.GetRigidBodyAt(i);
                 if (body == null) continue;
+                if (!body.Visible) continue;
 
                 Gl.Disable(EnableCap.CullFace);
 
@@ -80,7 +81,7 @@ namespace Physics.Rendering
 
             Gl.Disable(EnableCap.CullFace);
 
-            IReadOnlyList<Particle> particles = engActiveArea.Particles;
+            IReadOnlyList<Particle> particles = area.Particles;
             for (int i = 0; i < particles.Count; i++)
             {
                 Particle p = particles[i];
@@ -119,7 +120,6 @@ namespace Physics.Rendering
         // 캡슐 = 가운데 원기둥 + 양 끝 구. 구는 반구 부분만 바깥에 보이므로 안쪽 절반은 원기둥에 가려진다.
         void DrawCapsule(RigidBody body, float radius, float halfLength)
         {
-            return;
             if (halfLength > 0.0f) Draw(_cylinder, body, radius, radius, halfLength * 2.0f);
             Draw(_sphere, body, radius, radius, radius, halfLength);
             Draw(_sphere, body, radius, radius, radius, -halfLength);
