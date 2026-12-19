@@ -47,7 +47,7 @@ namespace Physics
     /// ! 상자·원기둥·원뿔은 나무 윗면과의 접촉이 없다 (옆면만). 나무 꼭대기에 올라서려면 구나 캡슐이어야 한다
     /// TODO: 위 뚜껑 접촉이 필요한 큰 몸체는 접촉점을 여러 개로 늘린다
     /// </summary>
-    public class VerticalCylinderCollider : IWorldCollider
+    public class VerticalCylinderCollider : IWorldStaticCollider
     {
         /// <summary>질의 배열에서 원기둥 하나가 차지하는 칸 수</summary>
         public const int STRIDE = 5;

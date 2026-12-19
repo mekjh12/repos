@@ -115,19 +115,21 @@ namespace Physics
         /// <param name="bodies">강체 슬롯 배열 (빈 슬롯은 null)</param>
         /// <param name="colliders">월드 콜라이더 목록</param>
         /// <param name="origin">엔진의 월드 원점</param>
-        public void CollideWorld(RigidBody[] bodies, List<IWorldCollider> colliders, Vertex3f origin)
+        public void CollideWorld(RigidBody[] bodies, List<IWorldStaticCollider> colliders, Vertex3f origin)
         {
             WorldMilliseconds = 0.0;
             if (colliders == null || colliders.Count == 0) return;
 
             long start = Stopwatch.GetTimestamp();
 
+            // 강체마다 순회하면서 깨어있고, 동적객체, 지형값가지면 
             for (int i = 0; i < bodies.Length; i++)
             {
                 RigidBody body = bodies[i];
                 if (body == null) continue;
                 if (body.BodyType != BodyType.Dynamic || !body.IsAwake || !body.HasBounds) continue;
 
+                // 해당되는 강체는 모든 월드콜리더와 충돌을 검사한다.
                 for (int c = 0; c < colliders.Count; c++)
                 {
                     colliders[c].Collide(body, origin, _buffer);

@@ -30,7 +30,7 @@ namespace Physics
     /// ! 접촉점은 평면 기준이라 몸체 모서리마다 땅 높이를 따로 읽지는 않는다
     /// TODO: 큰 몸체는 접촉 후보점마다 높이를 읽는 방식으로 바꾼다
     /// </summary>
-    public class HeightFieldCollider : IWorldCollider
+    public class TerrainHalfPlaneCollider : IWorldStaticCollider
     {
         const float NORMAL_STEP = 0.5f;     // 법선을 구하는 차분 간격 (m)
         const float SKIP_FACTOR = 2.0f;     // 몸체 가장 긴 변의 몇 배보다 높이 떠 있으면 검사를 건너뛸지
@@ -48,7 +48,7 @@ namespace Physics
         /// 생성자
         /// </summary>
         /// <param name="sampler">월드 (x, y) 를 받아 높이를 돌려주는 함수. 데이터가 없으면 null 을 돌려준다</param>
-        public HeightFieldCollider(Func<float, float, float?> sampler)
+        public TerrainHalfPlaneCollider(Func<float, float, float?> sampler)
         {
             if (sampler == null) throw new ArgumentNullException(nameof(sampler));
 

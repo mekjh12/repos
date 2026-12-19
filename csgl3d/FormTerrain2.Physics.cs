@@ -118,8 +118,8 @@ namespace csgl3d
             {
                 _physics = new PhysicEngine();
                 _physics.Init(-100, 100, 5);
-                _physics.ShiftOrigin(pivot);
-                _physics.AddWorldCollider(new HeightFieldCollider((wx, wy) => _terrainStreamer.SampleHeight(wx, wy))
+                _physics.RebaseOrigin(pivot);
+                _physics.AddWorldCollider(new TerrainHalfPlaneCollider((wx, wy) => _terrainStreamer.SampleHeight(wx, wy))
                 {
                     Friction = TERRAIN_FRICTION,
                     Restitution = TERRAIN_RESTITUTION
@@ -133,7 +133,7 @@ namespace csgl3d
                 Vertex3f far = pivot - _physics.WorldOrigin;
                 if (far.x * far.x + far.y * far.y > PHYSICS_AREA * PHYSICS_AREA)
                 {
-                    _physics.ShiftOrigin(far);
+                    _physics.RebaseOrigin(far);
                 }
             }
         }
