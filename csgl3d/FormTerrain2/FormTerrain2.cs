@@ -357,7 +357,7 @@ namespace csgl3d
 
             using (new Probe("Update_Actor"))
             {
-                UpdateActor(deltaTime, camera);
+                UpdateActors(deltaTime, camera);
             }
 
             using (new Probe("Update_Physics"))

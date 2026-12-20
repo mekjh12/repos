@@ -156,7 +156,7 @@ namespace Physics
             for (int step = 0; step < steps; step++)
             {
                 long begin = Stopwatch.GetTimestamp();
-                physicsActiveArea.Step(STEP);
+                physicsActiveArea.Update(STEP);
                 long finish = Stopwatch.GetTimestamp();
 
                 double total = (finish - begin) * 1000.0 / Stopwatch.Frequency;

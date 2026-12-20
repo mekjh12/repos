@@ -1,16 +1,11 @@
-﻿using Common;
-using Characters;
+﻿using Characters;
 using Common.Abstractions;
-using Geometry;
-using GlWindow;
 using OpenGL;
 using Physics;
 using Physics.Characters;
 using Physics.Rendering;
-using System;
 using System.Windows.Forms;
 using Terrain.Streamer;
-using ZetaExt;
 
 namespace csgl3d
 {
@@ -21,7 +16,7 @@ namespace csgl3d
         // 키: U=공, I=상자, Y=원기둥, T=원뿔 던지기, O=삭제, Z=시험 NPC 10마리 세우기, G=시험 NPC 모두 지우기, K=깊이검사 켜기/끄기, B=해소기 측정(화면이 잠시 멈춤), C=캐릭터 캡슐 보이기/숨기기
         // 물리 좌표는 _physicsEngine.Area.WorldOrigin 기준의 지역 좌표다. (변환은 Area.ToLocal / Area.ToWorld)
         // 엔진의 그리드 범위가 한정되어 있어 지형의 월드 좌표를 그대로 쓰지 않는다.
-        // 원점에서 멀어지면 엔진을 새로 만들지 않고 PhysicsEngine.BeginFrame 이 Area.Follow 로 원점만 옮긴다.
+        // 원점에서 멀어지면 엔진을 새로 만들지 않고 PhysicsEngine.PrepareUpdate 가 Area.Follow 로 원점만 옮긴다.
 
         private const float THROW_SPEED = 15.0f;             // 던지는 속도 (m/s)
         private const float THROW_LIFE = 30.0f;              // 물체 수명 (초)
@@ -106,28 +101,40 @@ namespace csgl3d
                 _physicsRequest = Keys.None;
             }
 
-            if (_physicsEngine == null) return;
-
-            _physicsEngine.Tick(duration);
+            _physicsEngine?.Update(duration);
         }
 
-        /// <summary>엔진과 캐릭터 관리자가 없으면 만든다. 원점을 따라가는 일은 매 프레임 UpdateActor 가 PhysicsEngine.BeginFrame 으로 한다.</summary>
+        /// <summary>
+        /// 엔진과 캐릭터 관리자가 없으면 만든다. 
+        /// 원점을 따라가는 일은 매 프레임 UpdateActors 가 PhysicsEngine.PrepareUpdate 로 한다.
+        /// </summary>
         private void EnsureEngine(Vertex3f pivot)
         {
             if (_physicsEngine != null) return;
 
+            // 물리 엔진이 생성되지 않았으면 만든다.
             _physicsEngine = new PhysicsEngine();
             _physicsEngine.Init(-100, 100, 5, pivot);
-            _physicsEngine.Area.AddWorldCollider(new TerrainHalfPlaneCollider((wx, wy) => _terrainStreamer.SampleHeight(wx, wy))
-            {
-                Friction = TERRAIN_FRICTION,
-                Restitution = TERRAIN_RESTITUTION
-            });
-            _physicsEngine.Area.AddWorldCollider(new VerticalCylinderCollider(QueryTreeCylinders));   // 나무 (MatterTree 의 마찰 0.5, 반발 0.4 가 기본값)
+
+            // 월드 콜라이더에 지형 높이 샘플러를 등록한다.
+            _physicsEngine.Area.AddWorldCollider(
+                new TerrainHalfPlaneCollider((wx, wy) => _terrainStreamer.SampleHeight(wx, wy))
+                {
+                    Friction = TERRAIN_FRICTION,
+                    Restitution = TERRAIN_RESTITUTION
+                });
+
+            // 나무 (MatterTree 의 마찰 0.5, 반발 0.4 가 기본값)
+            _physicsEngine.Area.AddWorldCollider(new VerticalCylinderCollider(QueryTreeCylinders));
 
             // 캐릭터 충돌은 지형 높이와 나무 질의를 델리게이트로 받는다 (Physics 는 Terrain 을 모른다)
-            CharacterSystem system = new CharacterSystem(_physicsEngine.Area, (x, y) => _terrainStreamer.SampleHeight(x, y), ResolveCharacterTrees);
+            CharacterSystem system = new CharacterSystem(_physicsEngine.Area, 
+                (x, y) => _terrainStreamer.SampleHeight(x, y), ResolveCharacterTrees);
             _characters = new CharacterManager(system);
+
+            // 시험 NPC 는 캐릭터 관리자가 있어야 만들 수 있다. 당나귀 리그가 없으면 만들지 않는다.
+            if (_donkeyRig != null)
+                _testNpcSystem = new TestNpcSystem(_characters, _donkeyKind, (x, y) => _terrainStreamer.SampleHeight(x, y));
         }
 
         /// <summary>캐릭터를 나무 밖으로 민다. 나무 스트리머가 없거나 부딪히지 않았으면 false.</summary>
@@ -147,11 +154,34 @@ namespace csgl3d
             return true;
         }
 
-        /// <summary>월드 사각형 안의 나무를 세운 원기둥으로 채운다. 나무 스트리머가 없으면 0.</summary>
+        /// <summary>
+        /// 월드 사각형 안의 나무를 세운 원기둥으로 output 배열에 채운다. 나무 스트리머가 없으면 0.
+        ///
+        /// 나무 하나는 float 5개를 차지한다. (모두 월드 좌표)
+        /// - output[n * 5 + 0] : 줄기 중심 x
+        /// - output[n * 5 + 1] : 줄기 중심 y
+        /// - output[n * 5 + 2] : 아래 z (밑동 높이)
+        /// - output[n * 5 + 3] : 위 z (밑동 높이 + 나무 높이 * 스케일)
+        /// - output[n * 5 + 4] : 반지름 (줄기 반지름 * 스케일)
+        ///
+        /// 채우는 규칙
+        /// - 채울 수 있는 나무 수는 output 길이 / 5 이다. 가득 차면 거기서 멈춘다
+        /// - 사각형에서 완전히 벗어난 나무는 넣지 않는다
+        /// - 밑동 높이를 아직 모르는 나무도 넣지 않는다
+        ///
+        /// 반환값은 float 수가 아니라 나무 수이다.
+        /// </summary>
+        /// <param name="minX">사각형 최소 x (월드)</param>
+        /// <param name="minY">사각형 최소 y (월드)</param>
+        /// <param name="maxX">사각형 최대 x (월드)</param>
+        /// <param name="maxY">사각형 최대 y (월드)</param>
+        /// <param name="output">채울 배열 (길이 / 5 그루까지 들어간다)</param>
+        /// <returns>채운 나무 수</returns>
         private int QueryTreeCylinders(float minX, float minY, float maxX, float maxY, float[] output)
         {
-            TreeStreamer trees = _terrainStreamer.NearTreeStreamer;
-            return trees == null ? 0 : trees.QueryCylinders(minX, minY, maxX, maxY, output);
+            TreeStreamer treeStreamer = _terrainStreamer.NearTreeStreamer;
+            if (treeStreamer == null) return 0;
+            return treeStreamer.QueryCylinders(minX, minY, maxX, maxY, output);
         }
 
         /// <summary>캐릭터 충돌 캡슐을 디버그로 그릴지 켜고 끈다. 충돌은 그대로 처리된다.</summary>
@@ -170,7 +200,8 @@ namespace csgl3d
             for (int slot = 0; slot < CharacterManager.CAPACITY; slot++)
             {
                 Character character = _characters.GetAt(slot);
-                if (character != null) character.Motion.Body.Visible = _showCharacterBodies;
+                if (character == null) continue;
+                character.Motion.Body.Visible = _showCharacterBodies;
             }
         }
 
@@ -259,6 +290,7 @@ namespace csgl3d
         {
             _physicsEngine = null;
             _characters = null;
+            _testNpcSystem = null;
             _physicsRenderer?.Dispose();
             _physicsRenderer = null;
         }

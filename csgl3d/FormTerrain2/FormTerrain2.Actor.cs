@@ -31,8 +31,6 @@ namespace csgl3d
         private const float ACTOR_AXIS_WIDTH = 3.0f; // 발밑 좌표축 선 두께 (픽셀)
         private const float ACTOR_COLLISION_RADIUS = 0.3f; // 나무와 부딪히는 캐릭터 반지름 (m)
         private const float ACTOR_HEIGHT = 1.8f; // 나무 충돌에 쓰는 캐릭터 키 (m)
-        private const bool ACTOR_SPAWN_DONKEY = true; // 시작할 때 당나귀 NPC 를 하나 세운다 (확인용)
-        private const float ACTOR_DONKEY_OFFSET = 3.0f; // 당나귀를 플레이어 옆 몇 m 에 세우는가
         private const float ACTOR_DONKEY_RADIUS = 0.5f; // 당나귀 충돌 반지름 (m)
         private const float ACTOR_DONKEY_HEIGHT = 1.5f; // 당나귀 충돌 키 (m)
         private const float ACTOR_FULL_DISTANCE = 20.0f; // 이 거리(m) 안의 캐릭터만 매 프레임 애니메이션을 풀고 그림자를 그린다
@@ -42,12 +40,13 @@ namespace csgl3d
         private AnimateShader _animateShader; // 스키닝 셰이더
         private AxisShader _axisShader; // 디버그 좌표축 셰이더
         private Human _human; // 캐릭터 (null = 불러오지 못함)
-        private DonkeyRig _donkeyRig; // 당나귀 리그 (null = 불러오지 못함). 당나귀 NPC 가 모두 공유한다
         private bool _isActorPlaced = false; // 플레이어를 지형 위에 배치했는가
         private bool _isVisibleActorAxis = true; // 발밑 좌표축 표시 여부 (숫자패드 2)
         private CharacterKind _humanKind; // 사람 종류 (플레이어)
         private CharacterKind _donkeyKind; // 당나귀 종류 (NPC)
+        private DonkeyRig _donkeyRig; // 당나귀 리그 (null = 불러오지 못함). 당나귀 NPC 가 모두 공유한다
         private CharacterManager _characters; // 캐릭터 관리자 (물리 영역과 같이 EnsureEngine 이 만든다. 플레이어는 0번)
+        private TestNpcSystem _testNpcSystem; // 시험 NPC (null = 엔진이 아직 없거나 당나귀 리그가 없음). EnsureEngine 이 만든다
 
         /// <summary>셰이더, 모델, 모션을 불러온다. Init3d에서 한 번 부른다.</summary>
         private void InitActor()
@@ -147,10 +146,11 @@ namespace csgl3d
         /// 3. 캐릭터 관리자가 충돌(나무, 지형, 서로 밀기)을 처리한다
         /// 4. 충돌을 반영한 플레이어 위치를 카메라 피봇에 되돌려 쓴다
         /// </summary>
-        private void UpdateActor(int deltaTime, Camera camera)
+        private void UpdateActors(int deltaTime, Camera camera)
         {
             if (_human == null) return;
 
+            // 피봇 위치를 가져와 지형 높이를 샘플링한다. 
             float duration = deltaTime * 0.001f;
             Vertex3f pivot = camera.PivotPosition;
             float? height = _terrainStreamer.SampleHeight(pivot.x, pivot.y);
@@ -163,9 +163,11 @@ namespace csgl3d
             }
 
             Character player = _characters?.Player;
+
+            // 피봇까지의 거리를 플레이어의 원하는 속도로 넘긴다. 캐릭터 관리자가 충돌을 처리한다.
             if (_physicsEngine != null)
             {
-                _physicsEngine.BeginFrame(pivot);
+                _physicsEngine.FollowPhysicsAreaFocus(pivot);
 
                 UpdateTestNpcs(duration);   // 임시: 시험 NPC 의 원하는 속도
 
@@ -180,7 +182,7 @@ namespace csgl3d
                 _characters.Update(duration);
             }
 
-            // 충돌로 밀린 위치를 카메라에 돌려주고, 풀을 비운다.
+            // 플레이어 주위의 풀을 비운다. 플레이어가 배치되지 않아도 부른다.
             if (player != null)
             {
                 Vertex3f foot = player.FootWorld;
@@ -198,14 +200,13 @@ namespace csgl3d
         /// <summary>플레이어(0번)와 NPC 를 처음 세운다.</summary>
         private void SpawnCharacters(Vertex3f pivot, float height)
         {
+            // 플레이어를 세운다.
             _characters.CreatePlayer(_humanKind, "abe", new Vertex3f(pivot.x, pivot.y, height));
 
-            if (ACTOR_SPAWN_DONKEY && _donkeyRig != null)
-            {
-                float x = pivot.x + ACTOR_DONKEY_OFFSET;
-                float? donkeyHeight = _terrainStreamer.SampleHeight(x, pivot.y);
-                _characters.CreateNpc(_donkeyKind, "donkey", new Vertex3f(x, pivot.y, donkeyHeight ?? height));
-            }
+            // 당나귀 NPC를 세운다.
+            float x = pivot.x + 3.0f;
+            float? donkeyHeight = _terrainStreamer.SampleHeight(x, pivot.y);
+            _characters.CreateNpc(_donkeyKind, "donkey", new Vertex3f(x, pivot.y, donkeyHeight ?? height));
 
             ApplyCharacterBodyVisibility();
         }

@@ -400,16 +400,29 @@ namespace Physics
         /// 엔진을 고정 간격으로 한 스텝 진행한다. 순서는 클래스 주석의 갱신 순서를 따른다.
         /// </summary>
         /// <param name="duration">시간 간격(초). 0 이하이면 아무것도 하지 않는다</param>
-        public void Step(float duration)
+        public void Update(float duration)
         {
             if (_grid == null || duration <= 0.0f) return;
 
+            // 힘 발생기 적용 -> 입자 갱신 -> 동적 강체 적분과 수명 처리 -> 그리드 갱신 -> 충돌 검출과 해소
             UpdateForces(duration);
+
+            // 입자 갱신
             _ballistic.Update(duration);
+
+            // 동체 적분과 수명 처리
             UpdateRigidBodies(duration);
+
+            // 광역 충돌 검출용 공간 분할 그리드 갱신
             _grid.Update(duration);
+
+            // 미세 충돌 테스트
             _detector.FineTest(_grid.CollisedRigidBodyPaired);
+
+            // 월드 콜라이더와 접촉 처리
             _detector.CollideWorld(_rigidBodies, _worldColliders, WorldOrigin);
+
+            // 접촉 해소
             _detector.Resolve(duration);
         }
 
@@ -503,7 +516,7 @@ namespace Physics
         {
             for (int i = 0; i < _worldColliders.Count; i++)
             {
-                if (!_worldColliders[i].HasData(body.Position, WorldOrigin)) return false;
+                if (!_worldColliders[i].HasHeightData(body.Position, WorldOrigin)) return false;
             }
 
             return true;

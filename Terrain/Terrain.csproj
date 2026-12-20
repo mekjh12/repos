@@ -106,7 +106,7 @@
     <Compile Include="Loader2\ZoneFormat.cs" />
     <Compile Include="Streamer\TilePackReader.cs" />
     <Compile Include="Streamer\TreeCollisionHit.cs" />
-    <Compile Include="Streamer\TreeCollisionIndex.cs" />
+    <Compile Include="Streamer\TreeCellGrid.cs" />
     <Compile Include="Streamer\TreeCollisionSpecies.cs" />
     <Compile Include="Streamer\TreeStreamer.cs" />
     <Compile Include="Streamer\TreeTile.cs" />

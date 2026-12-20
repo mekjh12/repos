@@ -75,7 +75,9 @@ namespace Physics.Characters
         /// <param name="area">물리 활성 영역</param>
         /// <param name="heightQuery">월드 (x, y) 의 지형 높이. 없으면 null 을 돌려준다</param>
         /// <param name="treeResolver">나무 밀기. 나무가 없으면 null</param>
-        public CharacterSystem(PhysicsActiveArea area, Func<float, float, float?> heightQuery, CharacterTreeResolver treeResolver)
+        public CharacterSystem(PhysicsActiveArea area, 
+            Func<float, float, float?> heightQuery, 
+            CharacterTreeResolver treeResolver)
         {
             if (area == null) throw new ArgumentNullException(nameof(area));
             if (heightQuery == null) throw new ArgumentNullException(nameof(heightQuery));

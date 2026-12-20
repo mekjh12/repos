@@ -78,7 +78,7 @@ namespace Physics
         /// <summary>
         /// 항상 true. 나무 데이터가 없는 곳은 나무가 없는 곳으로 본다.
         /// </summary>
-        public bool HasData(Vertex3f position, Vertex3f origin)
+        public bool HasHeightData(Vertex3f position, Vertex3f worldOrigin)
         {
             return true;
         }
@@ -86,23 +86,31 @@ namespace Physics
         /// <summary>
         /// 강체가 나무와 닿는 접촉을 버퍼에 추가한다.
         /// </summary>
-        public uint Collide(RigidBody body, Vertex3f origin, ContactPoolBuffer buffer)
+        public uint Collide(RigidBody body, Vertex3f worldOrigin, ContactPoolBuffer buffer)
         {
             if (body == null || body.Primitive == null) return 0;
             if (buffer.Remaining == 0) return 0;
 
+            // 바운딩 박스 안의 원기둥을 질의한다. 최대 MAX_CYLINDERS 개만 가져온다
             Aabb box = body.AABB;
-            int count = _query(box.Min.x + origin.x, box.Min.y + origin.y, box.Max.x + origin.x, box.Max.y + origin.y, _buffer);
+            int count = _query(box.Min.x + worldOrigin.x, 
+                box.Min.y + worldOrigin.y, 
+                box.Max.x + worldOrigin.x, 
+                box.Max.y + worldOrigin.y, _buffer);
+
             if (count > MAX_CYLINDERS) count = MAX_CYLINDERS;
 
+            // 버퍼에 가져온 마다 순회하면서 충돌 테스트를 하여 접촉점을 만든다.
             uint added = 0;
             for (int i = 0; i < count && buffer.Remaining > 0; i++)
             {
                 int k = i * STRIDE;
-                float cx = _buffer[k] - origin.x;
-                float cy = _buffer[k + 1] - origin.y;
-                float zMin = _buffer[k + 2] - origin.z;
-                float zMax = _buffer[k + 3] - origin.z;
+
+                // 버퍼에서 해당 나무의 충돌 원형의 정보를 가져온다.
+                float cx = _buffer[k] - worldOrigin.x;
+                float cy = _buffer[k + 1] - worldOrigin.y;
+                float zMin = _buffer[k + 2] - worldOrigin.z;
+                float zMax = _buffer[k + 3] - worldOrigin.z;
                 float radius = _buffer[k + 4];
 
                 if (box.Max.z < zMin || box.Min.z > zMax) continue;   // 높이가 겹치지 않는다
@@ -112,6 +120,7 @@ namespace Physics
                 float penetration;
                 if (!Test(body, box, cx, cy, zMin, zMax, radius, out normal, out point, out penetration)) continue;
 
+                // 충돌이 되었으면 접촉을 만들어 버퍼에 넣는다.
                 Contact contact = buffer.Acquire();
                 if (contact == null) break;
 

@@ -59,6 +59,7 @@
     <Compile Include="Loader\ForestCatalog.cs" />
     <Compile Include="Loader\ForestLoader.cs" />
     <Compile Include="ForestRenderPass.cs" />
+    <Compile Include="Loader\ForestLoadResult.cs" />
     <Compile Include="Loader\ForestSpeciesEntry.cs" />
     <Compile Include="Debug\ForestStatsLogger.cs" />
     <Compile Include="Render\TreeForestRenderer.Render.cs" />

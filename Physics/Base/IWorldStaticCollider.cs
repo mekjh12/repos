@@ -19,20 +19,21 @@ namespace Physics
     ///
     /// ## 좌표
     /// - 엔진 안의 좌표는 모두 `PhysicsActiveArea.WorldOrigin` 을 기준으로 한 지역 좌표이다
-    /// - 월드 좌표 = 지역 좌표 + `origin`
+    /// - `worldOrigin` 은 그 `WorldOrigin` 이다. 지역 좌표의 (0, 0, 0) 이 놓인 월드 좌표이다
+    /// - 월드 좌표 = 지역 좌표 + `worldOrigin`
     /// - `Collide` 가 만드는 접촉점과 법선은 지역 좌표로 돌려준다
     ///
     /// ## 엔진이 부르는 때
     /// | 때 | 함수 | 하는 일 |
     /// |---|---|---|
-    /// | 적분 전 | `HasData` | false 이면 그 강체는 이번 갱신에 적분하지 않고 멈춘다 |
+    /// | 적분 전 | `HasHeightData` | false 이면 그 강체는 이번 갱신에 적분하지 않고 멈춘다 |
     /// | 광역 쌍 검사 뒤 | `Collide` | 깨어 있는 동적 강체마다 접촉을 만든다 (상대는 null) |
     ///
     /// ---
     /// > 접촉의 두 번째 강체는 null 이다. 해소기는 null 을 움직일 수 없는 상대로 다룬다
     /// > 접촉 법선은 월드(상대)에서 강체를 향한다
     /// ! `Collide` 는 매 갱신 강체마다 불리므로 할당하지 않는다
-    /// ! `HasData` 가 false 인 강체는 힘도 받지 않는다 (누적된 힘은 버려진다)
+    /// ! `HasHeightData` 가 false 인 강체는 힘도 받지 않는다 (누적된 힘은 버려진다)
     /// </summary>
     public interface IWorldStaticCollider
     {
@@ -41,16 +42,16 @@ namespace Physics
         /// - false 이면 엔진은 그 강체를 적분하지 않고 제자리에 둔다
         /// </summary>
         /// <param name="position">강체의 위치 (지역 좌표)</param>
-        /// <param name="origin">엔진의 월드 원점</param>
-        bool HasData(Vertex3f position, Vertex3f origin);
+        /// <param name="worldOrigin">엔진 영역의 월드 원점 (`PhysicsActiveArea.WorldOrigin`)</param>
+        bool HasHeightData(Vertex3f position, Vertex3f worldOrigin);
 
         /// <summary>
         /// 강체가 이 월드와 닿는 접촉을 버퍼에 추가한다.
         /// </summary>
         /// <param name="body">검사할 동적 강체</param>
-        /// <param name="origin">엔진의 월드 원점</param>
+        /// <param name="worldOrigin">엔진 영역의 월드 원점 (`PhysicsActiveArea.WorldOrigin`)</param>
         /// <param name="buffer">접촉을 담을 버퍼</param>
         /// <returns>추가한 접촉 수</returns>
-        uint Collide(RigidBody body, Vertex3f origin, ContactPoolBuffer buffer);
+        uint Collide(RigidBody body, Vertex3f worldOrigin, ContactPoolBuffer buffer);
     }
 }

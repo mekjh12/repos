@@ -59,7 +59,7 @@ namespace Physics
         /// <summary>
         /// 강체 중심 아래의 높이가 로드되어 있는지
         /// </summary>
-        public bool HasData(Vertex3f position, Vertex3f origin)
+        public bool HasHeightData(Vertex3f position, Vertex3f origin)
         {
             return _sampler(position.x + origin.x, position.y + origin.y).HasValue;
         }
