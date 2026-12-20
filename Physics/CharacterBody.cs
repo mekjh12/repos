@@ -11,7 +11,7 @@ namespace Physics
     /// 1. 게임(폼)이 매 프레임 캐릭터의 월드 발 위치를 정한다 (`Place`)
     /// 2. 캡슐 중심 = 발 + 위쪽으로 `Height / 2`, 자세는 항상 똑바로 선 상태
     /// 3. 이동량 / 시간으로 속도를 정해 둔다 -> 해소기가 이 속도로 상대를 밀어낸다
-    /// 4. 월드 좌표에서 속도를 구하므로 `RebaseOrigin` 이 일어나도 속도가 튀지 않는다
+    /// 4. 월드 좌표에서 속도를 구하므로 `Recenter` 가 일어나도 속도가 튀지 않는다
     ///
     /// ## 속성 한눈에 보기
     /// | 이름 | 설명 |
@@ -113,7 +113,7 @@ namespace Physics
             _lastFoot = footWorld;
             _hasLast = true;
 
-            Vertex3f center = footWorld + new Vertex3f(0.0f, 0.0f, _body.Height * 0.5f) - physicsActiveArea.WorldOrigin;
+            Vertex3f center = physicsActiveArea.ToLocal(footWorld + new Vertex3f(0.0f, 0.0f, _body.Height * 0.5f));
             _body.Position = center;
             _body.Velocity = velocity;
 

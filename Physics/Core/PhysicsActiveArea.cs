@@ -10,7 +10,7 @@ namespace Physics
     /// # 물리 활성 영역 (PhysicsActiveArea)
     /// 강체와 입자를 등록받아 한 스텝씩 갱신하는 진입점
     ///
-    /// ## 갱신 순서 (`Update`)
+    /// ## 갱신 순서 (`Step`)
     /// 1. `UpdateForces` : 슬롯별 힘 발생기를 동적 강체에 적용
     /// 2. `_ballistic.Update` : 입자 갱신
     /// 3. `UpdateRigidBodies` : 동적 강체의 적분과 수명 처리
@@ -37,15 +37,16 @@ namespace Physics
     /// 엔진 안의 좌표는 모두 `WorldOrigin` 을 기준으로 한 지역 좌표이다
     /// - 월드 좌표 = 지역 좌표 + `WorldOrigin`
     /// - 그리드 범위(`Init` 의 min, max)는 원점 기준 그대로이다
-    /// - 멀리 가면 `RebaseOrigin` 으로 원점을 옮긴다 -> 엔진을 새로 만들지 않아 던진 물체가 남는다
+    /// - `Follow` 가 기준점이 `FollowRadius` 보다 멀어진 것을 보고 `Recenter` 로 원점을 옮긴다 -> 엔진을 새로 만들지 않아 던진 물체가 남는다
+    /// - 바깥 코드는 좌표를 직접 더하고 빼지 않고 `ToLocal` / `ToWorld` 를 쓴다
     ///
     /// ## 사용 순서
-    /// 1. `Init` 으로 월드 범위와 셀 크기 지정
+    /// 1. `Init` 으로 월드 범위, 셀 크기, 처음 중심(월드 좌표) 지정
     /// 2. `AddRigidBody` / `AddParticle` 로 등록
     ///   - 강체의 `BodyType` 은 등록하기 전에 정한다
     /// 3. `AddForce` 로 힘 발생기 연결 (강체를 먼저 등록해야 한다)
     /// 4. `AddWorldCollider` 로 월드 콜라이더(지형 등) 연결 (강체와 무관하게 언제든)
-    /// 5. 매 프레임 `Update`
+    /// 5. 매 프레임 `Follow` (기준점 따라가기) -> `Step` (고정 간격 한 스텝)
     ///
     /// ## 속성 한눈에 보기
     /// ### 개수
@@ -57,7 +58,8 @@ namespace Physics
     /// - `WorldColliderCount` : 연결된 월드 콜라이더 수
     ///
     /// ### 원점
-    /// - `WorldOrigin` : 지역 좌표 (0, 0, 0) 의 월드 좌표. `RebaseOrigin` 으로만 바뀐다
+    /// - `WorldOrigin` : 지역 좌표 (0, 0, 0) 의 월드 좌표. `Init` 과 `Recenter` 로만 바뀐다
+    /// - `FollowRadius` : 기준점이 중심에서 이보다 멀어지면 `Follow` 가 중심을 옮긴다 (기본 60 m)
     ///
     /// ### 목록
     /// - `FirstRigidBody` : 처음 등록된 슬롯의 강체. 없으면 null
@@ -67,8 +69,8 @@ namespace Physics
     ///
     /// ---
     /// > 등록할 때 강체의 `RefreshDerivedData` 를 한 번 불러 AABB 를 만든다 (정적·키네마틱은 적분하지 않으므로)
-    /// ! `RebaseOrigin` 은 위치를 직접 들고 있는 바깥 객체(위치 기반 힘 발생기, 월드 콜라이더 등)는 옮기지 않는다
-    /// ! `RebaseOrigin` 직후의 `Contacts` 는 옛 좌표이다 (디버그 그리기용이라 다음 `Update` 에서 다시 채워진다)
+    /// ! `Recenter` 는 위치를 직접 들고 있는 바깥 객체(위치 기반 힘 발생기, 월드 콜라이더 등)는 옮기지 않는다
+    /// ! `Recenter` 직후의 `Contacts` 는 옛 좌표이다 (디버그 그리기용이라 다음 `Step` 에서 다시 채워진다)
     /// ! 정적 강체의 위치·자세를 바꿨다면 `RefreshStaticBody` 를 불러야 그리드에 반영된다
     /// ! 키네마틱 강체를 옮긴 쪽(캐릭터 컨트롤러)이 `RefreshDerivedData` 를 불러야 AABB 가 따라온다
     /// ! 월드 콜라이더는 `Clear` 로 지워지지 않는다 (강체만 지운다). 빼려면 `RemoveWorldCollider`
@@ -77,6 +79,7 @@ namespace Physics
     /// ! `Contacts` 는 다음 갱신에서 재사용되므로 참조를 보관하지 않는다
     /// ! 한 강체를 엔진 두 개에 동시에 등록할 수 없다 (`IsRegistered` 와 `EngineSlot` 이 하나뿐)
     /// ! `AddRigidBody` 는 거절될 수 있다 (`false`). 거절된 강체에는 `AddForce` 를 할 수 없다
+    /// ! `FollowRadius` 는 그리드 반폭(`Init` 의 min, max)보다 충분히 작아야 한다. 아니면 기준점 둘레가 그리드 밖으로 나간다
     /// </summary>
     public class PhysicsActiveArea
     {
@@ -148,10 +151,16 @@ namespace Physics
         /// <summary>
         /// 엔진 안 좌표(지역 좌표)의 (0, 0, 0) 이 월드에서 어디인지 나타내는 기준점이다.
         /// 월드 좌표 = 지역 좌표 + WorldOrigin 이고, 지역 좌표 = 월드 좌표 - WorldOrigin 이다.
-        /// 그리드 범위가 원점 기준으로 한정되어 있어서, 멀리 가면 엔진을 새로 만들지 않고 RebaseOrigin 으로 원점만 옮긴다.
-        /// 값은 RebaseOrigin 으로만 바뀐다.
+        /// 그리드 범위가 원점 기준으로 한정되어 있어서, 멀리 가면 엔진을 새로 만들지 않고 Recenter 로 원점만 옮긴다.
+        /// 값은 Init 과 Recenter 로만 바뀐다.
         /// </summary>
         public Vertex3f WorldOrigin { get; private set; } = Vertex3f.Zero;
+
+        /// <summary>
+        /// 기준점이 영역 중심에서 수평(x, y)으로 이 거리보다 멀어지면 `Follow` 가 중심을 옮긴다. 기본 60 m.
+        /// ! 그리드 반폭(`Init` 의 min, max)보다 충분히 작아야 한다
+        /// </summary>
+        public float FollowRadius { get; set; } = 60.0f;
 
         /// <summary>마지막 갱신의 접촉 목록 (다음 갱신에서 재사용되므로 참조를 보관하지 않는다)</summary>
         public IReadOnlyList<Contact> Contacts => _detector.Contacts;
@@ -166,15 +175,18 @@ namespace Physics
 
         /// <summary>
         /// 물리 엔진을 초기화한다. 강체를 추가하기 전에 호출한다.
+        /// - 처음 영역의 중심을 월드 좌표로 함께 정한다 (`WorldOrigin` 이 이 값이 된다)
         /// </summary>
         /// <param name="min">그리드 영역의 최소 좌표 (x, y 공통, 원점 기준)</param>
         /// <param name="max">그리드 영역의 최대 좌표 (x, y 공통, 원점 기준)</param>
         /// <param name="cellSize">셀의 한 변 길이</param>
-        public void Init(float min, float max, int cellSize)
+        /// <param name="center">처음 영역의 중심 (월드 좌표)</param>
+        public void Init(float min, float max, int cellSize, Vertex3f center)
         {
             _grid = new SpatialGrid(min, min, max, max);
             _grid.CellSize = new Vertex2f(cellSize, cellSize);
             _detector = new CollisionDetector();
+            WorldOrigin = center;
         }
 
         /// <summary>
@@ -305,16 +317,52 @@ namespace Physics
         }
 
         /// <summary>
-        /// 원점을 delta 만큼 옮긴다. 월드에서의 위치는 그대로이고 지역 좌표만 -delta 만큼 바뀐다.
-        /// 1. 모든 강체와 입자의 위치에서 delta 를 뺀다
+        /// 월드 좌표를 영역의 지역 좌표로 바꾼다. (지역 = 월드 - `WorldOrigin`)
+        /// </summary>
+        /// <param name="world">월드 좌표</param>
+        public Vertex3f ToLocal(Vertex3f world)
+        {
+            return world - WorldOrigin;
+        }
+
+        /// <summary>
+        /// 영역의 지역 좌표를 월드 좌표로 바꾼다. (월드 = 지역 + `WorldOrigin`)
+        /// </summary>
+        /// <param name="local">지역 좌표</param>
+        public Vertex3f ToWorld(Vertex3f local)
+        {
+            return local + WorldOrigin;
+        }
+
+        /// <summary>
+        /// 기준점(카메라, 캐릭터)을 따라간다. 중심에서 수평(x, y)으로 `FollowRadius` 보다 멀어졌으면 중심을 기준점으로 옮긴다.
+        /// - 가까우면 아무것도 하지 않는다
+        /// </summary>
+        /// <param name="focusWorld">기준점 (월드 좌표)</param>
+        /// <returns>중심을 옮겼으면 true</returns>
+        public bool Follow(Vertex3f focusWorld)
+        {
+            Vertex3f far = focusWorld - WorldOrigin;
+            if (far.x * far.x + far.y * far.y <= FollowRadius * FollowRadius) return false;
+
+            Recenter(focusWorld);
+            return true;
+        }
+
+        /// <summary>
+        /// 영역의 중심을 월드 좌표 newCenterWorld 로 옮긴다. 월드에서의 위치는 그대로이고 지역 좌표만 바뀐다.
+        /// 1. 모든 강체와 입자의 위치에서 (새 중심 - 옛 중심) 을 뺀다
         /// 2. 강체의 변환 행렬과 AABB 를 다시 계산한다
         /// 3. 정적 강체는 그리드의 정적 목록에서 빼고 다시 넣는다
-        /// 4. `WorldOrigin` 에 delta 를 더한다
-        /// - 처음 원점을 정할 때는 비어 있는 엔진에 `RebaseOrigin(원점)` 을 부르면 된다
+        /// 4. `WorldOrigin` 을 새 중심으로 바꾼다
         /// </summary>
-        /// <param name="delta">원점이 움직인 양 (월드 좌표)</param>
-        public void RebaseOrigin(Vertex3f delta)
+        /// <param name="newCenterWorld">새 중심 (월드 좌표)</param>
+        public void Recenter(Vertex3f newCenterWorld)
         {
+            if (_grid == null) throw new InvalidOperationException("Init을 먼저 호출해야 합니다.");
+
+            Vertex3f delta = newCenterWorld - WorldOrigin;
+
             for (int i = 0; i < _rigidBodies.Length; i++)
             {
                 RigidBody body = _rigidBodies[i];
@@ -332,7 +380,7 @@ namespace Physics
                 particles[i].Position -= delta;
             }
 
-            WorldOrigin += delta;
+            WorldOrigin = newCenterWorld;
         }
 
         /// <summary>
@@ -349,10 +397,10 @@ namespace Physics
         }
 
         /// <summary>
-        /// 엔진을 한 스텝 진행한다. 순서는 클래스 주석의 갱신 순서를 따른다.
+        /// 엔진을 고정 간격으로 한 스텝 진행한다. 순서는 클래스 주석의 갱신 순서를 따른다.
         /// </summary>
         /// <param name="duration">시간 간격(초). 0 이하이면 아무것도 하지 않는다</param>
-        public void Update(float duration)
+        public void Step(float duration)
         {
             if (_grid == null || duration <= 0.0f) return;
 

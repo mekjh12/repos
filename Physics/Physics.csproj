@@ -79,6 +79,7 @@
     <Compile Include="Collision\BoxIntersection.cs" />
     <Compile Include="BroadPhase\RigidBodyPair.cs" />
     <Compile Include="BroadPhase\SpatialGrid.cs" />
+    <Compile Include="PhysicsEngine.cs" />
     <Compile Include="Rigid\RigidCapsule.cs" />
     <Compile Include="Solver\ContactResolver.cs" />
     <Compile Include="Base\PhysicsBody.cs" />
@@ -106,7 +107,7 @@
     <Compile Include="Particle\ParticleForceRegistry.cs" />
     <Compile Include="Particle\ParticleGravity.cs" />
     <Compile Include="Particle\ParticleSpring.cs" />
-    <Compile Include="PhysicsActiveArea.cs" />
+    <Compile Include="Core\PhysicsActiveArea.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Rendering\ColorShader.cs" />
     <Compile Include="Rendering\PhysicsRenderer.cs" />

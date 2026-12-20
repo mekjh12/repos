@@ -128,7 +128,7 @@ namespace Physics
         public static string Run(Scene scene, int boxCount, int steps)
         {
             PhysicsActiveArea physicsActiveArea = new PhysicsActiveArea();
-            physicsActiveArea.Init(-100, 100, 5);
+            physicsActiveArea.Init(-100, 100, 5, Vertex3f.Zero);
 
             // 바닥 평면 (정적)
             physicsActiveArea.AddRigidBody(new RigidPlane(new MatterInfinity(), Vertex3f.UnitZ, Vertex3f.Zero, 200.0f, 200.0f, true));
@@ -156,7 +156,7 @@ namespace Physics
             for (int step = 0; step < steps; step++)
             {
                 long begin = Stopwatch.GetTimestamp();
-                physicsActiveArea.Update(STEP);
+                physicsActiveArea.Step(STEP);
                 long finish = Stopwatch.GetTimestamp();
 
                 double total = (finish - begin) * 1000.0 / Stopwatch.Frequency;

@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
+using UiText2;
 using ZetaExt;
 
 namespace GlWindow
@@ -21,6 +22,7 @@ namespace GlWindow
         private bool _pendingExit = false;                     // 종료 예약 (프레임 끝에서 UI 해제 후 Application.Exit)
         private bool _exitUiWasOn = false;                     // 종료 확인 창을 띄울 때 UI 모드가 이미 켜져 있었는가
         private Action<UiText2.UiDialogResult> _onExitResult;          // 종료 확인 결과 콜백 (한 번만 만든다)
+        private bool _escDown = false;   // Esc 가 눌린 채인가 (키 반복으로 창이 닫히자마자 다시 뜨는 것 방지)
 
         /// <summary>
         /// 엔진 시작
@@ -391,6 +393,9 @@ namespace GlWindow
 
             KeyUp += (s, e) =>
             {
+                if (e.KeyCode == Keys.Escape)
+                    _escDown = false;
+
                 // UI 모드에서는 Tab(모드 해제)만 받는다
                 if (_isUi2dMode && e.KeyCode != Keys.Tab) return;
 
@@ -432,9 +437,8 @@ namespace GlWindow
 
             KeyDown += (s, e) =>
             {
-                // Esc: 새 UI 종료 확인 창 (UI 모드에서도 동작)
-                if (e.KeyCode == Keys.Escape)
-                    RequestExit();
+                // Esc / Enter: 종료·삭제 확인 창(모달)이 열려 있으면 예/아니오로 처리
+                if (HandleDialogKey(e)) return;
 
                 // UI 모드에서는 나머지 게임 키를 막는다
                 if (_isUi2dMode) return;
@@ -444,6 +448,35 @@ namespace GlWindow
                     _keyDown(s, e);
                 }
             };
+        }
+
+        /// <summary>
+        /// Esc / Enter 처리. 확인 창이 열려 있으면 Enter = 예(첫 버튼), Esc = 아니오(닫기)로 넘기고 true.
+        /// 창이 없으면 Esc 는 종료 확인 창을 띄우고(false 반환, 기존처럼 게임 키 처리도 이어감), Enter 는 무시한다.
+        /// </summary>
+        private bool HandleDialogKey(KeyEventArgs e)
+        {
+            bool isEsc = e.KeyCode == Keys.Escape;
+            bool isEnter = e.KeyCode == Keys.Enter;
+            if (!isEsc && !isEnter) return false;
+
+            if (isEsc)
+            {
+                if (_escDown) return true;   // 누르고 있는 동안의 반복 입력은 무시
+                _escDown = true;
+            }
+
+            MessageDialog dialog = _uiRoot?.TopModal as UiText2.MessageDialog;
+            if (dialog != null)
+            {
+                if (isEsc) dialog.Cancel();
+                else dialog.Accept();
+                return true;
+            }
+
+            if (isEsc)
+                RequestExit();
+            return false;
         }
     }
 }

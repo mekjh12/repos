@@ -97,6 +97,17 @@ namespace UiText2
             }
         }
 
+        /// <summary>가장 위에 열려 있는(닫히는 중이 아닌) 모달 대화상자. 없으면 null.</summary>
+        public Window TopModal
+        {
+            get
+            {
+                for (int i = _modals.Count - 1; i >= 0; i--)
+                    if (!_modals[i].Closing) return _modals[i].Window;
+                return null;
+            }
+        }
+
         // ── 생성자 ──
         public UiRoot()
         {

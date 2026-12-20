@@ -46,6 +46,7 @@ namespace UiText2
         private static int _serial;                    // 대화상자 이름 번호
         private readonly Action<UiDialogResult> _onResult;   // 결과 콜백 (null 가능)
         private readonly UiDialogResult _closeResult;  // 닫기(X)를 눌렀을 때의 결과
+        private readonly UiDialogResult _acceptResult;   // Enter 를 눌렀을 때의 결과 (첫 번째 버튼: Ok 또는 Yes)
         private UiRoot _owner;                         // 모달을 연 UiRoot
         private bool _finished;                        // 결과를 이미 냈는가 (콜백은 한 번만)
 
@@ -57,7 +58,6 @@ namespace UiText2
         {
             _onResult = onResult;
             _closeResult = GetCloseResult(buttons);
-
             string text = message ?? string.Empty;
 
             // 메시지 줄: 글자 폭을 재서 창 너비를 정한다
@@ -82,18 +82,20 @@ namespace UiText2
             switch (buttons)
             {
                 case UiDialogButtons.OkCancel:
-                    labels = new[] { "확인", "취소" };
+                    labels = new[] { "확인(Enter)", "취소(Esc)" };
                     results = new[] { UiDialogResult.Ok, UiDialogResult.Cancel };
                     break;
                 case UiDialogButtons.YesNo:
-                    labels = new[] { "예", "아니오" };
+                    labels = new[] { "예(Enter)", "아니오(Esc)" };
                     results = new[] { UiDialogResult.Yes, UiDialogResult.No };
                     break;
                 default:
-                    labels = new[] { "확인" };
+                    labels = new[] { "확인(Enter)" };
                     results = new[] { UiDialogResult.Ok };
                     break;
             }
+
+            _acceptResult = results[0];
 
             int n = labels.Length;
             float total = n * BUTTON_WIDTH + (n - 1) * BUTTON_GAP;   // 버튼 줄 전체 폭 (화면)
@@ -111,6 +113,20 @@ namespace UiText2
 
             // 창의 닫기(X)
             Closed += w => Finish(_closeResult);
+        }
+
+        // ── 공개함수 ──
+
+        /// <summary>Enter 키 처리: 첫 번째 버튼(확인/예)을 누른 것과 같다.</summary>
+        public void Accept()
+        {
+            Finish(_acceptResult);
+        }
+
+        /// <summary>Esc 키 처리: 창의 닫기(X)와 같다. YesNo → 아니오, OkCancel → 취소, Ok → None.</summary>
+        public void Cancel()
+        {
+            Finish(_closeResult);
         }
 
         // ── 비공개함수 ──
