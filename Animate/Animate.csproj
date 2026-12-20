@@ -115,6 +115,7 @@
     <Compile Include="Core\Render3d.cs" />
     <Compile Include="Core\Transform.cs" />
     <Compile Include="IK\ArmTwoBoneIK.cs" />
+    <Compile Include="IK\FootPlacementIK.cs" />
     <Compile Include="IK\FootTwoBoneIK.cs" />
     <Compile Include="IK\SingleBoneLookAt.cs" />
     <Compile Include="IK\SingleBoneRoll.cs" />

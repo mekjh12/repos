@@ -14,7 +14,7 @@ namespace Animate
 
         private float _timeStamp;
         private Dictionary<string, BoneTransform> _pose; // 뼈대의 이름과 뼈대 포즈를 저장하는 딕셔너리
-        private string[] _cacheBoneNames;   
+        private string[] _cacheBoneNames;
 
         // -----------------------------------------------------------------------
         // 속성
@@ -45,7 +45,11 @@ namespace Animate
         public BoneTransform this[string boneName]
         {
             get => _pose.ContainsKey(boneName) ? _pose[boneName] : BoneTransform.Identity;
-            set => _pose[boneName] = value;
+            set
+            {
+                _pose[boneName] = value;
+                _cacheBoneNames = null;   // 뼈 이름이 바뀔 수 있다
+            }
         }
 
         // -----------------------------------------------------------------------
@@ -63,6 +67,7 @@ namespace Animate
         {
             // 뼈대가 있으면 기존 뼈대에 덮어쓰고 없으면 새로운 뼈대를 추가한다.
             _pose[boneName] = boneTransform;
+            _cacheBoneNames = null;   // 뼈 이름 캐시를 다시 만들게 한다
         }
 
         public KeyFrame Clone()
@@ -82,7 +87,7 @@ namespace Animate
 
             // 캐시된 뼈대 이름을 복사한다.
             dest._cacheBoneNames = _cacheBoneNames?.ToArray();
-            
+
             return dest;
         }
     }

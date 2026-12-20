@@ -22,6 +22,7 @@ namespace Animate
         private const int MAx_BONES_COUNT = 128;
         private const string SWITCH_MOTION_NAME = "switchMotion";
         private const float MIN_MOTION_TIME = 0.0f;
+        private const float BLEND_KEY_FPS = 30.0f;      // 전환 모션 이름에 넣는 시작 시각의 단위 (키프레임 간격과 같게 1/30초)
 
         // 멤버 변수 (Update함수를 통해서 행렬이 업데이트되어서 임시로 수정하지 않는다.)
         private Matrix4x4f[] _animatedTransforms;       // 애니메이션된 행렬
@@ -59,7 +60,7 @@ namespace Animate
         /// <summary>
         /// 각 본의 BoneTraversalOrder 배열에서 부모 인덱스 배열
         /// </summary>
-        private int[] _parentIndices; 
+        private int[] _parentIndices;
 
         // Identity 행렬 재사용
         private readonly Matrix4x4f _identityMatrix = Matrix4x4f.Identity;
@@ -194,6 +195,26 @@ namespace Animate
             _animatedTransforms[index] = transform;
         }
 
+        /// <summary>
+        /// # 모션 바꾸기
+        /// 모션을 바꾼다. 현재 모션이 있으면 `transitionDuration` 동안 섞으며 넘어간다
+        ///
+        /// ## 동작
+        /// - 현재 모션이 없으면 바로 시작한다
+        /// - `transitionDuration` 이 0.005 초 미만이면 섞지 않고 바로 바꾼다
+        /// - 그 외에는 전환 모션(현재 자세 -> 다음 모션의 처음)을 만들어 재생하고, 끝나면 다음 모션으로 넘어간다
+        ///
+        /// ## 전환 모션 캐시
+        /// - 이름은 `현재 모션`, `다음 모션`, `시작 시각(1/30초 단위)`, `전환 시간` 으로 정한다
+        /// - `motionCache` 가 null 이면 캐시 없이 매번 새로 만든다
+        ///
+        /// ---
+        /// > 같은 모션으로 바꿔도 처음부터 다시 시작한다. 막으려면 부르는 쪽에서 같은 모션인지 먼저 확인한다
+        /// ! 전환 중에 다시 부르면 전환 모션 이름이 길어진다
+        /// </summary>
+        /// <param name="motion">다음 모션</param>
+        /// <param name="motionCache">전환 모션 캐시. null 이면 쓰지 않는다</param>
+        /// <param name="transitionDuration">전환 시간 (초)</param>
         public void SetMotion(Motionable motion, MotionCache motionCache = null, float transitionDuration = 0.2f)
         {
             // 모션이 null인 경우 예외를 발생시킨다.
@@ -223,23 +244,17 @@ namespace Animate
                 // 블렌딩 시간이 있으면 (블렌딩이 일어나는 경우...)
                 else
                 {
-                    string blendMotionName = $"{_currentMotion.Name}\t{motion.Name}";
+                    // 전환 모션은 시작 자세(현재 모션과 그 시각)와 끝 자세(다음 모션의 처음)로 정해진다.
+                    // 이름에 시작 시각과 전환 시간이 없으면 처음 만든 전환 자세를 시각이 달라도 계속 재사용한다.
+                    int startFrame = (int)(_motionTime * BLEND_KEY_FPS);
+                    string blendMotionName = $"{_currentMotion.Name}\t{motion.Name}\t{startFrame}\t{transitionDuration:F2}";
 
-                    if (motionCache == null)
+                    // 캐시가 없으면(null) 매번 새로 만든다
+                    _blendMotion = motionCache?.GetMotionFromCache(blendMotionName);
+                    if (_blendMotion == null)
                     {
-                        // 모션 전환용 캐시가 없는 경우
                         _blendMotion = MotionBlender.BlendMotion(blendMotionName, _currentMotion, _motionTime, motion, 0.0f, transitionDuration);
-                        motionCache.AddMotionToCache(_blendMotion);
-                    }
-                    else
-                    {
-                        // 모션 전환용 캐시가 있는 경우
-                        _blendMotion = motionCache.GetMotionFromCache(blendMotionName);
-                        if (_blendMotion == null)
-                        {
-                            _blendMotion = MotionBlender.BlendMotion(blendMotionName, _currentMotion, _motionTime, motion, 0.0f, transitionDuration);
-                            motionCache.AddMotionToCache(_blendMotion);
-                        }
+                        motionCache?.AddMotionToCache(_blendMotion);
                     }
 
                     _currentMotion = _blendMotion;
@@ -269,9 +284,12 @@ namespace Animate
         }
 
         /// <summary>
-        /// 애니메이션을 업데이트한다.
+        /// 애니메이션을 업데이트한다
+        /// - 모션 시간을 `deltaTime` × `PlaySpeed` 만큼 늘린다
+        /// - 한 바퀴를 넘친 시간은 버리지 않고 이어서 쓴다
+        /// - 전환 모션이 끝나면 다음 모션으로 넘어간다
         /// </summary>
-        /// <param name="deltaTime">델타 타임</param>
+        /// <param name="deltaTime">지난 시간 (초)</param>
         public void Update(float deltaTime)
         {
             // 현재 모션이 없으면 업데이트를 하지 않는다.
@@ -298,7 +316,9 @@ namespace Animate
                 // 모션 완료 시
                 if (_motionTime >= _currentMotion.PeriodTime)
                 {
-                    _motionTime = 0.0f;
+                    // 한 바퀴를 넘친 시간은 버리지 않고 이어서 쓴다 (버리면 반복할 때마다 한 프레임씩 느려진다)
+                    float period = _currentMotion.PeriodTime;
+                    _motionTime = period > 0.0f ? _motionTime % period : 0.0f;
 
                     // 모션을 한 번만 실행되는 경우 콜백을 호출한다.
                     if (_actionOnceFinished != null)

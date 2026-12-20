@@ -4,18 +4,18 @@ using Common;
 using Common.Abstractions;
 using OpenGL;
 using System;
+using System.Collections.Generic;
 using ZetaExt;
 
 namespace Animate
 {
     public class Human : Primate<HUMAN_ACTION>
     {
-        FootTwoBoneIK _leftFootTwoBoneIK;
-        FootTwoBoneIK _rightFootTwoBoneIK;
+        FootPlacementIK _footIK;            // 발 배치 IK (경사, 턱에 두 발을 붙인다)
 
         ArmTwoBoneIK _leftArmTwoBoneIK;
         ArmTwoBoneIK _rightArmTwoBoneIK;
-        
+
         ThreeBoneRoll _leftArmRollIK;
         ThreeBoneRoll _rightArmRollIK;
 
@@ -44,9 +44,7 @@ namespace Animate
         Bone _rightForeArm;
         Bone _rightHand;
 
-        FootGroundInfo _leftFootGroundInfo;
-        FootGroundInfo _rightFootGroundInfo;
-        bool _isFootIKEnabled;
+        bool _isFootIKEnabled = false;      // 발 배치 IK 를 쓰는가 (지면 조회 함수도 있어야 동작한다)
 
         // 팔 IK 정보 추가
         bool _isWorldTarget = true;
@@ -56,6 +54,7 @@ namespace Animate
         ArmTargetInfo _rightArmCharacterTargetInfo;
 
         bool _isArmIKEnabled;
+        bool _isArmRollEnabled = true;  // 팔 IK 뒤에 ThreeBoneRoll 을 적용하는가 (테스트에서 끌 수 있다)
 
         // 계산용 임시 변수
         Vertex3f _leftFootToeWorldPosition;
@@ -64,9 +63,7 @@ namespace Animate
         Vertex3f _rightFootToeWorldPosition;
         Vertex3f _rightFootWorldPosition;
         Vertex3f _rightKneeWorldPosition;
-        Vertex3f _footDirection;
-        Vertex3f _target;
-        
+
         Vertex3f _leftHandWorldPosition;
         Vertex3f _rightHandWorldPosition;
 
@@ -83,6 +80,51 @@ namespace Animate
         public Vertex3f TestPoint { get => _testPoint; }
         public Bone RightFootToe { get => _rightFootToe; set => _rightFootToe = value; }
         public Bone LeftFootToe { get => _leftFootToe; set => _leftFootToe = value; }
+
+        /// <summary>
+        /// 왼팔 TwoBoneIK (디버그 표시와 측정용)
+        /// </summary>
+        public TwoBoneIK LeftArmIK => _leftArmTwoBoneIK;
+
+        /// <summary>
+        /// 오른팔 TwoBoneIK (디버그 표시와 측정용)
+        /// </summary>
+        public TwoBoneIK RightArmIK => _rightArmTwoBoneIK;
+
+        /// <summary>
+        /// 팔 IK 뒤에 롤(비틀림 분배)을 적용할지 여부
+        /// </summary>
+        public bool IsArmRollEnabled { get => _isArmRollEnabled; set => _isArmRollEnabled = value; }
+
+        /// <summary>
+        /// 발 배치 IK (디버그 표시와 측정용)
+        /// </summary>
+        public FootPlacementIK FootIK => _footIK;
+
+        /// <summary>
+        /// 발 배치 IK 를 쓰는가
+        /// - `GroundHeightQuery` 가 있어야 동작한다
+        /// > 포즈를 만든 직후, 팔 IK 보다 먼저 적용된다
+        /// </summary>
+        public bool IsFootIKEnabled
+        {
+            get => _isFootIKEnabled;
+            set
+            {
+                if (value && !_isFootIKEnabled) _footIK.Reset();   // 켤 때 접지 기준을 새로 잡는다
+                _isFootIKEnabled = value;
+            }
+        }
+
+        /// <summary>
+        /// 월드 x, y 의 지면 높이를 주는 함수 (발 배치 IK 용)
+        /// - null 을 돌려주면 그 발은 보정하지 않는다
+        /// </summary>
+        public Func<float, float, float?> GroundHeightQuery
+        {
+            get => _footIK.GroundHeightQuery;
+            set => _footIK.GroundHeightQuery = value;
+        }
 
         public Human(string name, AnimRig aniRig) : base(name, aniRig, HUMAN_ACTION.A_T_POSE)
         {
@@ -148,15 +190,17 @@ namespace Animate
             _leftLeg = _aniRig.Armature[MIxAMORIG_BONENAME.mixamorig_LeftLeg];
             _rightLeg = _aniRig.Armature[MIxAMORIG_BONENAME.mixamorig_RightLeg];
 
-            _leftFootTwoBoneIK = new FootTwoBoneIK(
+            // 생성자에서 `_hip` 보다 먼저 불리므로 엉덩이 본은 여기서 직접 찾는다
+            _footIK = new FootPlacementIK(
+                _aniRig.Armature[MIxAMORIG_BONENAME.mixamorig_Hips],
                 _aniRig.Armature[MIxAMORIG_BONENAME.mixamorig_LeftUpLeg],
-                _aniRig.Armature[MIxAMORIG_BONENAME.mixamorig_LeftLeg],
-                _aniRig.Armature[MIxAMORIG_BONENAME.mixamorig_LeftFoot]);
-
-            _rightFootTwoBoneIK = new FootTwoBoneIK(
+                _leftLeg,
+                _leftFoot,
+                _leftFootToe,
                 _aniRig.Armature[MIxAMORIG_BONENAME.mixamorig_RightUpLeg],
-                _aniRig.Armature[MIxAMORIG_BONENAME.mixamorig_RightLeg],
-                _aniRig.Armature[MIxAMORIG_BONENAME.mixamorig_RightFoot]);
+                _rightLeg,
+                _rightFoot,
+                _rightFootToe);
 
         }
         // ====== 팔 IK 메서드 (신규) ======
@@ -231,7 +275,7 @@ namespace Animate
                         ModelMatrix,
                         _animator);
 
-                    _leftArmRollIK.Solve(_hipWorldPosition, ModelMatrix, _animator);
+                    if (_isArmRollEnabled) _leftArmRollIK.Solve(_hipWorldPosition, ModelMatrix, _animator);
                 }
 
                 if (_rightArmWorldTargetInfo.HasTarget)
@@ -242,7 +286,7 @@ namespace Animate
                         ModelMatrix,
                         _animator);
 
-                    _rightArmRollIK.Solve(_hipWorldPosition, ModelMatrix, _animator);
+                    if (_isArmRollEnabled) _rightArmRollIK.Solve(_hipWorldPosition, ModelMatrix, _animator);
                 }
 
                 return Vertex3f.Zero;
@@ -262,13 +306,23 @@ namespace Animate
                         ModelMatrix,
                         _animator);
 
-                    _leftArmRollIK.Solve(_hipWorldPosition, ModelMatrix, _animator);
+                    if (_isArmRollEnabled) _leftArmRollIK.Solve(_hipWorldPosition, ModelMatrix, _animator);
 
                     return target;
                 }
 
                 return Vertex3f.Zero;
             }
+        }
+
+        /// <summary>
+        /// 팔 IK 의 1번 관절(어깨) 월드 위치를 현재 포즈에서 구한다.
+        /// </summary>
+        /// <param name="isLeft">true면 왼팔, false면 오른팔</param>
+        public Vertex3f GetArmRootPosition(bool isLeft)
+        {
+            Bone upper = isLeft ? _leftArm : _rightArm;
+            return (ModelMatrix * _animator.RootTransforms[upper.Index]).Position;
         }
 
         /// <summary>
@@ -284,75 +338,6 @@ namespace Animate
         {
             _rightHandWorldPosition = (ModelMatrix * _animator.RootTransforms[_rightHand.Index]).Position;
             return _rightHandWorldPosition;
-        }
-
-        /// <summary>
-        /// 발이 지면에 묻혔는지 검사
-        /// </summary>
-        /// <param name="isLeft">true면 왼쪽 발, false면 오른쪽 발</param>
-        /// <param name="groundHeight">지면 높이 (z좌표)</param>
-        /// <returns>발끝이 지면 아래 있으면 true</returns>
-        public bool IsFootPenetrating(bool isLeft, float groundHeight)
-        {
-            if (isLeft)
-            {
-                return _leftFootToeWorldPosition.z < groundHeight;
-            }
-            else
-            {
-                return _rightFootToeWorldPosition.z < groundHeight;
-            }
-        }
-
-        /// <summary>
-        /// 발이 지면에 묻혔으니 발을 조정 (IK 적용)
-        /// </summary>
-        /// <param name="isLeft">true면 왼쪽 발, false면 오른쪽 발</param>
-        /// <param name="groundPoint">지면 접촉점</param>
-        /// <param name="groundNormal">지면 법선</param>
-        public void AdjustFootToGround(bool isLeft, Vertex3f groundPoint, Vertex3f groundNormal)
-        {
-            // 지면 정보 설정
-            if (isLeft)
-                _leftFootGroundInfo = new FootGroundInfo
-                {
-                    IsGrounded = true,
-                    GroundPoint = groundPoint,
-                    GroundNormal = groundNormal
-                };
-            else
-                _rightFootGroundInfo = new FootGroundInfo
-                {
-                    IsGrounded = true,
-                    GroundPoint = groundPoint,
-                    GroundNormal = groundNormal
-                };
-
-            // 해당 발의 IK 적용
-            if (isLeft && _leftFootGroundInfo.IsGrounded)
-            {
-                _footDirection = _leftFootToeWorldPosition - _leftFootWorldPosition;
-                _target = _leftFootGroundInfo.GroundPoint - _footDirection;
-                _leftFootTwoBoneIK.Solve(_target, _transform.Forward, ModelMatrix, _animator);
-            }
-            else if (!isLeft && _rightFootGroundInfo.IsGrounded)
-            {
-                _footDirection = _rightFootToeWorldPosition - _rightFootWorldPosition;
-                _target = _rightFootGroundInfo.GroundPoint - _footDirection;
-                _rightFootTwoBoneIK.Solve(_target, _transform.Forward, ModelMatrix, _animator);
-            }
-        }
-
-        public void EnableFootIK()
-        {
-            if (_isFootIKEnabled) return;
-            _isFootIKEnabled = true;
-        }
-
-        public void DisableFootIK()
-        {
-            if (!_isFootIKEnabled) return;
-            _isFootIKEnabled = false;
         }
 
         public Vertex3f GetLeftFootToePosition()
@@ -415,40 +400,58 @@ namespace Animate
 
 
         /// <summary>
-        /// 손을 감싸쥔다.
+        /// # 손 감싸쥐기
+        /// 손가락(엄지 제외)을 `intensity` 도만큼 구부려 손을 감싸쥔다
+        ///
+        /// ## 동작
+        /// 1. 손가락 뼈를 한 번만 모아 둔다 (매 프레임 찾지 않는다)
+        /// 2. 매 프레임 애니메이터가 포즈를 만든 직후(`_updateAfter`)에 손가락의 로컬 변환을 `바인드 포즈 * X축 회전` 으로 덮어쓴다
+        /// 3. 손 아래 뼈대의 변환과 스키닝 행렬을 다시 계산한다
+        ///
+        /// ---
+        /// > 이미 접고 있을 때 다시 부르면 새 `intensity` 로 바꾼다
+        /// > `UnfoldHand` 로 풀면 다음 갱신에서 모션이 포즈를 다시 만들어 원래대로 돌아온다
+        /// ! 손가락 포즈는 모션을 무시하고 바인드 포즈에서 회전시킨다. 손가락 모션이 있어도 접힌 동안은 쓰이지 않는다
         /// </summary>
-        /// <param name="whereHand"></param>
+        /// <param name="isLeft">왼손이면 true</param>
+        /// <param name="intensity">구부리는 각도 (도)</param>
         public void FoldHand(bool isLeft, float intensity = 60.0f)
         {
+            UnfoldHand(isLeft);   // 이미 접고 있으면 풀고 새 각도로 다시 만든다
+
             string handName = (isLeft ? "LeftHand" : "RightHand");
+            Bone hand = AniRig.Armature["mixamorig_" + handName];
+            if (hand == null) return;
 
-            if (!_actions.ContainsKey("fold" + handName))
+            // 손가락 뼈(엄지 제외)를 한 번만 모아 둔다
+            List<Bone> fingers = new List<Bone>();
+            foreach (Bone bone in hand.GetCachedBFSList(includeSelf: false))
             {
-                Action action = () =>
-                {
-                    // 손을 가져온다.
-                    Bone hand = AniRig.Armature["mixamorig_" + handName];
-
-                    foreach (Bone bone in hand.ToBFSList(exceptBone: hand))
-                    {
-                        // 엄지 손가락이 아닌 경우
-                        if (bone.Name.IndexOf("Thumb") < 0)
-                        {
-                            bone.BoneMatrixSet.LocalTransform = bone.BoneMatrixSet.LocalBindTransform * Matrix4x4f.RotatedX(40);
-                        }
-                    }
-
-                    // 손의 모든 자식본을 업데이트한다.
-                    //hand.UpdateAnimatorTransforms(_animator, isSelfIncluded: false);
-                };
-
-                if (isLeft) _actions["fold" + handName] = action;
-                if (!isLeft) _actions["fold" + handName] = action;
-
-                _updateAfter += action;
+                if (bone.Name.IndexOf("Thumb") < 0) fingers.Add(bone);
             }
+
+            Matrix4x4f curl = Matrix4x4f.RotatedX(intensity);
+
+            Action action = () =>
+            {
+                for (int i = 0; i < fingers.Count; i++)
+                {
+                    BoneMatrixSet set = fingers[i].BoneMatrixSet;
+                    set.LocalTransform = set.LocalBindTransform * curl;
+                }
+
+                // 손 아래 모든 뼈대의 변환과 스키닝 행렬을 다시 계산한다
+                hand.UpdateAnimatorTransforms(_animator, isSelfIncluded: false);
+            };
+
+            _actions["fold" + handName] = action;
+            _updateAfter += action;
         }
 
+        /// <summary>
+        /// 손 감싸쥐기를 푼다. 접고 있지 않으면 아무것도 하지 않는다.
+        /// </summary>
+        /// <param name="isLeft">왼손이면 true</param>
         public void UnfoldHand(bool isLeft)
         {
             string keyName = "fold" + (isLeft ? "Left" : "Right") + "Hand";
@@ -485,10 +488,21 @@ namespace Animate
             */
         }
 
-        public override void Update(int deltaTime)
+        /// <summary>
+        /// 애니메이션을 갱신하고 발 배치 IK 를 적용한 뒤 주요 본(엉덩이, 머리, 발, 무릎, 손)의 월드 위치를 다시 구한다
+        /// 1. 애니메이터 포즈, `updateAfter`
+        /// 2. 발 배치 IK (`IsFootIKEnabled`)
+        /// 3. 주요 본 월드 위치
+        /// ! 위치는 갱신 시점에 한 번만 구해 둔다. 팔 IK 로 포즈를 바꾼 뒤에는 값이 낡을 수 있다
+        /// </summary>
+        /// <param name="duration">지난 시간 (초)</param>
+        public override void UpdateSeconds(float duration)
         {
             // 기본 업데이트 수행(최종 애니메이션 행렬 갱신 등)
-            base.Update(deltaTime);
+            base.UpdateSeconds(duration);
+
+            // 발 배치 IK: 골반을 내리면 상체도 움직이므로 아래 월드 위치 계산보다 먼저 한다
+            if (_isFootIKEnabled) _footIK.Apply(duration, ModelMatrix, _transform.Forward, _animator);
 
             _hipWorldPosition = (ModelMatrix * _animator.RootTransforms[_hip.Index]).Position;
             _headWorldPosition = (ModelMatrix * _animator.RootTransforms[_head.Index]).Position;
@@ -505,16 +519,6 @@ namespace Animate
             _leftHandWorldPosition = (ModelMatrix * _animator.RootTransforms[_leftHand.Index]).Position;
             _rightHandWorldPosition = (ModelMatrix * _animator.RootTransforms[_rightHand.Index]).Position;
         }
-    }
-
-    /// <summary>
-    /// 발 하나의 지면 정보
-    /// </summary>
-    public struct FootGroundInfo
-    {
-        public bool IsGrounded;      // 지면과 접촉 중인가
-        public Vertex3f GroundPoint;  // 지면 접촉점
-        public Vertex3f GroundNormal; // 지면 법선
     }
 
     /// <summary>

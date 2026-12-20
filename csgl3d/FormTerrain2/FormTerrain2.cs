@@ -333,7 +333,7 @@ namespace csgl3d
                 _isStarted = true;
             }
 
-            float duration = deltaTime * 0.001f;
+            float duration = FramePerSecond.DeltaSeconds;   // 정수 ms(올림)가 아니라 실제 프레임 시간. 캐릭터·카메라·물리가 같은 값을 쓴다
             float worldX = camera.PivotPosition.x;
             float worldY = camera.PivotPosition.y;
 
@@ -357,7 +357,7 @@ namespace csgl3d
 
             using (new Probe("Update_Actor"))
             {
-                UpdateActors(deltaTime, camera);
+                UpdateActors(duration, camera);
             }
 
             using (new Probe("Update_Physics"))
@@ -379,8 +379,10 @@ namespace csgl3d
             _view = camera.ViewMatrix;
             using (new Probe("Update_CharAnim"))
             {
-                PrepareCharacters(deltaTime, camera);   // 카메라 행렬이 정해진 뒤에 그릴 캐릭터를 추리고 애니메이터를 돌린다
+                PrepareCharacters(duration, camera);   // 카메라 행렬이 정해진 뒤에 그릴 캐릭터를 추리고 애니메이터를 돌린다
             }
+            UpdateIkTest(duration);   // 팔 IK 시험 (FormTerrain2.IkTest.cs). 포즈가 새로 만들어진 직후에 적용한다
+            UpdateFootIkTest(duration);   // 발 IK 시험 측정, HUD (FormTerrain2.FootIkTest.cs). 발 IK 자체는 Human.UpdateSeconds 안에서 돈다
             using (new Probe("Update_Terrain"))
             {
                 _terrainRenderer.Update(duration, camera, _glControl3.CameraUBO, _vp, _view, _viewFrustum, _hiZ.Buffer);
@@ -607,6 +609,8 @@ namespace csgl3d
                 _worldAxisRenderer.Render(camera.VPMatrix);
 
             //RenderActorAxis(camera);   // 캐릭터 발밑 좌표축 (FormTerrain2.Actor.cs, 숫자패드 2)
+            RenderIkTestMarkers(camera);   // 팔 IK 시험 마커 (FormTerrain2.IkTest.cs)
+            RenderFootIkTestMarkers(camera);   // 발 IK 시험 마커 (FormTerrain2.FootIkTest.cs)
 
             // ── 2D UI ───────────────────────────────────────────────
             using (new Probe("Blit_UI2D"))
@@ -669,6 +673,9 @@ namespace csgl3d
         public void KeyUpEvent(object sender, KeyEventArgs e)
         {
             if (_glControl3.IsUi2dMode) return;   // UI 모드에서는 게임 키 무시 (Tab 은 GlControl3 가 처리)
+
+            if (HandleFootIkTestKey(e)) return;   // Ctrl+Shift+숫자열: 발 IK 시험 (FormTerrain2.FootIkTest.cs)
+            if (HandleIkTestKey(e)) return;   // Ctrl+숫자열: 팔 IK 시험 (FormTerrain2.IkTest.cs). 핫바보다 먼저 본다
 
             if (HandleHotbarKey(e)) return;   // 숫자 키 1~9: 핫바 (1 = 곡괭이질이 예전 D1 동작을 대신한다)
 
@@ -765,10 +772,14 @@ namespace csgl3d
                 _glControl3.MouseMode = GlControl3.MOUSE_GAME_MODE.NONE;
         }
 
-        /// <summary>캐릭터가 땅을 파는 동작을 시작한다 (핫바 1번. 예전 숫자 키 1 의 동작).</summary>
+        /// <summary>
+        /// 곡괭이질을 시작한다 (핫바 1번)
+        /// > 마우스 곡괭이질과 같은 `StartActorDig` 를 쓴다
+        /// </summary>
         private void StartDigging()
         {
-            _human.SetMotion(AutoGenEnums.HUMAN_ACTION.DIGGING);
+            // 동작 잠금, 임팩트 시점의 지형 파기, 끝난 뒤 복귀가 모두 StartActorDig 쪽에 있다
+            StartActorDig();
         }
 
         // ── 창 관련 ─────────────────────────────────────────────────────

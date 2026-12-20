@@ -16,11 +16,10 @@ namespace Animate
         float _length;                              // 애니메이션 길이(초)
         Dictionary<float, KeyFrame> _keyframes;     // 키프레임 딕셔너리 (시간 -> 키프레임)
 
-        // ---------------  ---------------------------------------------------------------
+        // ------------------------------------------------------------------------------
         // 최적화 처리 변수
         // ------------------------------------------------------------------------------
-        TimeFinder _timeFinder;
-        bool _isInitTimeFinder = false;         // 시간 찾기 유틸리티 초기화 여부
+        TimeFinder _timeFinder;                 // 시간 찾기 유틸리티 (정렬된 키프레임 캐시와 함께 다시 만든다)
         KeyFrame _previousFrame;                // 시간 찾기 후에 사용할 이전 키프레임
         KeyFrame _nextFrame;                    // 시간 찾기 후에 사용할 다음 키프레임
 
@@ -29,8 +28,8 @@ namespace Animate
         private bool _cacheValid = false;       // 캐시 유효성 플래그
 
         Dictionary<string, Matrix4x4f> _currentPose;   // 재사용시 초기 용량을 설정
-                                                                // 배열 할당 없이 직접 컬렉션 사용
-        string[] _boneNames;
+                                                       // 배열 할당 없이 직접 컬렉션 사용
+        string[] _boneNames;                    // 보간할 뼈 이름 (모든 키프레임의 합집합. 캐시를 다시 만들 때 비운다)
 
         // ------------------------------------------------------------------------------
         // 속성
@@ -62,7 +61,7 @@ namespace Animate
         // 생성자
         // ------------------------------------------------------------------------------
 
-        /// <summary
+        /// <summary>
         /// Motion 객체를 생성합니다.
         /// </summary>
         /// <param name="name">애니메이션 이름</param>
@@ -97,23 +96,27 @@ namespace Animate
         }
 
         /// <summary>
-        /// 지정된 시간에 해당하는 키프레임을 복제합니다.
+        /// 지정한 시간에 가장 가까운 키프레임을 복제한다
+        /// - 보간하지 않는다
+        /// - 시간이 처음 / 끝 키프레임 밖이면 처음 / 끝 키프레임을 쓴다
         /// </summary>
-        /// <param name="time">대상 시간</param>
-        /// <returns>복제된 키프레임</returns>
+        /// <param name="time">대상 시간 (초)</param>
+        /// <returns>복제된 키프레임. 키프레임이 없으면 null</returns>
         public KeyFrame CloneKeyFrame(float time)
         {
-            float currentKeyFrameTime = 0.0f;
-            foreach (KeyValuePair<float, KeyFrame> item in _keyframes)
-            {
-                float keytime = item.Key;
-                currentKeyFrameTime = keytime;
-                if (time < currentKeyFrameTime) break;
-            }
+            if (_keyframes.Count == 0) return null;
+            EnsureCacheValid();
 
-            KeyFrame keyFrame = new KeyFrame(currentKeyFrameTime);
-            keyFrame = _keyframes[currentKeyFrameTime].Clone();
-            return keyFrame;
+            // 시간 이하인 마지막 키프레임을 찾고, 다음 키프레임이 더 가까우면 그것을 쓴다 (보간하지 않고 가장 가까운 키프레임)
+            int last = _sortedKeyframes.Length - 1;
+            int lower = 0;
+            while (lower < last && _sortedKeyframes[lower + 1].TimeStamp <= time) lower++;
+
+            int pick = lower;
+            if (lower < last && _sortedKeyframes[lower + 1].TimeStamp - time < time - _sortedKeyframes[lower].TimeStamp)
+                pick = lower + 1;
+
+            return _sortedKeyframes[pick].Clone();
         }
 
         [Obsolete("GetFastKeyFrame는 성능 최적화를 위해 사용되지 않습니다. 대신 KeyFrame(time) 또는 FirstKeyFrame을 사용하세요.")]
@@ -185,20 +188,53 @@ namespace Animate
         }
 
         /// <summary>
-        /// 시간순 정렬된 키프레임 캐시에 대해서만 시간을 빠르게 찾을 수 있도록 합니다.
+        /// 시간순 정렬된 키프레임 캐시를 필요할 때 다시 만든다
+        /// - 정렬된 키프레임 배열
+        /// - 시간 찾기 유틸리티의 시간 배열 (정렬된 키프레임과 같은 순서)
+        /// - 보간할 뼈 이름 (다음 보간 때 모든 키프레임에서 다시 모은다)
+        /// ! 시간 배열이 정렬된 키프레임과 어긋나면 엉뚱한 키프레임을 보간한다. 그래서 한곳에서 함께 만든다
         /// </summary>
         private void EnsureCacheValid()
         {
-            if (!_cacheValid || _sortedKeyframes?.Length != _keyframes.Count)
-            {
-                // 시간순으로 정렬하여 배열 생성
-                _sortedKeyframes = _keyframes
-                    .OrderBy(kvp => kvp.Key)
-                    .Select(kvp => kvp.Value)
-                    .ToArray();
+            if (_cacheValid && _sortedKeyframes?.Length == _keyframes.Count) return;
 
-                _cacheValid = true;
+            // 시간순으로 정렬하여 배열 생성
+            KeyValuePair<float, KeyFrame>[] sorted = _keyframes.OrderBy(kvp => kvp.Key).ToArray();
+            _sortedKeyframes = new KeyFrame[sorted.Length];
+            float[] times = new float[sorted.Length];
+            for (int i = 0; i < sorted.Length; i++)
+            {
+                _sortedKeyframes[i] = sorted[i].Value;
+                times[i] = sorted[i].Key;
             }
+
+            _timeFinder.SetTimes(times);
+            _boneNames = null;
+            _cacheValid = true;
+        }
+
+        /// <summary>
+        /// 모든 키프레임의 뼈 이름을 처음 나온 순서대로 중복 없이 모은다
+        /// > 첫 키프레임에 없는 뼈도 빠지지 않는다. 어떤 키프레임에 없는 뼈는 항등 변환이 된다
+        /// </summary>
+        private string[] CollectBoneNames()
+        {
+            List<string> names = new List<string>(MAx_BONES_COUNT);
+            HashSet<string> seen = new HashSet<string>();
+
+            for (int i = 0; i < _sortedKeyframes.Length; i++)
+            {
+                string[] frameNames = _sortedKeyframes[i].BoneNames;
+                if (frameNames == null) continue;
+
+                for (int j = 0; j < frameNames.Length; j++)
+                {
+                    string name = frameNames[j];
+                    if (!string.IsNullOrEmpty(name) && seen.Add(name)) names.Add(name);
+                }
+            }
+
+            return names.ToArray();
         }
 
         /// <summary>
@@ -221,24 +257,16 @@ namespace Animate
             // 뼈가 지정되지 않은 경우 루트 본을 사용
             if (searchStartBone == null) searchStartBone = _rootBone;
 
-            // 모션 시간 유효성 검사 및 초기화
-            if (!_isInitTimeFinder)
-            {
-                _timeFinder.SetTimes(_keyframes.Keys.ToArray());
-                _isInitTimeFinder = true;
-            }
-
             // 모션이 비어 있거나 키프레임이 없는 경우
-            if (FirstKeyFrame == null || KeyFrameCount == 0)
-                return false;
+            if (_keyframes.Count == 0) return false;
 
-            // 캐시 유효성 확인
+            // 캐시 유효성 확인 (키프레임이 바뀌었으면 시간 찾기와 뼈 이름도 다시 만든다)
             EnsureCacheValid();
 
             // 보간을 위한 인덱스 찾기
             _timeFinder.FindInterpolationIndices(motionTime, out int lowerIndex, out int upperIndex, out float blendFactor);
 
-            // === 디버깅 로그 추가 ===
+            // 보간 구간의 시간
             float lowerTime = _sortedKeyframes[lowerIndex].TimeStamp;
             float upperTime = _sortedKeyframes[upperIndex].TimeStamp;
 
@@ -250,9 +278,8 @@ namespace Animate
             // 출력 딕셔너리 초기화
             outPose.Clear();
 
-            // 뼈 이름이 없으면 이전 프레임의 뼈 이름을 사용
-            if (_boneNames == null)
-                _boneNames = _sortedKeyframes[lowerIndex].BoneNames;
+            // 뼈 이름은 모든 키프레임에서 한 번만 모은다
+            if (_boneNames == null) _boneNames = CollectBoneNames();
 
             // 각 뼈에 대해 보간 수행
             for (int i = 0; i < _boneNames.Length; i++)
@@ -273,7 +300,7 @@ namespace Animate
                 // 유효성 검증 및 폴백 처리
                 if (!localTransform.IsValidMatrix())
                 {
-                    if (previousTransform.LocalTransform.IsValidMatrix())   
+                    if (previousTransform.LocalTransform.IsValidMatrix())
                     {
                         localTransform = previousTransform.LocalTransform;
                     }
@@ -331,6 +358,7 @@ namespace Animate
 
             BoneTransform pose = new BoneTransform(pos, q);
             currentKeyFrame.AddBoneTransform(boneName, pose);
+            InvalidateCache();   // 뼈 이름 목록이 바뀔 수 있다
         }
 
         /// <summary>

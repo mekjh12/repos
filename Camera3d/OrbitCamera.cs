@@ -85,19 +85,27 @@ namespace Camera3d
 
         public void FarAway(float deltaDistance) => Distance = _distance + deltaDistance;
 
-        // 주의: 아래 세 메서드의 인자는 거리가 아니라 속도(m/s)입니다. 수평면 위에서 피봇을 이동합니다.
+        /// <summary>
+        /// 수평면 위에서 카메라가 보는 쪽으로 피봇을 옮긴다
+        /// - `speed` 는 거리가 아니라 속도(m/s)이다
+        /// - 이동량은 `speed` × 이번 프레임 시간(`FramePerSecond.DeltaSeconds`)이다
+        /// ! 캐릭터가 같은 프레임 시간으로 속도를 나누므로 다른 시간을 쓰면 속도가 튄다
+        /// </summary>
+        /// <param name="speed">속도 (m/s)</param>
         public override void GoForward(float speed)
         {
             Vertex3f forward = new Vertex3f(_cameraForward.x, _cameraForward.y, 0.0f);
-            _position += forward.Normalized * speed * (_deltaTime / 1000.0f);
+            _position += forward.Normalized * speed * FramePerSecond.DeltaSeconds;
         }
 
+        /// <summary>수평면 위에서 카메라의 오른쪽으로 피봇을 옮긴다. `speed` 는 속도(m/s)이다.</summary>
         public override void GoRight(float speed)
         {
             Vertex3f right = new Vertex3f(_cameraRight.x, _cameraRight.y, 0.0f);
-            _position += right.Normalized * speed * (_deltaTime / 1000.0f);
+            _position += right.Normalized * speed * FramePerSecond.DeltaSeconds;
         }
 
-        public override void GoUp(float speed) => _position.z += speed * (_deltaTime / 1000.0f);
+        /// <summary>피봇을 위(+z)로 옮긴다. `speed` 는 속도(m/s)이다.</summary>
+        public override void GoUp(float speed) => _position.z += speed * FramePerSecond.DeltaSeconds;
     }
 }

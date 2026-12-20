@@ -119,7 +119,7 @@ namespace csgl3d
                 StopDelay = ACTOR_STOP_DELAY,
                 TurnRate = ACTOR_TURN_RATE,
                 IdleMotion = HumanActions.GetActionName(HUMAN_ACTION.BREATHING_IDLE),
-                WalkMotion = null,   // 걷기 모션이 없어서 달리기 모션을 쓴다
+                WalkMotion = HumanActions.GetActionName(HUMAN_ACTION.SLOW_RUN),   // 걷기 전용 모션이 없어 달리기와 같은 모션을 쓴다
                 RunMotion = HumanActions.GetActionName(HUMAN_ACTION.SLOW_RUN),
                 ModelFactory = name => _human
             };
@@ -145,13 +145,16 @@ namespace csgl3d
         /// 2. 피봇까지의 거리를 플레이어의 원하는 속도로 넘긴다
         /// 3. 캐릭터 관리자가 충돌(나무, 지형, 서로 밀기)을 처리한다
         /// 4. 충돌을 반영한 플레이어 위치를 카메라 피봇에 되돌려 쓴다
+        ///
+        /// > `duration` 은 `FramePerSecond.DeltaSeconds` 이다. 카메라 이동과 같은 값이라 속도가 맞는다
         /// </summary>
-        private void UpdateActors(int deltaTime, Camera camera)
+        /// <param name="duration">이번 프레임 시간 (초)</param>
+        /// <param name="camera">카메라</param>
+        private void UpdateActors(float duration, Camera camera)
         {
             if (_human == null) return;
 
             // 피봇 위치를 가져와 지형 높이를 샘플링한다. 
-            float duration = deltaTime * 0.001f;
             Vertex3f pivot = camera.PivotPosition;
             float? height = _terrainStreamer.SampleHeight(pivot.x, pivot.y);
 
@@ -212,16 +215,19 @@ namespace csgl3d
         }
 
         /// <summary>
-        /// 그릴 캐릭터를 추리고 모델 애니메이터를 돌린다. 카메라 행렬(`_vp`)이 정해진 뒤에 부른다.
+        /// 그릴 캐릭터를 추리고 모델 애니메이터를 돌린다
+        /// ! 카메라 행렬(`_vp`)이 정해진 뒤에 불러야 한다
         /// </summary>
-        private void PrepareCharacters(int deltaTime, Camera camera)
+        /// <param name="duration">이번 프레임 시간 (초)</param>
+        /// <param name="camera">카메라</param>
+        private void PrepareCharacters(float duration, Camera camera)
         {
             if (_characters == null) return;
 
             _characters.FullDistance = ACTOR_FULL_DISTANCE;
             _characters.RenderDistance = ACTOR_RENDER_DISTANCE;
             _characters.ReducedStride = ACTOR_REDUCED_STRIDE;
-            _characters.PrepareRender(deltaTime, camera.Position, (center, radius) => IsSphereInView(_vp, center, radius));
+            _characters.PrepareRender(duration, camera.Position, (center, radius) => IsSphereInView(_vp, center, radius));
         }
 
         /// <summary>

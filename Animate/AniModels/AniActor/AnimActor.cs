@@ -5,7 +5,7 @@ using System.Collections.Generic;
 
 namespace Animate
 {
-    public abstract partial class AnimActor<TAction>: IAnimActor where TAction : struct, Enum
+    public abstract partial class AnimActor<TAction> : IAnimActor where TAction : struct, Enum
     {
         protected TAction _prevMotion;
         protected TAction _curMotion;
@@ -62,7 +62,9 @@ namespace Animate
         }
 
         /// <summary>
-        /// 지정한 모션을 한 번만 실행하고 모션을 복귀한다.
+        /// 지정한 모션을 한 번만 실행하고 이전 모션으로 돌아온다
+        /// ! 돌아오는 시점은 전환 모션이 끝나는 때라서 한 번 재생이 끝나는 때와 어긋날 수 있다
+        /// TODO: 모션 전환 재설계에서 고친다
         /// </summary>
         /// <param name="motionName">모션 이름</param>
         public void SetMotionOnce(string motionName)
@@ -70,7 +72,7 @@ namespace Animate
             Motionable curMotion = _aniRig.Motions.GetMotion(GetActionName(_curMotion));
             Motionable nextMotion = _aniRig.Motions.GetMotion(motionName);
             if (nextMotion == null) nextMotion = _aniRig.Motions.DefaultMotion;
-            
+
             _animator.OnceFinished = () =>
             {
                 _animator.SetMotion(curMotion, _aniRig.MotionCache);
@@ -82,25 +84,23 @@ namespace Animate
         }
 
         /// <summary>
-        /// 모션을 전환한다.
+        /// 모션을 전환한다
+        /// - 이름을 찾지 못하면 기본 모션(`DefaultMotion`)으로 바꾼다
+        /// - 기본 모션도 없으면 아무것도 하지 않는다
         /// </summary>
         /// <param name="motionName">모션 이름</param>
-        /// <param name="transitionDuration ">모션전환시간</param>
+        /// <param name="transitionDuration">전환 시간 (초)</param>
         public void SetMotion(string motionName, float transitionDuration = 0.2f)
         {
             _animator.OnceFinished = null;
 
             Motionable motion = _aniRig.Motions.GetMotion(motionName);
 
-            if (motion == null)
-            {
-                motion = _aniRig.Motions.DefaultMotion;
-            }
-            else
-            {
-                _animator.SetMotion(motion, _aniRig.MotionCache, transitionDuration);
-            }
-            
+            // 이름을 찾지 못하면 기본 모션으로 바꾼다
+            if (motion == null) motion = _aniRig.Motions.DefaultMotion;
+            if (motion == null) return;
+
+            _animator.SetMotion(motion, _aniRig.MotionCache, transitionDuration);
             _animator.Play();
         }
 
@@ -111,17 +111,25 @@ namespace Animate
         }
 
         /// <summary>
-        /// 업데이트를 통하여 애니메이션 행렬을 업데이트한다.
-        /// <code>
-        /// * 업데이트 전에 updateBefore 콜백 함수를 호출한다.
-        /// * 업데이트 후에 updateAfter 콜백 함수를 호출한다.
-        /// </code>
+        /// 정수 밀리초로 애니메이션을 갱신한다 (옛 호출용)
+        /// > 내부에서 `UpdateSeconds` 를 부른다
+        /// ! 프레임 시간을 정수 ms 로 올림하면 시간이 실제보다 빠르게 흐른다. 새 코드는 `UpdateSeconds` 를 쓴다
         /// </summary>
-        /// <param name="deltaTime">델타 시간</param>
+        /// <param name="deltaTime">지난 시간 (밀리초)</param>
         public virtual void Update(int deltaTime)
         {
-            // 애니메이션 업데이트를 위한 시간 간격을 계산한다.
-            float duration = 0.001f * deltaTime;
+            UpdateSeconds(0.001f * deltaTime);
+        }
+
+        /// <summary>
+        /// 초 단위로 애니메이션 행렬을 갱신한다
+        /// 1. `updateBefore` 콜백을 부른다
+        /// 2. 애니메이터를 갱신한다
+        /// 3. `updateAfter` 콜백을 부른다
+        /// </summary>
+        /// <param name="duration">지난 시간 (초)</param>
+        public virtual void UpdateSeconds(float duration)
+        {
 
             // 애니메이션 업데이트 전에 호출할 수 있는 콜백 함수
             if (_updateBefore != null)

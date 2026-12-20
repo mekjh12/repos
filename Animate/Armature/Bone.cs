@@ -29,8 +29,9 @@ namespace Animate
         Matrix4x4f _rootTransform;              // 캐릭터 공간의 본 변환 행렬
         Matrix4x4f _parentRootTransform;        // 부모 뼈대의 캐릭터 공간 본 변환 행렬(**자신의 본 변환 행렬 계산에 사용**)
 
-        // 캐시된 BFS 순회 리스트
-        private List<Bone> _cachedBFSList = null;
+        // 캐시된 BFS 순회 리스트 (자신 포함 / 자식만을 따로 둔다. 하나만 두면 처음 부른 쪽 결과를 계속 돌려준다)
+        private List<Bone> _cachedBFSListWithSelf = null;
+        private List<Bone> _cachedBFSListChildren = null;
 
         // 속성
         public BoneMatrixSet BoneMatrixSet => _boneMatrixSet;
@@ -70,16 +71,23 @@ namespace Animate
         }
 
         /// <summary>
-        /// BFS 리스트를 캐시하고 재사용한다
-        /// 계층 구조가 변경되면 InvalidateBFSCache()를 호출해야 한다
+        /// 이 뼈대부터 아래로 너비 우선(BFS) 순서의 뼈대 목록을 캐시해 두고 돌려준다
+        /// - `includeSelf` 가 true 이면 자신 포함, false 이면 자식들만
+        /// - 두 경우를 따로 캐시한다
+        /// ! 계층 구조가 바뀌어도 캐시는 갱신되지 않는다 (무효화 함수가 없다)
+        /// TODO: `AddChild` / `RemoveChild` 에서 캐시를 비운다
         /// </summary>
+        /// <param name="includeSelf">자신을 목록에 넣을지 여부</param>
         public List<Bone> GetCachedBFSList(bool includeSelf = true)
         {
-            if (_cachedBFSList == null)
+            if (includeSelf)
             {
-                _cachedBFSList = this.ToBFSList(includeSelf ? null : this);
+                if (_cachedBFSListWithSelf == null) _cachedBFSListWithSelf = this.ToBFSList(null);
+                return _cachedBFSListWithSelf;
             }
-            return _cachedBFSList;
+
+            if (_cachedBFSListChildren == null) _cachedBFSListChildren = this.ToBFSList(this);
+            return _cachedBFSListChildren;
         }
 
         public void AttachJointAngle(JointAngle jointAngle)
@@ -126,7 +134,15 @@ namespace Animate
             return false;
         }
 
-        public void UpdateBone(ref Matrix4x4f finalLocalTransform, Animator animator, bool isSelfIncluded = false)
+        /// <summary>
+        /// 이 뼈대의 로컬 변환을 정하고 캐릭터 공간 변환을 아래 뼈대까지 다시 계산한다
+        /// - 관절 제약이 켜져 있으면 먼저 적용한다 (`finalLocalTransform` 이 제약 결과로 바뀐다)
+        /// ! 이 뼈대 아래 전체를 다시 계산하므로 IK 에서 여러 번 부르면 비용이 커진다
+        /// </summary>
+        /// <param name="finalLocalTransform">새 로컬 변환</param>
+        /// <param name="animator">결과를 쓸 애니메이터</param>
+        /// <param name="isSelfIncluded">자신도 다시 계산할지 여부 (false 이면 자식들만)</param>
+        public void UpdateBone(ref Matrix4x4f finalLocalTransform, Animator animator, bool isSelfIncluded = true)
         {
             // ★ 제약 적용 ★
             if (HasConstraint && JointConstraint.Enabled)
@@ -141,10 +157,14 @@ namespace Animate
         }
 
         /// <summary>
-        /// 로컬 변환 행렬로부터 캐릭터 공간의 애니메이션 변환 행렬을 계산하고 자식 뼈대들에게 전파한다.
+        /// 이미 정해 둔 로컬 변환(`BoneMatrixSet.LocalTransform`)으로 캐릭터 공간 변환과 스키닝 행렬을 다시 계산한다
+        /// - 이 뼈대 아래를 너비 우선(BFS) 순서로 모두 계산한다
+        /// - 아래 뼈대들의 로컬 변환만 바꾸고 이 함수를 한 번 부르면 된다 (손가락 접기처럼 여러 뼈대를 한꺼번에 바꿀 때)
+        /// ! 애니메이터가 포즈를 만든 뒤에 불러야 한다. 다음 갱신에서는 모션이 포즈를 다시 만든다
         /// </summary>
+        /// <param name="animator">결과를 쓸 애니메이터</param>
         /// <param name="isSelfIncluded">현재 뼈대부터 업데이트할지 여부 (true: 자신 포함, false: 자식들만)</param>
-        private void UpdateAnimatorTransforms(Animator animator, bool isSelfIncluded = false)
+        public void UpdateAnimatorTransforms(Animator animator, bool isSelfIncluded = true)
         {
             foreach (Bone bone in GetCachedBFSList(isSelfIncluded))
             {

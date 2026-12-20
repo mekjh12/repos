@@ -34,6 +34,10 @@ namespace Characters
     /// </summary>
     public class Character
     {
+        const float SPEED_SMOOTH_TIME = 0.1f;       // 걷기/달리기 판정에 쓰는 속도를 고르는 시간 (초). 프레임 시간이 튀어도 속도가 튀지 않게 한다
+        const float SPEED_HYSTERESIS = 0.2f;        // 걷기 <-> 달리기 경계의 여유 비율. WalkSpeed 의 이 비율만큼 넘어야 바뀐다
+        const float MIN_ACTION_TIME = 0.25f;        // 걷기 <-> 달리기 모션을 한 번 바꾼 뒤 최소로 유지하는 시간 (초)
+
         readonly CharacterKind _kind;            // 종류 (공유)
         readonly CharacterMotion _motion;        // 물리가 읽고 쓰는 부분
         readonly CharacterStats _stats;          // 체력, 에너지
@@ -42,8 +46,11 @@ namespace Characters
         float _stopTime;                         // 멈춰 있은 시간 (초)
         bool _isActionLocked;                    // 행동 잠금 (특수 동작 중)
         bool _forceMotion;                       // 다음 갱신에서 행동이 같아도 모션을 다시 정해야 하는가
+        float _smoothSpeed;                      // 고른 수평 속도 (m/s). 걷기/달리기 판정용
+        float _actionTime;                       // 지금 행동이 된 뒤 지난 시간 (초)
+        string _motionName;                      // 모델에 마지막으로 정해 준 모션 이름 (같은 모션을 다시 정해 처음부터 재생되는 것을 막는다)
 
-        internal int PendingMs;                  // 아직 애니메이터에 쓰지 않은 시간 (밀리초)
+        internal float PendingSeconds;           // 아직 애니메이터에 쓰지 않은 시간 (초)
 
         /// <summary>칸 번호. 플레이어는 0.</summary>
         public int Slot { get; internal set; }
@@ -115,7 +122,11 @@ namespace Characters
             _stats = new CharacterStats(kind.MaxHealth, kind.MaxEnergy);
             _model = kind.ModelFactory != null ? kind.ModelFactory(name) : null;
 
-            if (_model != null && kind.IdleMotion != null) _model.SetMotion(kind.IdleMotion);
+            if (_model != null && kind.IdleMotion != null)
+            {
+                _model.SetMotion(kind.IdleMotion);
+                _motionName = kind.IdleMotion;
+            }
             ApplyToModel();
         }
 
@@ -132,10 +143,20 @@ namespace Characters
         }
 
         /// <summary>
-        /// 이번 갱신의 실제 속도로 보는 방향과 행동을 정한다.
+        /// # 행동 정하기
+        /// 이번 갱신의 실제 속도로 보는 방향과 행동을 정한다
+        ///
+        /// ## 순서
         /// 1. 움직이면 이동 방향으로 서서히 돈다 (`TurnRate`)
-        /// 2. 속도로 걷기 / 달리기를 정하고, 멈춘 지 `StopDelay` 가 지나면 대기로 바꾼다
-        /// 3. 행동이 바뀔 때만 모델의 모션을 바꾼다
+        /// 2. 속도를 `SPEED_SMOOTH_TIME` 동안 고른다
+        /// 3. 걷기 / 달리기는 `WalkSpeed` 둘레에 `SPEED_HYSTERESIS` 만큼 여유를 두어 정한다
+        /// 4. 멈춘 지 `StopDelay` 가 지나면 대기로 바꾼다
+        /// 5. 행동이 바뀌어도 모션 이름이 같으면 모델의 모션은 그대로 둔다
+        ///
+        /// ---
+        /// > 걷기와 달리기가 같은 모션이면 바뀔 때 모션이 다시 시작하지 않는다
+        /// > 걷기와 달리기 사이는 바꾼 뒤 `MIN_ACTION_TIME` 동안 다시 바꾸지 않는다 (대기와의 전환은 바로)
+        /// ! `IsActionLocked` 가 true 이면 속도만 갱신하고 행동은 바꾸지 않는다
         /// </summary>
         /// <param name="duration">지난 시간 (초)</param>
         internal void UpdateAction(float duration)
@@ -164,18 +185,42 @@ namespace Characters
                 _stopTime += duration;
             }
 
+            // 서 있다가 움직이기 시작한 프레임은 고른 값이 아니라 실제 속도로 시작한다 (처음 몇 프레임이 걷기로 잘못 판정되지 않게)
+            if (Action == CharacterAction.Idle || !isMoving) _smoothSpeed = speed;
+            else _smoothSpeed += (speed - _smoothSpeed) * Math.Min(1.0f, duration / SPEED_SMOOTH_TIME);
+
+            _actionTime += duration;
+
             if (_isActionLocked) return;
 
             CharacterAction wanted = Action;
-            if (isMoving) wanted = speed > _kind.WalkSpeed ? CharacterAction.Run : CharacterAction.Walk;
+            if (isMoving)
+            {
+                // 현재 행동 쪽으로 여유를 둔다: 달리는 중이면 더 느려져야 걷기로, 걷는 중이면 더 빨라져야 달리기로 바뀐다
+                float limit = _kind.WalkSpeed;
+                if (Action == CharacterAction.Run) wanted = _smoothSpeed < limit * (1.0f - SPEED_HYSTERESIS) ? CharacterAction.Walk : CharacterAction.Run;
+                else wanted = _smoothSpeed > limit * (1.0f + SPEED_HYSTERESIS) ? CharacterAction.Run : CharacterAction.Walk;
+            }
             else if (_stopTime > _kind.StopDelay || _forceMotion) wanted = CharacterAction.Idle;
 
             if (wanted == Action && !_forceMotion) return;
 
+            // 걷기 <-> 달리기는 바꾼 직후에 다시 바꾸지 않는다 (대기로 가고 대기에서 오는 것은 바로)
+            bool isLocomotionSwitch = wanted != CharacterAction.Idle && Action != CharacterAction.Idle;
+            if (isLocomotionSwitch && !_forceMotion && _actionTime < MIN_ACTION_TIME) return;
+
+            bool force = _forceMotion;
             _forceMotion = false;
             Action = wanted;
+            _actionTime = 0.0f;
+
+            // 잠금 중에 호스트가 모션을 직접 바꿨을 수 있으므로 force 이면 같은 이름이어도 다시 정한다
             string motionName = _kind.GetMotionName(wanted);
-            if (_model != null && motionName != null) _model.SetMotion(motionName);
+            if (_model != null && motionName != null && (force || motionName != _motionName))
+            {
+                _model.SetMotion(motionName);
+                _motionName = motionName;
+            }
         }
 
         /// <summary>

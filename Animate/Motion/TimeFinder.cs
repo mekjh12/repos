@@ -37,12 +37,16 @@ namespace Animate
         }
 
         /// <summary>
-        /// 시간 배열 설정 (정렬된 상태로 전달되어야 함)
+        /// 시간 배열을 설정한다
+        /// - 오름차순으로 정렬된 배열을 넘겨야 한다
+        /// - 배열이 용량보다 길면 용량을 늘린다
+        /// ! 용량을 늘리지 않으면 뒤쪽 시간이 잘려 그 뒤의 모션이 멈춘다 (기본 용량 128 = 30fps 로 약 4.3 초)
         /// </summary>
         /// <param name="sortedTimes">정렬된 시간 배열</param>
         public void SetTimes(float[] sortedTimes)
         {
-            _count = MathFast.Min(sortedTimes.Length, _times.Length);
+            EnsureCapacity(sortedTimes.Length);
+            _count = sortedTimes.Length;
             Array.Copy(sortedTimes, _times, _count);
         }
 

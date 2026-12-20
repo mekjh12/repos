@@ -155,10 +155,10 @@ namespace Characters
         /// 1. 카메라에서 `RenderDistance` 밖이거나 시야 밖이면 숨긴다 (애니메이터도 쉰다)
         /// 2. `FullDistance` 안이면 매 프레임, 밖이면 `ReducedStride` 프레임에 한 번 애니메이터를 돌린다
         /// </summary>
-        /// <param name="deltaMs">지난 시간 (밀리초)</param>
+        /// <param name="deltaSeconds">지난 시간 (초)</param>
         /// <param name="cameraWorld">카메라 위치 (월드)</param>
         /// <param name="isInView">시야 안인지 알려 주는 함수. null 이면 거리만 본다</param>
-        public void PrepareRender(int deltaMs, Vertex3f cameraWorld, CharacterVisibilityTest isInView)
+        public void PrepareRender(float deltaSeconds, Vertex3f cameraWorld, CharacterVisibilityTest isInView)
         {
             _visible.Clear();
             _frameIndex++;
@@ -185,19 +185,19 @@ namespace Characters
                 if (!visible)
                 {
                     c.Lod = CharacterLod.Hidden;
-                    c.PendingMs = 0;
+                    c.PendingSeconds = 0.0f;
                     continue;
                 }
 
                 c.Lod = distanceSquared <= fullSquared ? CharacterLod.Full : CharacterLod.Reduced;
-                c.PendingMs += deltaMs;
+                c.PendingSeconds += deltaSeconds;
                 _visible.Add(c);
 
                 // 낮은 단계는 캐릭터마다 어긋나게 돌려 한 프레임에 몰리지 않게 한다
                 if (c.Lod == CharacterLod.Full || (_frameIndex + slot) % stride == 0)
                 {
-                    c.Model.Update(c.PendingMs);
-                    c.PendingMs = 0;
+                    c.Model.UpdateSeconds(c.PendingSeconds);
+                    c.PendingSeconds = 0.0f;
                 }
             }
         }

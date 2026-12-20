@@ -19,6 +19,7 @@ namespace Animate
 
         // 공통 기능들
         void Update(int deltaTime);
+        void UpdateSeconds(float seconds);   // 초 단위로 갱신 (정수 ms 의 올림 오차가 없다)
         void Render(Camera camera, Matrix4x4f vp, AnimateShader ashader);
         void SetMotion(string motionName, float blendingInterval = 0.2f);
         void SetMotionOnce(string motionName);

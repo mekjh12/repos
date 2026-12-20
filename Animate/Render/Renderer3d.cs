@@ -36,7 +36,19 @@ namespace Animate
 
         private static uint _lineVAO = 0; // RenderLine 전용 VAO
         private static uint _lineVBO = 0; // RenderLine 전용 VBO
+        private static readonly float[] _lineVertices = new float[6]; // RenderLine 이 매번 새로 만들지 않도록 재사용하는 버퍼
 
+        /// <summary>
+        /// 두 점 사이에 선 하나를 그린다
+        /// > 첫 호출에서 VAO / VBO 를 만들고 이후에는 정점 6개짜리 버퍼를 재사용한다
+        /// ! `Animate.ColorShader` 가 필요하다. 다른 `ColorShader`(예: `Shader.ColorShader`)로는 부를 수 없다
+        /// </summary>
+        /// <param name="shader">선 색을 그리는 셰이더</param>
+        /// <param name="camera">카메라</param>
+        /// <param name="start">시작점 (월드)</param>
+        /// <param name="end">끝점 (월드)</param>
+        /// <param name="color">색</param>
+        /// <param name="thick">선 두께 (픽셀)</param>
         public static void RenderLine(ColorShader shader, Camera camera, Vertex3f start, Vertex3f end,
                                        Vertex4f color, float thick)
         {
@@ -58,7 +70,9 @@ namespace Animate
             shader.LoadColor(color);
 
             // 버퍼 데이터 업데이트
-            float[] vertices = new float[] { start.x, start.y, start.z, end.x, end.y, end.z };
+            float[] vertices = _lineVertices;
+            vertices[0] = start.x; vertices[1] = start.y; vertices[2] = start.z;
+            vertices[3] = end.x; vertices[4] = end.y; vertices[5] = end.z;
 
             Gl.BindVertexArray(_lineVAO);
             Gl.BindBuffer(BufferTarget.ArrayBuffer, _lineVBO);

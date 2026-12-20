@@ -202,8 +202,9 @@ namespace Animate
             float twistAngle = ComputeTwist(ref _tempTwistMid, ref twistRefCurrent, ref hingeAxis);
             float twistAngleLimited = twistAngle.Clamp(_minTwistAngle, _maxTwistAngle);
 
-            // 디버그
-            _bone.TextNamePlate.Text = $"Bend{bendAngleLimited:F0}도Twist{twistAngleLimited:F0}도";
+            // 디버그: 이름표가 있을 때만 쓴다 (문자열을 만들므로 매 프레임 할당이 생긴다)
+            if (_bone != null && _bone.TextNamePlate != null)
+                _bone.TextNamePlate.Text = $"Bend{bendAngleLimited:F0}도Twist{twistAngleLimited:F0}도";
 
             // 최종 회전 행렬 재구성 - 재사용 행렬 사용
             CreateRotationMatrixInPlace(ref _tempBendAxis, bendAngleLimited * DEG_TO_RAD, ref _tempBendRotation);

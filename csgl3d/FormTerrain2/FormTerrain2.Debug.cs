@@ -156,11 +156,6 @@ namespace csgl3d
                     _terrainStreamer.FeatureSdfStreamer.DumpDebugState(cx, cy);
                     break;
 
-                // ── 지형 디버그 모드 ──
-                case Keys.D1:
-                    _human.FoldHand(true, 45);
-                    break;
-
                 // ── 풀 ──
                 case Keys.Y:
                     break;
