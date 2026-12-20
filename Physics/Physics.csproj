@@ -56,9 +56,11 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Base\BodyType.cs" />
+    <Compile Include="Character\CharacterMotion.cs" />
+    <Compile Include="Character\CharacterSystem.cs" />
     <Compile Include="Collision\Primitive\TerrainHalfPlaneCollider.cs" />
     <Compile Include="Base\IWorldStaticCollider.cs" />
-    <Compile Include="CharacterBody.cs" />
+    <Compile Include="Character\CharacterBody.cs" />
     <Compile Include="Collision\CollisionDetector.Capsule.cs" />
     <Compile Include="Collision\CollisionDetector.Dispatch.cs" />
     <Compile Include="Collision\CollisionDetector.Static.cs" />

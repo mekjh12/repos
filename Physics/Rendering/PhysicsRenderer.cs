@@ -47,10 +47,20 @@ namespace Physics.Rendering
         readonly Mesh _cylinder = new Mesh(CylinderVertices(24));
         readonly Mesh _cone = new Mesh(ConeVertices(24));
 
-        public void Render(PhysicsActiveArea area, Matrix4x4f proj, Matrix4x4f view)
+        /// <summary>
+        /// 영역의 강체와 입자를 그린다.
+        /// - 강체와 입자의 위치는 영역의 지역 좌표이므로, 월드 기준 viewProj 에 `area.WorldOrigin` 이동을 여기서 곱한다
+        /// </summary>
+        /// <param name="area">그릴 물리 활성 영역</param>
+        /// <param name="viewProj">월드 좌표 기준의 투영 x 뷰 행렬</param>
+        public void Render(PhysicsActiveArea area, Matrix4x4f viewProj)
         {
+            Vertex3f origin = area.WorldOrigin;
+            Matrix4x4f localToWorld = Matrix4x4f.Identity;
+            localToWorld.Translate(origin.x, origin.y, origin.z);
+
             _shader.Bind();
-            _shader.LoadViewProj(proj * view);
+            _shader.LoadViewProj(viewProj * localToWorld);
 
             // 열거자 객체를 만들지 않도록 슬롯을 인덱스로 훑는다.
             int slotCount = area.RigidBodySlotCount;

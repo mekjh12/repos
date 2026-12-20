@@ -377,6 +377,10 @@ namespace csgl3d
 
             _vp = camera.VPMatrix;
             _view = camera.ViewMatrix;
+            using (new Probe("Update_CharAnim"))
+            {
+                PrepareCharacters(deltaTime, camera);   // 카메라 행렬이 정해진 뒤에 그릴 캐릭터를 추리고 애니메이터를 돌린다
+            }
             using (new Probe("Update_Terrain"))
             {
                 _terrainRenderer.Update(duration, camera, _glControl3.CameraUBO, _vp, _view, _viewFrustum, _hiZ.Buffer);

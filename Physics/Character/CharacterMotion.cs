@@ -1,0 +1,101 @@
+﻿using OpenGL;
+
+namespace Physics.Characters
+{
+    /// <summary>
+    /// 캐릭터가 영역에서 어느 쪽으로 다뤄지는지
+    /// </summary>
+    public enum CharacterTier
+    {
+        Far = 0,    // 멂: 낮은 빈도로 이동과 지형 높이만 처리한다. 캡슐이 없다
+        Near = 1    // 가까움: 매 프레임 나무, 서로 밀기, 지형을 처리하고 캡슐을 영역에 올린다
+    }
+
+    /// <summary>
+    /// # 캐릭터 이동 (CharacterMotion)
+    /// 물리가 캐릭터에서 읽고 쓰는 부분만 모은 데이터. 게임의 `Character` 가 하나씩 들고 `CharacterSystem` 에 넘긴다
+    ///
+    /// ## 읽고 쓰는 쪽
+    /// | 이름 | 쓰는 쪽 | 읽는 쪽 |
+    /// |---|---|---|
+    /// | `FootWorld` | 처음 배치는 게임, 이후는 `CharacterSystem` | 모두 (위치의 원본) |
+    /// | `DesiredVelocity` | 게임 (플레이어 입력, AI) | `CharacterSystem` |
+    /// | `Velocity` | `CharacterSystem` | 게임 (행동 정리) |
+    /// | `Tier` | `CharacterSystem` | 게임 (필요하면) |
+    ///
+    /// ---
+    /// > 위치의 원본은 `FootWorld` 하나이다. 모델 위치와 캡슐 위치는 여기서 베껴 간다
+    /// > 캡슐(`Body`)은 `Tier` 가 `Near` 일 때만 영역에 등록된다
+    /// ! `FootWorld` 를 직접 바꾸면 속도가 튄다. 순간이동은 `Teleport` 를 쓴다
+    /// </summary>
+    public class CharacterMotion
+    {
+        readonly CharacterBody _body;            // 그림자 캡슐 (Near 일 때만 영역에 등록)
+        Vertex3f _footWorld;                     // 발 위치 (월드, 원본)
+
+        internal Vertex3f PrevFoot;              // 이번 갱신을 시작할 때의 발 위치 (속도 계산용)
+        internal float FarTime;                  // 멂 등급에서 아직 쓰지 않은 시간 (초)
+        internal bool BodyAttached;              // 캡슐을 영역에 올리는 중인가
+        internal bool TeleportPending;           // 다음 동기화에서 캡슐 속도를 0 으로 놓아야 하는가
+
+        /// <summary>발 위치 (월드 좌표). 위치의 원본.</summary>
+        public Vertex3f FootWorld => _footWorld;
+
+        /// <summary>실제 속도 (월드, m/s). 충돌과 서로 밀기를 반영한 이번 갱신의 이동량 / 시간.</summary>
+        public Vertex3f Velocity { get; internal set; } = Vertex3f.Zero;
+
+        /// <summary>원하는 속도 (월드, m/s). 수평 성분만 쓴다. 게임이 매 프레임 정한다. 기본 0 (제자리).</summary>
+        public Vertex3f DesiredVelocity { get; set; } = Vertex3f.Zero;
+
+        /// <summary>캡슐 반지름</summary>
+        public float Radius => _body.Radius;
+
+        /// <summary>캡슐 전체 높이</summary>
+        public float Height => _body.Height;
+
+        /// <summary>
+        /// 서로 밀 때 밀리는가. 기본 true.
+        /// - false 이면 상대만 비켜난다 (플레이어에 쓴다)
+        /// </summary>
+        public bool IsPushable { get; set; } = true;
+
+        /// <summary>지금 등급. `CharacterSystem` 이 정한다. 처음은 멂.</summary>
+        public CharacterTier Tier { get; internal set; } = CharacterTier.Far;
+
+        /// <summary>그림자 캡슐 (디버그 그리기 `Visible` 등을 켜는 데 쓴다)</summary>
+        public CharacterBody Body => _body;
+
+        /// <summary>
+        /// 생성자
+        /// </summary>
+        /// <param name="radius">캡슐 반지름</param>
+        /// <param name="height">캡슐 전체 높이 (반구 포함)</param>
+        /// <param name="footWorld">처음 발 위치 (월드)</param>
+        public CharacterMotion(float radius, float height, Vertex3f footWorld)
+        {
+            _body = new CharacterBody(radius, height);
+            _footWorld = footWorld;
+            PrevFoot = footWorld;
+        }
+
+        /// <summary>
+        /// 발 위치를 한 번에 옮긴다. 이번 갱신의 속도는 0 이 된다.
+        /// </summary>
+        /// <param name="footWorld">새 발 위치 (월드)</param>
+        public void Teleport(Vertex3f footWorld)
+        {
+            _footWorld = footWorld;
+            PrevFoot = footWorld;
+            Velocity = Vertex3f.Zero;
+            TeleportPending = true;
+        }
+
+        /// <summary>
+        /// `CharacterSystem` 이 충돌을 처리한 위치를 쓴다.
+        /// </summary>
+        internal void SetFoot(Vertex3f footWorld)
+        {
+            _footWorld = footWorld;
+        }
+    }
+}

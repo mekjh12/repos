@@ -1,5 +1,4 @@
-﻿using Common;
-using OpenGL;
+﻿using Characters;
 using System.Windows.Forms;
 using Terrain.Edit;
 
@@ -77,13 +76,13 @@ namespace csgl3d
         /// <summary>곡괭이질 동작을 시작한다 (모션 지정, 상태 초기화). 캐릭터가 없거나 이미 하는 중이면 무시.</summary>
         private void StartActorDig()
         {
-            if (_human == null || _isActorDigging || _isActorBindPose) return;
+            if (_human == null || _characters?.Player == null || _isActorDigging) return;
 
             _isActorDigging = true;
             _isDigImpactDone = false;
             _actorDigTime = 0f;
-            _isActorRunning = false;
 
+            _characters.Player.IsActionLocked = true;   // 곡괭이질 동안은 이동 속도로 모션을 바꾸지 않는다
             _human.SetMotion(ACTOR_DIG_MOTION);
         }
 
@@ -103,9 +102,8 @@ namespace csgl3d
             _isDigImpactDone = false;
             _actorDigTime = 0f;
 
-            // 대기로 되돌린다. 움직이는 중이면 다음 FollowMovement 가 달리기로 바꾼다.
-            _isActorRunning = false;
-            if (_human != null) _human.SetMotion(AutoGenEnums.HUMAN_ACTION.BREATHING_IDLE);
+            // 잠금을 풀면 캐릭터가 이동 상태에 맞는 모션(대기/달리기)을 다시 정한다.
+            if (_characters?.Player != null) _characters.Player.IsActionLocked = false;
         }
 
         /// <summary>캐릭터 위치 + 보는 방향 × ACTOR_DIG_REACH 의 월드 XY 를 구한다. 캐릭터가 없으면 false.</summary>
@@ -113,11 +111,11 @@ namespace csgl3d
         {
             worldX = 0f;
             worldY = 0f;
-            if (_human == null || !_isActorPlaced) return false;
+            Character player = _characters?.Player;
+            if (player == null || !_isActorPlaced) return false;
 
-            Vertex3f position = _human.Transform.Position;
-            worldX = position.x + _actorForward.x * ACTOR_DIG_REACH;
-            worldY = position.y + _actorForward.y * ACTOR_DIG_REACH;
+            worldX = player.FootWorld.x + player.Forward.x * ACTOR_DIG_REACH;
+            worldY = player.FootWorld.y + player.Forward.y * ACTOR_DIG_REACH;
             return true;
         }
     }

@@ -1,4 +1,5 @@
 ﻿using Animate;
+using Characters;
 using AutoGenEnums;
 using Common;
 using Common.Abstractions;
@@ -30,17 +31,23 @@ namespace csgl3d
         private const float ACTOR_AXIS_WIDTH = 3.0f; // 발밑 좌표축 선 두께 (픽셀)
         private const float ACTOR_COLLISION_RADIUS = 0.3f; // 나무와 부딪히는 캐릭터 반지름 (m)
         private const float ACTOR_HEIGHT = 1.8f; // 나무 충돌에 쓰는 캐릭터 키 (m)
+        private const bool ACTOR_SPAWN_DONKEY = true; // 시작할 때 당나귀 NPC 를 하나 세운다 (확인용)
+        private const float ACTOR_DONKEY_OFFSET = 3.0f; // 당나귀를 플레이어 옆 몇 m 에 세우는가
+        private const float ACTOR_DONKEY_RADIUS = 0.5f; // 당나귀 충돌 반지름 (m)
+        private const float ACTOR_DONKEY_HEIGHT = 1.5f; // 당나귀 충돌 키 (m)
+        private const float ACTOR_FULL_DISTANCE = 20.0f; // 이 거리(m) 안의 캐릭터만 매 프레임 애니메이션을 풀고 그림자를 그린다
+        private const float ACTOR_RENDER_DISTANCE = 150.0f; // 이 거리(m) 밖의 캐릭터는 그리지 않는다
+        private const int ACTOR_REDUCED_STRIDE = 4; // 먼 캐릭터의 애니메이션을 몇 프레임에 한 번 푸는가
 
         private AnimateShader _animateShader; // 스키닝 셰이더
         private AxisShader _axisShader; // 디버그 좌표축 셰이더
         private Human _human; // 캐릭터 (null = 불러오지 못함)
-        private Donkey _donkey;// 당나귀 (null = 불러오지 못함)
-        private bool _isActorPlaced = false; // 지형 위에 배치했는가
-        private bool _isActorRunning = false; // 달리기 동작 중인가
-        private bool _isActorBindPose = false; // BindPose 확인 중인가
+        private DonkeyRig _donkeyRig; // 당나귀 리그 (null = 불러오지 못함). 당나귀 NPC 가 모두 공유한다
+        private bool _isActorPlaced = false; // 플레이어를 지형 위에 배치했는가
         private bool _isVisibleActorAxis = true; // 발밑 좌표축 표시 여부 (숫자패드 2)
-        private float _actorStopTime = 0f; // 멈춰 있은 시간 (초)
-        private Vertex3f _actorForward = new Vertex3f(0, -1, 0); // 캐릭터가 보는 방향
+        private CharacterKind _humanKind; // 사람 종류 (플레이어)
+        private CharacterKind _donkeyKind; // 당나귀 종류 (NPC)
+        private CharacterManager _characters; // 캐릭터 관리자 (물리 영역과 같이 EnsureEngine 이 만든다. 플레이어는 0번)
 
         /// <summary>셰이더, 모델, 모션을 불러온다. Init3d에서 한 번 부른다.</summary>
         private void InitActor()
@@ -74,6 +81,9 @@ namespace csgl3d
             _human.Collider = new ActorCollider(ACTOR_COLLISION_RADIUS, ACTOR_HEIGHT);
             _human.SetMotion(HUMAN_ACTION.BREATHING_IDLE);
 
+            // 종류는 당나귀 리소스가 없어도 만든다. (당나귀 모델은 세울 때 _donkeyRig 로 만든다)
+            InitCharacterKinds();
+
             // 당나귀 모델과 모션도 불러온다. (캐릭터와 같은 방식)
             string actorDonkeyFile = Path.Combine(StrRes.PROJECT_PATH, ACTOR_DONKEY_FILE);
             string motionDonkeyFolder = Path.Combine(StrRes.PROJECT_PATH, ACTOR_DONKEY_MOTION_FOLDER);
@@ -93,55 +103,156 @@ namespace csgl3d
             }
             donkeyStorage.TransferRetargetMotions(targetAniRig: donkeyRig, sourceAniRig: donkeyRig);
 
-            _donkey = new Donkey("donkey", donkeyRig);
-            _donkey.Collider = new ActorCollider(ACTOR_COLLISION_RADIUS, ACTOR_HEIGHT);
-            _donkey.SetMotion(DONKEY_ACTION.H_AMBLE);
+            _donkeyRig = donkeyRig;
 
             System.Console.WriteLine($"[Actor] 로드 완료: 메시 {rig.TexturedModels.Count}개, 본 {_human.BoneCount}개");
         }
 
-        /// <summary>캐릭터를 카메라 피봇 위치로 옮기고, 이동 상태에 맞는 동작으로 갱신한다.</summary>
+        /// <summary>사람과 당나귀의 종류를 만든다. 사람 모델은 플레이어 하나를 쓰고, 당나귀는 리그를 공유해 NPC 마다 새로 만든다.</summary>
+        private void InitCharacterKinds()
+        {
+            _humanKind = new CharacterKind
+            {
+                Name = "human",
+                Radius = ACTOR_COLLISION_RADIUS,
+                Height = ACTOR_HEIGHT,
+                MoveThreshold = ACTOR_MOVE_THRESHOLD,
+                StopDelay = ACTOR_STOP_DELAY,
+                TurnRate = ACTOR_TURN_RATE,
+                IdleMotion = HumanActions.GetActionName(HUMAN_ACTION.BREATHING_IDLE),
+                WalkMotion = null,   // 걷기 모션이 없어서 달리기 모션을 쓴다
+                RunMotion = HumanActions.GetActionName(HUMAN_ACTION.SLOW_RUN),
+                ModelFactory = name => _human
+            };
+
+            _donkeyKind = new CharacterKind
+            {
+                Name = "donkey",
+                Radius = ACTOR_DONKEY_RADIUS,
+                Height = ACTOR_DONKEY_HEIGHT,
+                MoveThreshold = ACTOR_MOVE_THRESHOLD,
+                StopDelay = ACTOR_STOP_DELAY,
+                TurnRate = ACTOR_TURN_RATE,
+                IdleMotion = DonkeyActions.GetActionName(DONKEY_ACTION.H_IDLE),
+                WalkMotion = DonkeyActions.GetActionName(DONKEY_ACTION.H_AMBLE),
+                RunMotion = DonkeyActions.GetActionName(DONKEY_ACTION.H_CANTER),
+                ModelFactory = name => new Donkey(name, _donkeyRig)   // 리그(메시, 모션)는 공유하고 포즈와 변환은 NPC 마다 따로
+            };
+        }
+
+        /// <summary>
+        /// 카메라 피봇을 따라 플레이어를 움직이고 캐릭터를 갱신한다.
+        /// 1. 영역 중심을 피봇에 맞춘다 (캐릭터 갱신보다 먼저)
+        /// 2. 피봇까지의 거리를 플레이어의 원하는 속도로 넘긴다
+        /// 3. 캐릭터 관리자가 충돌(나무, 지형, 서로 밀기)을 처리한다
+        /// 4. 충돌을 반영한 플레이어 위치를 카메라 피봇에 되돌려 쓴다
+        /// </summary>
         private void UpdateActor(int deltaTime, Camera camera)
         {
             if (_human == null) return;
 
+            float duration = deltaTime * 0.001f;
             Vertex3f pivot = camera.PivotPosition;
             float? height = _terrainStreamer.SampleHeight(pivot.x, pivot.y);
 
-            // 나무 충돌: 피봇을 나무 밖으로 민다 (캐릭터와 카메라가 같이 움직인다)
-            TreeStreamer trees = _terrainStreamer.NearTreeStreamer;
-            TreeCollisionHit hit = default(TreeCollisionHit);
-            if (height != null && trees != null &&
-                trees.ResolveCircle(pivot.x, pivot.y, height.Value, _human.Collider.Height, _human.Collider.Radius, out hit))
-            {
-                pivot = new Vertex3f(hit.X, hit.Y, pivot.z);
-                camera.PivotPosition = pivot;
-                height = _terrainStreamer.SampleHeight(pivot.x, pivot.y);
-            }
-
-            // 캐릭터를 지형 위에 배치하고, 풀을 비운다. FollowMovement는 캐릭터가 이미 배치된 뒤에만 부른다.
+            // 지형 높이가 있을 때 영역과 캐릭터를 준비하고, 플레이어와 NPC 를 처음 세운다.
             if (height != null)
             {
-                float duration = deltaTime * 0.001f;
-                if (_isActorPlaced && duration > 0f) FollowMovement(pivot, duration);
+                EnsureEngine(pivot);
+                if (_characters.Player == null) SpawnCharacters(pivot, height.Value);
+            }
 
-                _human.Transform.SetPosition(pivot.x, pivot.y, height.Value);
+            Character player = _characters?.Player;
+            if (_physicsEngine != null)
+            {
+                _physicsEngine.BeginFrame(pivot);
+
+                UpdateTestNpcs(duration);   // 임시: 시험 NPC 의 원하는 속도
+
+                if (player != null)
+                {
+                    Vertex3f foot = player.FootWorld;
+                    player.Motion.DesiredVelocity = duration > 0f
+                        ? new Vertex3f((pivot.x - foot.x) / duration, (pivot.y - foot.y) / duration, 0f)
+                        : Vertex3f.Zero;
+                }
+
+                _characters.Update(duration);
+            }
+
+            // 충돌로 밀린 위치를 카메라에 돌려주고, 풀을 비운다.
+            if (player != null)
+            {
+                Vertex3f foot = player.FootWorld;
+                camera.PivotPosition = new Vertex3f(foot.x, foot.y, pivot.z);
                 _isActorPlaced = true;
 
-                _terrainRenderer.Grass.ActorPosition = new Vertex3f(pivot.x, pivot.y, height.Value);
+                _terrainRenderer.Grass.ActorPosition = foot;
                 _terrainRenderer.Grass.ActorRadius = ACTOR_GRASS_RADIUS;
             }
 
             // 곡괭이질 중이면 지형 브러시를 적용한다. UpdateActorDig는 캐릭터가 배치되지 않아도 부른다.
-            UpdateActorDig(deltaTime * 0.001f);
+            UpdateActorDig(duration);
+        }
 
-            _human.Update(deltaTime);
+        /// <summary>플레이어(0번)와 NPC 를 처음 세운다.</summary>
+        private void SpawnCharacters(Vertex3f pivot, float height)
+        {
+            _characters.CreatePlayer(_humanKind, "abe", new Vertex3f(pivot.x, pivot.y, height));
+
+            if (ACTOR_SPAWN_DONKEY && _donkeyRig != null)
+            {
+                float x = pivot.x + ACTOR_DONKEY_OFFSET;
+                float? donkeyHeight = _terrainStreamer.SampleHeight(x, pivot.y);
+                _characters.CreateNpc(_donkeyKind, "donkey", new Vertex3f(x, pivot.y, donkeyHeight ?? height));
+            }
+
+            ApplyCharacterBodyVisibility();
+        }
+
+        /// <summary>
+        /// 그릴 캐릭터를 추리고 모델 애니메이터를 돌린다. 카메라 행렬(`_vp`)이 정해진 뒤에 부른다.
+        /// </summary>
+        private void PrepareCharacters(int deltaTime, Camera camera)
+        {
+            if (_characters == null) return;
+
+            _characters.FullDistance = ACTOR_FULL_DISTANCE;
+            _characters.RenderDistance = ACTOR_RENDER_DISTANCE;
+            _characters.ReducedStride = ACTOR_REDUCED_STRIDE;
+            _characters.PrepareRender(deltaTime, camera.Position, (center, radius) => IsSphereInView(_vp, center, radius));
+        }
+
+        /// <summary>
+        /// 구가 카메라 시야(좌, 우, 아래, 위, 앞)와 겹치는지 본다. (뒤쪽 먼 평면은 보지 않는다)
+        /// </summary>
+        private static bool IsSphereInView(Matrix4x4f vp, Vertex3f center, float radius)
+        {
+            // 클립 공간 행 r 의 평면: (vp[0,r], vp[1,r], vp[2,r], vp[3,r]). 행렬 인덱스는 [열, 행].
+            for (int plane = 0; plane < 5; plane++)
+            {
+                // 0: 좌(w+x) 1: 우(w-x) 2: 아래(w+y) 3: 위(w-y) 4: 앞(w+z)
+                uint axis = (uint)(plane < 2 ? 0 : (plane < 4 ? 1 : 2));
+                float sign = (plane % 2 == 0 || plane == 4) ? 1f : -1f;
+
+                float a = vp[0, 3] + sign * vp[0, axis];
+                float b = vp[1, 3] + sign * vp[1, axis];
+                float c = vp[2, 3] + sign * vp[2, axis];
+                float d = vp[3, 3] + sign * vp[3, axis];
+
+                float length = (float)System.Math.Sqrt(a * a + b * b + c * c);
+                if (length < 1.0e-6f) continue;
+
+                float distance = (a * center.x + b * center.y + c * center.z + d) / length;
+                if (distance < -radius) return false;
+            }
+            return true;
         }
 
         /// <summary>G-버퍼에 그린다. 지형·풀·나무 뒤, 원거리 지형 앞에서 G-버퍼가 바인딩된 상태로 부른다.</summary>
         private void RenderActor(Camera camera)
         {
-            if (_human == null || !_isActorPlaced) return;
+            if (_characters == null || !_isActorPlaced || _characters.VisibleCount == 0) return;
 
             // 지형·풀의 하드웨어 깊이와 비교할 수 있도록 같은 클립 범위를 쓴다.
             float baseNear = camera.NEAR;
@@ -167,7 +278,10 @@ namespace csgl3d
             Gl.StencilFunc(StencilFunction.Always, (int)Terrain.TerrainRenderer3.STENCIL_OCCLUDES_FAR, 0xFF);
             Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Replace);
 
-            _human.Render(camera, vp, _animateShader);
+            for (int i = 0; i < _characters.VisibleCount; i++)
+            {
+                _characters.GetVisible(i).Model.Render(camera, vp, _animateShader);
+            }
 
             Gl.StencilMask(0xFF);
             Gl.Disable(EnableCap.StencilTest);
@@ -194,56 +308,23 @@ namespace csgl3d
         {
             _shadow.AddCaster((cam, ubo, lightView, lightProj, planes, cascadeIndex) =>
             {
-                if (_human == null || !_isActorPlaced) return;
+                if (_characters == null || !_isActorPlaced) return;
                 if (cascadeIndex >= ACTOR_SHADOW_CASCADE_COUNT) return;
 
                 // 섀도맵에는 컬러 버퍼가 없어 깊이만 기록된다.
-                _human.Render(cam, lightProj * lightView, _animateShader);
+                Matrix4x4f lightVp = lightProj * lightView;
+                // 그림자는 가까운(Full) 캐릭터만 그린다. 먼 캐릭터의 그림자는 작아서 티가 안 나고 호출 수만 곱절로 든다.
+                for (int i = 0; i < _characters.VisibleCount; i++)
+                {
+                    Character c = _characters.GetVisible(i);
+                    if (c.Lod != CharacterLod.Full) continue;
+
+                    c.Model.Render(cam, lightVp, _animateShader);
+                }
 
                 Gl.Disable(EnableCap.CullFace); // 캐스터 규약 상태로 복원
                 Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
             });
-        }
-
-        // 직전 위치와 비교해 보는 방향과 동작(대기/달리기)을 정한다.
-        private void FollowMovement(Vertex3f target, float duration)
-        {
-            Vertex3f move = target - _human.Transform.Position;
-            move.z = 0f;
-
-            float distance = (float)System.Math.Sqrt(move.x * move.x + move.y * move.y);
-            bool isMoving = distance / duration > ACTOR_MOVE_THRESHOLD;
-
-            if (isMoving)
-            {
-                _actorStopTime = 0f;
-
-                float t = System.Math.Min(1f, ACTOR_TURN_RATE * duration);
-                Vertex3f direction = move * (1f / distance);
-                Vertex3f blended = _actorForward * (1f - t) + direction * t;
-                float length = (float)System.Math.Sqrt(blended.x * blended.x + blended.y * blended.y);
-
-                _actorForward = length > 0.001f ? blended * (1f / length) : direction;
-                _human.Transform.SetForward(_actorForward);
-            }
-            else
-            {
-                _actorStopTime += duration;
-            }
-
-            if (_isActorBindPose || _isActorDigging) return;   // 곡괭이질 중에는 동작을 바꾸지 않는다
-
-            // 동작은 상태가 바뀔 때만 지정한다.
-            if (isMoving && !_isActorRunning)
-            {
-                _isActorRunning = true;
-                _human.SetMotion(HUMAN_ACTION.SLOW_RUN);
-            }
-            else if (!isMoving && _isActorRunning && _actorStopTime > ACTOR_STOP_DELAY)
-            {
-                _isActorRunning = false;
-                _human.SetMotion(HUMAN_ACTION.BREATHING_IDLE);
-            }
         }
     }
 }

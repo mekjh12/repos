@@ -108,22 +108,22 @@
     <Compile Include="FormSlopeBlend.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="FormTerrain2.ActorDig.cs">
+    <Compile Include="FormTerrain2\FormTerrain2.ActorDig.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="FormTerrain2.cs">
+    <Compile Include="FormTerrain2\FormTerrain2.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="FormTerrain2.Debug.cs">
+    <Compile Include="FormTerrain2\FormTerrain2.Debug.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="FormTerrain2.Designer.cs">
+    <Compile Include="FormTerrain2\FormTerrain2.Designer.cs">
       <DependentUpon>FormTerrain2.cs</DependentUpon>
     </Compile>
-    <Compile Include="FormTerrain2.Physics.cs">
+    <Compile Include="FormTerrain2\FormTerrain2.Physics.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="FormTerrain2.Ui.cs">
+    <Compile Include="FormTerrain2\FormTerrain2.Ui.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="FormTilePack.cs">
@@ -167,7 +167,7 @@
     <EmbeddedResource Include="FormSlopeBlend.resx">
       <DependentUpon>FormSlopeBlend.cs</DependentUpon>
     </EmbeddedResource>
-    <EmbeddedResource Include="FormTerrain2.resx">
+    <EmbeddedResource Include="FormTerrain2\FormTerrain2.resx">
       <DependentUpon>FormTerrain2.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="FormTilePack.resx">
@@ -187,7 +187,10 @@
       <SubType>Designer</SubType>
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
     </EmbeddedResource>
-    <Compile Include="FormTerrain2.Actor.cs">
+    <Compile Include="FormTerrain2\FormTerrain2.Actor.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="FormTerrain2\FormTerrain2.Npc.cs">
       <SubType>Form</SubType>
     </Compile>
     <None Include="packages.config" />
@@ -225,6 +228,10 @@
     <ProjectReference Include="..\Camera3d\Camera3d.csproj">
       <Project>{d2745d2b-6392-4c55-86f0-08c3b2f20bb2}</Project>
       <Name>Camera3d</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Characters\Characters.csproj">
+      <Project>{fe31ad3c-c329-4a78-b7aa-90bb23bc121c}</Project>
+      <Name>Characters</Name>
     </ProjectReference>
     <ProjectReference Include="..\Common\Common.csproj">
       <Project>{bab3bc69-5b76-496c-8838-0d7073281c2e}</Project>

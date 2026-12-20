@@ -201,7 +201,7 @@ namespace csgl3d
         /// <summary>던진 물체를 모두 지운다 (O 키와 같은 동작).</summary>
         private void ClearThrown()
         {
-            _physicsEngine = null;
+            _physicsEngine?.Area.Clear();   // 캐릭터 캡슐도 같이 빠지지만 다음 프레임에 다시 올라간다
             _hudGroup.SetText("culled", "던진 물체 삭제");
         }
 

@@ -1,7 +1,7 @@
 ﻿using OpenGL;
 using ZetaExt;
 
-namespace Physics
+namespace Physics.Characters
 {
     /// <summary>
     /// # 캐릭터 몸체 (CharacterBody)
@@ -102,6 +102,17 @@ namespace Physics
         /// </summary>
         public void Reset()
         {
+            _hasLast = false;
+        }
+
+        /// <summary>
+        /// 몸체를 엔진에서 빼고 지난번 위치 기억을 지운다. 영역에서 멀어진 캐릭터에 쓴다.
+        /// - 등록되어 있지 않으면 기억만 지운다
+        /// </summary>
+        /// <param name="physicsActiveArea">물리 활성 영역</param>
+        public void Release(PhysicsActiveArea physicsActiveArea)
+        {
+            if (_body.IsRegistered) physicsActiveArea.RemoveRigidBody(_body);
             _hasLast = false;
         }
 

@@ -1,9 +1,11 @@
 ﻿using Common;
+using Characters;
 using Common.Abstractions;
 using Geometry;
 using GlWindow;
 using OpenGL;
 using Physics;
+using Physics.Characters;
 using Physics.Rendering;
 using System;
 using System.Windows.Forms;
@@ -16,10 +18,10 @@ namespace csgl3d
     {
         // ── 물리 테스트 (던지기 + 지형 충돌) ─────────────────────────
         // 지형 충돌은 엔진의 월드 콜라이더(TerrainHalfPlaneCollider)가 맡는다. 접촉은 엔진 해소기가 다른 강체 접촉과 함께 푼다.
-        // 키: U=공, I=상자, Y=원기둥, T=원뿔 던지기, O=삭제, K=깊이검사 켜기/끄기, B=해소기 측정(화면이 잠시 멈춤), C=캐릭터 몸체 켜기/끄기
+        // 키: U=공, I=상자, Y=원기둥, T=원뿔 던지기, O=삭제, Z=시험 NPC 10마리 세우기, G=시험 NPC 모두 지우기, K=깊이검사 켜기/끄기, B=해소기 측정(화면이 잠시 멈춤), C=캐릭터 캡슐 보이기/숨기기
         // 물리 좌표는 _physicsEngine.Area.WorldOrigin 기준의 지역 좌표다. (변환은 Area.ToLocal / Area.ToWorld)
         // 엔진의 그리드 범위가 한정되어 있어 지형의 월드 좌표를 그대로 쓰지 않는다.
-        // 원점에서 멀어지면 엔진을 새로 만들지 않고 PhysicsEngine.Tick 이 Area.Follow 로 원점만 옮긴다.
+        // 원점에서 멀어지면 엔진을 새로 만들지 않고 PhysicsEngine.BeginFrame 이 Area.Follow 로 원점만 옮긴다.
 
         private const float THROW_SPEED = 15.0f;             // 던지는 속도 (m/s)
         private const float THROW_LIFE = 30.0f;              // 물체 수명 (초)
@@ -30,9 +32,6 @@ namespace csgl3d
         private const float CONE_RADIUS = 0.3f;             // 원뿔 밑면 반지름
         private const float CONE_HEIGHT = 0.7f;             // 원뿔 전체 높이
 
-        private const float CHARACTER_RADIUS = 0.3f;         // 캐릭터 물리 몸체 반지름 (나무 충돌 반지름과 같게)
-        private const float CHARACTER_HEIGHT = 1.8f;         // 캐릭터 물리 몸체 전체 높이
-
         private const float TERRAIN_RESTITUTION = 0.35f;     // 지형 반발계수 (TerrainHalfPlaneCollider 에 넘긴다)
         private const float TERRAIN_FRICTION = 0.6f;         // 지형 마찰계수 (TerrainHalfPlaneCollider 에 넘긴다)
 
@@ -40,16 +39,12 @@ namespace csgl3d
         private PhysicsRenderer _physicsRenderer;
         private Keys _physicsRequest = Keys.None;            // 카메라가 필요하므로 Update 에서 처리
         private bool _physicsDepthTest = true;
-        private CharacterBody _character;                    // 캐릭터 물리 몸체 (null = 한 번도 켠 적 없음)
-        private bool _characterEnabled = true;              // 캐릭터 몸체를 물리 세계에 올려 두었는가
+        private bool _showCharacterBodies = false;           // 캐릭터 충돌 캡슐을 디버그로 그리는가 (C 키)
 
         /// <summary>Init3d 에서 부른다 (GL 컨텍스트 필요).</summary>
         private void InitPhysics()
         {
             _physicsRenderer = new PhysicsRenderer();
-
-            // 캐릭터 충돌캡슐을 초기화한다.
-            InitCharacter();
         }
 
         /// <summary>물리 키를 처리했으면 true.</summary>
@@ -66,9 +61,12 @@ namespace csgl3d
                 case Keys.C:      // 캐릭터 몸체 켜기/끄기 (카메라가 필요하므로 Update 에서 처리)
                     _physicsRequest = e.KeyCode;
                     return true;
+                case Keys.Z:      // 시험 NPC 세우기
+                case Keys.G:      // 시험 NPC 지우기
+                    _physicsRequest = e.KeyCode;
+                    return true;
                 case Keys.O:      // 던진 물체 삭제
-                    _physicsEngine?.Area.Clear();
-                    _character?.Reset();
+                    _physicsEngine?.Area.Clear();   // 캐릭터 캡슐도 같이 빠지지만 다음 프레임에 다시 올라간다
                     _hudGroup.SetText("culled", "던진 물체 삭제");
                     return true;
                 case Keys.B:      // 해소기 측정 (콘솔과 resolver_benchmark.txt 에 결과를 남긴다)
@@ -84,11 +82,22 @@ namespace csgl3d
             }
         }
 
+        /// <summary>던지기 요청을 처리하고 물리를 한 프레임 돌린다. 캐릭터 갱신은 UpdateActor 가 먼저 한다.</summary>
         private void UpdatePhysics(float duration, Camera camera)
         {
             if (_physicsRequest == Keys.C)
             {
-                ToggleCharacter(camera);
+                ToggleCharacterBodies();
+                _physicsRequest = Keys.None;
+            }
+            else if (_physicsRequest == Keys.Z)
+            {
+                SpawnTestNpcs();
+                _physicsRequest = Keys.None;
+            }
+            else if (_physicsRequest == Keys.G)
+            {
+                ClearTestNpcs();
                 _physicsRequest = Keys.None;
             }
             else if (_physicsRequest != Keys.None)
@@ -99,13 +108,10 @@ namespace csgl3d
 
             if (_physicsEngine == null) return;
 
-            UpdateCharacterBody(duration, camera);
-
-            _physicsEngine.Tick(duration, camera.PivotPosition);
+            _physicsEngine.Tick(duration);
         }
 
-        // ── 엔진 준비 / 캐릭터 몸체 ──────────────────────────────────
-        /// <summary>엔진이 없으면 만든다. 원점을 따라가는 일은 매 프레임 PhysicsEngine.Tick 이 한다.</summary>
+        /// <summary>엔진과 캐릭터 관리자가 없으면 만든다. 원점을 따라가는 일은 매 프레임 UpdateActor 가 PhysicsEngine.BeginFrame 으로 한다.</summary>
         private void EnsureEngine(Vertex3f pivot)
         {
             if (_physicsEngine != null) return;
@@ -118,6 +124,27 @@ namespace csgl3d
                 Restitution = TERRAIN_RESTITUTION
             });
             _physicsEngine.Area.AddWorldCollider(new VerticalCylinderCollider(QueryTreeCylinders));   // 나무 (MatterTree 의 마찰 0.5, 반발 0.4 가 기본값)
+
+            // 캐릭터 충돌은 지형 높이와 나무 질의를 델리게이트로 받는다 (Physics 는 Terrain 을 모른다)
+            CharacterSystem system = new CharacterSystem(_physicsEngine.Area, (x, y) => _terrainStreamer.SampleHeight(x, y), ResolveCharacterTrees);
+            _characters = new CharacterManager(system);
+        }
+
+        /// <summary>캐릭터를 나무 밖으로 민다. 나무 스트리머가 없거나 부딪히지 않았으면 false.</summary>
+        private bool ResolveCharacterTrees(float x, float y, float footZ, float height, float radius, out float resolvedX, out float resolvedY)
+        {
+            resolvedX = x;
+            resolvedY = y;
+
+            TreeStreamer trees = _terrainStreamer.NearTreeStreamer;
+            if (trees == null) return false;
+
+            TreeCollisionHit hit;
+            if (!trees.ResolveCircle(x, y, footZ, height, radius, out hit)) return false;
+
+            resolvedX = hit.X;
+            resolvedY = hit.Y;
+            return true;
         }
 
         /// <summary>월드 사각형 안의 나무를 세운 원기둥으로 채운다. 나무 스트리머가 없으면 0.</summary>
@@ -127,39 +154,24 @@ namespace csgl3d
             return trees == null ? 0 : trees.QueryCylinders(minX, minY, maxX, maxY, output);
         }
 
-        /// <summary>캐릭터 몸체를 켜거나 끈다. 끄면 엔진에서 빼지는 않고 위치 갱신만 멈춘다.</summary>
-        private void ToggleCharacter(Camera camera)
+        /// <summary>캐릭터 충돌 캡슐을 디버그로 그릴지 켜고 끈다. 충돌은 그대로 처리된다.</summary>
+        private void ToggleCharacterBodies()
         {
-            _characterEnabled = !_characterEnabled;
-            if (_characterEnabled)
-            {
-                EnsureEngine(camera.PivotPosition);
-                if (_character == null) _character = new CharacterBody(CHARACTER_RADIUS, CHARACTER_HEIGHT);
-                _character.Reset();
-            }
-            _hudGroup.SetText("culled", $"캐릭터 몸체 {(_characterEnabled ? "ON" : "OFF")}");
+            _showCharacterBodies = !_showCharacterBodies;
+            ApplyCharacterBodyVisibility();
+            _hudGroup.SetText("culled", $"캐릭터 캡슐 {(_showCharacterBodies ? "표시" : "숨김")}");
         }
 
-        public void InitCharacter()
+        /// <summary>모든 캐릭터 캡슐에 표시 여부를 적용한다.</summary>
+        private void ApplyCharacterBodyVisibility()
         {
-            if (_characterEnabled)
+            if (_characters == null) return;
+
+            for (int slot = 0; slot < CharacterManager.CAPACITY; slot++)
             {
-                if (_character == null) _character = new CharacterBody(CHARACTER_RADIUS, CHARACTER_HEIGHT);
-                _character.Reset();
+                Character character = _characters.GetAt(slot);
+                if (character != null) character.Motion.Body.Visible = _showCharacterBodies;
             }
-            _hudGroup?.SetText("culled", $"캐릭터 몸체 {(_characterEnabled ? "ON" : "OFF")}");
-        }
-
-        /// <summary>캐릭터 몸체를 지금 발 위치로 옮긴다. 켜져 있고 지형 높이가 있을 때만.</summary>
-        private void UpdateCharacterBody(float duration, Camera camera)
-        {
-            if (!_characterEnabled || _character == null) return;
-
-            Vertex3f pivot = camera.PivotPosition;
-            float? height = _terrainStreamer.SampleHeight(pivot.x, pivot.y);
-            if (height == null) return;
-
-            _character.Place(_physicsEngine.Area, new Vertex3f(pivot.x, pivot.y, height.Value), duration);
         }
 
         // ── 던지기 ───────────────────────────────────────────────────
@@ -228,10 +240,6 @@ namespace csgl3d
             Gl.Disable(EnableCap.Blend);
             Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode);
 
-            Vertex3f worldOrigin = _physicsEngine.Area.WorldOrigin;
-            Matrix4x4f origin = Matrix4x4f.Identity;
-            origin.Translate(worldOrigin.x, worldOrigin.y, worldOrigin.z);
-
             // 복사해 온 깊이(지형·풀·캐릭터)는 근거리 패스 클립으로 기록돼 있으므로 같은 클립으로 투영한다 (RenderActor 와 같음)
             float baseNear = camera.NEAR;
             float baseFar = camera.FAR;
@@ -242,7 +250,7 @@ namespace csgl3d
             camera.FAR = baseFar;
             _ = camera.VPMatrix;   // 행렬 캐시를 원래 클립으로 되돌린다
 
-            _physicsRenderer.Render(_physicsEngine.Area, vp * origin, Matrix4x4f.Identity);
+            _physicsRenderer.Render(_physicsEngine.Area, vp);
 
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
         }
@@ -250,8 +258,7 @@ namespace csgl3d
         private void DisposePhysics()
         {
             _physicsEngine = null;
-            _character = null;
-            _characterEnabled = false;
+            _characters = null;
             _physicsRenderer?.Dispose();
             _physicsRenderer = null;
         }
