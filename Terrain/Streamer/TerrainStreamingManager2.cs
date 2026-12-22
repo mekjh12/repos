@@ -223,11 +223,9 @@ namespace Terrain.Streamer
             }
 
             _midElevStreamer.GetTileCoord(worldX, worldY, out int tx, out int ty);
-            float localX = (worldX - tx * Constants.TERRAIN_TILE_SIZE_LOW)
-                         / Constants.TERRAIN_TILE_SIZE_LOW * _midElevStreamer.TileSize;
-            float localY = (worldY - ty * Constants.TERRAIN_TILE_SIZE_LOW)
-                         / Constants.TERRAIN_TILE_SIZE_LOW * _midElevStreamer.TileSize;
-            return _midElevStreamer.SampleHeight(tx, ty, localX, localY);
+            float u = (worldX - tx * Constants.TERRAIN_TILE_SIZE_LOW) / Constants.TERRAIN_TILE_SIZE_LOW;
+            float v = (worldY - ty * Constants.TERRAIN_TILE_SIZE_LOW) / Constants.TERRAIN_TILE_SIZE_LOW;
+            return _midElevStreamer.SampleHeight(tx, ty, u, v);
         }
 
         public float? SampleZoneHeight(float worldX, float worldY)

@@ -277,6 +277,7 @@ namespace csgl3d
 
             InitActor();   // 캐릭터 (FormTerrain2.Actor.cs)
             InitPhysics(); // 물리 (FormTerrain2.Physics.cs)
+            InitStructures(); // 구조물 (FormTerrain2.Structure.cs)
 
             _isLoaded = true;
         }
@@ -364,6 +365,7 @@ namespace csgl3d
             {
                 UpdatePhysics(duration, camera);
             }
+            UpdateStructures(camera);   // 구조물 놓기 요청 처리 (FormTerrain2.Structure.cs)
 
             _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera, scaled: 0.6f);
 
@@ -547,6 +549,12 @@ namespace csgl3d
                 RenderPhysics(camera);
             }
 
+            // 구조물 (FormTerrain2.Structure.cs): 지형에 가려지도록 G-버퍼에 그린다
+            using (new Probe("Render_Structure"))
+            {
+                RenderStructures(camera);
+            }
+
             _gbuffer.Unbind();
         }
 
@@ -677,7 +685,7 @@ namespace csgl3d
             if (HandleFootIkTestKey(e)) return;   // Ctrl+Shift+숫자열: 발 IK 시험 (FormTerrain2.FootIkTest.cs)
             if (HandleIkTestKey(e)) return;   // Ctrl+숫자열: 팔 IK 시험 (FormTerrain2.IkTest.cs). 핫바보다 먼저 본다
 
-            if (HandleHotbarKey(e)) return;   // 숫자 키 1~9: 핫바 (1 = 곡괭이질이 예전 D1 동작을 대신한다)
+            if (HandleHotbarKey(e)) return;   // 숫자 키 1~9: 핫바 칸 고르기 (사용은 왼쪽 클릭)
 
             if (HandlePhysicsKey(e)) return; // 물리 키 (U I O K)
             if (HandleDebugKey(e)) return;
@@ -758,7 +766,7 @@ namespace csgl3d
                 return;
             }
 
-            if (HandleActorMouseDown(e)) return;
+            if (HandleItemMouseDown(e)) return;   // 왼쪽 클릭: 핫바에서 고른 아이템 사용 (FormTerrain2.Ui.cs)
 
             if (e.Button == MouseButtons.Right)
                 _glControl3.MouseMode = GlControl3.MOUSE_GAME_MODE.CAMERA_ROUND_ROT;
@@ -770,16 +778,6 @@ namespace csgl3d
 
             if (e.Button == MouseButtons.Right)
                 _glControl3.MouseMode = GlControl3.MOUSE_GAME_MODE.NONE;
-        }
-
-        /// <summary>
-        /// 곡괭이질을 시작한다 (핫바 1번)
-        /// > 마우스 곡괭이질과 같은 `StartActorDig` 를 쓴다
-        /// </summary>
-        private void StartDigging()
-        {
-            // 동작 잠금, 임팩트 시점의 지형 파기, 끝난 뒤 복귀가 모두 StartActorDig 쪽에 있다
-            StartActorDig();
         }
 
         // ── 창 관련 ─────────────────────────────────────────────────────
@@ -822,6 +820,7 @@ namespace csgl3d
             }
 
             DisposePhysics();
+            DisposeStructures();
             _cloudRenderer?.Dispose();
             _forestPass?.Dispose();
             _forestPass = null;

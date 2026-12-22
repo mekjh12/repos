@@ -19,7 +19,7 @@ namespace csgl3d
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
     /// 버튼·체크박스에는 툴팁이 있고, "물체 삭제"는 확인 대화상자(모달)를 거친다.
     /// "도움말 창"은 끌어서 옮길 수 있는 창이다.
-    /// 화면 하단 핫바(SlotBar): 처음 배치는 1 곡괭이, 2 공, 3 상자, 4 원기둥, 5 원뿔. 숫자 키 1~9 또는 클릭으로 사용하고,
+    /// 화면 하단 핫바(SlotBar): 처음 배치는 1 곡괭이, 2 대리석, 3 공, 4 상자, 5 원기둥, 6 원뿔. 숫자 키 1~9 로 고르고 왼쪽 클릭으로 사용하며,
     /// UI 모드(Tab)에서 칸을 끌어 다른 칸에 놓으면 아이템이 이동(빈 칸)하거나 맞바뀐다(차 있는 칸).
     /// 결과 문구는 기존처럼 HUD 의 "culled" 줄에 표시한다.
     /// </summary>
@@ -44,12 +44,13 @@ namespace csgl3d
         private const float UI_HELP_PAD = 0.05f;     // 도움말 본문 좌우 여백 (본문 대비 비율)
         private const int HOTBAR_SLOT_COUNT = 9;     // 핫바 슬롯 개수 (숫자 키 1~9)
         private const int ITEM_PICKAXE = 1;         // 아이템 번호: 곡괭이 (칸을 옮겨도 따라간다)
-        private const int ITEM_BALL = 2;            // 아이템 번호: 공
-        private const int ITEM_BOX = 3;             // 아이템 번호: 상자
-        private const int ITEM_CYLINDER = 4;        // 아이템 번호: 원기둥
-        private const int ITEM_CONE = 5;            // 아이템 번호: 원뿔
-        private static readonly string[] HOTBAR_NAMES = { "곡괭이", "공", "상자", "원기둥", "원뿔" };   // 아이템 번호 - 1 → 이름 (툴팁·HUD 문구)
-        private static readonly string[] HOTBAR_LABELS = { "곡", "공", "상", "기", "뿔" };            // 아이템 번호 - 1 → 아이콘 대용 글자
+        private const int ITEM_MARBLE = 2;          // 아이템 번호: 대리석 바닥
+        private const int ITEM_BALL = 3;            // 아이템 번호: 공
+        private const int ITEM_BOX = 4;             // 아이템 번호: 상자
+        private const int ITEM_CYLINDER = 5;        // 아이템 번호: 원기둥
+        private const int ITEM_CONE = 6;            // 아이템 번호: 원뿔
+        private static readonly string[] HOTBAR_NAMES = { "곡괭이", "대리석", "공", "상자", "원기둥", "원뿔" };   // 아이템 번호 - 1 → 이름 (툴팁·HUD 문구)
+        private static readonly string[] HOTBAR_LABELS = { "곡", "대", "공", "상", "기", "뿔" };            // 아이템 번호 - 1 → 아이콘 대용 글자
 
         // ── 멤버 ─────────────────────────────────────────────────────
         private UiPanel _uiMenu;                     // 메뉴 패널 (null = 아직 만들지 않음)
@@ -157,26 +158,42 @@ namespace csgl3d
         // ── 동작 (단축키와 UI 가 같이 쓴다) ──────────────────────────
 
         /// <summary>
-        /// 핫바 칸을 "사용"한다. 칸 번호가 아니라 칸 안의 ItemId 로 동작을 정하므로 드래그로 칸을 옮겨도 아이콘과 동작이 같이 간다.
-        /// 곡괭이는 곡괭이질 동작, 나머지는 던지기. 빈 칸이면 아무것도 하지 않는다.
+        /// 핫바 칸을 고른다 (숫자 키, UI 모드에서 칸 클릭). 고르기만 하고 사용은 왼쪽 마우스가 한다.
         /// </summary>
-        private void ActivateHotbarSlot(int index)
+        private void SelectHotbarSlot(int index)
         {
+            StopActorDigRepeat();   // 왼쪽 버튼을 누른 채 다른 칸을 고르면 곡괭이질 반복을 멈춘다
+
             ItemSlot slot = _uiHotbar.GetSlot(index);
             if (slot == null) return;
 
-            int id = slot.ItemId;
-            switch (id)
-            {
-                case ITEM_PICKAXE: StartDigging(); break;
-                case ITEM_BALL: RequestThrow(Keys.U); break;
-                case ITEM_BOX: RequestThrow(Keys.I); break;
-                case ITEM_CYLINDER: RequestThrow(Keys.Y); break;
-                case ITEM_CONE: RequestThrow(Keys.T); break;
-                default: return;
-            }
+            _hudGroup.SetText("culled", slot.ItemId == 0
+                ? $"{index + 1}번: 빈 칸"
+                : $"{index + 1}번: {HOTBAR_NAMES[slot.ItemId - 1]} (왼쪽 클릭으로 사용)");
+        }
 
-            _hudGroup.SetText("culled", $"{index + 1}번: {HOTBAR_NAMES[id - 1]}");
+        /// <summary>
+        /// 왼쪽 마우스를 눌렀으면 고른 칸의 아이템을 사용하고 true. 폼의 MouseDown 에서 부른다.
+        /// 칸 번호가 아니라 칸 안의 ItemId 로 동작을 정하므로 드래그로 칸을 옮겨도 아이콘과 동작이 같이 간다.
+        /// 곡괭이는 누르고 있으면 반복하고, 나머지는 한 번 누를 때 한 번 사용한다. 빈 칸이면 아무것도 하지 않는다.
+        /// </summary>
+        private bool HandleItemMouseDown(MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left || _uiHotbar == null) return false;
+
+            ItemSlot slot = _uiHotbar.GetSlot(_uiHotbar.SelectedIndex);
+            if (slot == null) return false;
+
+            switch (slot.ItemId)
+            {
+                case ITEM_PICKAXE: return HandleActorMouseDown(e);
+                case ITEM_MARBLE: RequestPlaceStructure(); return true;
+                case ITEM_BALL: RequestThrow(Keys.U); return true;
+                case ITEM_BOX: RequestThrow(Keys.I); return true;
+                case ITEM_CYLINDER: RequestThrow(Keys.Y); return true;
+                case ITEM_CONE: RequestThrow(Keys.T); return true;
+                default: return false;
+            }
         }
 
         /// <summary>숫자 키 1~9 를 핫바 선택으로 넘긴다. 처리했으면 true (Ctrl/Alt/Shift 와 함께 누른 건 무시).</summary>
@@ -297,7 +314,7 @@ namespace csgl3d
 
         // ── 비공개함수 ───────────────────────────────────────────────
 
-        /// <summary>화면 하단 핫바를 만들고 칸 0~4 에 도구를 채운다. 칸을 고르면(클릭·숫자 키) ActivateHotbarSlot 이 실행된다.</summary>
+        /// <summary>화면 하단 핫바를 만들고 앞 칸부터 도구를 채운다. 칸을 고르면(클릭·숫자 키) SelectHotbarSlot 이 실행된다.</summary>
         private void InitHotbar(UiRoot ui)
         {
             _uiHotbar = ui.Root.AddSlotBar("hotbar", HOTBAR_SLOT_COUNT);
@@ -305,6 +322,7 @@ namespace csgl3d
             Vertex4f[] colors =
             {
                 new Vertex4f(0.55f, 0.38f, 0.20f, 1f),   // 곡괭이
+                new Vertex4f(0.70f, 0.69f, 0.66f, 1f),   // 대리석
                 new Vertex4f(0.80f, 0.30f, 0.30f, 1f),   // 공
                 new Vertex4f(0.75f, 0.60f, 0.30f, 1f),   // 상자
                 new Vertex4f(0.30f, 0.55f, 0.75f, 1f),   // 원기둥
@@ -315,7 +333,7 @@ namespace csgl3d
             for (int i = 0; i < HOTBAR_NAMES.Length; i++)
                 _uiHotbar.SetSlot(i, HOTBAR_LABELS[i], colors[i], 1, HOTBAR_NAMES[i], i + 1);
 
-            _uiHotbar.SlotActivated += (bar, index) => ActivateHotbarSlot(index);
+            _uiHotbar.SlotActivated += (bar, index) => SelectHotbarSlot(index);
         }
 
         /// <summary>도움말 창(끌어서 이동, 닫기 버튼)을 만든다. 처음엔 숨김. 본문은 글자 몇 줄.</summary>
@@ -331,6 +349,7 @@ namespace csgl3d
                 "WASD / QE : 카메라 이동",
                 "오른쪽 버튼 드래그 : 카메라 회전",
                 "마우스 휠 : 줌",
+                "1~9 : 아이템 고르기  왼쪽 클릭 : 사용",
                 "Space : 이동 속도 변경",
                 "M 그림자  R 나무  E 풀  Q 성능",
                 "Tab : UI 모드 켜기/끄기",

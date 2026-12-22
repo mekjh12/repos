@@ -127,14 +127,22 @@ namespace csgl3d
             // 나무 (MatterTree 의 마찰 0.5, 반발 0.4 가 기본값)
             _physicsEngine.Area.AddWorldCollider(new VerticalCylinderCollider(QueryTreeCylinders));
 
-            // 캐릭터 충돌은 지형 높이와 나무 질의를 델리게이트로 받는다 (Physics 는 Terrain 을 모른다)
-            CharacterSystem system = new CharacterSystem(_physicsEngine.Area, 
-                (x, y) => _terrainStreamer.SampleHeight(x, y), ResolveCharacterTrees);
+            // 캐릭터 충돌은 바닥 높이(지형, 구조물)와 장애물(나무, 구조물) 질의를 델리게이트로 받는다 (Physics 는 Terrain 을 모른다)
+            CharacterSystem system = new CharacterSystem(_physicsEngine.Area,
+                SampleCharacterGround, ResolveCharacterObstacles);
             _characters = new CharacterManager(system);
 
             // 시험 NPC 는 캐릭터 관리자가 있어야 만들 수 있다. 당나귀 리그가 없으면 만들지 않는다.
             if (_donkeyRig != null)
                 _testNpcSystem = new TestNpcSystem(_characters, _donkeyKind, (x, y) => _terrainStreamer.SampleHeight(x, y));
+        }
+
+        /// <summary>캐릭터를 나무와 구조물의 높은 옆면 밖으로 민다. 어느 것에도 부딪히지 않았으면 false.</summary>
+        private bool ResolveCharacterObstacles(float x, float y, float footZ, float height, float radius, out float resolvedX, out float resolvedY)
+        {
+            bool hitTree = ResolveCharacterTrees(x, y, footZ, height, radius, out resolvedX, out resolvedY);
+            bool hitStructure = ResolveCharacterStructures(resolvedX, resolvedY, footZ, height, radius, out resolvedX, out resolvedY);
+            return hitTree || hitStructure;
         }
 
         /// <summary>캐릭터를 나무 밖으로 민다. 나무 스트리머가 없거나 부딪히지 않았으면 false.</summary>

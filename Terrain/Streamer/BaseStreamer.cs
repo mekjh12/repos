@@ -97,7 +97,16 @@ namespace Terrain.Streamer
 
 
         // ── 공개 API ───────────────────────────
-        public float? SampleHeight(int tileX, int tileY, float localX, float localY)
+        /// <summary>
+        /// 타일의 높이를 바이리니어 샘플링으로 반환한다. 타일이나 CPU 고도가 없으면 null.
+        /// - 코너 정렬: 타일 한 변 [0, 타일 크기] 가 텍셀 [0, TileSize - 1] 에 대응한다
+        /// ! 셰이더 `SampleElev`(inc_heightmap.glsl) 와 같은 규칙이어야 한다
+        /// </summary>
+        /// <param name="tileX">타일 X</param>
+        /// <param name="tileY">타일 Y</param>
+        /// <param name="u">타일 안의 가로 위치 (0 ~ 1)</param>
+        /// <param name="v">타일 안의 세로 위치 (0 ~ 1)</param>
+        public float? SampleHeight(int tileX, int tileY, float u, float v)
         {
             if (!_cache.TryGetValue((tileX, tileY), out var tile)
                 || tile.CpuData == null) return null;
@@ -105,10 +114,8 @@ namespace Terrain.Streamer
             int size = (int)_format.TileSize;
             if (size < 2) return null;
 
-            // 가장자리 반 텍셀은 GPU 텍스처(CLAMP_TO_EDGE)와 같게 가장자리 텍셀로 고정한다.
-            // (예전: null 을 돌려줘서 타일 경계 ±반 텍셀 띠의 높이를 구할 수 없었음)
-            float texelX = ClampSampleTexel(localX - 0.5f, 0f, size - 1);
-            float texelY = ClampSampleTexel(localY - 0.5f, 0f, size - 1);
+            float texelX = ClampSampleTexel(u * (size - 1), 0f, size - 1);
+            float texelY = ClampSampleTexel(v * (size - 1), 0f, size - 1);
 
             int ix = Math.Min((int)Math.Floor(texelX), size - 2);   // 오른쪽/아래 끝은 마지막 칸의 s=1
             int iy = Math.Min((int)Math.Floor(texelY), size - 2);

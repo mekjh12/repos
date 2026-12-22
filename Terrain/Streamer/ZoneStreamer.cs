@@ -641,7 +641,9 @@ namespace Terrain.Streamer
 
         /// <summary>
         /// 월드 좌표의 지형 높이를 바이리니어 샘플링으로 반환한다.
-        /// Critical 존(3×3) 범위에 있고 CPU 데이터가 적재된 경우에만 유효하다.
+        /// - 존이 올라와 있고 CPU 고도가 있을 때만 유효하다 (활성 범위 7×7). 없으면 null
+        /// - 코너 정렬: 텍셀 i 의 월드 위치 = 존 원점 + i × (존 크기 / 256)
+        /// ! 셰이더 `SampleElev`(inc_heightmap.glsl), 지형 편집 `ApplyBrushToZone` 과 같은 규칙이어야 한다
         /// </summary>
         public float? SampleHeight(float worldX, float worldY)
         {
@@ -650,13 +652,10 @@ namespace Terrain.Streamer
 
             int size = (int)_elevFormat.TileSize;
             if (size < 2) return null;
-            float localX = (worldX - zx * _worldZoneSize) / _worldZoneSize * size;
-            float localY = (worldY - zy * _worldZoneSize) / _worldZoneSize * size;
 
-            // 가장자리 반 텍셀은 GPU 텍스처(CLAMP_TO_EDGE)와 같게 가장자리 텍셀로 고정한다.
-            // (예전: null 을 돌려줘서 존 경계 ±반 텍셀 띠의 높이를 구할 수 없었음)
-            float texelX = ClampSampleTexel(localX - 0.5f, 0f, size - 1);
-            float texelY = ClampSampleTexel(localY - 0.5f, 0f, size - 1);
+            // 코너 정렬: 존 한 변 [0, 존 크기] 가 텍셀 [0, size - 1] 에 대응한다. (끝 텍셀은 이웃 존의 첫 텍셀과 같은 점)
+            float texelX = ClampSampleTexel((worldX - zx * _worldZoneSize) / _worldZoneSize * (size - 1), 0f, size - 1);
+            float texelY = ClampSampleTexel((worldY - zy * _worldZoneSize) / _worldZoneSize * (size - 1), 0f, size - 1);
 
             int ix = Math.Min((int)Math.Floor(texelX), size - 2);   // 오른쪽/아래 끝은 마지막 칸의 s=1
             int iy = Math.Min((int)Math.Floor(texelY), size - 2);

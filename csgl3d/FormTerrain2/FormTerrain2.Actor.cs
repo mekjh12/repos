@@ -189,7 +189,7 @@ namespace csgl3d
             if (player != null)
             {
                 Vertex3f foot = player.FootWorld;
-                camera.PivotPosition = new Vertex3f(foot.x, foot.y, pivot.z);
+                camera.PivotPosition = new Vertex3f(foot.x, foot.y, foot.z + ACTOR_CAMERA_HEIGHT);   // 구조물 위에 서면 카메라도 같이 올라간다
                 _isActorPlaced = true;
 
                 _terrainRenderer.Grass.ActorPosition = foot;

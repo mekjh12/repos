@@ -1,0 +1,55 @@
+﻿namespace Terrain.Structures
+{
+    /// <summary>
+    /// # 구조물 조각 (StructurePiece)
+    /// 놓인 조각 하나. 항상 수평이고, 윗면에서 기초 바닥까지 상자 하나로 본다
+    ///
+    /// ## 좌표
+    /// - `LocalX`, `LocalY` 는 주인 존의 원점 기준이다 (월드 원점에서 멀어도 정밀도가 떨어지지 않는다)
+    /// - `TopZ`, `BottomZ` 는 월드 높이이다
+    ///
+    /// ---
+    /// > 놓은 뒤에는 값이 바뀌지 않는다. 땅을 파도 조각은 그대로 있다
+    /// </summary>
+    public sealed class StructurePiece
+    {
+        /// <summary>종류 (크기, 두께, 색)</summary>
+        public StructureKind Kind { get; }
+
+        /// <summary>주인 존 X (중심이 들어 있는 존)</summary>
+        public int ZoneX { get; }
+
+        /// <summary>주인 존 Y (중심이 들어 있는 존)</summary>
+        public int ZoneY { get; }
+
+        /// <summary>중심 X (주인 존 원점 기준, m)</summary>
+        public float LocalX { get; }
+
+        /// <summary>중심 Y (주인 존 원점 기준, m)</summary>
+        public float LocalY { get; }
+
+        /// <summary>윗면 높이 (월드, m)</summary>
+        public float TopZ { get; }
+
+        /// <summary>기초 바닥 높이 (월드, m)</summary>
+        public float BottomZ { get; }
+
+        /// <summary>수직축 회전 (라디안, 위에서 볼 때 반시계 방향)</summary>
+        public float Yaw { get; }
+
+        /// <summary>
+        /// 생성자. `StructureStore` 가 놓을 때만 만든다.
+        /// </summary>
+        internal StructurePiece(StructureKind kind, int zoneX, int zoneY, float localX, float localY, float topZ, float bottomZ, float yaw)
+        {
+            Kind = kind;
+            ZoneX = zoneX;
+            ZoneY = zoneY;
+            LocalX = localX;
+            LocalY = localY;
+            TopZ = topZ;
+            BottomZ = bottomZ;
+            Yaw = yaw;
+        }
+    }
+}

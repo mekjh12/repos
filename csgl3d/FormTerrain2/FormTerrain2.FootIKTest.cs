@@ -318,11 +318,14 @@ namespace csgl3d
         }
 
         /// <summary>
-        /// 실제 지형 높이 (타일이 아직 없으면 null)
+        /// 실제 바닥 높이: 지형과 구조물 윗면 (타일이 아직 없으면 null)
         /// </summary>
         private float? QueryFootIkTestTerrain(float x, float y)
         {
-            return _terrainStreamer?.SampleHeight(x, y);
+            if (_terrainStreamer == null) return null;
+
+            Character player = _characters?.Player;
+            return player == null ? _terrainStreamer.SampleHeight(x, y) : SampleCharacterGround(x, y, player.FootWorld.z);
         }
 
         /// <summary>
