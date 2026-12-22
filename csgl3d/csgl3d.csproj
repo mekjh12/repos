@@ -135,7 +135,10 @@
     <Compile Include="FormTerrain2\FormTerrain2.Ui.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormTerrain2\StructureMeshBuilder.cs" />
     <Compile Include="FormTerrain2\StructureRenderer.cs" />
+    <Compile Include="FormTerrain2\StructureShader.cs" />
+    <Compile Include="FormTerrain2\StructureTextureArray.cs" />
     <Compile Include="FormTilePack.cs">
       <SubType>Form</SubType>
     </Compile>

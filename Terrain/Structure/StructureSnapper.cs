@@ -1,0 +1,317 @@
+﻿using System;
+using System.Collections.Generic;
+
+namespace Terrain.Structures
+{
+    /// <summary>
+    /// # 구조물 붙이기 (StructureSnapper)
+    /// 놓을 자리 둘레의 조각에 자리와 방향을 딱 맞춘다. 높이는 `StructureStore.TryCreate` 가 정한다
+    ///
+    /// ## 순서 (`TrySnap`)
+    /// 1. 둘레의 조각마다 붙을 수 있는 자리(후보)를 만든다 (아래 표)
+    /// 2. 겨눈 자리에서 `SNAP_DISTANCE` 보다 먼 후보는 버린다
+    /// 3. 점수(거리 + 방향 차이)가 낮은 후보부터 놓아 보고, 기준 조각과 맞닿고 비어 있는 첫 자리를 쓴다
+    ///
+    /// ## 후보
+    /// 벽의 중심선과 기둥의 중심을 기단의 변과 모퉁이에 맞춘다
+    /// | 놓는 것 | 기준 조각 | 자리 |
+    /// |---|---|---|
+    /// | 기단, 마루 | 같은 것 | 네 변 옆 |
+    /// | 마루 | 기단 | 기단과 같은 자리 |
+    /// | 기단 | 벽 | 벽의 양쪽 (위층) |
+    /// | 벽 | 기단, 마루 | 네 변 |
+    /// | 벽 | 벽 | 양 끝에 이어서, 양 끝에서 직각으로 꺾어서 |
+    /// | 벽 | 기둥 | 기둥에서 네 방향 |
+    /// | 기둥 | 기단, 마루 | 네 모퉁이 |
+    /// | 기둥 | 벽 | 양 끝 |
+    /// | 기둥 | 기둥 | 네 방향으로 한 칸 |
+    /// | 지붕 | 기둥, 벽 | 기둥이나 벽이 지붕의 모퉁이, 변, 가운데 줄에 오는 자리 |
+    /// | 지붕 | 지붕 | 도리 방향으로 한 칸 옆 |
+    ///
+    /// - 지붕은 네 모퉁이를 받치는 기둥이나 벽이 많은 자리를 먼저 고른다
+    ///
+    /// ---
+    /// > 월드 좌표를 double 로 계산한다. 원점에서 40 km 떨어지면 float 간격이 4 mm 라 이을 때마다 틈이 생긴다
+    /// ! 기단, 마루, 기둥은 정사각형이라고 본다 (90도 돌려도 자리가 같다)
+    /// </summary>
+    public sealed class StructureSnapper
+    {
+        private const float SNAP_DISTANCE = 1.0f;           // 겨눈 자리에서 이 거리 안의 후보에만 붙는다 (m)
+        private const float ROOF_SNAP_DISTANCE = 1.4f;      // 지붕은 커서 조금 더 멀리서도 붙는다 (m)
+        private const float ANGLE_PENALTY = 0.5f;           // 방향이 90도 다를 때 거리에 더하는 점수 (m)
+        private const float CEILING_PENALTY = 0.3f;         // 벽을 기준으로 한 기단에 더하는 점수. 옆 기단에 맞추는 것이 먼저다 (m)
+        private const float UNSUPPORTED_PENALTY = 0.6f;     // 지붕 모퉁이 하나가 받쳐지지 않을 때마다 더하는 점수 (m)
+        private const float SUPPORT_RANGE = 0.15f;          // 지붕 모퉁이에서 이 거리 안에 기둥이나 벽이 있으면 받쳐진 것으로 본다 (m)
+        private const float CONTACT_TOLERANCE = 0.05f;      // 높이가 이만큼 떨어져도 기준 조각과 맞닿은 것으로 본다 (m)
+        private const float SAME_SPOT_DISTANCE = 0.3f;      // 같은 방향의 같은 종류가 이 안에 있으면 이미 찬 자리로 본다 (m)
+        private const float SAME_SPOT_HEIGHT = 0.5f;        // 찬 자리를 볼 때 윗면 높이 차이의 한계 (m)
+        private const float SAME_SPOT_COS = 0.98f;          // 찬 자리를 볼 때 같은 방향으로 보는 한계 (약 11도)
+        private const float HALF_PI = (float)(Math.PI * 0.5);
+
+        /// <summary>붙을 수 있는 자리 하나</summary>
+        private struct Candidate
+        {
+            public double X;                // 중심 X (월드)
+            public double Y;                // 중심 Y (월드)
+            public float Yaw;               // 방향 (라디안)
+            public float Score;             // 점수 (낮을수록 먼저)
+            public StructurePiece Anchor;   // 기준 조각
+        }
+
+        private static readonly Comparison<Candidate> BY_SCORE = (a, b) => a.Score.CompareTo(b.Score);   // 정렬 기준 (한 번만 만든다)
+
+        private readonly StructureStore _store;                                               // 구조물 저장소
+        private readonly List<StructurePiece> _near = new List<StructurePiece>(32);           // 둘레의 조각 (재사용)
+        private readonly List<Candidate> _candidates = new List<Candidate>(64);               // 붙을 자리 후보 (재사용)
+
+        // 이번에 놓으려는 것 (TrySnap 동안만 쓴다)
+        private StructureKind _kind;        // 종류
+        private double _aimX;               // 겨눈 X (월드)
+        private double _aimY;               // 겨눈 Y (월드)
+        private float _aimYaw;              // 사용자가 정한 방향 (라디안)
+        private float _snapDistance;        // 붙는 거리 (m)
+
+        /// <summary>
+        /// 생성자
+        /// </summary>
+        /// <param name="store">구조물 저장소</param>
+        public StructureSnapper(StructureStore store)
+        {
+            if (store == null) throw new ArgumentNullException(nameof(store));
+            _store = store;
+        }
+
+        /// <summary>
+        /// 둘레의 조각에 붙은 자리를 찾는다. 저장하지는 않는다.
+        /// </summary>
+        /// <param name="kind">종류</param>
+        /// <param name="worldX">겨눈 X (월드)</param>
+        /// <param name="worldY">겨눈 Y (월드)</param>
+        /// <param name="yaw">사용자가 정한 방향 (라디안). 거리가 비슷하면 이 방향에 가까운 자리를 고른다</param>
+        /// <param name="footZ">놓는 사람의 발 높이</param>
+        /// <param name="aimHeight">겨눈 높이 (발 기준, m)</param>
+        /// <param name="piece">붙은 자리의 조각. 없으면 null</param>
+        /// <returns>붙을 자리를 찾았으면 true</returns>
+        public bool TrySnap(StructureKind kind, double worldX, double worldY, float yaw, float footZ, float aimHeight, out StructurePiece piece)
+        {
+            if (kind == null) throw new ArgumentNullException(nameof(kind));
+
+            _kind = kind;
+            _aimX = worldX;
+            _aimY = worldY;
+            _aimYaw = yaw;
+            _snapDistance = kind.Shape == StructureShape.Roof ? ROOF_SNAP_DISTANCE : SNAP_DISTANCE;
+
+            // 후보는 겨눈 자리에서 붙는 거리 안에 있고, 기준 조각은 그 후보와 맞닿는다
+            float reach = _snapDistance + (kind.Width + kind.Depth) * 0.5f;
+            _store.CollectNear(worldX, worldY, reach, reach, _near);
+
+            _candidates.Clear();
+            for (int i = 0; i < _near.Count; i++) AddCandidates(_near[i]);
+            _candidates.Sort(BY_SCORE);
+
+            for (int i = 0; i < _candidates.Count; i++)
+            {
+                Candidate c = _candidates[i];
+                if (!_store.TryCreate(kind, c.X, c.Y, c.Yaw, footZ, aimHeight, false, out piece)) continue;
+                if (IsJoined(c.Anchor, piece) && !IsOccupied(piece)) return true;
+            }
+
+            piece = null;
+            return false;
+        }
+
+        /// <summary>기준 조각 하나에 붙을 수 있는 자리를 모두 넣는다. (좌표는 기준 조각의 중심과 방향 기준)</summary>
+        private void AddCandidates(StructurePiece anchor)
+        {
+            StructureKind a = anchor.Kind;
+            StructureShape on = a.Shape;
+            float halfA = a.Width * 0.5f;           // 기준 조각의 가로 절반
+            float halfK = _kind.Width * 0.5f;       // 놓을 조각의 가로 절반
+            float halfDepth = _kind.Depth * 0.5f;   // 놓을 조각의 세로 절반
+            bool isOnPlate = on == StructureShape.Floor || on == StructureShape.Deck;
+
+            switch (_kind.Shape)
+            {
+                case StructureShape.Floor:
+                case StructureShape.Deck:
+                    if (on == _kind.Shape) AddCross(anchor, halfA + halfK, 0.0f);
+                    else if (_kind.Shape == StructureShape.Deck && on == StructureShape.Floor) AddCandidate(anchor, 0.0f, 0.0f, 0.0f, 0.0f);
+                    else if (_kind.Shape == StructureShape.Floor && on == StructureShape.Wall) AddPair(anchor, 0.0f, halfDepth, 0.0f, CEILING_PENALTY);
+                    break;
+
+                case StructureShape.Wall:
+                    if (isOnPlate)
+                    {
+                        AddPair(anchor, 0.0f, a.Depth * 0.5f, 0.0f, 0.0f);
+                        AddPair(anchor, halfA, 0.0f, HALF_PI, 0.0f);
+                    }
+                    else if (on == StructureShape.Wall)
+                    {
+                        AddPair(anchor, halfA + halfK, 0.0f, 0.0f, 0.0f);
+                        AddCorners(anchor, halfA, halfK, HALF_PI);
+                    }
+                    else if (on == StructureShape.Post)
+                    {
+                        AddPair(anchor, halfK, 0.0f, 0.0f, 0.0f);
+                        AddPair(anchor, 0.0f, halfK, HALF_PI, 0.0f);
+                    }
+                    break;
+
+                case StructureShape.Post:
+                    if (isOnPlate) AddCorners(anchor, halfA, a.Depth * 0.5f, 0.0f);
+                    else if (on == StructureShape.Wall) AddPair(anchor, halfA, 0.0f, 0.0f, 0.0f);
+                    else if (on == StructureShape.Post) AddCross(anchor, StructureKind.KAN, 0.0f);
+                    break;
+
+                case StructureShape.Roof:
+                    if (on == StructureShape.Roof)
+                    {
+                        AddPair(anchor, halfA + halfK, 0.0f, 0.0f, 0.0f);
+                    }
+                    else if (on == StructureShape.Wall && a.IsCarrier)
+                    {
+                        AddCandidate(anchor, 0.0f, 0.0f, 0.0f, 0.0f);                       // 가운데 줄의 벽
+                        AddPair(anchor, 0.0f, halfDepth, 0.0f, 0.0f);                       // 앞뒤 벽
+                        AddCorners(anchor, halfDepth * 0.5f, halfK, HALF_PI);               // 옆벽 (한쪽에 두 장)
+                    }
+                    else if (on == StructureShape.Post)
+                    {
+                        AddCorners(anchor, halfK, halfDepth, 0.0f);
+                        AddPair(anchor, halfK, 0.0f, 0.0f, 0.0f);
+                        AddCorners(anchor, halfDepth, halfK, HALF_PI);
+                        AddPair(anchor, 0.0f, halfK, HALF_PI, 0.0f);
+                    }
+                    break;
+            }
+        }
+
+        /// <summary>(x, y) 와 그 반대쪽, 후보 두 개를 넣는다.</summary>
+        private void AddPair(StructurePiece anchor, float x, float y, float turn, float penalty)
+        {
+            AddCandidate(anchor, x, y, turn, penalty);
+            AddCandidate(anchor, -x, -y, turn, penalty);
+        }
+
+        /// <summary>네 방향으로 distance 만큼 떨어진 후보 네 개를 넣는다.</summary>
+        private void AddCross(StructurePiece anchor, float distance, float turn)
+        {
+            AddPair(anchor, distance, 0.0f, turn, 0.0f);
+            AddPair(anchor, 0.0f, distance, turn, 0.0f);
+        }
+
+        /// <summary>(±x, ±y) 후보 네 개를 넣는다.</summary>
+        private void AddCorners(StructurePiece anchor, float x, float y, float turn)
+        {
+            AddPair(anchor, x, y, turn, 0.0f);
+            AddPair(anchor, x, -y, turn, 0.0f);
+        }
+
+        /// <summary>후보 하나를 월드 자리로 바꾸고 점수를 매겨 넣는다. 겨눈 자리에서 멀면 넣지 않는다.</summary>
+        /// <param name="x">기준 조각 중심에서의 자리 (기준 조각의 가로 방향)</param>
+        /// <param name="y">기준 조각 중심에서의 자리 (기준 조각의 세로 방향)</param>
+        /// <param name="turn">기준 조각에 대한 회전 (라디안)</param>
+        /// <param name="penalty">점수에 더하는 값</param>
+        private void AddCandidate(StructurePiece anchor, float x, float y, float turn, float penalty)
+        {
+            double cos = Math.Cos(anchor.Yaw);
+            double sin = Math.Sin(anchor.Yaw);
+
+            Candidate c;
+            c.X = anchor.ZoneX * (double)_store.ZoneSize + anchor.LocalX + x * cos - y * sin;
+            c.Y = anchor.ZoneY * (double)_store.ZoneSize + anchor.LocalY + x * sin + y * cos;
+            c.Anchor = anchor;
+
+            double dx = c.X - _aimX;
+            double dy = c.Y - _aimY;
+            float distance = (float)Math.Sqrt(dx * dx + dy * dy);
+            if (distance > _snapDistance) return;
+
+            // 돌려도 자리가 같은 각도(정사각형 90도, 벽과 지붕 180도) 가운데 사용자가 정한 방향에 가장 가까운 것을 쓴다
+            bool isSquare = IsSquare(_kind);
+            double symmetry = isSquare ? Math.PI * 0.5 : Math.PI;
+            double difference = Math.IEEERemainder(anchor.Yaw + turn - _aimYaw, symmetry);
+            c.Yaw = (float)Math.IEEERemainder(_aimYaw + difference, Math.PI * 2.0);
+
+            // 정사각형은 어느 변에 붙든 방향이 같으므로 방향 점수를 매기지 않는다
+            float angleScore = isSquare ? 0.0f : ANGLE_PENALTY * (float)(Math.Abs(difference) / (Math.PI * 0.5));
+            c.Score = distance + angleScore + penalty;
+            if (_kind.Shape == StructureShape.Roof) c.Score += UNSUPPORTED_PENALTY * CountUnsupportedCorners(c.X, c.Y, c.Yaw);
+            _candidates.Add(c);
+        }
+
+        /// <summary>지붕의 네 모퉁이 가운데 기둥이나 벽이 받치지 않는 곳의 수</summary>
+        private int CountUnsupportedCorners(double worldX, double worldY, float yaw)
+        {
+            double cos = Math.Cos(yaw);
+            double sin = Math.Sin(yaw);
+            int count = 0;
+
+            for (int i = 0; i < 4; i++)
+            {
+                double x = ((i & 1) == 0 ? -0.5 : 0.5) * _kind.Width;
+                double y = ((i & 2) == 0 ? -0.5 : 0.5) * _kind.Depth;
+                if (!IsSupportedAt(worldX + x * cos - y * sin, worldY + x * sin + y * cos)) count++;
+            }
+            return count;
+        }
+
+        /// <summary>이 자리에서 `SUPPORT_RANGE` 안에 지붕을 받칠 수 있는 조각이 있는가</summary>
+        private bool IsSupportedAt(double worldX, double worldY)
+        {
+            for (int i = 0; i < _near.Count; i++)
+            {
+                StructurePiece piece = _near[i];
+                if (!piece.Kind.IsCarrier) continue;
+
+                double dx = worldX - piece.ZoneX * (double)_store.ZoneSize - piece.LocalX;
+                double dy = worldY - piece.ZoneY * (double)_store.ZoneSize - piece.LocalY;
+                double cos = Math.Cos(piece.Yaw);
+                double sin = Math.Sin(piece.Yaw);
+
+                if (Math.Abs(dx * cos + dy * sin) <= piece.Kind.Width * 0.5f + SUPPORT_RANGE
+                    && Math.Abs(-dx * sin + dy * cos) <= piece.Kind.Depth * 0.5f + SUPPORT_RANGE) return true;
+            }
+            return false;
+        }
+
+        /// <summary>같은 방향의 같은 생김새가 이미 그 자리에 있는가</summary>
+        private bool IsOccupied(StructurePiece piece)
+        {
+            for (int i = 0; i < _near.Count; i++)
+            {
+                StructurePiece other = _near[i];
+                if (other.Kind.Shape != piece.Kind.Shape) continue;
+                if (Math.Abs(other.TopZ - piece.TopZ) > SAME_SPOT_HEIGHT) continue;
+
+                float dx = (other.ZoneX - piece.ZoneX) * _store.ZoneSize + other.LocalX - piece.LocalX;
+                float dy = (other.ZoneY - piece.ZoneY) * _store.ZoneSize + other.LocalY - piece.LocalY;
+                if (dx * dx + dy * dy > SAME_SPOT_DISTANCE * SAME_SPOT_DISTANCE) continue;
+
+                if (IsSquare(piece.Kind)) return true;   // 방향이 달라도 같은 자리이다
+                if (Math.Abs(Math.Cos(other.Yaw - piece.Yaw)) > SAME_SPOT_COS) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 놓일 조각이 기준 조각과 높이로도 맞닿는가. 다른 층의 조각에 붙지 않게 거른다.
+        /// - 벽에 붙인 기단과 지붕은 벽 위에 얹혀야 한다 (벽 밑동 옆의 기단은 옆 기단에 맞춘다)
+        /// </summary>
+        private static bool IsJoined(StructurePiece anchor, StructurePiece piece)
+        {
+            if (piece.BottomZ > anchor.TopZ + CONTACT_TOLERANCE) return false;
+            if (anchor.BottomZ > piece.TopZ + CONTACT_TOLERANCE) return false;
+
+            bool isOnTop = anchor.Kind.Shape == StructureShape.Wall
+                && (piece.Kind.Shape == StructureShape.Floor || piece.Kind.Shape == StructureShape.Roof);
+            return !isOnTop || piece.TopZ > anchor.TopZ;
+        }
+
+        /// <summary>90도 돌려도 자리가 같은 종류인가 (기단, 마루, 기둥)</summary>
+        private static bool IsSquare(StructureKind kind)
+        {
+            return kind.Shape != StructureShape.Wall && kind.Shape != StructureShape.Roof;
+        }
+    }
+}

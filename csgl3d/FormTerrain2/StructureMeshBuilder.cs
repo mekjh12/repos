@@ -1,0 +1,532 @@
+﻿using OpenGL;
+using System;
+using System.Collections.Generic;
+using Terrain.Structures;
+
+namespace csgl3d
+{
+    /// <summary>
+    /// # 구조물 메시 만들기 (StructureMeshBuilder)
+    /// 양반 기와집 부재의 윤곽을 상자와 면으로 만들고, 면마다 재질 텍스처를 정한다
+    ///
+    /// ## 좌표
+    /// - 가운데가 (0, 0), **윗면이 z = 0** 이고 아래로 내려간다. (`StructurePiece.TopZ` 에 맞춘다)
+    /// - x 는 가로(벽 방향, 도리 방향), y 는 세로(벽 두께, 지붕이 흘러내리는 방향)
+    ///
+    /// ## 꼭짓점 (float 15개)
+    /// | 속성 | 값 |
+    /// |---|---|
+    /// | 위치 3 | 메시 좌표 (m) |
+    /// | 색 3 | 텍스처에 곱하는 색. 텍스처가 없으면 그대로 쓴다 |
+    /// | 법선 3 | 바깥쪽 |
+    /// | 접선 3 | 텍스처의 가로 방향 |
+    /// | 재질 3 | 재질 번호, 텍스처를 미는 거리 가로, 세로 (m) |
+    ///
+    /// ## 재질
+    /// - 재질 번호는 `MATERIALS` 의 순서이다. 텍스처가 없는 면은 `NO_LAYER`
+    /// - 텍스처 좌표는 위치에서 구하므로 면마다 **텍스처의 위쪽** 만 정하면 된다. 나무는 위쪽이 결 방향이다
+    ///
+    /// ---
+    /// > 바깥 크기는 `StructureKind` 의 값을 따른다. 처마, 주춧돌, 대문 지붕처럼 조금 튀어나온 것은 충돌에 넣지 않는다
+    /// ! 창호, 마루, 박석 그림은 부재의 치수에 맞춰 그려져 있다. 치수를 바꾸면 그림도 바꿔야 한다
+    /// ! 면의 감는 방향은 맞추지 않으므로 면 제거를 끄고 그린다
+    /// </summary>
+    public sealed class StructureMeshBuilder
+    {
+        public const int FLOATS_PER_VERTEX = 15;       // 꼭짓점 하나의 float 수 (위치 3, 색 3, 법선 3, 접선 3, 재질 3)
+        public const float NO_LAYER = -1.0f;           // 텍스처가 없는 면의 재질 번호
+
+        // 재질 번호. MATERIALS 의 순서와 같아야 한다
+        private const float LAYER_YARD_WALL = 0.0f;    // 토석담
+        private const float LAYER_PAVING = 1.0f;       // 박석 바닥 (한 칸에 3 x 3)
+        private const float LAYER_STONE_BASE = 2.0f;   // 장대석 (한 줄 0.3 m)
+        private const float LAYER_PLASTER = 3.0f;      // 회벽
+        private const float LAYER_WOOD = 4.0f;         // 기둥, 보, 서까래
+        private const float LAYER_DECK = 5.0f;         // 우물마루 (한 칸)
+        private const float LAYER_GATE_PLANK = 6.0f;   // 대문 널
+        private const float LAYER_PAPER_DOOR = 7.0f;   // 띠살 창호 (윗면에서 0.28 ~ 1.93 m 아래)
+        private const float LAYER_ROOF_TILE = 8.0f;    // 기와 (골 간격 0.3 m)
+        private const float LAYER_RIDGE_TILE = 9.0f;   // 용마루 적새
+
+        private const float EAVE = 0.9f;               // 지붕 처마가 벽 중심선 밖으로 나온 길이 (m)
+        private const float ROOF_RIDGE = 1.75f;        // 기둥 위에서 기와면 꼭대기까지의 높이 (m)
+        private const float ROOF_SHEET = 0.16f;        // 지붕면의 두께 (m)
+        private const int ROOF_SEGMENTS = 8;           // 지붕 한 면을 곡선으로 나누는 수
+        private const float TILE_PITCH = 0.3f;         // 수키와 골 사이의 간격 (m). 한 칸이 정수 배여야 이음새가 맞는다
+        private const int TILE_ROW_SIDES = 4;          // 수키와의 둥근 면을 나누는 수
+        private const float TILE_ROW_STRIP = 0.0625f;  // 기와 그림에서 수키와가 차지하는 폭의 절반 (m)
+
+        /// <summary>재질 이름. 순서가 재질 번호이다 (`Res\Structure\{이름}_color.png`)</summary>
+        public static readonly string[] MATERIALS =
+        {
+            "yardwall", "paving", "stonebase", "plaster", "wood", "deck", "gateplank", "changho", "rooftile", "ridgetile"
+        };
+
+        private static readonly Vertex3f WHITE = new Vertex3f(1.0f, 1.0f, 1.0f);           // 텍스처 색 그대로
+        private static readonly Vertex3f WOOD = new Vertex3f(0.70f, 0.65f, 0.62f);         // 기둥, 보 (어두운 나무)
+        private static readonly Vertex3f WOOD_LIGHT = new Vertex3f(0.95f, 0.92f, 0.88f);   // 머름, 서까래 (밝은 나무)
+
+        private static readonly Vertex3f AXIS_X = new Vertex3f(1.0f, 0.0f, 0.0f);          // 가로
+        private static readonly Vertex3f AXIS_Y = new Vertex3f(0.0f, 1.0f, 0.0f);          // 세로
+        private static readonly Vertex3f AXIS_Z = new Vertex3f(0.0f, 0.0f, 1.0f);          // 높이
+
+        private readonly List<float> _vertices = new List<float>(131072);    // 만드는 중인 꼭짓점
+        private int _woodCount;                                              // 이 종류에서 지금까지 만든 나무 수. 나무마다 다른 결을 쓰게 한다
+
+        /// <summary>지금까지 만든 꼭짓점 수</summary>
+        public int VertexCount => _vertices.Count / FLOATS_PER_VERTEX;
+
+        /// <summary>
+        /// 종류 하나의 메시를 뒤에 덧붙인다.
+        /// </summary>
+        /// <param name="kind">종류</param>
+        public void Append(StructureKind kind)
+        {
+            _woodCount = 0;
+            if (kind == StructureKind.Platform) BuildPlatform(kind);
+            else if (kind == StructureKind.Column) BuildColumn(kind);
+            else if (kind == StructureKind.PlasterWall) BuildPlasterWall(kind);
+            else if (kind == StructureKind.PaperDoor) BuildPaperDoor(kind);
+            else if (kind == StructureKind.WoodDeck) BuildWoodDeck(kind);
+            else if (kind == StructureKind.TileRoof) BuildTileRoof(kind);
+            else if (kind == StructureKind.YardWall) BuildYardWall(kind);
+            else if (kind == StructureKind.Gate) BuildGate(kind);
+            else throw new ArgumentException("메시가 없는 종류입니다: " + kind.Name, nameof(kind));
+        }
+
+        /// <summary>
+        /// -1 ~ 1 크기의 상자를 뒤에 덧붙인다. (기초, 미리보기 모서리)
+        /// </summary>
+        public void AppendUnitCube()
+        {
+            AddBox(-1.0f, 1.0f, -1.0f, 1.0f, -1.0f, 1.0f, WHITE, NO_LAYER);
+        }
+
+        /// <summary>
+        /// 만든 꼭짓점을 배열로 돌려준다.
+        /// </summary>
+        public float[] ToArray()
+        {
+            return _vertices.ToArray();
+        }
+
+        /// <summary>
+        /// 땅까지 내려가는 기초에 입힐 재질 번호. 담장은 몸통이 그대로 내려가고, 나머지는 장대석이다.
+        /// </summary>
+        public static float GetFoundationLayer(StructureKind kind)
+        {
+            return kind == StructureKind.YardWall ? LAYER_YARD_WALL : LAYER_STONE_BASE;
+        }
+
+        /// <summary>
+        /// 텍스처의 세로 기준이 월드 높이인가. 비탈에서 한 단씩 어긋나도 무늬가 이어져야 하는 담장만 그렇다.
+        /// 나머지는 조각의 윗면이 기준이라 어느 높이에 놓아도 돌 줄과 창살의 자리가 맞는다.
+        /// </summary>
+        public static bool IsTextureWorldAligned(StructureKind kind)
+        {
+            return kind == StructureKind.YardWall;
+        }
+
+        /// <summary>기단: 윗면은 박석, 옆면은 장대석</summary>
+        private void BuildPlatform(StructureKind kind)
+        {
+            float half = kind.Width * 0.5f;
+
+            AddBox(-half, half, -half, half, -kind.Thickness, 0.0f, WHITE, LAYER_STONE_BASE, hasTop: false);
+            AddTop(half, half, WHITE, LAYER_PAVING);
+        }
+
+        /// <summary>기둥: 네모기둥과 주춧돌</summary>
+        private void BuildColumn(StructureKind kind)
+        {
+            const float BASE_HALF = 0.2f;
+            const float BASE_HEIGHT = 0.16f;
+            float half = kind.Width * 0.5f;
+
+            AddWood(-half, half, -half, half, -kind.Thickness + BASE_HEIGHT, 0.0f, WOOD);
+            AddBox(-BASE_HALF, BASE_HALF, -BASE_HALF, BASE_HALF, -kind.Thickness, -kind.Thickness + BASE_HEIGHT, WHITE, LAYER_PAVING);
+        }
+
+        /// <summary>회벽: 나무 인방 세 줄 사이를 회로 채운다</summary>
+        private void BuildPlasterWall(StructureKind kind)
+        {
+            float half = kind.Width * 0.5f;
+            float depth = kind.Depth * 0.5f;
+            float bottom = -kind.Thickness;
+
+            AddBox(-half, half, -depth * 0.55f, depth * 0.55f, bottom, 0.0f, WHITE, LAYER_PLASTER);
+            AddWood(-half, half, -depth, depth, -0.18f, 0.0f, WOOD);                                      // 상방
+            AddWood(-half, half, -depth * 0.85f, depth * 0.85f, bottom + 1.05f, bottom + 1.17f, WOOD);    // 중방
+            AddWood(-half, half, -depth, depth, bottom, bottom + 0.18f, WOOD);                            // 하방
+            AddWood(-0.05f, 0.05f, -depth * 0.8f, depth * 0.8f, bottom, 0.0f, WOOD);                      // 가운데 벽선
+        }
+
+        /// <summary>창호문: 가운데는 열려 있고 양옆은 띠살 창호. 창살은 텍스처에 그려져 있다</summary>
+        private void BuildPaperDoor(StructureKind kind)
+        {
+            const float LINTEL = 0.28f;
+            const float SILL = 0.5f;
+            float half = kind.Width * 0.5f;
+            float open = kind.OpeningWidth * 0.5f;
+            float depth = kind.Depth * 0.5f;
+            float bottom = -kind.Thickness;
+
+            AddWood(-half, half, -depth, depth, -LINTEL, 0.0f, WOOD);                                     // 상방
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x0 = side < 0 ? -half : open;
+                float x1 = side < 0 ? -open : half;
+
+                AddWood(x0, x1, -depth, depth, bottom, bottom + 0.12f, WOOD);                             // 하방
+                AddWood(x0 + 0.03f, x1 - 0.03f, -depth * 0.5f, depth * 0.5f, bottom, bottom + SILL, WOOD_LIGHT);      // 머름
+                AddWood(x0, x1, -depth, depth, bottom + SILL, bottom + SILL + 0.07f, WOOD);
+                AddBox(x0 + 0.03f, x1 - 0.03f, -0.02f, 0.02f, bottom + SILL, -LINTEL, WHITE, LAYER_PAPER_DOOR);       // 창호
+                AddWood(x0, x0 + 0.06f, -depth * 0.97f, depth * 0.97f, bottom, -LINTEL, WOOD);            // 문설주
+                AddWood(x1 - 0.06f, x1, -depth * 0.97f, depth * 0.97f, bottom, -LINTEL, WOOD);
+            }
+        }
+
+        /// <summary>대청마루: 우물마루 윗면과 둘레의 귀틀</summary>
+        private void BuildWoodDeck(StructureKind kind)
+        {
+            const float FRAME = 0.12f;
+            const float BEAM = 0.16f;
+            float half = kind.Width * 0.5f;
+            float inner = half - FRAME;
+
+            AddBox(-half + 0.04f, half - 0.04f, -half + 0.04f, half - 0.04f, -kind.Thickness, -BEAM * 0.5f, Shade(WOOD, 0.45f), LAYER_WOOD);   // 마루 밑 (어둡게)
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float near = side < 0 ? -half : inner;
+                AddWood(-half, half, near, near + FRAME, -BEAM, 0.0f, WOOD_LIGHT, hasTop: false);
+                AddWood(near, near + FRAME, -inner, inner, -BEAM, 0.0f, WOOD_LIGHT, hasTop: false);
+            }
+            AddTop(half, half, WHITE, LAYER_DECK);
+        }
+
+        /// <summary>기와지붕: 안으로 휜 두 지붕면, 수키와 골, 용마루, 서까래, 도리, 양옆 박공</summary>
+        private void BuildTileRoof(StructureKind kind)
+        {
+            float half = kind.Width * 0.5f;
+            float wall = kind.Depth * 0.5f;
+            float length = wall + EAVE;
+            float support = -kind.Rise;     // 기둥 윗면의 높이
+
+            // 도리 세 줄 (앞, 가운데, 뒤)
+            for (int i = -1; i <= 1; i++)
+                AddWood(-half, half, i * wall - 0.1f, i * wall + 0.1f, support, support + 0.2f, WOOD);
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float run = 0.0f;           // 용마루에서 지붕면을 따라 내려온 거리. 기와 무늬가 토막 사이에서 이어지게 한다
+                for (int i = 0; i < ROOF_SEGMENTS; i++)
+                {
+                    float y0 = side * length * i / ROOF_SEGMENTS;
+                    float y1 = side * length * (i + 1) / ROOF_SEGMENTS;
+                    float z0 = support + RoofHeight(Math.Abs(y0) / length);
+                    float z1 = support + RoofHeight(Math.Abs(y1) / length);
+                    Vertex3f up = P(0.0f, y0 - y1, z0 - z1);      // 용마루 쪽
+                    Vertex3f sheet = P(0.0f, 0.0f, -ROOF_SHEET);
+
+                    AddSheet(P(-half, y0, z0), P(half, y0, z0), P(half, y1, z1), P(-half, y1, z1), WHITE, LAYER_ROOF_TILE, AXIS_Z, up, null, run);   // 기와면
+                    AddSheet(Add(P(-half, y0, z0), sheet), Add(P(half, y0, z0), sheet), Add(P(half, y1, z1), sheet), Add(P(-half, y1, z1), sheet),
+                        Shade(WHITE, 0.72f), LAYER_PLASTER, P(0.0f, 0.0f, -1.0f), up, null, run);                                                   // 처마 밑
+                    for (int end = -1; end <= 1; end += 2)                                                                                         // 옆 마구리
+                    {
+                        float x = end * (half + 0.005f);          // 용마루의 옆면과 겹쳐 지글거리지 않게 조금 내민다
+                        AddSheet(P(x, y0, z0), P(x, y1, z1), Add(P(x, y1, z1), sheet), Add(P(x, y0, z0), sheet), WOOD_LIGHT, LAYER_WOOD, P(end, 0.0f, 0.0f), up, null, run);
+                    }
+
+                    bool isEave = i == ROOF_SEGMENTS - 1;
+                    float rafter = isEave ? 0.85f : 1.0f;         // 서까래는 처마 끝보다 조금 안쪽에서 끝난다
+                    AddTileRows(half, y0, z0, y1, z1, run, isEave);
+                    AddRafters(half, y0, z0 - ROOF_SHEET, y0 + (y1 - y0) * rafter, z0 + (z1 - z0) * rafter - ROOF_SHEET, run, isEave);
+                    run += Length(up);
+
+                    // 박공: 벽 중심선 안쪽만, 기둥 윗면에서 지붕면 밑까지
+                    float g0 = Math.Min(Math.Abs(y0), wall) * side;
+                    float g1 = Math.Min(Math.Abs(y1), wall) * side;
+                    if (g0 == g1) continue;
+                    float top0 = support + RoofHeight(Math.Abs(g0) / length) - ROOF_SHEET;
+                    float top1 = support + RoofHeight(Math.Abs(g1) / length) - ROOF_SHEET;
+                    for (int end = -1; end <= 1; end += 2)
+                    {
+                        float x = end * (half - 0.02f);
+                        AddSheet(P(x, g0, support), P(x, g1, support), P(x, g1, top1), P(x, g0, top0), WHITE, LAYER_PLASTER, P(end, 0.0f, 0.0f), AXIS_Z);
+                    }
+                }
+
+                // 처마 끝 기와 마구리
+                float eave = support + RoofHeight(1.0f);
+                AddSheet(P(-half, side * length, eave), P(half, side * length, eave),
+                         P(half, side * length, eave - ROOF_SHEET), P(-half, side * length, eave - ROOF_SHEET), WHITE, LAYER_RIDGE_TILE, P(0.0f, side, 0.0f), AXIS_Z);
+            }
+
+            // 용마루: 회줄 위에 적새를 쌓고 수키와로 덮는다
+            float ridge = support + ROOF_RIDGE;
+            AddBox(-half, half, -0.14f, 0.14f, ridge - 0.1f, ridge + 0.1f, Shade(WHITE, 0.9f), LAYER_PLASTER);
+            AddBox(-half, half, -0.17f, 0.17f, ridge + 0.1f, ridge + 0.27f, WHITE, LAYER_RIDGE_TILE);
+            AddTileRow(P(-half, 0.0f, ridge + 0.27f), P(half, 0.0f, ridge + 0.27f), AXIS_Y, 0.1f, -(ridge + 0.27f), TILE_PITCH * 0.5f, 0.0f, true, true);
+        }
+
+        /// <summary>담장: 토석담 텍스처를 입힌 몸통과 기와 지붕</summary>
+        private void BuildYardWall(StructureKind kind)
+        {
+            const float CAP = 0.36f;
+            float half = kind.Width * 0.5f;
+            float depth = kind.Depth * 0.5f;
+
+            AddBox(-half, half, -depth, depth, -kind.Thickness, -CAP + 0.05f, WHITE, LAYER_YARD_WALL);
+            AddSmallRoof(half, depth + 0.16f, -CAP, 0.0f);
+        }
+
+        /// <summary>대문: 양쪽 문설주와 벽, 안으로 열린 널문 두 짝, 작은 기와지붕</summary>
+        private void BuildGate(StructureKind kind)
+        {
+            const float ROOF = 0.6f;
+            const float LEAF = 0.05f;
+            float half = kind.Width * 0.5f;
+            float open = kind.OpeningWidth * 0.5f;
+            float depth = kind.Depth * 0.5f;
+            float bottom = -kind.Thickness;
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x0 = side < 0 ? -half : open;
+                float x1 = side < 0 ? -open : half;
+                float in0 = x0 + 0.03f;     // 문설주와 바깥 기둥의 면과 겹치지 않게 안으로 들인다
+                float in1 = x1 - 0.03f;
+                AddBox(in0, in1, -depth * 0.6f, depth * 0.6f, bottom, -ROOF, WHITE, LAYER_PLASTER);
+                AddWood(side < 0 ? -open - 0.18f : open, side < 0 ? -open : open + 0.18f, -depth, depth, bottom, -ROOF, WOOD);      // 문설주
+                AddWood(side < 0 ? -half : half - 0.12f, side < 0 ? -half + 0.12f : half, -depth, depth, bottom, -ROOF, WOOD);      // 바깥 기둥
+                AddBox(in0, in1, -depth * 0.8f, depth * 0.8f, bottom, bottom + 0.39f, WHITE, LAYER_STONE_BASE);                        // 아랫돌
+
+                // 안으로 활짝 열린 널문
+                float hinge = side * (open - LEAF * 0.5f);
+                AddBox(hinge - LEAF * 0.5f, hinge + LEAF * 0.5f, depth, depth + open, bottom + 0.06f, -ROOF - 0.32f, WHITE, LAYER_GATE_PLANK);
+                for (int k = 0; k < 3; k++)
+                {
+                    float z = bottom + 0.45f + k * 0.75f;
+                    AddWood(hinge - LEAF, hinge + LEAF, depth + 0.02f, depth + open - 0.02f, z - 0.05f, z + 0.05f, WOOD);
+                }
+            }
+            AddWood(-half, half, -depth * 1.03f, depth * 1.03f, -ROOF - 0.3f, -ROOF, WOOD);        // 문 위 인방
+            AddSmallRoof(half, depth + 0.5f, -ROOF, 0.0f);
+        }
+
+        /// <summary>담장과 대문에 얹는 작은 맞배 기와지붕</summary>
+        /// <param name="half">가로 절반</param>
+        /// <param name="reach">가운데에서 처마 끝까지</param>
+        /// <param name="eaveZ">처마 높이</param>
+        /// <param name="topZ">용마루 윗면 높이</param>
+        private void AddSmallRoof(float half, float reach, float eaveZ, float topZ)
+        {
+            const float SHEET = 0.07f;
+            float ridge = topZ - 0.1f;
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float y = side * reach;
+                Vertex3f up = P(0.0f, -y, ridge - eaveZ - SHEET);
+                AddSheet(P(-half, 0.0f, ridge), P(half, 0.0f, ridge), P(half, y, eaveZ + SHEET), P(-half, y, eaveZ + SHEET), WHITE, LAYER_ROOF_TILE, AXIS_Z, up, null, 0.0f);
+                AddSheet(P(-half, 0.0f, eaveZ), P(half, 0.0f, eaveZ), P(half, y, eaveZ), P(-half, y, eaveZ), Shade(WHITE, 0.6f), LAYER_PLASTER, P(0.0f, 0.0f, -1.0f), AXIS_Y);
+                AddSheet(P(-half, y, eaveZ), P(half, y, eaveZ), P(half, y, eaveZ + SHEET), P(-half, y, eaveZ + SHEET), WHITE, LAYER_RIDGE_TILE, P(0.0f, side, 0.0f), AXIS_Z);
+                for (int end = -1; end <= 1; end += 2)
+                    AddSheet(P(end * half, 0.0f, ridge), P(end * half, y, eaveZ + SHEET), P(end * half, y, eaveZ), P(end * half, 0.0f, eaveZ),
+                        Shade(WHITE, 0.65f), LAYER_PLASTER, P(end, 0.0f, 0.0f), AXIS_Z);
+                AddTileRows(half, 0.0f, ridge, y, eaveZ + SHEET, 0.0f, true);
+            }
+            AddTileRow(P(-half, 0.0f, ridge - 0.04f), P(half, 0.0f, ridge - 0.04f), AXIS_Y, 0.09f, topZ - ridge + 0.04f, TILE_PITCH * 0.5f, 0.0f, true, true);
+        }
+
+        /// <summary>지붕면 한 토막에 수키와 골을 세운다. (y0, z0) 에서 (y1, z1) 로 흘러내린다.</summary>
+        /// <param name="run">(y0, z0) 이 용마루에서 지붕면을 따라 내려온 거리</param>
+        /// <param name="isEave">처마 끝 토막인가. 끝을 막는다</param>
+        private void AddTileRows(float half, float y0, float z0, float y1, float z1, float run, bool isEave)
+        {
+            int rows = (int)Math.Round(half * 2.0f / TILE_PITCH);
+
+            for (int i = 0; i < rows; i++)
+            {
+                float x = -half + (i + 0.5f) * TILE_PITCH;
+                AddTileRow(P(x, y0, z0), P(x, y1, z1), AXIS_X, 0.065f, 0.06f, x, run, false, isEave);
+            }
+        }
+
+        /// <summary>둥근 기와 한 줄. 바닥 가운데 선이 `from` 에서 `to` 로 간다.</summary>
+        /// <param name="side">줄의 옆 방향 (길이 1)</param>
+        /// <param name="radius">폭의 절반</param>
+        /// <param name="height">높이</param>
+        /// <param name="u">기와 그림에서 수키와 한가운데의 가로 자리 (m)</param>
+        /// <param name="v">from 의 세로 자리 (m)</param>
+        /// <param name="closeFrom">from 쪽 끝을 막는가</param>
+        /// <param name="closeTo">to 쪽 끝을 막는가</param>
+        private void AddTileRow(Vertex3f from, Vertex3f to, Vertex3f side, float radius, float height, float u, float v, bool closeFrom, bool closeTo)
+        {
+            Vertex3f up = Sub(from, to);
+            Vertex3f[] arc = new Vertex3f[TILE_ROW_SIDES + 1];
+            for (int i = 0; i <= TILE_ROW_SIDES; i++)
+            {
+                double angle = Math.PI * i / TILE_ROW_SIDES;
+                arc[i] = Add(Scale(side, -radius * (float)Math.Cos(angle)), P(0.0f, 0.0f, height * (float)Math.Sin(angle)));
+            }
+
+            for (int i = 0; i < TILE_ROW_SIDES; i++)
+            {
+                // 둥근 면을 펴면 그림의 수키와 폭보다 넓다. 그림 밖으로 나가지 않게 면마다 자리를 안쪽으로 당긴다
+                float width = Length(Sub(arc[i + 1], arc[i]));
+                float center = (i + 0.5f - TILE_ROW_SIDES * 0.5f) * width;
+                float limit = Math.Max(0.0f, TILE_ROW_STRIP - width * 0.5f);
+                center = Math.Max(-limit, Math.Min(limit, center));
+
+                Vertex3f outward = Add(arc[i], arc[i + 1]);
+                AddSheet(Add(from, arc[i]), Add(from, arc[i + 1]), Add(to, arc[i + 1]), Add(to, arc[i]), WHITE, LAYER_ROOF_TILE, outward, up, u + center, v);
+
+                if (closeFrom) AddSheet(from, Add(from, arc[i]), Add(from, arc[i + 1]), from, Shade(WHITE, 1.2f), LAYER_ROOF_TILE, up, AXIS_Z, u, 0.15f);
+                if (closeTo) AddSheet(to, Add(to, arc[i]), Add(to, arc[i + 1]), to, Shade(WHITE, 1.2f), LAYER_ROOF_TILE, Scale(up, -1.0f), AXIS_Z, u, 0.15f);
+            }
+        }
+
+        /// <summary>지붕면 한 토막의 밑에 서까래를 댄다. (y0, z0) 에서 (y1, z1) 로 흘러내린다. 높이는 지붕면 밑이다.</summary>
+        /// <param name="run">(y0, z0) 이 용마루에서 지붕면을 따라 내려온 거리</param>
+        /// <param name="isEave">처마 끝 토막인가. 끝을 막는다</param>
+        private void AddRafters(float half, float y0, float z0, float y1, float z1, float run, bool isEave)
+        {
+            const int COUNT = 6;
+            const float RADIUS = 0.05f;
+            Vertex3f up = P(0.0f, y0 - y1, z0 - z1);
+
+            for (int i = 0; i < COUNT; i++)
+            {
+                float x = -half + (i + 0.5f) * half * 2.0f / COUNT;
+                float v = run + 0.53f * i;    // 서까래마다 다른 결
+                Vertex3f a0 = P(x - RADIUS, y0, z0), a1 = P(x - RADIUS, y1, z1);
+                Vertex3f b0 = P(x + RADIUS, y0, z0), b1 = P(x + RADIUS, y1, z1);
+                Vertex3f c0 = P(x + RADIUS, y0, z0 - RADIUS * 2.0f), c1 = P(x + RADIUS, y1, z1 - RADIUS * 2.0f);
+                Vertex3f d0 = P(x - RADIUS, y0, z0 - RADIUS * 2.0f), d1 = P(x - RADIUS, y1, z1 - RADIUS * 2.0f);
+
+                AddSheet(b0, c0, c1, b1, WOOD_LIGHT, LAYER_WOOD, AXIS_X, up, null, v);
+                AddSheet(c0, d0, d1, c1, WOOD_LIGHT, LAYER_WOOD, P(0.0f, 0.0f, -1.0f), up, null, v);
+                AddSheet(d0, a0, a1, d1, WOOD_LIGHT, LAYER_WOOD, P(-1.0f, 0.0f, 0.0f), up, null, v);
+                if (isEave) AddSheet(a1, b1, c1, d1, Shade(WOOD_LIGHT, 1.3f), LAYER_WOOD, Scale(up, -1.0f), AXIS_Z, null, v);
+            }
+        }
+
+        /// <summary>긴 쪽으로 결이 가는 나무 상자. 만들 때마다 그림의 다른 자리를 쓴다.</summary>
+        private void AddWood(float x0, float x1, float y0, float y1, float z0, float z1, Vertex3f color, bool hasTop = true)
+        {
+            float x = x1 - x0, y = y1 - y0, z = z1 - z0;
+            Vertex3f grain = x >= y && x >= z ? AXIS_X : (y >= z ? AXIS_Y : AXIS_Z);
+            float shift = 0.61f * _woodCount++;
+            AddBox(x0, x1, y0, y1, z0, z1, color, LAYER_WOOD, hasTop, grain, shift);
+        }
+
+        /// <summary>축에 나란한 상자</summary>
+        /// <param name="hasTop">윗면도 만드는가 (윗면에 다른 재질을 입힐 때 뺀다)</param>
+        /// <param name="grain">텍스처의 위쪽을 맞출 축. 주지 않으면 옆면은 +z, 윗면은 +y 이다</param>
+        /// <param name="shift">텍스처를 가로로 미는 거리 (m)</param>
+        private void AddBox(float x0, float x1, float y0, float y1, float z0, float z1, Vertex3f color, float layer,
+            bool hasTop = true, Vertex3f grain = default(Vertex3f), float shift = 0.0f)
+        {
+            if (hasTop) AddBoxFace(P(x0, y0, z1), P(x1, y0, z1), P(x1, y1, z1), P(x0, y1, z1), color, layer, P(0, 0, 1), P(0, 1, 0), grain, shift);
+            AddBoxFace(P(x0, y0, z0), P(x1, y0, z0), P(x1, y1, z0), P(x0, y1, z0), color, layer, P(0, 0, -1), P(0, -1, 0), grain, shift);
+            AddBoxFace(P(x0, y0, z0), P(x1, y0, z0), P(x1, y0, z1), P(x0, y0, z1), color, layer, P(0, -1, 0), P(0, 0, 1), grain, shift);
+            AddBoxFace(P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1), color, layer, P(0, 1, 0), P(0, 0, 1), grain, shift);
+            AddBoxFace(P(x0, y0, z0), P(x0, y1, z0), P(x0, y1, z1), P(x0, y0, z1), color, layer, P(-1, 0, 0), P(0, 0, 1), grain, shift);
+            AddBoxFace(P(x1, y0, z0), P(x1, y1, z0), P(x1, y1, z1), P(x1, y0, z1), color, layer, P(1, 0, 0), P(0, 0, 1), grain, shift);
+        }
+
+        /// <summary>상자의 한 면. 결 방향이 면에 누워 있으면 텍스처의 위쪽을 결에 맞추고, 아니면(마구리) up 을 쓴다.</summary>
+        private void AddBoxFace(Vertex3f a, Vertex3f b, Vertex3f c, Vertex3f d, Vertex3f color, float layer, Vertex3f normal, Vertex3f up, Vertex3f grain, float shift)
+        {
+            if (Length(grain) > 0.5f && Math.Abs(Dot(grain, normal)) < 0.5f) up = grain;
+            AddFace(a, b, c, d, color, normal, Cross(up, normal), layer, shift, 0.0f);
+        }
+
+        /// <summary>z = 0 에 놓인 윗면</summary>
+        private void AddTop(float halfX, float halfY, Vertex3f color, float layer)
+        {
+            AddFace(P(-halfX, -halfY, 0), P(halfX, -halfY, 0), P(halfX, halfY, 0), P(-halfX, halfY, 0), color, AXIS_Z, AXIS_X, layer, 0.0f, 0.0f);
+        }
+
+        /// <summary>기울어진 사각형 면</summary>
+        /// <param name="outward">대강의 바깥쪽. 법선의 부호를 정한다</param>
+        /// <param name="up">대강의 텍스처 위쪽. 면에 눕혀서 쓴다</param>
+        /// <param name="centerU">a 와 b 의 가운데에 올 텍스처 가로 자리 (m). 없으면 위치에서 구한 그대로</param>
+        /// <param name="startV">a 에 올 텍스처 세로 자리 (m, 아래로 +). 없으면 위치에서 구한 그대로</param>
+        private void AddSheet(Vertex3f a, Vertex3f b, Vertex3f c, Vertex3f d, Vertex3f color, float layer,
+            Vertex3f outward, Vertex3f up, float? centerU = null, float? startV = null)
+        {
+            Vertex3f normal = Normalize(Cross(Sub(c, a), Sub(d, b)));
+            if (Dot(normal, outward) < 0.0f) normal = Scale(normal, -1.0f);
+            up = Normalize(Sub(up, Scale(normal, Dot(up, normal))));
+            Vertex3f tangent = Cross(up, normal);
+
+            float shiftU = centerU.HasValue ? centerU.Value - (Dot(a, tangent) + Dot(b, tangent)) * 0.5f : 0.0f;
+            float shiftV = startV.HasValue ? startV.Value + Dot(a, up) : 0.0f;
+            AddFace(a, b, c, d, color, normal, tangent, layer, shiftU, shiftV);
+        }
+
+        /// <summary>사각형 면</summary>
+        /// <param name="normal">바깥쪽 법선 (길이 1)</param>
+        /// <param name="tangent">텍스처의 가로 방향. 밖에서 볼 때 오른쪽 (길이 1)</param>
+        /// <param name="layer">재질 번호 (없으면 `NO_LAYER`)</param>
+        /// <param name="shiftU">텍스처를 가로로 미는 거리 (m)</param>
+        /// <param name="shiftV">텍스처를 세로로 미는 거리 (m)</param>
+        private void AddFace(Vertex3f a, Vertex3f b, Vertex3f c, Vertex3f d, Vertex3f color, Vertex3f normal, Vertex3f tangent, float layer, float shiftU, float shiftV)
+        {
+            Vertex3f material = P(layer, shiftU, shiftV);
+            AddVertex(a, color, normal, tangent, material);
+            AddVertex(b, color, normal, tangent, material);
+            AddVertex(c, color, normal, tangent, material);
+            AddVertex(a, color, normal, tangent, material);
+            AddVertex(c, color, normal, tangent, material);
+            AddVertex(d, color, normal, tangent, material);
+        }
+
+        private void AddVertex(Vertex3f p, Vertex3f color, Vertex3f normal, Vertex3f tangent, Vertex3f material)
+        {
+            AddVector(p);
+            AddVector(color);
+            AddVector(normal);
+            AddVector(tangent);
+            AddVector(material);
+        }
+
+        private void AddVector(Vertex3f v)
+        {
+            _vertices.Add(v.x);
+            _vertices.Add(v.y);
+            _vertices.Add(v.z);
+        }
+
+        /// <summary>기둥 윗면에서 잰 기와면의 높이. t 는 용마루 0, 처마 끝 1. 처마 쪽이 완만하게 휜다.</summary>
+        private static float RoofHeight(float t)
+        {
+            float u = 1.0f - t;
+            return ROOF_RIDGE * (0.6f * u + 0.4f * u * u) - 0.05f * t;
+        }
+
+        /// <summary>텍스처에 곱하는 색을 밝거나 어둡게 한다. 1 을 넘어도 된다.</summary>
+        private static Vertex3f Shade(Vertex3f color, float amount) => Scale(color, amount);
+
+        private static Vertex3f P(float x, float y, float z) => new Vertex3f(x, y, z);
+
+        private static Vertex3f Add(Vertex3f a, Vertex3f b) => new Vertex3f(a.x + b.x, a.y + b.y, a.z + b.z);
+
+        private static Vertex3f Sub(Vertex3f a, Vertex3f b) => new Vertex3f(a.x - b.x, a.y - b.y, a.z - b.z);
+
+        private static Vertex3f Scale(Vertex3f a, float s) => new Vertex3f(a.x * s, a.y * s, a.z * s);
+
+        private static float Dot(Vertex3f a, Vertex3f b) => a.x * b.x + a.y * b.y + a.z * b.z;
+
+        private static Vertex3f Cross(Vertex3f a, Vertex3f b)
+            => new Vertex3f(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+
+        private static float Length(Vertex3f a) => (float)Math.Sqrt(Dot(a, a));
+
+        private static Vertex3f Normalize(Vertex3f a) => Scale(a, 1.0f / Length(a));
+    }
+}

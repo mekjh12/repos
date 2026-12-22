@@ -135,6 +135,7 @@
     <Compile Include="Streamer\ZoneStreamer.EditMask.cs" />
     <Compile Include="Streamer\ZoneStreamer.NormalPatch.cs" />
     <Compile Include="Structure\StructurePiece.cs" />
+    <Compile Include="Structure\StructureSnapper.cs" />
     <Compile Include="Structure\StructureStore.cs" />
     <Compile Include="Structure\StructureZone.cs" />
     <Compile Include="TerrainDepthRenderData.cs" />

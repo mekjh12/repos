@@ -34,13 +34,19 @@
         /// <summary>기초 바닥 높이 (월드, m)</summary>
         public float BottomZ { get; }
 
+        /// <summary>
+        /// 땅까지 기초가 내려가는가. 벽 위에 얹힌 바닥(천장)과 그 위의 조각은 false 이다.
+        /// - 옆에 이어 놓는 바닥이 이 값을 물려받는다
+        /// </summary>
+        public bool IsGrounded { get; }
+
         /// <summary>수직축 회전 (라디안, 위에서 볼 때 반시계 방향)</summary>
         public float Yaw { get; }
 
         /// <summary>
         /// 생성자. `StructureStore` 가 놓을 때만 만든다.
         /// </summary>
-        internal StructurePiece(StructureKind kind, int zoneX, int zoneY, float localX, float localY, float topZ, float bottomZ, float yaw)
+        internal StructurePiece(StructureKind kind, int zoneX, int zoneY, float localX, float localY, float topZ, float bottomZ, float yaw, bool isGrounded)
         {
             Kind = kind;
             ZoneX = zoneX;
@@ -50,6 +56,7 @@
             TopZ = topZ;
             BottomZ = bottomZ;
             Yaw = yaw;
+            IsGrounded = isGrounded;
         }
     }
 }

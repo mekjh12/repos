@@ -1,0 +1,18 @@
+{
+  "name": "yardwall",
+  "size": 1024,
+  "sizeM": 2.4,
+  "reliefM": 0.02951,
+  "params": {
+    "seed": 7,
+    "rows": 13,
+    "stoneCm": 25,
+    "gapCm": 3,
+    "reliefCm": 3.5,
+    "roughness": 1,
+    "straw": 0.5,
+    "cracks": 0.5,
+    "cavity": 0.75,
+    "normalStrength": 1
+  }
+}

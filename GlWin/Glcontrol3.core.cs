@@ -116,6 +116,8 @@ namespace GlWindow
         public Action<int, float, float, Vertex4f, Camera> RenderFrame { get => _render; set => _render = value; }
         public bool IsMouseVisible { get => _isMouseVisible; }
         public bool IsVisibleDebug { get => _isVisibleDebug; set => _isVisibleDebug = value; }
+        /// <summary>휠을 줌보다 먼저 받는 함수 (인자: Delta). true 를 돌려주면 줌을 하지 않는다. null = 항상 줌.</summary>
+        public Func<int, bool> MouseWheelFilter { get; set; }
         public MOUSE_GAME_MODE MouseMode { get => _mouseMode; set => _mouseMode = value; }
         public uint Tick { get => _tick; set => _tick = value; }
         public ColorShader ColorShader { get => _colorShader; set => _colorShader = value; }

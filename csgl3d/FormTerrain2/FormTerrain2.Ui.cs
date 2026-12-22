@@ -3,6 +3,7 @@ using GlWindow;
 using OpenGL;
 using System;
 using System.Windows.Forms;
+using Terrain.Structures;
 using UiText2;
 using UiButton = UiText2.Button;           // System.Windows.Forms.Button 과 구분
 using UiPanel = UiText2.Panel;             // System.Windows.Forms.Panel 과 구분
@@ -19,7 +20,7 @@ namespace csgl3d
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
     /// 버튼·체크박스에는 툴팁이 있고, "물체 삭제"는 확인 대화상자(모달)를 거친다.
     /// "도움말 창"은 끌어서 옮길 수 있는 창이다.
-    /// 화면 하단 핫바(SlotBar): 처음 배치는 1 곡괭이, 2 대리석, 3 공, 4 상자, 5 원기둥, 6 원뿔. 숫자 키 1~9 로 고르고 왼쪽 클릭으로 사용하며,
+    /// 화면 하단 핫바(SlotBar): 처음 배치는 1 곡괭이, 2~9 기와집 부재 (기단, 기둥, 회벽, 창호문, 대청마루, 기와지붕, 담장, 대문). 숫자 키 1~9 로 고르고 왼쪽 클릭으로 사용하며,
     /// UI 모드(Tab)에서 칸을 끌어 다른 칸에 놓으면 아이템이 이동(빈 칸)하거나 맞바뀐다(차 있는 칸).
     /// 결과 문구는 기존처럼 HUD 의 "culled" 줄에 표시한다.
     /// </summary>
@@ -44,13 +45,8 @@ namespace csgl3d
         private const float UI_HELP_PAD = 0.05f;     // 도움말 본문 좌우 여백 (본문 대비 비율)
         private const int HOTBAR_SLOT_COUNT = 9;     // 핫바 슬롯 개수 (숫자 키 1~9)
         private const int ITEM_PICKAXE = 1;         // 아이템 번호: 곡괭이 (칸을 옮겨도 따라간다)
-        private const int ITEM_MARBLE = 2;          // 아이템 번호: 대리석 바닥
-        private const int ITEM_BALL = 3;            // 아이템 번호: 공
-        private const int ITEM_BOX = 4;             // 아이템 번호: 상자
-        private const int ITEM_CYLINDER = 5;        // 아이템 번호: 원기둥
-        private const int ITEM_CONE = 6;            // 아이템 번호: 원뿔
-        private static readonly string[] HOTBAR_NAMES = { "곡괭이", "대리석", "공", "상자", "원기둥", "원뿔" };   // 아이템 번호 - 1 → 이름 (툴팁·HUD 문구)
-        private static readonly string[] HOTBAR_LABELS = { "곡", "대", "공", "상", "기", "뿔" };            // 아이템 번호 - 1 → 아이콘 대용 글자
+        private const int ITEM_STRUCTURE = 2;       // 아이템 번호: 첫 구조물. 그 뒤로 StructureKind.All 의 순서대로 이어진다
+        private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문" };   // StructureKind.All 의 순서 → 아이콘 대용 글자
 
         // ── 멤버 ─────────────────────────────────────────────────────
         private UiPanel _uiMenu;                     // 메뉴 패널 (null = 아직 만들지 않음)
@@ -169,7 +165,7 @@ namespace csgl3d
 
             _hudGroup.SetText("culled", slot.ItemId == 0
                 ? $"{index + 1}번: 빈 칸"
-                : $"{index + 1}번: {HOTBAR_NAMES[slot.ItemId - 1]} (왼쪽 클릭으로 사용)");
+                : $"{index + 1}번: {GetItemName(slot.ItemId)} (왼쪽 클릭으로 사용)");
         }
 
         /// <summary>
@@ -184,16 +180,31 @@ namespace csgl3d
             ItemSlot slot = _uiHotbar.GetSlot(_uiHotbar.SelectedIndex);
             if (slot == null) return false;
 
-            switch (slot.ItemId)
-            {
-                case ITEM_PICKAXE: return HandleActorMouseDown(e);
-                case ITEM_MARBLE: RequestPlaceStructure(); return true;
-                case ITEM_BALL: RequestThrow(Keys.U); return true;
-                case ITEM_BOX: RequestThrow(Keys.I); return true;
-                case ITEM_CYLINDER: RequestThrow(Keys.Y); return true;
-                case ITEM_CONE: RequestThrow(Keys.T); return true;
-                default: return false;
-            }
+            if (slot.ItemId == ITEM_PICKAXE) return HandleActorMouseDown(e);
+            if (GetStructureKind(slot.ItemId) == null) return false;
+
+            RequestPlaceStructure();
+            return true;
+        }
+
+        /// <summary>핫바에서 고른 칸이 구조물이면 그 종류, 아니면 null.</summary>
+        private StructureKind GetSelectedStructureKind()
+        {
+            ItemSlot slot = _uiHotbar?.GetSlot(_uiHotbar.SelectedIndex);
+            return slot == null ? null : GetStructureKind(slot.ItemId);
+        }
+
+        /// <summary>아이템 번호의 구조물 종류. 구조물이 아니면 null.</summary>
+        private static StructureKind GetStructureKind(int itemId)
+        {
+            int index = itemId - ITEM_STRUCTURE;
+            return index >= 0 && index < StructureKind.All.Count ? StructureKind.All[index] : null;
+        }
+
+        /// <summary>아이템 이름 (툴팁, HUD 문구)</summary>
+        private static string GetItemName(int itemId)
+        {
+            return itemId == ITEM_PICKAXE ? "곡괭이" : GetStructureKind(itemId)?.Name ?? "";
         }
 
         /// <summary>숫자 키 1~9 를 핫바 선택으로 넘긴다. 처리했으면 true (Ctrl/Alt/Shift 와 함께 누른 건 무시).</summary>
@@ -321,17 +332,20 @@ namespace csgl3d
 
             Vertex4f[] colors =
             {
-                new Vertex4f(0.55f, 0.38f, 0.20f, 1f),   // 곡괭이
-                new Vertex4f(0.70f, 0.69f, 0.66f, 1f),   // 대리석
-                new Vertex4f(0.80f, 0.30f, 0.30f, 1f),   // 공
-                new Vertex4f(0.75f, 0.60f, 0.30f, 1f),   // 상자
-                new Vertex4f(0.30f, 0.55f, 0.75f, 1f),   // 원기둥
-                new Vertex4f(0.45f, 0.70f, 0.40f, 1f),   // 원뿔
+                new Vertex4f(0.62f, 0.61f, 0.58f, 1f),   // 기단
+                new Vertex4f(0.45f, 0.27f, 0.17f, 1f),   // 기둥
+                new Vertex4f(0.80f, 0.77f, 0.69f, 1f),   // 회벽
+                new Vertex4f(0.72f, 0.60f, 0.38f, 1f),   // 창호문
+                new Vertex4f(0.60f, 0.38f, 0.20f, 1f),   // 대청마루
+                new Vertex4f(0.27f, 0.29f, 0.33f, 1f),   // 기와지붕
+                new Vertex4f(0.58f, 0.47f, 0.35f, 1f),   // 담장
+                new Vertex4f(0.36f, 0.20f, 0.13f, 1f),   // 대문
             };
 
-            // 처음엔 아이템 번호 i+1 을 i번 칸에 둔다. 사용자가 칸을 옮기면 ItemId 가 같이 이동한다 (툴팁에 칸 번호를 넣지 않는 이유)
-            for (int i = 0; i < HOTBAR_NAMES.Length; i++)
-                _uiHotbar.SetSlot(i, HOTBAR_LABELS[i], colors[i], 1, HOTBAR_NAMES[i], i + 1);
+            // 처음엔 아이템 번호 순서대로 칸에 둔다. 사용자가 칸을 옮기면 ItemId 가 같이 이동한다 (툴팁에 칸 번호를 넣지 않는 이유)
+            _uiHotbar.SetSlot(0, "곡", new Vertex4f(0.55f, 0.38f, 0.20f, 1f), 1, GetItemName(ITEM_PICKAXE), ITEM_PICKAXE);
+            for (int i = 0; i < StructureKind.All.Count; i++)
+                _uiHotbar.SetSlot(i + 1, STRUCTURE_LABELS[i], colors[i], 1, StructureKind.All[i].Name, ITEM_STRUCTURE + i);
 
             _uiHotbar.SlotActivated += (bar, index) => SelectHotbarSlot(index);
         }
@@ -348,7 +362,8 @@ namespace csgl3d
             {
                 "WASD / QE : 카메라 이동",
                 "오른쪽 버튼 드래그 : 카메라 회전",
-                "마우스 휠 : 줌",
+                "마우스 휠 : 줌  Ctrl+휠 : 구조물 회전",
+                "Shift+클릭 : 붙지 않고 놓기, 기단 쌓기",
                 "1~9 : 아이템 고르기  왼쪽 클릭 : 사용",
                 "Space : 이동 속도 변경",
                 "M 그림자  R 나무  E 풀  Q 성능",

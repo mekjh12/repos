@@ -356,12 +356,13 @@ namespace GlWindow
             MouseEnter += (s, e) => ShowSystemMouse(false);
             Resize += (s, e) => ResizeUiRoot();
 
-            // 마우스 휠 이벤트: UI 위에서는 UI 가 쓰고, 그 밖에서는 UI 모드에서도 줌이 된다
+            // 마우스 휠 이벤트: UI 위에서는 UI 가 쓰고, 호스트가 쓰지 않으면 UI 모드에서도 줌이 된다
             MouseWheel += (s, e) =>
             {
                 OrbitCamera camera = _camera as OrbitCamera;
 
                 if (UiWantsMouse()) return;
+                if (MouseWheelFilter != null && MouseWheelFilter(e.Delta)) return;   // 호스트가 휠을 썼다 (구조물 회전 등)
 
                 if (camera is OrbitCamera)
                 {
