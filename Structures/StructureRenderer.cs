@@ -1,9 +1,8 @@
 ﻿using OpenGL;
 using System;
 using System.Collections.Generic;
-using Terrain.Structures;
 
-namespace csgl3d
+namespace Structures
 {
     /// <summary>
     /// # 구조물 렌더러 (StructureRenderer)
@@ -29,8 +28,8 @@ namespace csgl3d
 
         private readonly StructureShader _shader = new StructureShader();       // 꼭짓점 색과 재질 텍스처 셰이더
         private readonly StructureTextureArray _textures;                       // 재질 텍스처
-        private readonly Dictionary<StructureKind, MeshRange> _meshes
-            = new Dictionary<StructureKind, MeshRange>();                       // 종류별 메시 구간
+        private readonly Dictionary<PieceKind, MeshRange> _meshes
+            = new Dictionary<PieceKind, MeshRange>();                           // 종류별 메시 구간
         private readonly MeshRange _cube;                                       // -1 ~ 1 상자 (기초, 미리보기 모서리)
         private readonly uint _vao;                                             // 모든 메시의 VAO
         private readonly uint _vbo;                                             // 모든 메시의 VBO
@@ -44,22 +43,22 @@ namespace csgl3d
         /// <param name="textureFolder">재질 텍스처 폴더</param>
         public StructureRenderer(string textureFolder)
         {
-            _textures = new StructureTextureArray(textureFolder, StructureMeshBuilder.MATERIALS);
+            _textures = new StructureTextureArray(textureFolder, PieceMeshBuilder.MATERIALS);
 
-            StructureMeshBuilder builder = new StructureMeshBuilder();
+            PieceMeshBuilder builder = new PieceMeshBuilder();
 
             builder.AppendUnitCube();
             _cube = new MeshRange { First = 0, Count = builder.VertexCount };
 
-            for (int i = 0; i < StructureKind.All.Count; i++)
+            for (int i = 0; i < PieceKind.All.Count; i++)
             {
                 int first = builder.VertexCount;
-                builder.Append(StructureKind.All[i]);
-                _meshes.Add(StructureKind.All[i], new MeshRange { First = first, Count = builder.VertexCount - first });
+                builder.Append(PieceKind.All[i]);
+                _meshes.Add(PieceKind.All[i], new MeshRange { First = first, Count = builder.VertexCount - first });
             }
 
             float[] vertices = builder.ToArray();
-            int stride = StructureMeshBuilder.FLOATS_PER_VERTEX * sizeof(float);
+            int stride = PieceMeshBuilder.FLOATS_PER_VERTEX * sizeof(float);
             int[] sizes = { 3, 3, 3, 3, 3 };   // 위치, 색, 법선, 접선, 재질
 
             _vao = Gl.GenVertexArray();
@@ -84,7 +83,7 @@ namespace csgl3d
         /// <param name="previewColor">미리보기 색</param>
         /// <param name="viewProj">월드 좌표 기준의 투영 x 뷰 행렬</param>
         /// <param name="eye">카메라 위치 (월드)</param>
-        public void Render(StructureStore store, StructurePiece preview, Vertex3f previewColor, Matrix4x4f viewProj, Vertex3f eye)
+        public void Render(StructureStore store, Piece preview, Vertex3f previewColor, Matrix4x4f viewProj, Vertex3f eye)
         {
             Gl.Disable(EnableCap.CullFace);
             _shader.Bind();
@@ -102,7 +101,7 @@ namespace csgl3d
 
                 for (int i = 0; i < zone.Pieces.Count; i++)
                 {
-                    StructurePiece piece = zone.Pieces[i];
+                    Piece piece = zone.Pieces[i];
 
                     float dx = originX + piece.LocalX - eye.x;
                     float dy = originY + piece.LocalY - eye.y;
@@ -145,21 +144,21 @@ namespace csgl3d
         /// <summary>조각의 메시와, 있으면 기초를 그린다.</summary>
         /// <param name="tint">섞을 색</param>
         /// <param name="tintAmount">섞는 비율 (0 = 원래 색)</param>
-        private void DrawPiece(StructurePiece piece, Vertex3f tint, float tintAmount)
+        private void DrawPiece(Piece piece, Vertex3f tint, float tintAmount)
         {
             _shader.LoadTint(tint, tintAmount);
-            Draw(_meshes[piece.Kind], piece, 0.0f, 0.0f, piece.TopZ, 1.0f, 1.0f, 1.0f, StructureMeshBuilder.NO_LAYER);
+            Draw(_meshes[piece.Kind], piece, 0.0f, 0.0f, piece.TopZ, 1.0f, 1.0f, 1.0f, PieceMeshBuilder.NO_LAYER);
 
             float bodyBottom = piece.TopZ - piece.Kind.Thickness;
             if (piece.BottomZ >= bodyBottom) return;
 
             Draw(_cube, piece, 0.0f, 0.0f, (piece.BottomZ + bodyBottom) * 0.5f,
                 piece.Kind.Width * 0.5f, piece.Kind.Depth * 0.5f, (bodyBottom - piece.BottomZ) * 0.5f,
-                StructureMeshBuilder.GetFoundationLayer(piece.Kind));
+                PieceMeshBuilder.GetFoundationLayer(piece.Kind));
         }
 
         /// <summary>조각의 바깥 크기를 모서리 12개로 그린다. (미리보기)</summary>
-        private void DrawEdges(StructurePiece piece, Vertex3f color)
+        private void DrawEdges(Piece piece, Vertex3f color)
         {
             const float R = PREVIEW_EDGE_RADIUS;
             float halfX = piece.Kind.Width * 0.5f;
@@ -173,9 +172,9 @@ namespace csgl3d
                 float a = (i & 1) == 0 ? -1.0f : 1.0f;
                 float b = (i & 2) == 0 ? -1.0f : 1.0f;
 
-                Draw(_cube, piece, 0.0f, a * halfY, centerZ + b * halfZ, halfX + R, R, R, StructureMeshBuilder.NO_LAYER);
-                Draw(_cube, piece, a * halfX, 0.0f, centerZ + b * halfZ, R, halfY + R, R, StructureMeshBuilder.NO_LAYER);
-                Draw(_cube, piece, a * halfX, b * halfY, centerZ, R, R, halfZ + R, StructureMeshBuilder.NO_LAYER);
+                Draw(_cube, piece, 0.0f, a * halfY, centerZ + b * halfZ, halfX + R, R, R, PieceMeshBuilder.NO_LAYER);
+                Draw(_cube, piece, a * halfX, 0.0f, centerZ + b * halfZ, R, halfY + R, R, PieceMeshBuilder.NO_LAYER);
+                Draw(_cube, piece, a * halfX, b * halfY, centerZ, R, R, halfZ + R, PieceMeshBuilder.NO_LAYER);
             }
         }
 
@@ -189,7 +188,7 @@ namespace csgl3d
         /// <param name="scaleY">세로 배율</param>
         /// <param name="scaleZ">높이 배율</param>
         /// <param name="layer">메시의 재질 번호 대신 쓸 번호. 음수이면 메시의 것을 쓴다</param>
-        private void Draw(MeshRange mesh, StructurePiece piece, float offsetX, float offsetY, float z,
+        private void Draw(MeshRange mesh, Piece piece, float offsetX, float offsetY, float z,
             float scaleX, float scaleY, float scaleZ, float layer)
         {
             float cos = (float)Math.Cos(piece.Yaw);
@@ -206,7 +205,7 @@ namespace csgl3d
             model[3, 1] = piece.LocalY + offsetX * sin + offsetY * cos;
             model[3, 2] = z;
 
-            float textureHeight = StructureMeshBuilder.IsTextureWorldAligned(piece.Kind) ? z : z - piece.TopZ;
+            float textureHeight = PieceMeshBuilder.IsTextureWorldAligned(piece.Kind) ? z : z - piece.TopZ;
 
             _shader.LoadModel(model);
             _shader.LoadTextureSpace(scaleX, scaleY, scaleZ, textureHeight);

@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 using GdiPixelFormat = System.Drawing.Imaging.PixelFormat;
 using GlPixelFormat = OpenGL.PixelFormat;
 
-namespace csgl3d
+namespace Structures
 {
     /// <summary>
     /// # 구조물 재질 텍스처 (StructureTextureArray)

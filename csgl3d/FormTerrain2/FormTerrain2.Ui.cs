@@ -3,7 +3,7 @@ using GlWindow;
 using OpenGL;
 using System;
 using System.Windows.Forms;
-using Terrain.Structures;
+using Structures;
 using UiText2;
 using UiButton = UiText2.Button;           // System.Windows.Forms.Button 과 구분
 using UiPanel = UiText2.Panel;             // System.Windows.Forms.Panel 과 구분
@@ -45,8 +45,8 @@ namespace csgl3d
         private const float UI_HELP_PAD = 0.05f;     // 도움말 본문 좌우 여백 (본문 대비 비율)
         private const int HOTBAR_SLOT_COUNT = 9;     // 핫바 슬롯 개수 (숫자 키 1~9)
         private const int ITEM_PICKAXE = 1;         // 아이템 번호: 곡괭이 (칸을 옮겨도 따라간다)
-        private const int ITEM_STRUCTURE = 2;       // 아이템 번호: 첫 구조물. 그 뒤로 StructureKind.All 의 순서대로 이어진다
-        private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문" };   // StructureKind.All 의 순서 → 아이콘 대용 글자
+        private const int ITEM_STRUCTURE = 2;       // 아이템 번호: 첫 구조물. 그 뒤로 PieceKind.All 의 순서대로 이어진다
+        private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
 
         // ── 멤버 ─────────────────────────────────────────────────────
         private UiPanel _uiMenu;                     // 메뉴 패널 (null = 아직 만들지 않음)
@@ -181,30 +181,30 @@ namespace csgl3d
             if (slot == null) return false;
 
             if (slot.ItemId == ITEM_PICKAXE) return HandleActorMouseDown(e);
-            if (GetStructureKind(slot.ItemId) == null) return false;
+            if (GetPieceKind(slot.ItemId) == null) return false;
 
             RequestPlaceStructure();
             return true;
         }
 
         /// <summary>핫바에서 고른 칸이 구조물이면 그 종류, 아니면 null.</summary>
-        private StructureKind GetSelectedStructureKind()
+        private PieceKind GetSelectedPieceKind()
         {
             ItemSlot slot = _uiHotbar?.GetSlot(_uiHotbar.SelectedIndex);
-            return slot == null ? null : GetStructureKind(slot.ItemId);
+            return slot == null ? null : GetPieceKind(slot.ItemId);
         }
 
         /// <summary>아이템 번호의 구조물 종류. 구조물이 아니면 null.</summary>
-        private static StructureKind GetStructureKind(int itemId)
+        private static PieceKind GetPieceKind(int itemId)
         {
             int index = itemId - ITEM_STRUCTURE;
-            return index >= 0 && index < StructureKind.All.Count ? StructureKind.All[index] : null;
+            return index >= 0 && index < PieceKind.All.Count ? PieceKind.All[index] : null;
         }
 
         /// <summary>아이템 이름 (툴팁, HUD 문구)</summary>
         private static string GetItemName(int itemId)
         {
-            return itemId == ITEM_PICKAXE ? "곡괭이" : GetStructureKind(itemId)?.Name ?? "";
+            return itemId == ITEM_PICKAXE ? "곡괭이" : GetPieceKind(itemId)?.Name ?? "";
         }
 
         /// <summary>숫자 키 1~9 를 핫바 선택으로 넘긴다. 처리했으면 true (Ctrl/Alt/Shift 와 함께 누른 건 무시).</summary>
@@ -344,8 +344,8 @@ namespace csgl3d
 
             // 처음엔 아이템 번호 순서대로 칸에 둔다. 사용자가 칸을 옮기면 ItemId 가 같이 이동한다 (툴팁에 칸 번호를 넣지 않는 이유)
             _uiHotbar.SetSlot(0, "곡", new Vertex4f(0.55f, 0.38f, 0.20f, 1f), 1, GetItemName(ITEM_PICKAXE), ITEM_PICKAXE);
-            for (int i = 0; i < StructureKind.All.Count; i++)
-                _uiHotbar.SetSlot(i + 1, STRUCTURE_LABELS[i], colors[i], 1, StructureKind.All[i].Name, ITEM_STRUCTURE + i);
+            for (int i = 0; i < PieceKind.All.Count; i++)
+                _uiHotbar.SetSlot(i + 1, STRUCTURE_LABELS[i], colors[i], 1, PieceKind.All[i].Name, ITEM_STRUCTURE + i);
 
             _uiHotbar.SlotActivated += (bar, index) => SelectHotbarSlot(index);
         }

@@ -4,11 +4,11 @@ using OpenGL;
 using System;
 using System.IO;
 using System.Windows.Forms;
-using Terrain.Structures;
+using Structures;
 
 namespace csgl3d
 {
-    // 구조물의 폼 쪽 연결. 저장과 놓는 규칙은 Terrain.Structures.StructureStore 에 있고, 여기서는 놓기 요청, HUD, GL 상태만 맡는다.
+    // 구조물의 폼 쪽 연결. 저장과 놓는 규칙은 Structures.StructureStore 에 있고, 여기서는 놓기 요청, HUD, GL 상태만 맡는다.
     // 핫바에서 기와집 부재를 고르면 카메라가 보는 쪽 앞에 놓일 자리가 테두리로 보인다. (FormTerrain2.Ui.cs)
     // 하늘색 = 옆 조각에 붙은 자리(스냅), 초록 = 붙지 않은 자리
     // 왼쪽 마우스 = 놓기, Ctrl + 휠 = 방향 돌리기 (그냥 휠은 줌), Shift 를 누르고 있으면 붙지 않는다
@@ -30,10 +30,10 @@ namespace csgl3d
         private static readonly Vertex3f PREVIEW_COLOR_SNAP = new Vertex3f(0.1f, 0.75f, 1.0f);    // 미리보기 색: 옆 조각에 붙은 자리
 
         private StructureStore _structures;                      // 놓은 구조물 (파일에 저장하지 않아 껐다 켜면 사라진다)
-        private StructureSnapper _structureSnapper;              // 옆 조각에 자리와 방향 맞추기
+        private PieceSnapper _pieceSnapper;                      // 옆 조각에 자리와 방향 맞추기
         private StructureRenderer _structureRenderer;            // 구조물 렌더러
-        private StructurePiece _structurePreview;                // 놓일 자리 미리보기 (null = 구조물을 고르지 않았거나 놓을 수 없음)
-        private bool _isStructureSnapped;                        // 미리보기가 옆 조각에 붙은 자리인가
+        private Piece _piecePreview;                             // 놓일 자리 미리보기 (null = 구조물을 고르지 않았거나 놓을 수 없음)
+        private bool _isPieceSnapped;                            // 미리보기가 옆 조각에 붙은 자리인가
         private int _structureYawDegree;                         // 놓을 방향 (도, 0 ~ 359, 위에서 볼 때 반시계 방향)
         private int _structureWheelDelta;                        // 아직 한 칸이 되지 않은 휠 Delta
         private bool _structurePlaceRequested;                   // 놓기 요청 (카메라가 필요하므로 Update 에서 처리)
@@ -43,7 +43,7 @@ namespace csgl3d
         {
             // 존이 없으면 거친 높이로 넘어가는 SampleHeight 대신, 1 m 간격 높이만 주는 SampleZoneHeight 를 쓴다
             _structures = new StructureStore(Constants.TERRAIN_ZONE_SIZE, (x, y) => _terrainStreamer.SampleZoneHeight(x, y));
-            _structureSnapper = new StructureSnapper(_structures);
+            _pieceSnapper = new PieceSnapper(_structures);
             _structureRenderer = new StructureRenderer(Path.Combine(StrRes.PROJECT_PATH, STRUCTURE_TEXTURE_FOLDER));
             _glControl3.MouseWheelFilter = HandleStructureWheel;
         }
@@ -60,7 +60,7 @@ namespace csgl3d
         /// </summary>
         private bool HandleStructureWheel(int delta)
         {
-            if (_glControl3.IsUi2dMode || GetSelectedStructureKind() == null) return false;
+            if (_glControl3.IsUi2dMode || GetSelectedPieceKind() == null) return false;
             if ((ModifierKeys & Keys.Control) == 0) return false;
 
             // 한 칸(120)보다 잘게 오는 휠은 모았다가 한 칸이 되면 돌린다
@@ -79,10 +79,10 @@ namespace csgl3d
         {
             bool isPlaceRequested = _structurePlaceRequested;
             _structurePlaceRequested = false;
-            _structurePreview = null;
-            _isStructureSnapped = false;
+            _piecePreview = null;
+            _isPieceSnapped = false;
 
-            StructureKind kind = GetSelectedStructureKind();
+            PieceKind kind = GetSelectedPieceKind();
             if (kind == null) return;
 
             // 카메라가 보는 쪽의 수평 방향. 똑바로 내려다보면 방향을 정할 수 없으므로 x 축을 쓴다
@@ -92,7 +92,7 @@ namespace csgl3d
             float dirY = length > 1.0e-3f ? forward.y / length : 0.0f;
 
             Vertex3f pivot = camera.PivotPosition;   // 발에서 ACTOR_CAMERA_HEIGHT 위에 있다
-            float distance = kind.Shape == StructureShape.Roof ? ROOF_PLACE_DISTANCE : STRUCTURE_PLACE_DISTANCE;
+            float distance = kind.Role == PieceRole.Roof ? ROOF_PLACE_DISTANCE : STRUCTURE_PLACE_DISTANCE;
             float x = pivot.x + dirX * distance;
             float y = pivot.y + dirY * distance;
             float yaw = _structureYawDegree * (float)Math.PI / 180.0f;
@@ -103,23 +103,23 @@ namespace csgl3d
             float aimHeight = Math.Max(0.0f, ACTOR_CAMERA_HEIGHT + slope * distance + STRUCTURE_AIM_RAISE);
 
             bool isFree = (ModifierKeys & Keys.Shift) != 0;   // 붙지 않고 놓기. 바닥은 겹치면 쌓는다
-            _isStructureSnapped = !isFree
-                && _structureSnapper.TrySnap(kind, x, y, yaw, footZ, aimHeight, out _structurePreview);
-            bool canPlace = _isStructureSnapped
-                || _structures.TryCreate(kind, x, y, yaw, footZ, aimHeight, isFree, out _structurePreview);
+            _isPieceSnapped = !isFree
+                && _pieceSnapper.TrySnap(kind, x, y, yaw, footZ, aimHeight, out _piecePreview);
+            bool canPlace = _isPieceSnapped
+                || _structures.TryCreate(kind, x, y, yaw, footZ, aimHeight, isFree, out _piecePreview);
             if (!isPlaceRequested) return;
 
             if (!canPlace)
             {
-                _hudGroup.SetText("culled", kind.Shape == StructureShape.Roof
+                _hudGroup.SetText("culled", kind.Role == PieceRole.Roof
                     ? $"{kind.Name}: 기둥이나 벽 위를 겨눠야 한다"
                     : $"{kind.Name}: 지형 높이가 없어 놓을 수 없음");
                 return;
             }
 
-            _structures.Add(_structurePreview);
+            _structures.Add(_piecePreview);
             _hudGroup.SetText("culled",
-                $"{kind.Name} 놓음 (전체 {_structures.Count}개), 윗면 {_structurePreview.TopZ:F2}m{(_isStructureSnapped ? ", 붙임" : "")}");
+                $"{kind.Name} 놓음 (전체 {_structures.Count}개), 윗면 {_piecePreview.TopZ:F2}m{(_isPieceSnapped ? ", 붙임" : "")}");
         }
 
         /// <summary>
@@ -149,7 +149,7 @@ namespace csgl3d
         /// <summary>구조물을 G-버퍼에 그린다. 지형 뒤에, G-버퍼가 바인딩된 상태로 부른다.</summary>
         private void RenderStructures(Camera camera)
         {
-            if (_structures == null || (_structures.Count == 0 && _structurePreview == null)) return;
+            if (_structures == null || (_structures.Count == 0 && _piecePreview == null)) return;
 
             Gl.Enable(EnableCap.DepthTest);
             Gl.DepthFunc(DepthFunction.Less);
@@ -169,7 +169,7 @@ namespace csgl3d
             camera.FAR = baseFar;
             _ = camera.VPMatrix;   // 행렬 캐시를 원래 클립으로 되돌린다
 
-            _structureRenderer.Render(_structures, _structurePreview, _isStructureSnapped ? PREVIEW_COLOR_SNAP : PREVIEW_COLOR_FREE, vp, camera.Position);
+            _structureRenderer.Render(_structures, _piecePreview, _isPieceSnapped ? PREVIEW_COLOR_SNAP : PREVIEW_COLOR_FREE, vp, camera.Position);
 
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
         }
@@ -180,8 +180,8 @@ namespace csgl3d
             _structureRenderer?.Dispose();
             _structureRenderer = null;
             _structures = null;
-            _structureSnapper = null;
-            _structurePreview = null;
+            _pieceSnapper = null;
+            _piecePreview = null;
         }
     }
 }

@@ -2,7 +2,7 @@
 using System;
 using System.Text;
 
-namespace csgl3d
+namespace Structures
 {
     /// <summary>
     /// # 구조물 셰이더 (StructureShader)

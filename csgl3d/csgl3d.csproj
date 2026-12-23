@@ -135,10 +135,6 @@
     <Compile Include="FormTerrain2\FormTerrain2.Ui.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="FormTerrain2\StructureMeshBuilder.cs" />
-    <Compile Include="FormTerrain2\StructureRenderer.cs" />
-    <Compile Include="FormTerrain2\StructureShader.cs" />
-    <Compile Include="FormTerrain2\StructureTextureArray.cs" />
     <Compile Include="FormTilePack.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -289,6 +285,10 @@
     <ProjectReference Include="..\Shader\Shader.csproj">
       <Project>{9d6c6623-1355-4293-8f30-0f45490cbe5b}</Project>
       <Name>Shader</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Structures\Structures.csproj">
+      <Project>{d1d9c5c9-8b09-43d2-87f5-8e87f18e7884}</Project>
+      <Name>Structures</Name>
     </ProjectReference>
     <ProjectReference Include="..\Terrain\Terrain.csproj">
       <Project>{7b835010-9096-4dd3-bcc9-45eb1b5d45d8}</Project>

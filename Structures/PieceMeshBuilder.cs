@@ -1,16 +1,15 @@
 ﻿using OpenGL;
 using System;
 using System.Collections.Generic;
-using Terrain.Structures;
 
-namespace csgl3d
+namespace Structures
 {
     /// <summary>
-    /// # 구조물 메시 만들기 (StructureMeshBuilder)
+    /// # 부재 메시 만들기 (PieceMeshBuilder)
     /// 양반 기와집 부재의 윤곽을 상자와 면으로 만들고, 면마다 재질 텍스처를 정한다
     ///
     /// ## 좌표
-    /// - 가운데가 (0, 0), **윗면이 z = 0** 이고 아래로 내려간다. (`StructurePiece.TopZ` 에 맞춘다)
+    /// - 가운데가 (0, 0), **윗면이 z = 0** 이고 아래로 내려간다. (`Piece.TopZ` 에 맞춘다)
     /// - x 는 가로(벽 방향, 도리 방향), y 는 세로(벽 두께, 지붕이 흘러내리는 방향)
     ///
     /// ## 꼭짓점 (float 15개)
@@ -27,11 +26,11 @@ namespace csgl3d
     /// - 텍스처 좌표는 위치에서 구하므로 면마다 **텍스처의 위쪽** 만 정하면 된다. 나무는 위쪽이 결 방향이다
     ///
     /// ---
-    /// > 바깥 크기는 `StructureKind` 의 값을 따른다. 처마, 주춧돌, 대문 지붕처럼 조금 튀어나온 것은 충돌에 넣지 않는다
+    /// > 바깥 크기는 `PieceKind` 의 값을 따른다. 처마, 주춧돌, 대문 지붕처럼 조금 튀어나온 것은 충돌에 넣지 않는다
     /// ! 창호, 마루, 박석 그림은 부재의 치수에 맞춰 그려져 있다. 치수를 바꾸면 그림도 바꿔야 한다
     /// ! 면의 감는 방향은 맞추지 않으므로 면 제거를 끄고 그린다
     /// </summary>
-    public sealed class StructureMeshBuilder
+    public sealed class PieceMeshBuilder
     {
         public const int FLOATS_PER_VERTEX = 15;       // 꼭짓점 하나의 float 수 (위치 3, 색 3, 법선 3, 접선 3, 재질 3)
         public const float NO_LAYER = -1.0f;           // 텍스처가 없는 면의 재질 번호
@@ -80,17 +79,17 @@ namespace csgl3d
         /// 종류 하나의 메시를 뒤에 덧붙인다.
         /// </summary>
         /// <param name="kind">종류</param>
-        public void Append(StructureKind kind)
+        public void Append(PieceKind kind)
         {
             _woodCount = 0;
-            if (kind == StructureKind.Platform) BuildPlatform(kind);
-            else if (kind == StructureKind.Column) BuildColumn(kind);
-            else if (kind == StructureKind.PlasterWall) BuildPlasterWall(kind);
-            else if (kind == StructureKind.PaperDoor) BuildPaperDoor(kind);
-            else if (kind == StructureKind.WoodDeck) BuildWoodDeck(kind);
-            else if (kind == StructureKind.TileRoof) BuildTileRoof(kind);
-            else if (kind == StructureKind.YardWall) BuildYardWall(kind);
-            else if (kind == StructureKind.Gate) BuildGate(kind);
+            if (kind == PieceKind.Platform) BuildPlatform(kind);
+            else if (kind == PieceKind.Column) BuildColumn(kind);
+            else if (kind == PieceKind.PlasterWall) BuildPlasterWall(kind);
+            else if (kind == PieceKind.PaperDoor) BuildPaperDoor(kind);
+            else if (kind == PieceKind.WoodDeck) BuildWoodDeck(kind);
+            else if (kind == PieceKind.TileRoof) BuildTileRoof(kind);
+            else if (kind == PieceKind.YardWall) BuildYardWall(kind);
+            else if (kind == PieceKind.Gate) BuildGate(kind);
             else throw new ArgumentException("메시가 없는 종류입니다: " + kind.Name, nameof(kind));
         }
 
@@ -113,22 +112,22 @@ namespace csgl3d
         /// <summary>
         /// 땅까지 내려가는 기초에 입힐 재질 번호. 담장은 몸통이 그대로 내려가고, 나머지는 장대석이다.
         /// </summary>
-        public static float GetFoundationLayer(StructureKind kind)
+        public static float GetFoundationLayer(PieceKind kind)
         {
-            return kind == StructureKind.YardWall ? LAYER_YARD_WALL : LAYER_STONE_BASE;
+            return kind == PieceKind.YardWall ? LAYER_YARD_WALL : LAYER_STONE_BASE;
         }
 
         /// <summary>
         /// 텍스처의 세로 기준이 월드 높이인가. 비탈에서 한 단씩 어긋나도 무늬가 이어져야 하는 담장만 그렇다.
         /// 나머지는 조각의 윗면이 기준이라 어느 높이에 놓아도 돌 줄과 창살의 자리가 맞는다.
         /// </summary>
-        public static bool IsTextureWorldAligned(StructureKind kind)
+        public static bool IsTextureWorldAligned(PieceKind kind)
         {
-            return kind == StructureKind.YardWall;
+            return kind == PieceKind.YardWall;
         }
 
         /// <summary>기단: 윗면은 박석, 옆면은 장대석</summary>
-        private void BuildPlatform(StructureKind kind)
+        private void BuildPlatform(PieceKind kind)
         {
             float half = kind.Width * 0.5f;
 
@@ -137,7 +136,7 @@ namespace csgl3d
         }
 
         /// <summary>기둥: 네모기둥과 주춧돌</summary>
-        private void BuildColumn(StructureKind kind)
+        private void BuildColumn(PieceKind kind)
         {
             const float BASE_HALF = 0.2f;
             const float BASE_HEIGHT = 0.16f;
@@ -148,7 +147,7 @@ namespace csgl3d
         }
 
         /// <summary>회벽: 나무 인방 세 줄 사이를 회로 채운다</summary>
-        private void BuildPlasterWall(StructureKind kind)
+        private void BuildPlasterWall(PieceKind kind)
         {
             float half = kind.Width * 0.5f;
             float depth = kind.Depth * 0.5f;
@@ -162,7 +161,7 @@ namespace csgl3d
         }
 
         /// <summary>창호문: 가운데는 열려 있고 양옆은 띠살 창호. 창살은 텍스처에 그려져 있다</summary>
-        private void BuildPaperDoor(StructureKind kind)
+        private void BuildPaperDoor(PieceKind kind)
         {
             const float LINTEL = 0.28f;
             const float SILL = 0.5f;
@@ -188,7 +187,7 @@ namespace csgl3d
         }
 
         /// <summary>대청마루: 우물마루 윗면과 둘레의 귀틀</summary>
-        private void BuildWoodDeck(StructureKind kind)
+        private void BuildWoodDeck(PieceKind kind)
         {
             const float FRAME = 0.12f;
             const float BEAM = 0.16f;
@@ -207,7 +206,7 @@ namespace csgl3d
         }
 
         /// <summary>기와지붕: 안으로 휜 두 지붕면, 수키와 골, 용마루, 서까래, 도리, 양옆 박공</summary>
-        private void BuildTileRoof(StructureKind kind)
+        private void BuildTileRoof(PieceKind kind)
         {
             float half = kind.Width * 0.5f;
             float wall = kind.Depth * 0.5f;
@@ -272,7 +271,7 @@ namespace csgl3d
         }
 
         /// <summary>담장: 토석담 텍스처를 입힌 몸통과 기와 지붕</summary>
-        private void BuildYardWall(StructureKind kind)
+        private void BuildYardWall(PieceKind kind)
         {
             const float CAP = 0.36f;
             float half = kind.Width * 0.5f;
@@ -283,7 +282,7 @@ namespace csgl3d
         }
 
         /// <summary>대문: 양쪽 문설주와 벽, 안으로 열린 널문 두 짝, 작은 기와지붕</summary>
-        private void BuildGate(StructureKind kind)
+        private void BuildGate(PieceKind kind)
         {
             const float ROOF = 0.6f;
             const float LEAF = 0.05f;
