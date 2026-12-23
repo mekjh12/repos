@@ -1,0 +1,171 @@
+﻿using System;
+using System.Collections.Generic;
+
+namespace Structures
+{
+    /// <summary>
+    /// # 구조물 충돌 (StructureCollision)
+    /// 캐릭터가 디딜 높이와, 옆면에 막혔을 때 밀려난 자리를 알려 준다
+    ///
+    /// | 이름 | 답 |
+    /// |---|---|
+    /// | `GetSupportHeight` | 이 자리에서 디딜 수 있는 가장 높은 윗면 |
+    /// | `ResolveCircle` | 올라설 수 없는 옆면에 막혔을 때 밀려난 자리 |
+    ///
+    /// - 윗면이 `발 높이 + 턱 높이` 이하이면 바닥이고, 그보다 높으면 벽이다. 조각 종류로 나누지 않는다
+    /// - 문은 뚫린 곳(`OpeningWidth`)으로 지나갈 수 있다. 지붕은 막지도 받치지도 않는다
+    ///
+    /// ---
+    /// ! 메인 스레드 전용이다
+    /// TODO: 던진 물체 충돌
+    /// </summary>
+    public sealed class StructureCollision
+    {
+        private const int RESOLVE_ITERATIONS = 3;        // 여러 조각에 동시에 닿을 때 밀어내기를 되풀이하는 최대 횟수
+
+        private readonly StructureStore _store;                         // 구조물 저장소
+        private readonly List<Piece> _near = new List<Piece>(32);       // 둘레의 조각 (재사용)
+
+        /// <summary>
+        /// 생성자
+        /// </summary>
+        /// <param name="store">구조물 저장소</param>
+        public StructureCollision(StructureStore store)
+        {
+            if (store == null) throw new ArgumentNullException(nameof(store));
+            _store = store;
+        }
+
+        /// <summary>
+        /// 이 자리에서 디딜 수 있는 가장 높은 윗면. 없으면 null.
+        /// </summary>
+        /// <param name="worldX">월드 X</param>
+        /// <param name="worldY">월드 Y</param>
+        /// <param name="maxTopZ">디딜 수 있는 가장 높은 높이 (발 높이 + 턱 높이). 이보다 높은 윗면은 건너뛴다</param>
+        public float? GetSupportHeight(float worldX, float worldY, float maxTopZ)
+        {
+            _store.CollectNear(worldX, worldY, 0.0f, 0.0f, _near);
+
+            float? best = null;
+            for (int i = 0; i < _near.Count; i++)
+            {
+                Piece piece = _near[i];
+                if (piece.TopZ > maxTopZ || piece.Kind.Role == PieceRole.Roof) continue;
+                if (best.HasValue && piece.TopZ <= best.Value) continue;
+
+                _store.ToPieceSpace(piece, worldX, worldY, out float x, out float y);
+                if (Math.Abs(x) > piece.Kind.Width * 0.5f || Math.Abs(y) > piece.Kind.Depth * 0.5f) continue;
+
+                best = piece.TopZ;
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// 세운 원기둥(캐릭터)을 올라설 수 없는 조각 밖으로 민다. 부딪혔으면 true 이고 (resolvedX, resolvedY) 가 밀려난 자리이다.
+        /// - 부딪히지 않았으면 false 이고 위치는 입력 그대로이다
+        /// </summary>
+        /// <param name="worldX">중심 X (월드)</param>
+        /// <param name="worldY">중심 Y (월드)</param>
+        /// <param name="footZ">발 높이 (월드)</param>
+        /// <param name="height">키 (m)</param>
+        /// <param name="radius">반지름 (m)</param>
+        /// <param name="stepHeight">턱 높이 (m). 윗면이 `footZ + stepHeight` 이하인 조각은 막지 않는다</param>
+        /// <param name="resolvedX">밀려난 뒤 X</param>
+        /// <param name="resolvedY">밀려난 뒤 Y</param>
+        public bool ResolveCircle(float worldX, float worldY, float footZ, float height, float radius, float stepHeight,
+            out float resolvedX, out float resolvedY)
+        {
+            resolvedX = worldX;
+            resolvedY = worldY;
+            bool hit = false;
+
+            for (int iter = 0; iter < RESOLVE_ITERATIONS; iter++)
+            {
+                if (!PushOutOnce(ref resolvedX, ref resolvedY, footZ, height, radius, stepHeight)) break;
+                hit = true;
+            }
+            return hit;
+        }
+
+        /// <summary>원에 닿을 수 있는 조각마다 한 번씩 밀어낸다. 하나라도 밀었으면 true.</summary>
+        private bool PushOutOnce(ref float worldX, ref float worldY, float footZ, float height, float radius, float stepHeight)
+        {
+            _store.CollectNear(worldX, worldY, radius, radius, _near);
+            bool moved = false;
+
+            for (int i = 0; i < _near.Count; i++)
+            {
+                Piece piece = _near[i];
+                if (piece.Kind.Role == PieceRole.Roof) continue;
+                if (piece.TopZ <= footZ + stepHeight) continue;   // 올라설 수 있다
+                if (piece.BottomZ >= footZ + height) continue;    // 머리 위에 있다
+
+                if (PushOutOfPiece(piece, radius, ref worldX, ref worldY)) moved = true;
+            }
+            return moved;
+        }
+
+        /// <summary>원을 조각 밖으로 민다. 문은 뚫린 곳 양옆의 두 토막으로 나눠 본다. 겹치지 않으면 false.</summary>
+        private bool PushOutOfPiece(Piece piece, float radius, ref float worldX, ref float worldY)
+        {
+            float halfWidth = piece.Kind.Width * 0.5f;
+            float halfOpening = piece.Kind.OpeningWidth * 0.5f;
+            if (halfOpening <= 0.0f) return PushOutOfRect(piece, 0.0f, halfWidth, radius, ref worldX, ref worldY);
+
+            float jambCenter = (halfWidth + halfOpening) * 0.5f;
+            float jambHalf = (halfWidth - halfOpening) * 0.5f;
+            bool left = PushOutOfRect(piece, -jambCenter, jambHalf, radius, ref worldX, ref worldY);
+            bool right = PushOutOfRect(piece, jambCenter, jambHalf, radius, ref worldX, ref worldY);
+            return left || right;
+        }
+
+        /// <summary>원을 조각의 가로 일부(중심 centerX, 절반 너비 halfX)의 사각형 밖으로 민다. 겹치지 않으면 false.</summary>
+        private bool PushOutOfRect(Piece piece, float centerX, float halfX, float radius, ref float worldX, ref float worldY)
+        {
+            const float EPSILON = 1.0e-3f;    // 이만큼 이하로 겹친 것은 닿기만 한 것으로 본다 (m)
+
+            _store.ToPieceSpace(piece, worldX, worldY, out float x, out float y);
+            x -= centerX;
+            float halfY = piece.Kind.Depth * 0.5f;
+
+            float pushX, pushY;
+            if (Math.Abs(x) < halfX && Math.Abs(y) < halfY)
+            {
+                // 중심이 안에 있으면 가장 가까운 변으로 나간다
+                float outX = halfX - Math.Abs(x);
+                float outY = halfY - Math.Abs(y);
+                pushX = outX <= outY ? (x < 0.0f ? -1.0f : 1.0f) * (outX + radius) : 0.0f;
+                pushY = outX <= outY ? 0.0f : (y < 0.0f ? -1.0f : 1.0f) * (outY + radius);
+            }
+            else
+            {
+                float dx = x - Math.Max(-halfX, Math.Min(halfX, x));
+                float dy = y - Math.Max(-halfY, Math.Min(halfY, y));
+                float distance = (float)Math.Sqrt(dx * dx + dy * dy);
+                if (distance >= radius - EPSILON) return false;
+
+                if (distance < EPSILON)
+                {
+                    // 변 위에 정확히 있으면 방향을 구할 수 없으므로 그 변의 바깥쪽으로 민다
+                    bool onX = halfX - Math.Abs(x) <= halfY - Math.Abs(y);
+                    dx = onX ? (x < 0.0f ? -1.0f : 1.0f) : 0.0f;
+                    dy = onX ? 0.0f : (y < 0.0f ? -1.0f : 1.0f);
+                }
+                else
+                {
+                    dx /= distance;
+                    dy /= distance;
+                }
+                pushX = dx * (radius - distance);
+                pushY = dy * (radius - distance);
+            }
+
+            float cos = (float)Math.Cos(piece.Yaw);
+            float sin = (float)Math.Sin(piece.Yaw);
+            worldX += pushX * cos - pushY * sin;
+            worldY += pushX * sin + pushY * cos;
+            return true;
+        }
+    }
+}

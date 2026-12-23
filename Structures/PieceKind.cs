@@ -1,9 +1,10 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 
 namespace Structures
 {
     /// <summary>
-    /// 부재의 역할. 어디에 얹히고 어디에 붙는지가 다르다 (`StructureStore`, `PieceSnapper`)
+    /// 부재의 역할. 어디에 얹히고 어디에 붙는지가 다르다 (`PiecePlacer`, `PieceSnapper`)
     /// </summary>
     public enum PieceRole
     {
@@ -23,6 +24,10 @@ namespace Structures
     /// - 벽과 기둥의 **중심선**이 기단의 변과 모퉁이에 온다
     /// - 지붕은 앞뒤 두 칸을 덮는 맞배지붕이다. 도리 방향으로 한 칸씩 잇는다. 처마는 크기에 넣지 않는다
     ///
+    /// ## 번호 (`Id`)
+    /// 파일에 저장하는 값이다. `All` 의 순서와 상관없다
+    /// ! 한 번 쓴 번호는 바꾸지 않고, 부재를 없애도 다시 쓰지 않는다. 저장된 구조물의 부재가 바뀐다
+    ///
     /// ---
     /// > 겉모양은 `PieceMeshBuilder` 가 만든다
     /// TODO: 팔작지붕과 모퉁이
@@ -33,34 +38,40 @@ namespace Structures
         public const float COLUMN_HEIGHT = 2.5f;    // 기둥과 벽의 높이 (m). 같아야 지붕이 고르게 얹힌다
 
         /// <summary>기단 (화강석)</summary>
-        public static readonly PieceKind Platform = new PieceKind("기단", PieceRole.Floor, KAN, KAN, 0.3f, 0.3f);
+        public static readonly PieceKind Platform = new PieceKind(1, "기단", PieceRole.Floor, KAN, KAN, 0.3f, 0.3f);
 
         /// <summary>기둥 (주춧돌 포함)</summary>
-        public static readonly PieceKind Column = new PieceKind("기둥", PieceRole.Post, 0.24f, 0.24f, COLUMN_HEIGHT, COLUMN_HEIGHT, isCarrier: true);
+        public static readonly PieceKind Column = new PieceKind(2, "기둥", PieceRole.Post, 0.24f, 0.24f, COLUMN_HEIGHT, COLUMN_HEIGHT, isCarrier: true);
 
         /// <summary>회벽</summary>
-        public static readonly PieceKind PlasterWall = new PieceKind("회벽", PieceRole.Wall, KAN, 0.12f, COLUMN_HEIGHT, COLUMN_HEIGHT, isCarrier: true);
+        public static readonly PieceKind PlasterWall = new PieceKind(3, "회벽", PieceRole.Wall, KAN, 0.12f, COLUMN_HEIGHT, COLUMN_HEIGHT, isCarrier: true);
 
         /// <summary>창호문. 가운데 1.2 m 가 열려 있다</summary>
-        public static readonly PieceKind PaperDoor = new PieceKind("창호문", PieceRole.Wall, KAN, 0.12f, COLUMN_HEIGHT, COLUMN_HEIGHT, openingWidth: 1.2f, isCarrier: true);
+        public static readonly PieceKind PaperDoor = new PieceKind(4, "창호문", PieceRole.Wall, KAN, 0.12f, COLUMN_HEIGHT, COLUMN_HEIGHT, openingWidth: 1.2f, isCarrier: true);
 
         /// <summary>대청마루. 기단 위로 0.35 m (캐릭터가 바로 올라설 수 있는 높이)</summary>
-        public static readonly PieceKind WoodDeck = new PieceKind("대청마루", PieceRole.Deck, KAN, KAN, 0.35f, 0.35f);
+        public static readonly PieceKind WoodDeck = new PieceKind(5, "대청마루", PieceRole.Deck, KAN, KAN, 0.35f, 0.35f);
 
         /// <summary>기와지붕 (맞배, 앞뒤 두 칸). 기둥 위에서 용마루까지 2.1 m</summary>
-        public static readonly PieceKind TileRoof = new PieceKind("기와지붕", PieceRole.Roof, KAN, KAN * 2.0f, 2.1f, 2.35f);
+        public static readonly PieceKind TileRoof = new PieceKind(6, "기와지붕", PieceRole.Roof, KAN, KAN * 2.0f, 2.1f, 2.35f);
 
         /// <summary>기와를 얹은 담장</summary>
-        public static readonly PieceKind YardWall = new PieceKind("담장", PieceRole.Wall, KAN, 0.36f, 1.7f, 1.7f);
+        public static readonly PieceKind YardWall = new PieceKind(7, "담장", PieceRole.Wall, KAN, 0.36f, 1.7f, 1.7f);
 
         /// <summary>대문. 가운데 1.6 m 가 열려 있다</summary>
-        public static readonly PieceKind Gate = new PieceKind("대문", PieceRole.Wall, KAN, 0.3f, 3.1f, 3.1f, openingWidth: 1.6f);
+        public static readonly PieceKind Gate = new PieceKind(8, "대문", PieceRole.Wall, KAN, 0.3f, 3.1f, 3.1f, openingWidth: 1.6f);
 
         /// <summary>모든 종류 (핫바에 놓는 순서)</summary>
         public static readonly IReadOnlyList<PieceKind> All = new[]
         {
             Platform, Column, PlasterWall, PaperDoor, WoodDeck, TileRoof, YardWall, Gate
         };
+
+        /// <summary>가장 큰 부재의 `Radius` (m). 둘레의 조각을 찾을 때 이만큼 넓게 살핀다</summary>
+        public static readonly float MaxRadius = GetMaxRadius();
+
+        /// <summary>파일에 저장하는 번호 (1 부터). 부재마다 다르고 바뀌지 않는다</summary>
+        public int Id { get; }
 
         /// <summary>이름 (HUD 표시용)</summary>
         public string Name { get; }
@@ -86,12 +97,16 @@ namespace Structures
         /// <summary>지붕을 받칠 수 있는가 (기둥, 벽, 창호문)</summary>
         public bool IsCarrier { get; }
 
+        /// <summary>위에서 볼 때 중심에서 모퉁이까지의 거리 (m)</summary>
+        public float Radius { get; }
+
         /// <summary>
         /// 생성자
         /// </summary>
-        private PieceKind(string name, PieceRole role, float width, float depth, float rise, float thickness,
+        private PieceKind(int id, string name, PieceRole role, float width, float depth, float rise, float thickness,
             float openingWidth = 0.0f, bool isCarrier = false)
         {
+            Id = id;
             Name = name;
             Role = role;
             Width = width;
@@ -100,6 +115,22 @@ namespace Structures
             Thickness = thickness;
             OpeningWidth = openingWidth;
             IsCarrier = isCarrier;
+            Radius = (float)Math.Sqrt(width * width + depth * depth) * 0.5f;
+        }
+
+        /// <summary>번호로 종류를 찾는다. 없는 번호이면 null.</summary>
+        public static PieceKind Find(int id)
+        {
+            for (int i = 0; i < All.Count; i++)
+                if (All[i].Id == id) return All[i];
+            return null;
+        }
+
+        private static float GetMaxRadius()
+        {
+            float max = 0.0f;
+            for (int i = 0; i < All.Count; i++) max = Math.Max(max, All[i].Radius);
+            return max;
         }
     }
 }

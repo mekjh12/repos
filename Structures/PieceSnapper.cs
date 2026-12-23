@@ -5,7 +5,7 @@ namespace Structures
 {
     /// <summary>
     /// # 부재 붙이기 (PieceSnapper)
-    /// 놓을 자리 둘레의 조각에 자리와 방향을 딱 맞춘다. 높이는 `StructureStore.TryCreate` 가 정한다
+    /// 놓을 자리 둘레의 조각에 자리와 방향을 딱 맞춘다. 높이는 `PiecePlacer.TryCreate` 가 정한다
     ///
     /// ## 순서 (`TrySnap`)
     /// 1. 둘레의 조각마다 붙을 수 있는 자리(후보)를 만든다 (아래 표)
@@ -61,6 +61,7 @@ namespace Structures
         private static readonly Comparison<Candidate> BY_SCORE = (a, b) => a.Score.CompareTo(b.Score);   // 정렬 기준 (한 번만 만든다)
 
         private readonly StructureStore _store;                                               // 구조물 저장소
+        private readonly PiecePlacer _placer;                                                 // 후보 자리의 높이 정하기
         private readonly List<Piece> _near = new List<Piece>(32);                             // 둘레의 조각 (재사용)
         private readonly List<Candidate> _candidates = new List<Candidate>(64);               // 붙을 자리 후보 (재사용)
 
@@ -75,10 +76,14 @@ namespace Structures
         /// 생성자
         /// </summary>
         /// <param name="store">구조물 저장소</param>
-        public PieceSnapper(StructureStore store)
+        /// <param name="placer">부재 놓기</param>
+        public PieceSnapper(StructureStore store, PiecePlacer placer)
         {
             if (store == null) throw new ArgumentNullException(nameof(store));
+            if (placer == null) throw new ArgumentNullException(nameof(placer));
+
             _store = store;
+            _placer = placer;
         }
 
         /// <summary>
@@ -113,7 +118,7 @@ namespace Structures
             for (int i = 0; i < _candidates.Count; i++)
             {
                 Candidate c = _candidates[i];
-                if (!_store.TryCreate(kind, c.X, c.Y, c.Yaw, footZ, aimHeight, false, out piece)) continue;
+                if (!_placer.TryCreate(kind, c.X, c.Y, c.Yaw, footZ, aimHeight, false, out piece)) continue;
                 if (IsJoined(c.Anchor, piece) && !IsOccupied(piece)) return true;
             }
 

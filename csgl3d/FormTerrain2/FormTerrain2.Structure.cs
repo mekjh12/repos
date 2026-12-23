@@ -2,34 +2,38 @@
 using Common.Abstractions;
 using OpenGL;
 using System;
-using System.IO;
 using System.Windows.Forms;
 using Structures;
 
 namespace csgl3d
 {
-    // 구조물의 폼 쪽 연결. 저장과 놓는 규칙은 Structures.StructureStore 에 있고, 여기서는 놓기 요청, HUD, GL 상태만 맡는다.
+    // 구조물의 폼 쪽 연결. 저장과 놓는 규칙, 충돌은 Structures 프로젝트에 있고, 여기서는 놓기와 지우기 요청, HUD, GL 상태만 맡는다.
     // 핫바에서 기와집 부재를 고르면 카메라가 보는 쪽 앞에 놓일 자리가 테두리로 보인다. (FormTerrain2.Ui.cs)
     // 하늘색 = 옆 조각에 붙은 자리(스냅), 초록 = 붙지 않은 자리
     // 왼쪽 마우스 = 놓기, Ctrl + 휠 = 방향 돌리기 (그냥 휠은 줌), Shift 를 누르고 있으면 붙지 않는다
     // Shift 를 누른 채 기단을 기존 기단에 겹치면 그 위에 쌓는다. 조금씩 밀어 쌓으면 계단이 된다 (한 장 0.3 m, 캐릭터는 0.4 m 까지 올라선다)
     // 기단은 아래를 보면 지금 층에, 수평이나 위를 보면 벽 위(위층)에 놓인다
     // 짓는 순서: 기단 -> 기둥 -> 벽, 창호문 -> 마루 -> 지붕. 지붕은 기둥이나 벽 위에만 얹힌다
+    // 지우기: Delete 를 누르고 있으면 화면 가운데로 겨눈 조각이 빨갛게 보이고, 떼면 지워진다. 빈 곳을 보고 떼면 아무것도 지우지 않는다
     // 캐릭터는 윗면을 밟고 높은 옆면에 막힌다. 던진 물체는 아직 통과한다.
     public partial class FormTerrain2
     {
         private const float STRUCTURE_PLACE_DISTANCE = 2.5f;     // 캐릭터에서 놓을 자리 중심까지의 수평 거리 (m)
         private const float ROOF_PLACE_DISTANCE = 3.5f;          // 지붕은 커서 중심을 더 멀리 둔다 (m)
         private const float CHARACTER_STEP_HEIGHT = 0.4f;        // 캐릭터가 걸어서 올라설 수 있는 턱 높이 (m)
-        private const string STRUCTURE_TEXTURE_FOLDER = @"Res\Structure";  // 재질 텍스처 폴더 (texbake 로 굽는다)
+        private const float ERASE_DISTANCE = 8.0f;               // 지울 조각을 찾는 거리 (캐릭터 머리에서, m)
         private const int STRUCTURE_YAW_STEP = 15;               // 휠 한 칸에 돌리는 각도 (도)
         private const int WHEEL_NOTCH = 120;                     // 휠 한 칸의 Delta
         private const float STRUCTURE_AIM_RAISE = 0.5f;          // 겨눈 높이에 더하는 값 (m). 살짝 내려다볼 때(약 7도)부터 천장이 되게 한다
 
         private static readonly Vertex3f PREVIEW_COLOR_FREE = new Vertex3f(0.15f, 1.0f, 0.3f);    // 미리보기 색: 붙지 않은 자리
         private static readonly Vertex3f PREVIEW_COLOR_SNAP = new Vertex3f(0.1f, 0.75f, 1.0f);    // 미리보기 색: 옆 조각에 붙은 자리
+        private static readonly Vertex3f ERASE_COLOR = new Vertex3f(1.0f, 0.15f, 0.1f);           // 지울 조각의 색
 
         private StructureStore _structures;                      // 놓은 구조물 (파일에 저장하지 않아 껐다 켜면 사라진다)
+        private PiecePlacer _piecePlacer;                        // 놓을 높이 정하기
+        private PiecePicker _piecePicker;                        // 겨눈 조각 찾기 (지우기)
+        private StructureCollision _structureCollision;          // 캐릭터 충돌
         private PieceSnapper _pieceSnapper;                      // 옆 조각에 자리와 방향 맞추기
         private StructureRenderer _structureRenderer;            // 구조물 렌더러
         private Piece _piecePreview;                             // 놓일 자리 미리보기 (null = 구조물을 고르지 않았거나 놓을 수 없음)
@@ -37,14 +41,21 @@ namespace csgl3d
         private int _structureYawDegree;                         // 놓을 방향 (도, 0 ~ 359, 위에서 볼 때 반시계 방향)
         private int _structureWheelDelta;                        // 아직 한 칸이 되지 않은 휠 Delta
         private bool _structurePlaceRequested;                   // 놓기 요청 (카메라가 필요하므로 Update 에서 처리)
+        private bool _isErasing;                                 // Delete 를 누르고 있는가
+        private bool _structureEraseRequested;                   // 지우기 요청 (Delete 를 뗐다)
+        private Piece _erasePiece;                               // 지금 겨눈, 지울 조각 (없으면 null)
 
         /// <summary>Init3d 에서 지형 스트리머를 만든 뒤에 부른다 (GL 컨텍스트 필요).</summary>
         private void InitStructures()
         {
             // 존이 없으면 거친 높이로 넘어가는 SampleHeight 대신, 1 m 간격 높이만 주는 SampleZoneHeight 를 쓴다
-            _structures = new StructureStore(Constants.TERRAIN_ZONE_SIZE, (x, y) => _terrainStreamer.SampleZoneHeight(x, y));
-            _pieceSnapper = new PieceSnapper(_structures);
-            _structureRenderer = new StructureRenderer(Path.Combine(StrRes.PROJECT_PATH, STRUCTURE_TEXTURE_FOLDER));
+            Func<float, float, float?> zoneHeight = (x, y) => _terrainStreamer.SampleZoneHeight(x, y);
+            _structures = new StructureStore(Constants.TERRAIN_ZONE_SIZE);
+            _structureCollision = new StructureCollision(_structures);
+            _piecePlacer = new PiecePlacer(_structures, zoneHeight);
+            _piecePicker = new PiecePicker(_structures, zoneHeight);
+            _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
+            _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH);
             _glControl3.MouseWheelFilter = HandleStructureWheel;
         }
 
@@ -52,6 +63,24 @@ namespace csgl3d
         private void RequestPlaceStructure()
         {
             _structurePlaceRequested = true;
+        }
+
+        /// <summary>Delete 를 누르면 지울 조각을 보여 주기 시작하고 true. 폼의 KeyDown 에서 부른다.</summary>
+        private bool HandleStructureKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode != Keys.Delete) return false;
+
+            _isErasing = true;
+            return true;
+        }
+
+        /// <summary>Delete 를 떼면 겨눈 조각을 지우도록 요청하고 true. 폼의 KeyUp 에서 부른다.</summary>
+        private bool HandleStructureKeyUp(KeyEventArgs e)
+        {
+            if (e.KeyCode != Keys.Delete) return false;
+
+            _structureEraseRequested = _isErasing;
+            return true;
         }
 
         /// <summary>
@@ -82,6 +111,8 @@ namespace csgl3d
             _piecePreview = null;
             _isPieceSnapped = false;
 
+            if (UpdateErasing(camera)) return;   // 지우는 동안에는 놓지 않는다
+
             PieceKind kind = GetSelectedPieceKind();
             if (kind == null) return;
 
@@ -106,7 +137,7 @@ namespace csgl3d
             _isPieceSnapped = !isFree
                 && _pieceSnapper.TrySnap(kind, x, y, yaw, footZ, aimHeight, out _piecePreview);
             bool canPlace = _isPieceSnapped
-                || _structures.TryCreate(kind, x, y, yaw, footZ, aimHeight, isFree, out _piecePreview);
+                || _piecePlacer.TryCreate(kind, x, y, yaw, footZ, aimHeight, isFree, out _piecePreview);
             if (!isPlaceRequested) return;
 
             if (!canPlace)
@@ -122,6 +153,35 @@ namespace csgl3d
                 $"{kind.Name} 놓음 (전체 {_structures.Count}개), 윗면 {_piecePreview.TopZ:F2}m{(_isPieceSnapped ? ", 붙임" : "")}");
         }
 
+        /// <summary>Delete 를 누르고 있으면 겨눈 조각을 찾고, 뗐으면 지운다. 지우는 중이면 true.</summary>
+        private bool UpdateErasing(Camera camera)
+        {
+            bool isEraseRequested = _structureEraseRequested;
+            _structureEraseRequested = false;
+            _erasePiece = null;
+
+            if (_glControl3.IsUi2dMode || !_glControl3.ContainsFocus) _isErasing = false;   // 이때는 키를 떼도 알 수 없으므로 그만둔다
+            if (!_isErasing) return false;
+
+            // 눈이 아니라 캐릭터 머리(피봇)에서 시작한다. 카메라와 캐릭터 사이의 조각이 잡히지 않는다
+            Piece target = _piecePicker.Pick(camera.PivotPosition, camera.Forward, ERASE_DISTANCE);
+            if (!isEraseRequested)
+            {
+                _erasePiece = target;
+                return true;
+            }
+
+            _isErasing = false;
+            if (target == null)
+            {
+                _hudGroup.SetText("culled", "지울 구조물이 없음");
+                return true;
+            }
+            _structures.Remove(target);
+            _hudGroup.SetText("culled", $"{target.Kind.Name} 지움 (전체 {_structures.Count}개)");
+            return true;
+        }
+
         /// <summary>
         /// 캐릭터가 디딜 바닥의 높이: 지형과, 올라설 수 있는 구조물 윗면 중 높은 쪽. 지형 높이가 없으면 null.
         /// - 올라설 수 있는 높이는 발과 그 자리 지형 중 높은 쪽에서 `CHARACTER_STEP_HEIGHT` 까지이다
@@ -130,9 +190,9 @@ namespace csgl3d
         private float? SampleCharacterGround(float x, float y, float footZ)
         {
             float? terrain = _terrainStreamer.SampleHeight(x, y);
-            if (!terrain.HasValue || _structures == null) return terrain;
+            if (!terrain.HasValue || _structureCollision == null) return terrain;
 
-            float? support = _structures.GetSupportHeight(x, y, Math.Max(footZ, terrain.Value) + CHARACTER_STEP_HEIGHT);
+            float? support = _structureCollision.GetSupportHeight(x, y, Math.Max(footZ, terrain.Value) + CHARACTER_STEP_HEIGHT);
             return support.HasValue && support.Value > terrain.Value ? support : terrain;
         }
 
@@ -141,9 +201,9 @@ namespace csgl3d
         {
             resolvedX = x;
             resolvedY = y;
-            if (_structures == null) return false;
+            if (_structureCollision == null) return false;
 
-            return _structures.ResolveCircle(x, y, footZ, height, radius, CHARACTER_STEP_HEIGHT, out resolvedX, out resolvedY);
+            return _structureCollision.ResolveCircle(x, y, footZ, height, radius, CHARACTER_STEP_HEIGHT, out resolvedX, out resolvedY);
         }
 
         /// <summary>구조물을 G-버퍼에 그린다. 지형 뒤에, G-버퍼가 바인딩된 상태로 부른다.</summary>
@@ -169,7 +229,8 @@ namespace csgl3d
             camera.FAR = baseFar;
             _ = camera.VPMatrix;   // 행렬 캐시를 원래 클립으로 되돌린다
 
-            _structureRenderer.Render(_structures, _piecePreview, _isPieceSnapped ? PREVIEW_COLOR_SNAP : PREVIEW_COLOR_FREE, vp, camera.Position);
+            _structureRenderer.Render(_structures, _piecePreview, _isPieceSnapped ? PREVIEW_COLOR_SNAP : PREVIEW_COLOR_FREE,
+                _erasePiece, ERASE_COLOR, vp, camera.Position);
 
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
         }
@@ -180,7 +241,11 @@ namespace csgl3d
             _structureRenderer?.Dispose();
             _structureRenderer = null;
             _structures = null;
+            _structureCollision = null;
+            _piecePlacer = null;
+            _piecePicker = null;
             _pieceSnapper = null;
+            _erasePiece = null;
             _piecePreview = null;
         }
     }

@@ -44,7 +44,7 @@
         public float Yaw { get; }
 
         /// <summary>
-        /// 생성자. `StructureStore` 가 놓을 때만 만든다.
+        /// 생성자. `PiecePlacer` 가 놓을 때만 만든다.
         /// </summary>
         internal Piece(PieceKind kind, int zoneX, int zoneY, float localX, float localY, float topZ, float bottomZ, float yaw, bool isGrounded)
         {

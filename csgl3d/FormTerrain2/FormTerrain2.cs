@@ -660,6 +660,8 @@ namespace csgl3d
         {
             if (_glControl3.IsUi2dMode) return;   // UI 모드에서는 게임 키 무시 (Tab 은 GlControl3 가 처리)
 
+            if (HandleStructureKeyDown(e)) return;   // Delete: 지울 구조물 보기 (FormTerrain2.Structure.cs)
+
             float deltaTheta = 3;
             bool needUpdate = false;
 
@@ -687,6 +689,7 @@ namespace csgl3d
 
             if (HandleHotbarKey(e)) return;   // 숫자 키 1~9: 핫바 칸 고르기 (사용은 왼쪽 클릭)
 
+            if (HandleStructureKeyUp(e)) return;   // Delete: 겨눈 구조물 지우기 (FormTerrain2.Structure.cs)
             if (HandlePhysicsKey(e)) return; // 물리 키 (U I O K)
             if (HandleDebugKey(e)) return;
 

@@ -1,0 +1,303 @@
+﻿using System;
+using System.Collections.Generic;
+
+namespace Structures
+{
+    /// <summary>
+    /// # 부재 놓기 (PiecePlacer)
+    /// 부재를 놓을 높이와 기초 깊이를 정한다. 땅의 높이와, 자리가 겹치는 기존 조각을 본다
+    ///
+    /// ## 놓는 규칙
+    /// `TryCreate` 가 놓일 자리를 계산하고 (미리보기에도 쓴다), `StructureStore.Add` 가 저장한다
+    /// 1. 중앙과 네 모퉁이, 다섯 곳의 지형 높이를 읽는다. 한 곳이라도 없으면 놓지 않는다
+    /// 2. 땅에 놓을 때의 윗면 = 가장 높은 값 + 종류의 `Rise`
+    /// 3. 자리가 겹치는 기존 조각이 있으면 그 위에 놓는다 (아래 표). 바닥끼리는 맞닿기만 해도 겹친 것으로 본다
+    /// 4. 기초가 있으면 가장 낮은 땅 - `FOUNDATION_DEPTH` 까지 내려간다
+    ///
+    /// | 놓는 것 | 겹친 것 | 윗면 | 살피는 높이 |
+    /// |---|---|---|---|
+    /// | 기단 | 땅에 닿은 기단 | 그 기단과 같은 높이 (이어 붙이기) | 기준 + `ON_FLOOR_REACH` |
+    /// | 기단 | 위층 기단 | 그 기단과 같은 높이 | 기준 + `UPPER_REACH` |
+    /// | 기단 | 기둥, 벽 | 그 윗면 + 두께 (위층) | 기준 + `UPPER_REACH` |
+    /// | 마루 | 기단 | 기단 윗면 + 마루 높이 | 기준 + `ON_FLOOR_REACH` |
+    /// | 마루 | 마루 | 같은 높이 | 기준 + `ON_FLOOR_REACH` |
+    /// | 벽, 기둥 | 기단 | 기단 윗면 + 벽 높이 | 기준 + `ON_FLOOR_REACH` |
+    /// | 벽, 기둥 | 벽 | 벽 윗면 + 벽 높이 | 기준 + `WALL_ON_WALL_REACH` |
+    /// | 지붕 | 기둥, 벽 | 가장 높은 것의 윗면 + 지붕 높이 | 기준 + `ROOF_REACH` |
+    ///
+    /// - 벽과 기둥은 마루를 못 본 체한다. 마루를 먼저 깔아도 기둥 높이가 달라지지 않게 하려는 것이다
+    /// - 지붕은 받치는 것이 없으면 놓을 수 없다
+    /// - 기준은 놓는 사람의 발과 그 자리 땅 중 높은 쪽이다. 살피는 높이보다 높은 조각은 없는 것으로 본다
+    /// - 옆 기단에 이을 때는 비탈에 조금 묻히더라도 높이를 맞춘다. 가장 높은 땅이 옆 기단의 윗면까지 올라오면 땅을 따른다
+    /// - 땅에 닿은 기단이 여러 높이로 겹치면(쌓아 둔 곳의 옆) 기준에 가장 가까운 높이에 잇는다
+    /// - 쌓기(`isStacking`)이면 바닥에 잇지 않고 겹친 바닥 가운데 가장 높은 것 위에 두께만큼 올린다. 맞닿기만 한 바닥에는 쌓지 않는다
+    /// - 기단은 땅에 깔 수도, 위층으로 얹을 수도 있으면 겨눈 높이(기준 + `aimHeight`)에 가까운 쪽을 쓴다
+    /// > 옆 조각에 자리와 방향을 맞추는 일은 `PieceSnapper` 가 한다
+    ///
+    /// ---
+    /// > 지형 데이터는 바꾸지 않는다
+    /// ! 높이 함수는 정밀한 존 높이여야 한다 (`TerrainStreamingManager2.SampleZoneHeight`). `SampleHeight` 는 존이 없으면 32 m 간격 높이를 돌려준다
+    /// ! 다섯 곳만 보므로 2 m 보다 큰 조각은 사이의 굴곡을 놓칠 수 있다
+    /// TODO: 겹쳐 놓기 막기
+    /// </summary>
+    public sealed class PiecePlacer
+    {
+        public const float FOUNDATION_DEPTH = 0.1f;      // 기초가 가장 낮은 땅보다 더 내려가는 깊이 (m)
+        private const float UPPER_REACH = 2.9f;          // 천장을 얹을 때 살피는 높이: 벽 한 층과 그 위의 천장까지 (m)
+        private const float ON_FLOOR_REACH = 2.0f;       // 바닥 위에 세우거나 바닥에 이을 때 살피는 높이. 천장보다 낮아야 한다 (m)
+        private const float ROOF_REACH = 3.5f;           // 지붕을 얹을 때 기둥과 벽을 살피는 높이 (m)
+        private const float WALL_ON_WALL_REACH = 0.4f;   // 벽을 놓을 때 벽을 살피는 높이. 발밑의 벽 위에만 쌓는다 (m)
+        private const float SAME_LEVEL_RANGE = 1.0f;     // 이 안의 높이 차이는 같은 층으로 본다 (m)
+        private const float MIN_OVERLAP = 0.01f;         // 이보다 많이 겹쳐야 겹친 것으로 본다. 맞닿기만 한 것은 뺀다 (m)
+        private const float FLOOR_JOIN_GAP = 0.02f;      // 바닥끼리는 이만큼 떨어져 있어도 이어진 것으로 본다 (m)
+        private const float JOIN_CLEARANCE = 0.03f;      // 옆 기단에 맞출 때 가장 높은 땅보다 이만큼은 높아야 한다 (m)
+        private const float EDGE_RANGE = 0.05f;          // 벽과 기둥의 중심이 기단의 변에서 이만큼 벗어나도 기단 위로 본다 (m)
+
+        private readonly StructureStore _store;                         // 구조물 저장소
+        private readonly Func<float, float, float?> _heightQuery;       // 월드 (x, y) 의 지형 높이 (없으면 null)
+        private readonly List<Piece> _near = new List<Piece>(32);       // 놓을 자리 둘레의 조각 (재사용)
+        private readonly List<float> _upperTops = new List<float>(16);  // 바닥을 얹을 수 있는 위층 높이 (재사용)
+
+        /// <summary>
+        /// 생성자
+        /// </summary>
+        /// <param name="store">구조물 저장소</param>
+        /// <param name="heightQuery">월드 (x, y) 의 지형 높이. 없으면 null 을 돌려준다</param>
+        public PiecePlacer(StructureStore store, Func<float, float, float?> heightQuery)
+        {
+            if (store == null) throw new ArgumentNullException(nameof(store));
+            if (heightQuery == null) throw new ArgumentNullException(nameof(heightQuery));
+
+            _store = store;
+            _heightQuery = heightQuery;
+        }
+
+        /// <summary>
+        /// 놓일 조각을 계산한다. 저장하지는 않는다 (미리보기, 또는 `StructureStore.Add` 로 저장).
+        /// </summary>
+        /// <param name="kind">종류</param>
+        /// <param name="worldX">중심 X (월드)</param>
+        /// <param name="worldY">중심 Y (월드)</param>
+        /// <param name="yaw">수직축 회전 (라디안)</param>
+        /// <param name="footZ">놓는 사람의 발 높이. 어느 층에 놓을지 정하는 데 쓴다</param>
+        /// <param name="aimHeight">겨눈 높이 (발 기준, m). 바닥을 지금 층에 깔지 천장으로 얹을지 정한다. 0 이면 지금 층</param>
+        /// <param name="isStacking">겹친 바닥과 같은 높이로 잇지 않고 그 위에 쌓는가 (바닥에만 쓴다)</param>
+        /// <param name="piece">놓일 조각. 놓을 수 없으면 null</param>
+        /// <returns>놓을 수 있으면 true. 다섯 곳 중 지형 높이가 없는 곳이 있거나, 지붕을 받칠 것이 없으면 false</returns>
+        public bool TryCreate(PieceKind kind, double worldX, double worldY, float yaw, float footZ, float aimHeight, bool isStacking,
+            out Piece piece)
+        {
+            if (kind == null) throw new ArgumentNullException(nameof(kind));
+
+            piece = null;
+            if (!ProbeGround(kind, worldX, worldY, yaw, out float lowest, out float highest)) return false;
+
+            float topZ = highest + kind.Rise;
+            bool isGrounded = true;
+            float referenceZ = Math.Max(footZ, highest);
+
+            GetExtent(kind, yaw, out float extentX, out float extentY);
+            _store.CollectNear(worldX, worldY, extentX + FLOOR_JOIN_GAP, extentY + FLOOR_JOIN_GAP, _near);
+            switch (kind.Role)
+            {
+                case PieceRole.Floor:
+                    LayFloor(kind, worldX, worldY, yaw, referenceZ, referenceZ + aimHeight, isStacking, ref topZ, ref isGrounded);
+                    break;
+                case PieceRole.Deck:
+                    LayDeck(kind, worldX, worldY, yaw, referenceZ, isStacking, ref topZ, ref isGrounded);
+                    break;
+                case PieceRole.Roof:
+                    if (!TryRaiseRoof(kind, worldX, worldY, yaw, referenceZ, out topZ)) return false;
+                    isGrounded = false;
+                    break;
+                default:
+                    StandWall(kind, worldX, worldY, yaw, referenceZ, ref topZ, ref isGrounded);
+                    break;
+            }
+
+            float bottomZ = topZ - kind.Thickness;
+            if (isGrounded) bottomZ = Math.Min(bottomZ, lowest - FOUNDATION_DEPTH);
+
+            int zoneX = _store.ToZone(worldX);
+            int zoneY = _store.ToZone(worldY);
+            piece = new Piece(kind, zoneX, zoneY,
+                (float)(worldX - zoneX * (double)_store.ZoneSize), (float)(worldY - zoneY * (double)_store.ZoneSize), topZ, bottomZ, yaw, isGrounded);
+            return true;
+        }
+
+        /// <summary>중앙과 네 모퉁이의 지형 높이를 읽어 가장 낮은 값과 높은 값을 구한다. 높이가 없는 곳이 있으면 false.</summary>
+        private bool ProbeGround(PieceKind kind, double worldX, double worldY, float yaw, out float lowest, out float highest)
+        {
+            lowest = float.MaxValue;
+            highest = float.MinValue;
+
+            float cos = (float)Math.Cos(yaw);
+            float sin = (float)Math.Sin(yaw);
+
+            for (int i = 0; i < 5; i++)
+            {
+                // 0 은 중앙, 1~4 는 네 모퉁이
+                float x = i == 0 ? 0.0f : ((i & 1) == 0 ? -0.5f : 0.5f) * kind.Width;
+                float y = i == 0 ? 0.0f : (i <= 2 ? -0.5f : 0.5f) * kind.Depth;
+
+                float? height = _heightQuery((float)(worldX + x * cos - y * sin), (float)(worldY + x * sin + y * cos));
+                if (!height.HasValue) return false;
+
+                lowest = Math.Min(lowest, height.Value);
+                highest = Math.Max(highest, height.Value);
+            }
+            return true;
+        }
+
+        /// <summary>벽과 기둥의 윗면을 정한다. 겹치는 기단이나 발밑의 벽 위에 세울 때 더 높아지면 그 높이를 쓴다.</summary>
+        /// <param name="referenceZ">살피는 높이의 기준 (발과 땅 중 높은 쪽)</param>
+        private void StandWall(PieceKind kind, double worldX, double worldY, float yaw, float referenceZ,
+            ref float topZ, ref bool isGrounded)
+        {
+            for (int i = 0; i < _near.Count; i++)
+            {
+                Piece other = _near[i];
+                if (other.Kind.Role == PieceRole.Deck || other.Kind.Role == PieceRole.Roof) continue;
+
+                float reach = other.Kind.Role == PieceRole.Floor ? ON_FLOOR_REACH : WALL_ON_WALL_REACH;
+
+                if (other.TopZ > referenceZ + reach || other.TopZ + kind.Rise <= topZ) continue;
+                if (!IsOverlapping(kind, worldX, worldY, yaw, other, MIN_OVERLAP)) continue;
+
+                topZ = other.TopZ + kind.Rise;
+
+                // 중심이 받치는 조각 위에 있으면 기초가 필요 없다. 끝만 걸쳤으면 나머지가 뜨지 않게 땅까지 채운다
+                _store.ToPieceSpace(other, (float)worldX, (float)worldY, out float x, out float y);
+                bool isCentered = Math.Abs(x) <= other.Kind.Width * 0.5f + EDGE_RANGE && Math.Abs(y) <= other.Kind.Depth * 0.5f + EDGE_RANGE;
+                isGrounded = !isCentered && other.IsGrounded;
+            }
+        }
+
+        /// <summary>
+        /// 마루의 윗면을 정한다. 겹치는 기단 위에 올리고, 겹치거나 맞닿은 마루와는 높이를 맞춘다 (쌓기이면 그 위에 올린다).
+        /// </summary>
+        private void LayDeck(PieceKind kind, double worldX, double worldY, float yaw, float referenceZ, bool isStacking,
+            ref float topZ, ref bool isGrounded)
+        {
+            for (int i = 0; i < _near.Count; i++)
+            {
+                Piece other = _near[i];
+                bool isDeck = other.Kind.Role == PieceRole.Deck;
+                if (!isDeck && other.Kind.Role != PieceRole.Floor) continue;
+                if (other.TopZ > referenceZ + ON_FLOOR_REACH) continue;
+                if (!IsOverlapping(kind, worldX, worldY, yaw, other, isDeck && !isStacking ? -FLOOR_JOIN_GAP : MIN_OVERLAP)) continue;
+
+                float candidate = isDeck && !isStacking ? other.TopZ : other.TopZ + kind.Rise;
+                if (candidate <= topZ) continue;
+
+                topZ = candidate;
+                isGrounded = isDeck && other.IsGrounded;   // 기단 위의 마루는 기단이 받친다
+            }
+        }
+
+        /// <summary>지붕의 윗면을 정한다. 겹치는 기둥과 벽 가운데 가장 높은 것 위에 얹는다. 받치는 것이 없으면 false.</summary>
+        private bool TryRaiseRoof(PieceKind kind, double worldX, double worldY, float yaw, float referenceZ, out float topZ)
+        {
+            topZ = float.MinValue;
+
+            for (int i = 0; i < _near.Count; i++)
+            {
+                Piece other = _near[i];
+                if (!other.Kind.IsCarrier || other.TopZ > referenceZ + ROOF_REACH) continue;
+                if (other.TopZ + kind.Rise <= topZ) continue;
+                if (!IsOverlapping(kind, worldX, worldY, yaw, other, MIN_OVERLAP)) continue;
+
+                topZ = other.TopZ + kind.Rise;
+            }
+            return topZ != float.MinValue;
+        }
+
+        /// <summary>
+        /// 기단의 윗면을 정한다.
+        /// 1. 아래층 높이: 땅과, 겹치는 땅바닥의 높이 중 높은 것. 땅바닥이 여럿이면 이을 때는 기준에 가장 가까운 것, 쌓을 때는 가장 높은 것
+        /// 2. 위층 높이: 겹치는 벽의 꼭대기와 천장 중 겨눈 높이에 가장 가까운 것 (`SAME_LEVEL_RANGE` 안에 더 높은 것이 있으면 그것)
+        /// 3. 둘 중 겨눈 높이에 가까운 쪽
+        /// </summary>
+        /// <param name="referenceZ">살피는 높이의 기준 (발과 땅 중 높은 쪽)</param>
+        /// <param name="aimZ">겨눈 높이 (월드)</param>
+        /// <param name="isStacking">겹친 바닥 위에 두께만큼 올리는가</param>
+        private void LayFloor(PieceKind kind, double worldX, double worldY, float yaw, float referenceZ, float aimZ, bool isStacking,
+            ref float topZ, ref bool isGrounded)
+        {
+            _upperTops.Clear();
+            float joinedTopZ = float.MinValue;                  // 잇거나 쌓을 땅바닥에 맞춘 윗면 (MinValue = 없음)
+            float raise = isStacking ? kind.Thickness : 0.0f;   // 겹친 바닥의 윗면에 더하는 높이
+            float floorOverlap = isStacking ? MIN_OVERLAP : -FLOOR_JOIN_GAP;
+
+            for (int i = 0; i < _near.Count; i++)
+            {
+                Piece other = _near[i];
+                bool isFloor = other.Kind.Role == PieceRole.Floor;
+                bool isGroundFloor = isFloor && other.IsGrounded;
+                if (!isFloor && !other.Kind.IsCarrier) continue;   // 마루, 담장, 지붕 위에는 얹지 않는다
+
+                if (other.TopZ > referenceZ + (isGroundFloor && !isStacking ? ON_FLOOR_REACH : UPPER_REACH)) continue;
+                if (!IsOverlapping(kind, worldX, worldY, yaw, other, isFloor ? floorOverlap : MIN_OVERLAP)) continue;
+
+                float candidate = other.TopZ + (isFloor ? raise : kind.Thickness);
+                if (!isGroundFloor)
+                {
+                    _upperTops.Add(candidate);
+                }
+                else if (isStacking ? candidate > joinedTopZ : Math.Abs(candidate - referenceZ) < Math.Abs(joinedTopZ - referenceZ))
+                {
+                    joinedTopZ = candidate;
+                }
+            }
+            // 땅이 뚫고 나오지 않는 한 옆 기단에 맞춘다 (조금 묻혀도 된다). 땅이 더 높으면 땅을 따른다
+            if (joinedTopZ >= topZ - kind.Rise + JOIN_CLEARANCE) topZ = joinedTopZ;
+
+            float nearest = float.MaxValue;
+            for (int i = 0; i < _upperTops.Count; i++)
+            {
+                if (_upperTops[i] <= topZ) continue;   // 아래층보다 낮은 것은 위층이 아니다
+                if (Math.Abs(_upperTops[i] - aimZ) < Math.Abs(nearest - aimZ)) nearest = _upperTops[i];
+            }
+            if (nearest == float.MaxValue || Math.Abs(topZ - aimZ) <= Math.Abs(nearest - aimZ)) return;
+
+            topZ = nearest;
+            for (int i = 0; i < _upperTops.Count; i++)
+            {
+                if (_upperTops[i] <= nearest + SAME_LEVEL_RANGE) topZ = Math.Max(topZ, _upperTops[i]);
+            }
+            isGrounded = false;   // 천장이므로 방 안을 기초로 채우지 않는다
+        }
+
+        /// <summary>놓을 자리와 기존 조각의 사각형이 겹치는가 (위에서 본 회전 사각형 두 개의 분리 축 검사)</summary>
+        /// <param name="minOverlap">이보다 많이 겹쳐야 true (m). 음수이면 그만큼 떨어져 있어도 true</param>
+        private bool IsOverlapping(PieceKind kind, double worldX, double worldY, float yaw, Piece other, float minOverlap)
+        {
+            float dx = (float)(other.ZoneX * (double)_store.ZoneSize + other.LocalX - worldX);
+            float dy = (float)(other.ZoneY * (double)_store.ZoneSize + other.LocalY - worldY);
+
+            return IsOverlappingOnAxes(kind, yaw, other.Kind, other.Yaw, dx, dy, minOverlap)
+                && IsOverlappingOnAxes(other.Kind, other.Yaw, kind, yaw, dx, dy, minOverlap);
+        }
+
+        /// <summary>a 의 두 축에서 두 사각형이 겹치는가. (dx, dy) 는 두 중심의 차이 (부호는 상관없다)</summary>
+        private static bool IsOverlappingOnAxes(PieceKind a, float yawA, PieceKind b, float yawB, float dx, float dy, float minOverlap)
+        {
+            float cos = (float)Math.Cos(yawA);
+            float sin = (float)Math.Sin(yawA);
+            GetExtent(b, yawB - yawA, out float extentX, out float extentY);
+
+            return Math.Abs(dx * cos + dy * sin) < a.Width * 0.5f + extentX - minOverlap
+                && Math.Abs(-dx * sin + dy * cos) < a.Depth * 0.5f + extentY - minOverlap;
+        }
+
+        /// <summary>회전한 사각형을 감싸는 축 정렬 범위의 절반 크기</summary>
+        private static void GetExtent(PieceKind kind, float yaw, out float extentX, out float extentY)
+        {
+            float cos = Math.Abs((float)Math.Cos(yaw));
+            float sin = Math.Abs((float)Math.Sin(yaw));
+
+            extentX = kind.Width * 0.5f * cos + kind.Depth * 0.5f * sin;
+            extentY = kind.Width * 0.5f * sin + kind.Depth * 0.5f * cos;
+        }
+    }
+}

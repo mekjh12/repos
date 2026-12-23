@@ -1,13 +1,14 @@
 ﻿using OpenGL;
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace Structures
 {
     /// <summary>
     /// # 구조물 렌더러 (StructureRenderer)
     /// 저장소의 조각을 종류별 메시로 G-버퍼에 그린다. 땅에 닿은 조각은 몸체 밑에 기초 상자를 더 그린다
-    /// - 놓일 자리 미리보기는 메시에 색을 섞고 모서리를 덧그린다
+    /// - 놓일 자리 미리보기와 지울 조각은 메시에 색을 섞고 모서리를 덧그린다
     ///
     /// > 모든 종류의 메시를 정점 버퍼 하나에 이어 담고, 종류마다 자기 구간만 그린다
     /// > 존 원점 기준 좌표로 그린다. 월드 원점에서 멀어도 꼭짓점이 떨리지 않는다
@@ -16,8 +17,9 @@ namespace Structures
     /// </summary>
     public sealed class StructureRenderer : IDisposable
     {
+        private const string TEXTURE_FOLDER = @"Res\Structure";   // 재질 텍스처 폴더 (프로젝트 폴더 기준)
         private const float PREVIEW_EDGE_RADIUS = 0.015f;   // 미리보기 모서리 막대의 굵기 절반 (m)
-        private const float PREVIEW_TINT = 0.55f;           // 미리보기 메시에 색을 섞는 비율
+        private const float PREVIEW_TINT = 0.55f;           // 미리보기와 지울 조각의 메시에 색을 섞는 비율
 
         /// <summary>정점 버퍼에서 메시 하나가 차지하는 구간</summary>
         private struct MeshRange
@@ -26,7 +28,7 @@ namespace Structures
             public int Count;   // 꼭짓점 수
         }
 
-        private readonly StructureShader _shader = new StructureShader();       // 꼭짓점 색과 재질 텍스처 셰이더
+        private readonly StructureShader _shader;                               // 꼭짓점 색과 재질 텍스처 셰이더
         private readonly StructureTextureArray _textures;                       // 재질 텍스처
         private readonly Dictionary<PieceKind, MeshRange> _meshes
             = new Dictionary<PieceKind, MeshRange>();                           // 종류별 메시 구간
@@ -40,10 +42,11 @@ namespace Structures
         /// <summary>
         /// 생성자 (GL 컨텍스트 필요). 재질 텍스처를 읽고 모든 종류의 메시를 만든다.
         /// </summary>
-        /// <param name="textureFolder">재질 텍스처 폴더</param>
-        public StructureRenderer(string textureFolder)
+        /// <param name="projectPath">프로젝트 폴더 (`StrRes.PROJECT_PATH`)</param>
+        public StructureRenderer(string projectPath)
         {
-            _textures = new StructureTextureArray(textureFolder, PieceMeshBuilder.MATERIALS);
+            _shader = new StructureShader(projectPath);
+            _textures = new StructureTextureArray(Path.Combine(projectPath, TEXTURE_FOLDER), PieceMeshBuilder.MATERIALS);
 
             PieceMeshBuilder builder = new PieceMeshBuilder();
 
@@ -81,9 +84,12 @@ namespace Structures
         /// <param name="store">구조물 저장소</param>
         /// <param name="preview">놓일 자리 미리보기. 없으면 null</param>
         /// <param name="previewColor">미리보기 색</param>
+        /// <param name="marked">색을 입혀 보여 줄, 저장소에 있는 조각 (지울 조각). 없으면 null</param>
+        /// <param name="markColor">그 색</param>
         /// <param name="viewProj">월드 좌표 기준의 투영 x 뷰 행렬</param>
         /// <param name="eye">카메라 위치 (월드)</param>
-        public void Render(StructureStore store, Piece preview, Vertex3f previewColor, Matrix4x4f viewProj, Vertex3f eye)
+        public void Render(StructureStore store, Piece preview, Vertex3f previewColor, Piece marked, Vertex3f markColor,
+            Matrix4x4f viewProj, Vertex3f eye)
         {
             Gl.Disable(EnableCap.CullFace);
             _shader.Bind();
@@ -92,10 +98,9 @@ namespace Structures
 
             foreach (StructureZone zone in store.Zones)
             {
-                if (zone.Pieces.Count == 0) continue;   // 이웃 존 조각의 참조만 있는 존
-
                 float originX = zone.ZoneX * store.ZoneSize;
                 float originY = zone.ZoneY * store.ZoneSize;
+                if (IsZoneTooFar(eye.x - originX, eye.y - originY, store.ZoneSize)) continue;
 
                 LoadZoneOrigin(viewProj, originX, originY);
 
@@ -107,7 +112,15 @@ namespace Structures
                     float dy = originY + piece.LocalY - eye.y;
                     if (dx * dx + dy * dy > RenderDistance * RenderDistance) continue;
 
-                    DrawPiece(piece, Vertex3f.Zero, 0.0f);
+                    if (piece == marked)
+                    {
+                        DrawPiece(piece, markColor, PREVIEW_TINT);
+                        DrawEdges(piece, markColor);
+                    }
+                    else
+                    {
+                        DrawPiece(piece, Vertex3f.Zero, 0.0f);
+                    }
                 }
             }
 
@@ -131,6 +144,14 @@ namespace Structures
             Gl.DeleteBuffers(_vbo);
             _shader.Dispose();
             _textures.Dispose();
+        }
+
+        /// <summary>존 전체가 그리는 거리 밖에 있는가. (x, y) 는 존 원점에서 잰 카메라 자리이다</summary>
+        private bool IsZoneTooFar(float x, float y, float zoneSize)
+        {
+            float dx = Math.Max(0.0f, Math.Max(-x, x - zoneSize));
+            float dy = Math.Max(0.0f, Math.Max(-y, y - zoneSize));
+            return dx * dx + dy * dy > RenderDistance * RenderDistance;
         }
 
         /// <summary>존 원점 기준 좌표를 쓰도록 투영 x 뷰 행렬에 존 원점 이동을 곱해 올린다.</summary>

@@ -1,25 +1,31 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 
 namespace Structures
 {
     /// <summary>
     /// # 구조물 존 (StructureZone)
-    /// 존(256 m) 하나의 구조물. 조각 목록과 4 m 셀 색인을 가진다
+    /// 존(256 m) 하나의 구조물. 중심이 이 존에 있는 조각만 가진다. 이웃 존과 아무것도 나누지 않으므로 따로 읽고 버릴 수 있다
     ///
-    /// | 이름 | 담는 것 |
-    /// |---|---|
-    /// | `Pieces` | 이 존이 주인인 조각 (한 조각은 한 존에만 있다) |
-    /// | 셀 | 그 셀에 걸친 조각의 참조 (이웃 존이 주인인 조각도 들어온다) |
+    /// ## 셀 색인
+    /// 조각을 중심이 들어 있는 4 m 셀 하나에만 적는다. 같은 셀의 조각은 배열에서 이어져 있다
+    /// - 셀 i 의 조각 = `_cellItems` 의 [`_cellStart[i]`, `_cellStart[i + 1]`)
+    /// - 넣거나 빼면 다음에 찾을 때 이 존의 색인만 다시 만든다
     ///
-    /// > 셀 목록은 처음 쓸 때 만든다. 빈 셀은 null 이다
+    /// ---
+    /// ! 셀 밖으로 튀어나온 조각도 있다. 찾을 때는 `PieceKind.MaxRadius` 만큼 넓게 살펴야 한다 (`StructureStore.CollectNear` 가 한다)
     /// </summary>
     public sealed class StructureZone
     {
         public const int CELLS_PER_SIDE = 64;     // 존 한 변의 셀 수 (256 m / 64 = 4 m)
 
-        private readonly List<Piece> _pieces = new List<Piece>();                       // 이 존이 주인인 조각
-        private readonly List<Piece>[] _cells
-            = new List<Piece>[CELLS_PER_SIDE * CELLS_PER_SIDE];                         // 셀별 조각 참조 (행 우선, 빈 셀은 null)
+        private const int CELL_COUNT = CELLS_PER_SIDE * CELLS_PER_SIDE;     // 존의 셀 수
+
+        private readonly float _cellSize;                                   // 셀 한 변 (m)
+        private readonly List<Piece> _pieces = new List<Piece>();           // 이 존의 조각
+        private readonly int[] _cellStart = new int[CELL_COUNT + 1];        // 셀마다 _cellItems 에서 시작하는 자리
+        private int[] _cellItems = new int[16];                             // 셀 순서로 늘어놓은 조각 번호 (_pieces 의 번호)
+        private bool _isIndexStale;                                         // 조각이 바뀌어 색인을 다시 만들어야 하는가
 
         /// <summary>존 X</summary>
         public int ZoneX { get; }
@@ -27,40 +33,83 @@ namespace Structures
         /// <summary>존 Y</summary>
         public int ZoneY { get; }
 
-        /// <summary>이 존이 주인인 조각 목록</summary>
+        /// <summary>이 존의 조각 목록</summary>
         public IReadOnlyList<Piece> Pieces => _pieces;
 
         /// <summary>
         /// 생성자
         /// </summary>
-        internal StructureZone(int zoneX, int zoneY)
+        /// <param name="zoneSize">존 한 변의 길이 (m)</param>
+        internal StructureZone(int zoneX, int zoneY, int zoneSize)
         {
             ZoneX = zoneX;
             ZoneY = zoneY;
+            _cellSize = zoneSize / (float)CELLS_PER_SIDE;
+        }
+
+        /// <summary>조각을 넣는다.</summary>
+        internal void Add(Piece piece)
+        {
+            _pieces.Add(piece);
+            _isIndexStale = true;
+        }
+
+        /// <summary>조각을 뺀다. 이 존에 없으면 false.</summary>
+        internal bool Remove(Piece piece)
+        {
+            if (!_pieces.Remove(piece)) return false;
+
+            _isIndexStale = true;
+            return true;
         }
 
         /// <summary>
-        /// 셀에 걸친 조각 목록. 없으면 null.
+        /// 중심이 사각형 근처에 있는 조각을 덧붙인다. 셀 단위라 사각형에서 셀 하나만큼 벗어난 것도 들어온다.
         /// </summary>
-        /// <param name="cellX">존 안의 셀 X (0 ~ 63)</param>
-        /// <param name="cellY">존 안의 셀 Y (0 ~ 63)</param>
-        public IReadOnlyList<Piece> GetCell(int cellX, int cellY)
+        /// <param name="minX">존 원점 기준 범위 (m). 존 밖으로 나가도 된다</param>
+        /// <param name="output">덧붙일 목록 (비우지 않는다)</param>
+        internal void Collect(float minX, float minY, float maxX, float maxY, List<Piece> output)
         {
-            return _cells[cellY * CELLS_PER_SIDE + cellX];
+            if (_isIndexStale) RebuildIndex();
+
+            int cellMinX = ToCell(minX), cellMaxX = ToCell(maxX);
+            int cellMinY = ToCell(minY), cellMaxY = ToCell(maxY);
+
+            for (int cy = cellMinY; cy <= cellMaxY; cy++)
+            {
+                // 가로로 이어진 셀은 배열에서도 이어져 있다
+                int first = _cellStart[cy * CELLS_PER_SIDE + cellMinX];
+                int end = _cellStart[cy * CELLS_PER_SIDE + cellMaxX + 1];
+                for (int i = first; i < end; i++) output.Add(_pieces[_cellItems[i]]);
+            }
         }
 
-        /// <summary>주인 조각으로 추가한다.</summary>
-        internal void AddPiece(Piece piece)
+        /// <summary>셀 색인을 다시 만든다. (개수를 세고, 시작 자리를 정하고, 채운다)</summary>
+        private void RebuildIndex()
         {
-            _pieces.Add(piece);
+            Array.Clear(_cellStart, 0, _cellStart.Length);
+            if (_cellItems.Length < _pieces.Count) _cellItems = new int[Math.Max(_pieces.Count, _cellItems.Length * 2)];
+
+            for (int i = 0; i < _pieces.Count; i++) _cellStart[GetCellIndex(_pieces[i]) + 1]++;
+            for (int i = 0; i < CELL_COUNT; i++) _cellStart[i + 1] += _cellStart[i];
+
+            // 뒤에서부터 채우면 끝 자리가 하나씩 줄어 마지막에 시작 자리가 된다. 셀 i 의 끝 자리는 _cellStart[i + 1] 에 있다
+            for (int i = _pieces.Count - 1; i >= 0; i--) _cellItems[--_cellStart[GetCellIndex(_pieces[i]) + 1]] = i;
+            for (int i = 0; i < CELL_COUNT; i++) _cellStart[i] = _cellStart[i + 1];
+            _cellStart[CELL_COUNT] = _pieces.Count;
+
+            _isIndexStale = false;
         }
 
-        /// <summary>셀에 조각의 참조를 적는다.</summary>
-        internal void AddToCell(int cellX, int cellY, Piece piece)
+        private int GetCellIndex(Piece piece)
         {
-            int index = cellY * CELLS_PER_SIDE + cellX;
-            if (_cells[index] == null) _cells[index] = new List<Piece>(4);
-            _cells[index].Add(piece);
+            return ToCell(piece.LocalY) * CELLS_PER_SIDE + ToCell(piece.LocalX);
+        }
+
+        /// <summary>존 원점 기준 위치의 셀 번호. 존 밖이면 가장자리 셀이다.</summary>
+        private int ToCell(float local)
+        {
+            return Math.Max(0, Math.Min(CELLS_PER_SIDE - 1, (int)Math.Floor(local / _cellSize)));
         }
     }
 }
