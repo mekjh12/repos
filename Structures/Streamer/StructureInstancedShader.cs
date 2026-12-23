@@ -23,6 +23,7 @@ namespace Structures
         private const string FRAGMENT_FILE = @"Structures\Shader\Structure.frag";            // 프래그먼트 셰이더 (프로젝트 폴더 기준)
 
         private int _locMarked;             // uMarked 위치
+        private int _locMarkedCount;        // uMarkedCount 위치
         private int _locMarkTint;           // uMarkTint 위치
 
         /// <summary>
@@ -51,13 +52,15 @@ namespace Structures
         protected override void GetAllUniformLocations()
         {
             _locMarked = GetUniformLocation("uMarked");
+            _locMarkedCount = GetUniformLocation("uMarkedCount");
             _locMarkTint = GetUniformLocation("uMarkTint");
         }
 
-        /// <summary>색을 입혀 보여 줄 조각의 번호와 색. 번호가 -1 이면 없다.</summary>
-        public void LoadMarked(int index, Vertex3f color, float amount)
+        /// <summary>색을 입혀 보여 줄 조각의 첫 번호, 이어진 수, 색. 번호가 -1 이면 없다.</summary>
+        public void LoadMarked(int index, int count, Vertex3f color, float amount)
         {
             LoadUniform1i(_locMarked, index);
+            LoadUniform1i(_locMarkedCount, index < 0 ? 0 : count);
             LoadUniform4f(_locMarkTint, new Vertex4f(color.x, color.y, color.z, amount));
         }
     }

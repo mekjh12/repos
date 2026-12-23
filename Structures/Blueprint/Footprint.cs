@@ -47,6 +47,18 @@ namespace Structures
             return IsOverlappingOnAxes(this, other, dx, dy, minOverlap) && IsOverlappingOnAxes(other, this, dx, dy, minOverlap);
         }
 
+        /// <summary>이 자리의 두 축에서 모두 절반 넘게 겹치는가. (두 중심의 거리가 두 절반 크기의 평균보다 가깝다)</summary>
+        public bool IsOverlappingHalf(Footprint other)
+        {
+            float dx = (float)(other.X - X);
+            float dy = (float)(other.Y - Y);
+            float cos = (float)Math.Cos(Yaw);
+            float sin = (float)Math.Sin(Yaw);
+            other.GetExtent(other.Yaw - Yaw, out float extentX, out float extentY);
+
+            return Math.Abs(dx * cos + dy * sin) < (HalfX + extentX) * 0.5f && Math.Abs(-dx * sin + dy * cos) < (HalfY + extentY) * 0.5f;
+        }
+
         private void GetExtent(float yaw, out float extentX, out float extentY)
         {
             float cos = Math.Abs((float)Math.Cos(yaw));

@@ -19,7 +19,7 @@ namespace Structures
     ///
     /// ---
     /// > 조각은 중심이 들어 있는 존 하나만 가진다. 존 경계에 걸친 조각은 찾을 때 이웃 존까지 살펴서 찾는다
-    /// > 저장할 것도 건물도 없는 존은 두지 않는다
+    /// > 저장할 것이 없는 존은 두지 않는다
     /// ! 메인 스레드 전용이다
     /// </summary>
     public sealed class StructureStore
@@ -68,7 +68,6 @@ namespace Structures
 
         /// <summary>
         /// 건물을 보관한다. (`BuildingPlacer` 가 만든 건물)
-        /// ! 아직 파일에 저장하지 않으므로 `ZoneChanged` 를 알리지 않는다
         /// </summary>
         /// <param name="building">보관할 건물</param>
         public void AddBuilding(Building building)
@@ -77,6 +76,7 @@ namespace Structures
 
             GetOrAddZone(building.ZoneX, building.ZoneY).AddBuilding(building);
             BuildingCount++;
+            ZoneChanged?.Invoke(building.ZoneX, building.ZoneY);
         }
 
         /// <summary>
@@ -89,9 +89,39 @@ namespace Structures
             if (piece == null) throw new ArgumentNullException(nameof(piece));
             if (!_zones.TryGetValue((piece.ZoneX, piece.ZoneY), out StructureZone zone) || !zone.Remove(piece)) return false;
 
-            if (zone.IsEmpty && zone.Buildings.Count == 0) _zones.Remove((piece.ZoneX, piece.ZoneY));
+            if (zone.IsEmpty) _zones.Remove((piece.ZoneX, piece.ZoneY));
             Count--;
             ZoneChanged?.Invoke(piece.ZoneX, piece.ZoneY);
+            return true;
+        }
+
+        /// <summary>
+        /// 건물을 통째로 지운다.
+        /// </summary>
+        /// <param name="building">지울 건물</param>
+        /// <returns>지웠으면 true, 저장되어 있지 않으면 false</returns>
+        public bool RemoveBuilding(Building building)
+        {
+            if (building == null) throw new ArgumentNullException(nameof(building));
+            if (!_zones.TryGetValue((building.ZoneX, building.ZoneY), out StructureZone zone) || !zone.RemoveBuilding(building)) return false;
+
+            if (zone.IsEmpty) _zones.Remove((building.ZoneX, building.ZoneY));
+            BuildingCount--;
+            ZoneChanged?.Invoke(building.ZoneX, building.ZoneY);
+            return true;
+        }
+
+        /// <summary>
+        /// 건물을 낱개 조각으로 푼다. 모양은 그대로이고, 조각은 저마다 중심이 들어 있는 존으로 간다.
+        /// ! 건물이 걸친 존이 모두 읽혀 있어야 한다 (캐릭터 옆 존은 언제나 읽혀 있다)
+        /// </summary>
+        /// <param name="building">풀 건물</param>
+        /// <returns>풀었으면 true, 저장되어 있지 않으면 false</returns>
+        public bool SplitBuilding(Building building)
+        {
+            if (!RemoveBuilding(building)) return false;
+
+            for (int i = 0; i < building.Blueprint.Pieces.Count; i++) Add(ToOwnZone(building.ToPiece(i)));
             return true;
         }
 
@@ -217,6 +247,17 @@ namespace Structures
         internal int ToZone(double world)
         {
             return (int)Math.Floor(world / _zoneSize);
+        }
+
+        /// <summary>자리가 주인 존을 벗어났으면, 중심이 들어 있는 존을 주인으로 다시 만든 조각</summary>
+        private Piece ToOwnZone(Piece piece)
+        {
+            int stepX = ToZone(piece.LocalX);
+            int stepY = ToZone(piece.LocalY);
+            if (stepX == 0 && stepY == 0) return piece;
+
+            return new Piece(piece.Kind, piece.ZoneX + stepX, piece.ZoneY + stepY, piece.LocalX - stepX * _zoneSize, piece.LocalY - stepY * _zoneSize,
+                piece.TopZ, piece.BottomZ, piece.Yaw, piece.IsGrounded);
         }
 
         private StructureZone GetOrAddZone(int zoneX, int zoneY)

@@ -83,21 +83,31 @@ namespace Structures
             return new Blueprint(id, name, Pieces);
         }
 
-        /// <summary>부재의 종류, 자리, 방향이 모두 같은가. 같은 집을 다시 저장했는지 알아보는 데 쓴다.</summary>
+        /// <summary>부재의 종류, 자리, 방향이 모두 같은가. 순서는 달라도 된다. 같은 집을 다시 저장했는지 알아보는 데 쓴다.</summary>
         internal bool HasSamePieces(Blueprint other)
         {
             const float TOLERANCE = 0.001f;    // 이 안의 차이는 같은 것으로 본다 (m, 라디안)
 
             if (other.Pieces.Count != Pieces.Count) return false;
+            if (Math.Abs(other.Width - Width) > TOLERANCE * 2.0f || Math.Abs(other.Depth - Depth) > TOLERANCE * 2.0f) return false;
+
+            bool[] isUsed = new bool[Pieces.Count];     // other 의 부재 가운데 이미 짝을 찾은 것
             for (int i = 0; i < Pieces.Count; i++)
             {
-                Piece a = Pieces[i];
-                Piece b = other.Pieces[i];
-                if (a.Kind != b.Kind || a.IsGrounded != b.IsGrounded) return false;
-                if (Math.Abs(a.LocalX - b.LocalX) > TOLERANCE || Math.Abs(a.LocalY - b.LocalY) > TOLERANCE) return false;
-                if (Math.Abs(a.TopZ - b.TopZ) > TOLERANCE || Math.Abs(a.Yaw - b.Yaw) > TOLERANCE) return false;
+                int match = 0;
+                while (match < isUsed.Length && (isUsed[match] || !IsSamePiece(Pieces[i], other.Pieces[match], TOLERANCE))) match++;
+                if (match == isUsed.Length) return false;
+                isUsed[match] = true;
             }
             return true;
+        }
+
+        /// <summary>도면 좌표에서 두 부재가 같은 것인가. (길이와 각도의 차이가 tolerance 안)</summary>
+        internal static bool IsSamePiece(Piece a, Piece b, float tolerance)
+        {
+            return a.Kind == b.Kind && a.IsGrounded == b.IsGrounded
+                && Math.Abs(a.LocalX - b.LocalX) <= tolerance && Math.Abs(a.LocalY - b.LocalY) <= tolerance
+                && Math.Abs(a.TopZ - b.TopZ) <= tolerance && Math.Abs(Math.IEEERemainder(a.Yaw - (double)b.Yaw, Math.PI * 2.0)) <= tolerance;
         }
     }
 }

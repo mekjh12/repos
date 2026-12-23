@@ -41,7 +41,7 @@ namespace csgl3d
         private const float UI_HELP_X = 0.40f;       // 도움말 창 왼쪽 위치 (화면 비율)
         private const float UI_HELP_Y = 0.15f;       // 도움말 창 위쪽 위치 (화면 비율)
         private const float UI_HELP_W = 0.30f;       // 도움말 창 너비 (화면 비율)
-        private const float UI_HELP_H = 0.43f;       // 도움말 창 높이 (화면 비율, 타이틀바 포함)
+        private const float UI_HELP_H = 0.46f;       // 도움말 창 높이 (화면 비율, 타이틀바 포함)
         private const float UI_HELP_PAD = 0.05f;     // 도움말 본문 좌우 여백 (본문 대비 비율)
         private const int HOTBAR_SLOT_COUNT = 10;    // 핫바 슬롯 개수 (숫자 키 1~9, 0)
         private const int ITEM_PICKAXE = 1;         // 아이템 번호: 곡괭이 (칸을 옮겨도 따라간다)
@@ -387,6 +387,7 @@ namespace csgl3d
                 "1~9 : 아이템 고르기  왼쪽 클릭 : 사용",
                 "0 : 도면 고르기 (다시 누르면 다음 도면)",
                 BLUEPRINT_SAVE_KEY_NAME + " : 겨눈 집을 도면으로 저장",
+                "Shift + Delete : 겨눈 건물을 낱개로 풀기",
                 "Space : 이동 속도 변경",
                 "M 그림자  R 나무  E 풀  Q 성능",
                 "Tab : UI 모드 켜기/끄기",

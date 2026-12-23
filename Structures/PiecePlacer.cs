@@ -34,11 +34,14 @@ namespace Structures
     /// - 기단은 땅에 깔 수도, 위층으로 얹을 수도 있으면 겨눈 높이(기준 + `aimHeight`)에 가까운 쪽을 쓴다
     /// > 옆 조각에 자리와 방향을 맞추는 일은 `PieceSnapper` 가 한다
     ///
+    /// ## 놓으면 안 되는 자리 (`FindConflict`)
+    /// - 역할이 같은 조각과 높이가 겹치고, 자리가 절반 넘게 겹친다. 벽과 지붕은 나란할 때만 본다 (직각으로 만나는 것은 괜찮다)
+    /// - 건물의 부재와 자리가 겹친다. 건물을 고치려면 먼저 풀어야 한다
+    ///
     /// ---
     /// > 지형 데이터는 바꾸지 않는다
     /// ! 높이 함수는 정밀한 존 높이여야 한다 (`TerrainStreamingManager2.SampleZoneHeight`). `SampleHeight` 는 존이 없으면 32 m 간격 높이를 돌려준다
     /// ! 다섯 곳만 보므로 2 m 보다 큰 조각은 사이의 굴곡을 놓칠 수 있다
-    /// TODO: 겹쳐 놓기 막기
     /// </summary>
     public sealed class PiecePlacer
     {
@@ -51,11 +54,13 @@ namespace Structures
         private const float MIN_OVERLAP = 0.01f;         // 이보다 많이 겹쳐야 겹친 것으로 본다. 맞닿기만 한 것은 뺀다 (m)
         private const float FLOOR_JOIN_GAP = 0.02f;      // 바닥끼리는 이만큼 떨어져 있어도 이어진 것으로 본다 (m)
         private const float JOIN_CLEARANCE = 0.03f;      // 옆 기단에 맞출 때 가장 높은 땅보다 이만큼은 높아야 한다 (m)
+        private const float PARALLEL_COS = 0.966f;       // 방향 차이의 코사인이 이보다 크면 나란한 것으로 본다 (15도)
         private const float EDGE_RANGE = 0.05f;          // 벽과 기둥의 중심이 기단의 변에서 이만큼 벗어나도 기단 위로 본다 (m)
 
         private readonly StructureStore _store;                         // 구조물 저장소
         private readonly Func<float, float, float?> _heightQuery;       // 월드 (x, y) 의 지형 높이 (없으면 null)
         private readonly List<Piece> _near = new List<Piece>(32);       // 놓을 자리 둘레의 조각 (재사용)
+        private readonly List<Building> _nearBuildings = new List<Building>();  // 놓을 자리 둘레의 건물 (재사용)
         private readonly List<float> _upperTops = new List<float>(16);  // 바닥을 얹을 수 있는 위층 높이 (재사용)
 
         /// <summary>
@@ -123,6 +128,29 @@ namespace Structures
             piece = new Piece(kind, zoneX, zoneY,
                 (float)(worldX - zoneX * (double)_store.ZoneSize), (float)(worldY - zoneY * (double)_store.ZoneSize), topZ, bottomZ, yaw, isGrounded);
             return true;
+        }
+
+        /// <summary>
+        /// 놓으면 안 되는 자리인지 살핀다. `TryCreate` 나 `PieceSnapper` 가 만든 조각을 저장하기 전에 부른다.
+        /// </summary>
+        /// <param name="piece">놓을 조각</param>
+        /// <returns>놓을 수 없는 까닭. 놓을 수 있으면 null</returns>
+        public string FindConflict(Piece piece)
+        {
+            if (piece == null) throw new ArgumentNullException(nameof(piece));
+
+            Footprint area = Footprint.Of(piece, _store.ZoneSize);
+            area.GetExtent(out float extentX, out float extentY);
+
+            _store.CollectNear(area.X, area.Y, extentX, extentY, _near);
+            for (int i = 0; i < _near.Count; i++)
+                if (IsSameSpot(piece, area, _near[i])) return $"같은 자리에 이미 있음 ({_near[i].Kind.Name})";
+
+            _store.CollectBuildingsNear(area.X, area.Y, extentX, extentY, _nearBuildings);
+            for (int i = 0; i < _nearBuildings.Count; i++)
+                if (IsInBuilding(piece, _nearBuildings[i])) return $"건물과 겹침 ({_nearBuildings[i].Blueprint.Name}). 고치려면 먼저 풀어야 한다";
+
+            return null;
         }
 
         /// <summary>중앙과 네 모퉁이의 지형 높이를 읽어 가장 낮은 값과 높은 값을 구한다. 높이가 없는 곳이 있으면 false.</summary>
@@ -266,6 +294,34 @@ namespace Structures
                 if (_upperTops[i] <= nearest + SAME_LEVEL_RANGE) topZ = Math.Max(topZ, _upperTops[i]);
             }
             isGrounded = false;   // 천장이므로 방 안을 기초로 채우지 않는다
+        }
+
+        /// <summary>같은 역할의 조각이 거의 같은 자리에 있는가 (`FindConflict` 의 첫째 규칙)</summary>
+        private bool IsSameSpot(Piece piece, Footprint area, Piece other)
+        {
+            PieceRole role = piece.Kind.Role;
+            if (other.Kind.Role != role) return false;
+
+            // 기초는 빼고 몸체끼리만 견준다. 쌓은 기단은 높이가 맞닿기만 하므로 괜찮다
+            if (piece.TopZ - piece.Kind.Thickness > other.TopZ - MIN_OVERLAP || other.TopZ - other.Kind.Thickness > piece.TopZ - MIN_OVERLAP) return false;
+            if ((role == PieceRole.Wall || role == PieceRole.Roof) && Math.Abs(Math.Cos(piece.Yaw - other.Yaw)) < PARALLEL_COS) return false;
+
+            Footprint otherArea = Footprint.Of(other, _store.ZoneSize);
+            return area.IsOverlappingHalf(otherArea) && otherArea.IsOverlappingHalf(area);
+        }
+
+        /// <summary>건물의 부재 가운데 자리가 겹치는 것이 있는가. 도면 좌표로 옮겨 견준다.</summary>
+        private bool IsInBuilding(Piece piece, Building building)
+        {
+            float x = (piece.ZoneX - building.ZoneX) * _store.ZoneSize + piece.LocalX - building.LocalX;
+            float y = (piece.ZoneY - building.ZoneY) * _store.ZoneSize + piece.LocalY - building.LocalY;
+            building.RotateToBlueprint(ref x, ref y);
+            Footprint area = new Footprint(x + Blueprint.ORIGIN, y + Blueprint.ORIGIN, piece.Kind.Width, piece.Kind.Depth, piece.Yaw - building.Yaw);
+
+            IReadOnlyList<Piece> pieces = building.Blueprint.Pieces;
+            for (int i = 0; i < pieces.Count; i++)
+                if (area.IsOverlapping(Footprint.Of(pieces[i], Blueprint.SPACE_SIZE), MIN_OVERLAP)) return true;
+            return false;
         }
 
         /// <summary>놓을 자리와 기존 조각의 사각형이 겹치는가</summary>

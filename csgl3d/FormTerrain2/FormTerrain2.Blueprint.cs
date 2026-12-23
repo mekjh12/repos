@@ -9,10 +9,10 @@ using Structures;
 namespace csgl3d
 {
     // 도면과 건물의 폼 쪽 연결. 모으기, 저장, 놓는 규칙은 Structures 프로젝트에 있다.
-    // 저장: 부재로 지은 집을 화면 가운데로 겨누고 ` 키 (숫자 1 의 왼쪽, BLUEPRINT_SAVE_KEY). 맞닿은 부재를 따라가 한 채를 도면으로 저장한다 (담장과 대문은 뺀다). 지은 집은 그대로 남는다
+    // 저장: 부재로 지은 집을 화면 가운데로 겨누고 ` 키 (숫자 1 의 왼쪽, BLUEPRINT_SAVE_KEY). 맞닿은 부재를 따라가 한 채를 도면으로 저장하고, 지은 집은 그 자리에서 건물로 바꾼다 (담장과 대문은 뺀다)
     // 고르기: 핫바의 "집" 칸 (0 키). 다시 누르면 다음 도면
     // 놓기: 왼쪽 클릭. Ctrl + 휠 = 방향 돌리기. 하늘색 = 놓을 수 있음, 빨강 = 놓을 수 없음 (비탈이 심하거나 겹침)
-    // 놓은 건물은 아직 저장하지도 지우지도 못한다. 프로그램을 끄거나 멀리(존 5칸) 가면 사라진다. 도면 파일은 남는다
+    // 건물의 저장, 지우기, 풀기는 낱개 조각과 함께 FormTerrain2.Structure.cs 가 맡는다
     public partial class FormTerrain2
     {
         private const Keys BLUEPRINT_SAVE_KEY = Keys.Oemtilde;   // 겨눈 집을 도면으로 저장하는 키. 바꾸면 아래 이름도 바꾼다
@@ -28,12 +28,11 @@ namespace csgl3d
         private Building _buildingPreview;                       // 놓일 건물 미리보기 (null = 도면을 고르지 않았거나 지형 높이가 없음)
         private bool _canPlaceBuilding;                          // 미리보기 자리에 놓을 수 있는가
 
-        /// <summary>InitStructures 끝에서 부른다.</summary>
+        /// <summary>도면을 읽는다. InitStructures 에서 저장소를 만든 뒤, 스트리머를 만들기 전에 부른다.</summary>
         private void InitBlueprints()
         {
             _blueprints = new BlueprintCatalog(Path.Combine(StrRes.PROJECT_PATH, "Res", "Structure", "Blueprints"));
             _blueprintCollector = new BlueprintCollector(_structures);
-            _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
         }
 
         /// <summary>도면 저장 키를 떼면 겨눈 집을 도면으로 저장하도록 요청하고 true.</summary>
@@ -85,8 +84,9 @@ namespace csgl3d
                 _hudGroup.SetText("culled", "도면 파일을 쓰지 못함 (콘솔 참고)");
                 return;
             }
+            _blueprintCollector.ReplaceWithBuilding(saved);
             _blueprintIndex = _blueprints.IndexOf(saved);
-            _hudGroup.SetText("culled", isNew ? $"{DescribeBlueprint(saved)} 저장. 0 키로 골라 놓는다" : $"이미 저장한 도면임: {DescribeBlueprint(saved)}");
+            _hudGroup.SetText("culled", $"{(isNew ? "도면 저장" : "이미 있는 도면")}: {DescribeBlueprint(saved)}. 지은 집을 건물로 바꿈 (Shift + Delete = 풀기)");
         }
 
         /// <summary>놓일 건물 미리보기를 갱신하고 놓기 요청을 처리한다. 핫바에서 도면을 골랐을 때만 부른다.</summary>
@@ -120,7 +120,7 @@ namespace csgl3d
                 return;
             }
             _structures.AddBuilding(_buildingPreview);
-            _hudGroup.SetText("culled", $"{blueprint.Name} 놓음 (둘레에 건물 {_structures.BuildingCount}채). 건물은 아직 저장되지 않음");
+            _hudGroup.SetText("culled", $"{blueprint.Name} 놓음 (둘레에 건물 {_structures.BuildingCount}채)");
         }
 
         private void DisposeBlueprints()

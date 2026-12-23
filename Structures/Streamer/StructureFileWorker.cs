@@ -48,6 +48,7 @@ namespace Structures
         private readonly string _folder;                                    // 저장 폴더
         private readonly int _zoneSize;                                     // 존 한 변 (m)
         private readonly StructureZoneFile.PackSignature _signature;        // 지금 고도 pack 의 서명
+        private readonly Func<int, Blueprint> _findBlueprint;              // 번호로 도면 찾기 (파일 스레드에서도 부른다)
 
         private readonly object _lock = new object();                       // 아래 목록들을 지킨다
         private readonly Queue<LoadRequest> _loads = new Queue<LoadRequest>();      // 읽을 존
@@ -67,11 +68,13 @@ namespace Structures
         /// <param name="folder">저장 폴더</param>
         /// <param name="zoneSize">존 한 변의 길이 (m)</param>
         /// <param name="signature">지금 고도 pack 의 서명</param>
-        public StructureFileWorker(string folder, int zoneSize, StructureZoneFile.PackSignature signature)
+        /// <param name="findBlueprint">번호로 도면을 찾는 함수. 파일 스레드에서도 부르므로 여러 스레드에서 불러도 되어야 한다</param>
+        public StructureFileWorker(string folder, int zoneSize, StructureZoneFile.PackSignature signature, Func<int, Blueprint> findBlueprint)
         {
             _folder = folder;
             _zoneSize = zoneSize;
             _signature = signature;
+            _findBlueprint = findBlueprint;
 
             _thread = new Thread(Run) { IsBackground = true, Name = "StructureFileWorker" };
             _thread.Start();
@@ -128,13 +131,17 @@ namespace Structures
             }
             if (bytes == null || bytes.Length == 0) return null;
 
-            StructureZone zone = StructureZoneFile.Decode(bytes, zoneX, zoneY, _zoneSize, out StructureZoneFile.PackSignature signature, out string error);
+            StructureZone zone = StructureZoneFile.Decode(bytes, zoneX, zoneY, _zoneSize, _findBlueprint,
+                out StructureZoneFile.PackSignature signature, out string error);
             if (zone == null)
             {
                 Console.WriteLine($"[Structure] 읽을 수 없는 파일: {path}  {error}");
                 if (!StructureZoneFile.SetAside(path)) Block(zoneX, zoneY);
                 return null;
             }
+
+            if (zone.UnknownBuildings.Length > 0)
+                Console.WriteLine($"[Structure] 존 ({zoneX}, {zoneY}): 도면이 없어 보이지 않는 건물 {zone.UnknownBuildings.Length / StructureZoneFile.BUILDING_BYTES}채 (기록은 남겨 둠)");
 
             bool isSameMap = signature.Size == _signature.Size && signature.Time == _signature.Time;
             if (!isSameMap && Interlocked.Exchange(ref _isSignatureWarned, 1) == 0)

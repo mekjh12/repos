@@ -123,6 +123,20 @@ namespace Structures
             return -1;
         }
 
+        /// <summary>건물의 부재가 이어져 있는 구간의 첫 번호. 올라가 있지 않으면 -1. 길이는 도면의 부재 수이다.</summary>
+        public int FindIndex(Building building)
+        {
+            if (building == null || !_ranges.TryGetValue((building.ZoneX, building.ZoneY), out Range range)) return -1;
+
+            int index = range.First + range.Zone.Pieces.Count;
+            for (int i = 0; i < range.Zone.Buildings.Count; i++)
+            {
+                if (range.Zone.Buildings[i] == building) return index;
+                index += range.Zone.Buildings[i].Blueprint.Pieces.Count;
+            }
+            return -1;
+        }
+
         /// <summary>GL 자원을 해제한다.</summary>
         public void Dispose()
         {

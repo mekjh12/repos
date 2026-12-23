@@ -15,7 +15,9 @@ namespace csgl3d
     // Shift 를 누른 채 기단을 기존 기단에 겹치면 그 위에 쌓는다. 조금씩 밀어 쌓으면 계단이 된다 (한 장 0.3 m, 캐릭터는 0.4 m 까지 올라선다)
     // 기단은 아래를 보면 지금 층에, 수평이나 위를 보면 벽 위(위층)에 놓인다
     // 짓는 순서: 기단 -> 기둥 -> 벽, 창호문 -> 마루 -> 지붕. 지붕은 기둥이나 벽 위에만 얹힌다
-    // 지우기: Delete 를 누르고 있으면 화면 가운데로 겨눈 조각이 빨갛게 보이고, 떼면 지워진다. 빈 곳을 보고 떼면 아무것도 지우지 않는다
+    // 미리보기가 빨간 자리에는 놓을 수 없다 (같은 부재가 이미 있거나 건물과 겹침)
+    // 지우기: Delete 를 누르고 있으면 화면 가운데로 겨눈 조각이나 건물이 빨갛게 보이고, 떼면 지워진다. 빈 곳을 보고 떼면 아무것도 지우지 않는다
+    // 풀기: Shift + Delete. 겨눈 건물이 노랗게 보이고, 떼면 낱개 조각으로 풀린다
     // 놓거나 지운 것은 저절로 저장되고, 다음에 켜면 다시 나온다 (Saves\{지형 이름}\structures)
     // 집을 통째로 저장하고 놓기는 FormTerrain2.Blueprint.cs 에 있다
     // 캐릭터는 윗면을 밟고 높은 옆면에 막힌다. 던진 물체는 아직 통과한다.
@@ -32,7 +34,8 @@ namespace csgl3d
 
         private static readonly Vertex3f PREVIEW_COLOR_FREE = new Vertex3f(0.15f, 1.0f, 0.3f);    // 미리보기 색: 붙지 않은 자리
         private static readonly Vertex3f PREVIEW_COLOR_SNAP = new Vertex3f(0.1f, 0.75f, 1.0f);    // 미리보기 색: 옆 조각에 붙은 자리, 건물을 놓을 수 있는 자리
-        private static readonly Vertex3f ERASE_COLOR = new Vertex3f(1.0f, 0.15f, 0.1f);           // 지울 조각의 색, 건물을 놓을 수 없는 자리의 색
+        private static readonly Vertex3f ERASE_COLOR = new Vertex3f(1.0f, 0.15f, 0.1f);           // 지울 조각과 건물의 색, 놓을 수 없는 자리의 색
+        private static readonly Vertex3f SPLIT_COLOR = new Vertex3f(1.0f, 0.8f, 0.1f);            // 낱개로 풀 건물의 색
 
         private StructureStore _structures;                      // 캐릭터 둘레의 구조물
         private StructureStreamer _structureStreamer;            // 파일에서 읽고 저장하기
@@ -43,12 +46,15 @@ namespace csgl3d
         private StructureRenderer _structureRenderer;            // 구조물 렌더러
         private Piece _piecePreview;                             // 놓일 자리 미리보기 (null = 구조물을 고르지 않았거나 놓을 수 없음)
         private bool _isPieceSnapped;                            // 미리보기가 옆 조각에 붙은 자리인가
+        private string _pieceConflict;                           // 미리보기 자리에 놓을 수 없는 까닭 (놓을 수 있으면 null)
         private int _structureYawDegree;                         // 놓을 방향 (도, 0 ~ 359, 위에서 볼 때 반시계 방향)
         private int _structureWheelDelta;                        // 아직 한 칸이 되지 않은 휠 Delta
         private bool _structurePlaceRequested;                   // 놓기 요청 (카메라가 필요하므로 Update 에서 처리)
         private bool _isErasing;                                 // Delete 를 누르고 있는가
+        private bool _isSplitting;                               // Shift + Delete 로 시작했는가 (지우지 않고 낱개로 푼다)
         private bool _structureEraseRequested;                   // 지우기 요청 (Delete 를 뗐다)
         private Piece _erasePiece;                               // 지금 겨눈, 지울 조각 (없으면 null)
+        private Building _eraseBuilding;                         // 지금 겨눈, 지우거나 풀 건물 (없으면 null)
 
         /// <summary>Init3d 에서 지형 스트리머를 만든 뒤에 부른다 (GL 컨텍스트 필요).</summary>
         private void InitStructures()
@@ -56,16 +62,17 @@ namespace csgl3d
             // 존이 없으면 거친 높이로 넘어가는 SampleHeight 대신, 1 m 간격 높이만 주는 SampleZoneHeight 를 쓴다
             Func<float, float, float?> zoneHeight = (x, y) => _terrainStreamer.SampleZoneHeight(x, y);
             _structures = new StructureStore(Constants.TERRAIN_ZONE_SIZE);
+            InitBlueprints();   // 도면이 있어야 저장된 건물을 읽을 수 있다 (FormTerrain2.Blueprint.cs)
             _structureStreamer = new StructureStreamer(_structures,
                 Path.Combine(StrRes.PROJECT_PATH, STRUCTURE_SAVE_FOLDER, TERRAIN_NAME, "structures"),
-                Path.Combine(StrRes.TERRAIN_ROOT_PATH, TERRAIN_NAME, "Tiles", "near_elev.pack"));
+                Path.Combine(StrRes.TERRAIN_ROOT_PATH, TERRAIN_NAME, "Tiles", "near_elev.pack"), _blueprints);
             _structureCollision = new StructureCollision(_structures);
             _piecePlacer = new PiecePlacer(_structures, zoneHeight);
             _piecePicker = new PiecePicker(_structures, zoneHeight);
             _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
+            _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
             _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH);
             _glControl3.MouseWheelFilter = HandleStructureWheel;
-            InitBlueprints();   // FormTerrain2.Blueprint.cs
         }
 
         /// <summary>캐릭터 둘레의 구조물을 읽고, 바뀐 것을 저장한다. 캐릭터를 움직이기 전에 매 프레임 부른다.</summary>
@@ -80,16 +87,18 @@ namespace csgl3d
             _structurePlaceRequested = true;
         }
 
-        /// <summary>Delete 를 누르면 지울 조각을 보여 주기 시작하고 true. 폼의 KeyDown 에서 부른다.</summary>
+        /// <summary>Delete 를 누르면 지울 것을, Shift + Delete 를 누르면 풀 건물을 보여 주기 시작하고 true. 폼의 KeyDown 에서 부른다.</summary>
         private bool HandleStructureKeyDown(KeyEventArgs e)
         {
             if (e.KeyCode != Keys.Delete) return false;
 
+            // 처음 누를 때 정하고 뗄 때까지 바꾸지 않는다. Shift 를 먼저 떼어도 풀려던 건물이 지워지지 않는다
+            if (!_isErasing) _isSplitting = (ModifierKeys & Keys.Shift) != 0;
             _isErasing = true;
             return true;
         }
 
-        /// <summary>Delete 를 떼면 겨눈 조각을 지우고, 도면 저장 키를 떼면 겨눈 집을 도면으로 저장하도록 요청하고 true. 폼의 KeyUp 에서 부른다.</summary>
+        /// <summary>Delete 를 떼면 겨눈 것을 지우거나 풀고, 도면 저장 키를 떼면 겨눈 집을 도면으로 저장하도록 요청하고 true. 폼의 KeyUp 에서 부른다.</summary>
         private bool HandleStructureKeyUp(KeyEventArgs e)
         {
             if (HandleBlueprintKeyUp(e)) return true;
@@ -125,6 +134,7 @@ namespace csgl3d
             bool isPlaceRequested = _structurePlaceRequested;
             _structurePlaceRequested = false;
             _piecePreview = null;
+            _pieceConflict = null;
             _isPieceSnapped = false;
             _buildingPreview = null;
 
@@ -158,8 +168,14 @@ namespace csgl3d
             bool canPlace = _isPieceSnapped
                 || _piecePlacer.TryCreate(kind, x, y, yaw, footZ, aimHeight, isFree, out _piecePreview);
             canPlace = canPlace && _structureStreamer.IsLoaded(_piecePreview.ZoneX, _piecePreview.ZoneY);   // 읽지 않은 존에 놓으면 파일의 것을 덮어쓴다
+            if (canPlace) _pieceConflict = _piecePlacer.FindConflict(_piecePreview);
             if (!isPlaceRequested) return;
 
+            if (_pieceConflict != null)
+            {
+                _hudGroup.SetText("culled", $"{kind.Name}: 놓을 수 없음. {_pieceConflict}");
+                return;
+            }
             if (!canPlace)
             {
                 _hudGroup.SetText("culled", kind.Role == PieceRole.Roof
@@ -173,12 +189,13 @@ namespace csgl3d
                 $"{kind.Name} 놓음 (둘레에 {_structures.Count}개), 윗면 {_piecePreview.TopZ:F2}m{(_isPieceSnapped ? ", 붙임" : "")}");
         }
 
-        /// <summary>Delete 를 누르고 있으면 겨눈 조각을 찾고, 뗐으면 지운다. 지우는 중이면 true.</summary>
+        /// <summary>Delete 를 누르고 있으면 겨눈 것을 찾고, 뗐으면 지우거나 푼다. 지우는 중이면 true.</summary>
         private bool UpdateErasing(Camera camera)
         {
             bool isEraseRequested = _structureEraseRequested;
             _structureEraseRequested = false;
             _erasePiece = null;
+            _eraseBuilding = null;
 
             if (_glControl3.IsUi2dMode || !_glControl3.ContainsFocus) _isErasing = false;   // 이때는 키를 떼도 알 수 없으므로 그만둔다
             if (!_isErasing) return false;
@@ -187,18 +204,33 @@ namespace csgl3d
             Piece target = _piecePicker.Pick(camera.PivotPosition, camera.Forward, ERASE_DISTANCE, out Building building);
             if (!isEraseRequested)
             {
-                _erasePiece = target;
+                _erasePiece = _isSplitting ? null : target;
+                _eraseBuilding = building;
                 return true;
             }
 
             _isErasing = false;
-            if (target == null)
+            if (building != null)
             {
-                _hudGroup.SetText("culled", building == null ? "지울 구조물이 없음" : $"{building.Blueprint.Name}: 건물은 아직 지울 수 없음");
-                return true;
+                if (_isSplitting) _structures.SplitBuilding(building);
+                else _structures.RemoveBuilding(building);
+                _hudGroup.SetText("culled", _isSplitting
+                    ? $"{building.Blueprint.Name} 건물을 부재 {building.Blueprint.Pieces.Count}개로 풀었음"
+                    : $"{building.Blueprint.Name} 건물 지움 (둘레에 건물 {_structures.BuildingCount}채)");
             }
-            _structures.Remove(target);
-            _hudGroup.SetText("culled", $"{target.Kind.Name} 지움 (둘레에 {_structures.Count}개)");
+            else if (_isSplitting)
+            {
+                _hudGroup.SetText("culled", target == null ? "풀 건물이 없음" : $"{target.Kind.Name}: 이미 낱개임");
+            }
+            else if (target == null)
+            {
+                _hudGroup.SetText("culled", "지울 구조물이 없음");
+            }
+            else
+            {
+                _structures.Remove(target);
+                _hudGroup.SetText("culled", $"{target.Kind.Name} 지움 (둘레에 {_structures.Count}개)");
+            }
             return true;
         }
 
@@ -251,9 +283,10 @@ namespace csgl3d
             _ = camera.VPMatrix;   // 행렬 캐시를 원래 클립으로 되돌린다
 
             Vertex3f previewColor = _isPieceSnapped ? PREVIEW_COLOR_SNAP : PREVIEW_COLOR_FREE;
+            if (_pieceConflict != null) previewColor = ERASE_COLOR;
             if (_buildingPreview != null) previewColor = _canPlaceBuilding ? PREVIEW_COLOR_SNAP : ERASE_COLOR;
             _structureRenderer.Render(_structures, _piecePreview, _buildingPreview, previewColor,
-                _erasePiece, ERASE_COLOR, vp, camera.Position);
+                _erasePiece, _eraseBuilding, _isSplitting ? SPLIT_COLOR : ERASE_COLOR, vp, camera.Position);
 
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
         }
@@ -272,6 +305,7 @@ namespace csgl3d
             _piecePicker = null;
             _pieceSnapper = null;
             _erasePiece = null;
+            _eraseBuilding = null;
             _piecePreview = null;
         }
     }

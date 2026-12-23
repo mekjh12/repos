@@ -18,11 +18,11 @@ namespace Structures
     /// ## 저장
     /// - 마지막으로 바뀐 뒤 `SAVE_DELAY` 초가 지나면 저장한다
     /// - 내리거나 프로그램을 닫을 때는 기다리지 않고 저장한다
-    /// - 조각이 모두 없어진 존은 파일을 지운다
+    /// - 조각과 건물이 모두 없어진 존은 파일을 지운다
     ///
     /// ---
     /// > 높이는 저장한 값을 그대로 쓴다. 땅을 다시 재지 않으므로 지형이 로드되기를 기다리지 않는다
-    /// ! 아직 읽지 않은 존에 조각을 놓으면 안 된다. 캐릭터 옆은 언제나 읽혀 있다 (`IsLoaded`)
+    /// ! 아직 읽지 않은 존에 조각이나 건물을 놓으면 안 된다. 캐릭터 옆은 언제나 읽혀 있다 (`IsLoaded`)
     /// ! 메인 스레드 전용이다
     /// </summary>
     public sealed class StructureStreamer : IDisposable
@@ -56,13 +56,15 @@ namespace Structures
         /// <param name="store">구조물 저장소</param>
         /// <param name="folder">저장 폴더. 없으면 처음 저장할 때 만든다</param>
         /// <param name="elevationPackPath">고도 pack 경로. 맵이 바뀌었는지 알아보는 데만 쓴다</param>
-        public StructureStreamer(StructureStore store, string folder, string elevationPackPath)
+        /// <param name="blueprints">도면 목록. 건물을 읽을 때 도면을 찾는다</param>
+        public StructureStreamer(StructureStore store, string folder, string elevationPackPath, BlueprintCatalog blueprints)
         {
             if (store == null) throw new ArgumentNullException(nameof(store));
             if (string.IsNullOrEmpty(folder)) throw new ArgumentException("저장 폴더가 없습니다", nameof(folder));
+            if (blueprints == null) throw new ArgumentNullException(nameof(blueprints));
 
             _store = store;
-            _worker = new StructureFileWorker(folder, store.ZoneSize, StructureZoneFile.MakeSignature(elevationPackPath));
+            _worker = new StructureFileWorker(folder, store.ZoneSize, StructureZoneFile.MakeSignature(elevationPackPath), blueprints.Find);
             _store.ZoneChanged += OnZoneChanged;
         }
 
@@ -93,7 +95,7 @@ namespace Structures
             SaveChanged(false);
         }
 
-        /// <summary>존을 다 읽었는가. 조각이 없는 존도 읽었으면 true.</summary>
+        /// <summary>존을 다 읽었는가. 아무것도 없는 존도 읽었으면 true.</summary>
         public bool IsLoaded(int zoneX, int zoneY)
         {
             return _states.TryGetValue((zoneX, zoneY), out int state) && state == LOADED;

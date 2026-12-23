@@ -14,7 +14,8 @@ namespace Structures
     ///
     /// ## 쓰지 않고 보관하는 것
     /// 파일에 있었지만 이 프로그램이 모르는 것은 버리지 않고 두었다가 그대로 다시 저장한다
-    /// - `RemovedIds` 원본에서 지운 번호, `BuildingRecords` 파일의 건물 (둘 다 아직 만들지 않은 기능)
+    /// - `RemovedIds` 원본에서 지운 번호 (아직 만들지 않은 기능)
+    /// - `UnknownBuildings` 도면을 찾을 수 없는 건물. 도면 파일을 되돌려 놓으면 다시 나온다
     /// - `UnknownPieces` 모르는 종류의 조각
     ///
     /// ---
@@ -24,7 +25,7 @@ namespace Structures
     {
         public const int CELLS_PER_SIDE = 64;     // 존 한 변의 셀 수 (256 m / 64 = 4 m)
 
-        private const uint FIRST_USER_ID = 0x80000000;                       // 사용자가 놓은 조각의 첫 번호. 이보다 작은 번호는 원본 몫이다
+        private const uint FIRST_USER_ID = 0x80000000;                       // 사용자가 놓은 조각과 건물의 첫 번호. 이보다 작은 번호는 원본 몫이다
         private const int CELL_COUNT = CELLS_PER_SIDE * CELLS_PER_SIDE;     // 존의 셀 수
 
         private readonly float _cellSize;                                   // 셀 한 변 (m)
@@ -33,7 +34,7 @@ namespace Structures
         private readonly int[] _cellStart = new int[CELL_COUNT + 1];        // 셀마다 _cellItems 에서 시작하는 자리
         private int[] _cellItems = new int[16];                             // 셀 순서로 늘어놓은 조각 번호 (_pieces 의 번호)
         private bool _isIndexStale;                                         // 조각이 바뀌어 색인을 다시 만들어야 하는가
-        private uint _nextId = FIRST_USER_ID;                               // 다음에 놓을 조각의 번호
+        private uint _nextId = FIRST_USER_ID;                               // 다음에 놓을 조각이나 건물의 번호
 
         /// <summary>존 X</summary>
         public int ZoneX { get; }
@@ -47,7 +48,7 @@ namespace Structures
         /// <summary>이 존의 조각 목록</summary>
         public IReadOnlyList<Piece> Pieces => _pieces;
 
-        /// <summary>이 존의 건물 목록. 아직 파일에 저장하지 않는다</summary>
+        /// <summary>이 존의 건물 목록</summary>
         public IReadOnlyList<Building> Buildings => _buildings;
 
         /// <summary>그릴 조각 수. 조각과, 건물마다의 부재를 더한 것이다</summary>
@@ -56,14 +57,15 @@ namespace Structures
         /// <summary>원본에서 지운 번호 (보관만 한다)</summary>
         internal uint[] RemovedIds { get; set; } = new uint[0];
 
-        /// <summary>건물 기록 (보관만 한다)</summary>
-        internal byte[] BuildingRecords { get; set; } = new byte[0];
+        /// <summary>도면을 찾을 수 없는 건물 기록 (보관만 한다)</summary>
+        internal byte[] UnknownBuildings { get; set; } = new byte[0];
 
         /// <summary>모르는 종류의 조각 기록 (보관만 한다)</summary>
         internal byte[] UnknownPieces { get; set; } = new byte[0];
 
-        /// <summary>파일에 저장할 것이 하나도 없는가. 아직 저장하지 않는 `Buildings` 는 보지 않는다</summary>
-        public bool IsEmpty => _pieces.Count == 0 && RemovedIds.Length == 0 && BuildingRecords.Length == 0 && UnknownPieces.Length == 0;
+        /// <summary>저장할 것이 하나도 없는가</summary>
+        public bool IsEmpty => _pieces.Count == 0 && _buildings.Count == 0
+            && RemovedIds.Length == 0 && UnknownBuildings.Length == 0 && UnknownPieces.Length == 0;
 
         /// <summary>
         /// 생성자
@@ -80,7 +82,7 @@ namespace Structures
         internal void Add(Piece piece)
         {
             if (piece.Id == 0) piece.Id = _nextId;
-            if (piece.Id >= _nextId) _nextId = piece.Id + 1;
+            ReserveId(piece.Id);
 
             _pieces.Add(piece);
             _isIndexStale = true;
@@ -88,13 +90,21 @@ namespace Structures
             Version++;
         }
 
-        /// <summary>건물을 넣고 새 번호를 준다.</summary>
+        /// <summary>건물을 넣는다. 번호가 없으면 새로 준다.</summary>
         internal void AddBuilding(Building building)
         {
-            building.Id = _nextId++;
+            if (building.Id == 0) building.Id = _nextId;
+            ReserveId(building.Id);
+
             _buildings.Add(building);
             DrawCount += building.Blueprint.Pieces.Count;
             Version++;
+        }
+
+        /// <summary>이미 쓰인 번호를 새로 놓는 것에 다시 주지 않게 한다. (읽었지만 모르는 기록의 번호)</summary>
+        internal void ReserveId(uint id)
+        {
+            if (id >= _nextId) _nextId = id + 1;
         }
 
         /// <summary>조각을 뺀다. 이 존에 없으면 false.</summary>
@@ -104,6 +114,16 @@ namespace Structures
 
             _isIndexStale = true;
             DrawCount--;
+            Version++;
+            return true;
+        }
+
+        /// <summary>건물을 뺀다. 이 존에 없으면 false.</summary>
+        internal bool RemoveBuilding(Building building)
+        {
+            if (!_buildings.Remove(building)) return false;
+
+            DrawCount -= building.Blueprint.Pieces.Count;
             Version++;
             return true;
         }

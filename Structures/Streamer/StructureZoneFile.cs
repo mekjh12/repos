@@ -25,11 +25,11 @@ namespace Structures
     /// ## 본문 (나중에 만들 원본 pack 의 항목과 같은 형식)
     /// 1. 머리말 20 바이트: 버전 u16, 건물 기록 크기 u16, 조각 기록 크기 u16, 예약 u16, 지운 수 u32, 건물 수 u32, 조각 수 u32
     /// 2. 원본에서 지운 번호 (u32 x 지운 수)
-    /// 3. 건물 (32 바이트 x 건물 수)
+    /// 3. 건물 (32 바이트 x 건물 수): 번호 u32, 도면 번호 u32, LocalX, LocalY, BaseZ, BottomZ, Yaw (f32), 예약 u32
     /// 4. 조각 (28 바이트 x 조각 수): 번호 u32, 종류 u16, 표시 u8, 변화 u8, LocalX, LocalY, TopZ, BottomZ, Yaw (f32)
     ///
     /// ---
-    /// > 지운 번호와 건물은 아직 쓰지 않는다. 있으면 그대로 보관했다가 다시 쓴다 (`StructureZone`)
+    /// > 지운 번호(아직 쓰지 않음), 모르는 종류의 조각, 도면을 찾을 수 없는 건물은 그대로 보관했다가 다시 쓴다 (`StructureZone`)
     /// > 임시 파일에 쓴 뒤 바꾸므로 쓰는 도중에 꺼져도 앞의 파일이 남는다
     /// </summary>
     public static class StructureZoneFile
@@ -90,8 +90,9 @@ namespace Structures
         public static byte[] Encode(StructureZone zone, int zoneSize, PackSignature signature)
         {
             int unknownCount = zone.UnknownPieces.Length / PIECE_BYTES;
+            int unknownBuildingCount = zone.UnknownBuildings.Length / BUILDING_BYTES;
             int size = FILE_HEADER_BYTES + BODY_HEADER_BYTES + zone.RemovedIds.Length * sizeof(uint)
-                + zone.BuildingRecords.Length + zone.UnknownPieces.Length + zone.Pieces.Count * PIECE_BYTES;
+                + zone.UnknownBuildings.Length + zone.Buildings.Count * BUILDING_BYTES + zone.UnknownPieces.Length + zone.Pieces.Count * PIECE_BYTES;
 
             using (MemoryStream stream = new MemoryStream(size))
             using (BinaryWriter writer = new BinaryWriter(stream))
@@ -110,11 +111,12 @@ namespace Structures
                 writer.Write((ushort)PIECE_BYTES);
                 writer.Write((ushort)0);
                 writer.Write((uint)zone.RemovedIds.Length);
-                writer.Write((uint)(zone.BuildingRecords.Length / BUILDING_BYTES));
+                writer.Write((uint)(zone.Buildings.Count + unknownBuildingCount));
                 writer.Write((uint)(zone.Pieces.Count + unknownCount));
 
                 for (int i = 0; i < zone.RemovedIds.Length; i++) writer.Write(zone.RemovedIds[i]);
-                writer.Write(zone.BuildingRecords);
+                writer.Write(zone.UnknownBuildings);
+                for (int i = 0; i < zone.Buildings.Count; i++) WriteBuilding(writer, zone.Buildings[i]);
                 writer.Write(zone.UnknownPieces);
                 for (int i = 0; i < zone.Pieces.Count; i++) WritePiece(writer, zone.Pieces[i]);
 
@@ -129,9 +131,11 @@ namespace Structures
         /// <param name="zoneX">있어야 할 존 X</param>
         /// <param name="zoneY">있어야 할 존 Y</param>
         /// <param name="zoneSize">존 한 변의 길이 (m)</param>
+        /// <param name="findBlueprint">번호로 도면을 찾는 함수. 없으면 null 을 돌려준다. 부르는 스레드에서 불린다</param>
         /// <param name="signature">저장할 때의 고도 pack 서명</param>
         /// <param name="error">실패한 까닭. 성공이면 null</param>
-        public static StructureZone Decode(byte[] bytes, int zoneX, int zoneY, int zoneSize, out PackSignature signature, out string error)
+        public static StructureZone Decode(byte[] bytes, int zoneX, int zoneY, int zoneSize, Func<int, Blueprint> findBlueprint,
+            out PackSignature signature, out string error)
         {
             signature = new PackSignature();
             error = null;
@@ -163,7 +167,25 @@ namespace Structures
                 StructureZone zone = new StructureZone(zoneX, zoneY, zoneSize);
                 zone.RemovedIds = new uint[removedCount];
                 for (int i = 0; i < removedCount; i++) zone.RemovedIds[i] = reader.ReadUInt32();
-                zone.BuildingRecords = reader.ReadBytes((int)buildingCount * BUILDING_BYTES);
+
+                using (MemoryStream unknown = new MemoryStream())
+                {
+                    for (long i = 0; i < buildingCount; i++)
+                    {
+                        byte[] record = reader.ReadBytes(BUILDING_BYTES);
+                        Building building = ReadBuilding(record, zoneX, zoneY, zoneSize, findBlueprint, out bool isDamaged);
+
+                        if (isDamaged) { error = $"{i}번째 건물의 값이 잘못됨"; return null; }
+                        if (building != null)
+                        {
+                            zone.AddBuilding(building);
+                            continue;
+                        }
+                        unknown.Write(record, 0, record.Length);
+                        zone.ReserveId(BitConverter.ToUInt32(record, 0));
+                    }
+                    zone.UnknownBuildings = unknown.ToArray();
+                }
 
                 using (MemoryStream unknown = new MemoryStream())
                 {
@@ -173,8 +195,13 @@ namespace Structures
                         Piece piece = ReadPiece(record, zoneX, zoneY, zoneSize, out bool isDamaged);
 
                         if (isDamaged) { error = $"{i}번째 조각의 값이 잘못됨"; return null; }
-                        if (piece != null) zone.Add(piece);
-                        else unknown.Write(record, 0, record.Length);
+                        if (piece != null)
+                        {
+                            zone.Add(piece);
+                            continue;
+                        }
+                        unknown.Write(record, 0, record.Length);
+                        zone.ReserveId(BitConverter.ToUInt32(record, 0));
                     }
                     zone.UnknownPieces = unknown.ToArray();
                 }
@@ -268,8 +295,6 @@ namespace Structures
         /// <summary>조각 기록을 읽는다. 모르는 종류이면 null. 숫자가 아니거나 존을 벗어난 값이 있으면 isDamaged 가 true 이다.</summary>
         internal static Piece ReadPiece(byte[] record, int zoneX, int zoneY, int zoneSize, out bool isDamaged)
         {
-            const float MARGIN = 1.0f;    // 반올림으로 존을 조금 벗어난 것은 괜찮다 (m)
-
             uint id = BitConverter.ToUInt32(record, 0);
             PieceKind kind = PieceKind.Find(BitConverter.ToUInt16(record, 4));
             bool isGrounded = (record[6] & FLAG_GROUNDED) != 0;
@@ -279,12 +304,48 @@ namespace Structures
             float bottomZ = BitConverter.ToSingle(record, 20);
             float yaw = BitConverter.ToSingle(record, 24);
 
-            // NaN 은 어떤 비교도 거짓이므로 "맞는가" 로 묻고 뒤집는다
-            isDamaged = !(localX >= -MARGIN && localX <= zoneSize + MARGIN && localY >= -MARGIN && localY <= zoneSize + MARGIN
-                && bottomZ <= topZ && Math.Abs(topZ) < 1.0e6f && Math.Abs(bottomZ) < 1.0e6f && Math.Abs(yaw) < 1.0e3f);
+            isDamaged = !IsPlaceValid(localX, localY, topZ, bottomZ, yaw, zoneSize);
             if (isDamaged || kind == null) return null;
 
             return new Piece(kind, zoneX, zoneY, localX, localY, topZ, bottomZ, yaw, isGrounded) { Id = id };
+        }
+
+        private static void WriteBuilding(BinaryWriter writer, Building building)
+        {
+            writer.Write(building.Id);
+            writer.Write(building.Blueprint.Id);
+            writer.Write(building.LocalX);
+            writer.Write(building.LocalY);
+            writer.Write(building.BaseZ);
+            writer.Write(building.BottomZ);
+            writer.Write(building.Yaw);
+            writer.Write(0);
+        }
+
+        /// <summary>건물 기록을 읽는다. 도면을 찾을 수 없으면 null. 숫자가 아니거나 존을 벗어난 값이 있으면 isDamaged 가 true 이다.</summary>
+        private static Building ReadBuilding(byte[] record, int zoneX, int zoneY, int zoneSize, Func<int, Blueprint> findBlueprint, out bool isDamaged)
+        {
+            uint id = BitConverter.ToUInt32(record, 0);
+            int blueprintId = BitConverter.ToInt32(record, 4);
+            float localX = BitConverter.ToSingle(record, 8);
+            float localY = BitConverter.ToSingle(record, 12);
+            float baseZ = BitConverter.ToSingle(record, 16);
+            float bottomZ = BitConverter.ToSingle(record, 20);
+            float yaw = BitConverter.ToSingle(record, 24);
+
+            isDamaged = !IsPlaceValid(localX, localY, baseZ, bottomZ, yaw, zoneSize);
+            Blueprint blueprint = isDamaged ? null : findBlueprint(blueprintId);
+            return blueprint == null ? null : new Building(blueprint, zoneX, zoneY, localX, localY, baseZ, bottomZ, yaw) { Id = id };
+        }
+
+        /// <summary>존 안의 자리로 쓸 수 있는 값들인가. 숫자가 아닌 값이 섞여 있으면 false 이다.</summary>
+        private static bool IsPlaceValid(float localX, float localY, float topZ, float bottomZ, float yaw, int zoneSize)
+        {
+            const float MARGIN = 1.0f;    // 반올림으로 존을 조금 벗어난 것은 괜찮다 (m)
+
+            // NaN 은 어떤 비교도 거짓이므로 모두 "맞는가" 로 묻는다
+            return localX >= -MARGIN && localX <= zoneSize + MARGIN && localY >= -MARGIN && localY <= zoneSize + MARGIN
+                && bottomZ <= topZ && Math.Abs(topZ) < 1.0e6f && Math.Abs(bottomZ) < 1.0e6f && Math.Abs(yaw) < 1.0e3f;
         }
     }
 }

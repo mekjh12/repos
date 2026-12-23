@@ -5,23 +5,31 @@ namespace Structures
 {
     /// <summary>
     /// # 도면 모으기 (BlueprintCollector)
-    /// 놓인 조각 하나에서 맞닿은 조각을 따라가며 집 한 채를 모아 도면으로 만든다. 놓인 조각은 그대로 둔다
+    /// 놓인 조각 하나에서 맞닿은 조각을 따라가며 집 한 채를 모아 도면으로 만든다
     ///
     /// ## 순서 (`TryCollect`)
     /// 1. 맞닿은 조각을 끝까지 따라간다. 자리와 높이가 모두 `TOUCH_GAP` 안이면 맞닿은 것이다
     /// 2. 담장과 대문(`PieceKind.IsFence`)은 넣지 않는다. 비탈에서 땅을 따라가야 하므로 집과 함께 수평으로 놓을 수 없다
     /// 3. 지붕(없으면 기단)의 방향을 도면의 가로로 삼고, 전체를 감싸는 사각형의 중심을 원점으로 삼는다
+    /// 4. 똑같은 자리에 겹쳐 놓인 조각은 하나만 남긴다
+    ///
+    /// 모으기만 해서는 놓인 조각이 바뀌지 않는다. 도면을 저장한 뒤 `ReplaceWithBuilding` 을 부르면 그 자리에서 건물로 바뀐다
     ///
     /// > 같은 집은 어느 조각에서 시작해도 똑같은 도면이 된다
     /// </summary>
     public sealed class BlueprintCollector
     {
         private const float TOUCH_GAP = 0.05f;      // 이만큼 떨어져 있어도 맞닿은 것으로 본다 (m)
+        private const float SAME_SPOT = 0.01f;      // 이 안에 겹친 같은 부재는 하나로 본다 (m, 라디안)
 
         private readonly StructureStore _store;                             // 구조물 저장소
         private readonly List<Piece> _near = new List<Piece>(32);           // 조각 둘레의 조각 (재사용)
         private readonly List<Piece> _found = new List<Piece>(128);         // 모은 조각. 앞에서부터 둘레를 살핀다 (재사용)
         private readonly HashSet<Piece> _visited = new HashSet<Piece>();    // 이미 모은 조각 (재사용)
+        private double _centerX;            // 모은 집의 도면 원점 X (월드)
+        private double _centerY;            // 모은 집의 도면 원점 Y (월드)
+        private float _baseZ;               // 모은 집의 도면 높이 0 (월드)
+        private float _yaw;                 // 모은 집의 방향 (라디안)
 
         /// <summary>
         /// 생성자
@@ -46,6 +54,7 @@ namespace Structures
 
             blueprint = null;
             problem = null;
+            _found.Clear();
             if (start.Kind.IsFence)
             {
                 problem = "담장과 대문은 도면에 넣지 않음. 집을 겨눠야 한다";
@@ -59,16 +68,16 @@ namespace Structures
             }
             _found.Sort(CompareOrder);     // 시작한 조각과 상관없이 순서를 같게 한다
 
-            float baseZ = float.MaxValue;
+            _baseZ = float.MaxValue;
             for (int i = 0; i < _found.Count; i++)
-                if (_found[i].IsGrounded) baseZ = Math.Min(baseZ, _found[i].TopZ - _found[i].Kind.Rise);
-            if (baseZ == float.MaxValue)
+                if (_found[i].IsGrounded) _baseZ = Math.Min(_baseZ, _found[i].TopZ - _found[i].Kind.Rise);
+            if (_baseZ == float.MaxValue)
             {
                 problem = "땅에 닿은 부재가 없음";
                 return false;
             }
 
-            List<Piece> pieces = MakeLocal(FindAnchor(), baseZ, out float width, out float depth);
+            List<Piece> pieces = MakeLocal(FindAnchor(), out float width, out float depth);
             if (width > Blueprint.MAX_SIZE || depth > Blueprint.MAX_SIZE)
             {
                 problem = $"너무 큼 ({width:F1} x {depth:F1}m). 한 변이 {Blueprint.MAX_SIZE:F0}m 까지만 된다";
@@ -76,6 +85,32 @@ namespace Structures
             }
             blueprint = new Blueprint(0, "", pieces);
             return true;
+        }
+
+        /// <summary>
+        /// 마지막으로 `TryCollect` 가 모은 조각을 지우고, 그 자리에 도면으로 만든 건물을 놓는다. 모양은 그대로이다.
+        /// > 기초 바닥은 건물에 하나뿐이므로 가장 깊은 것에 맞춘다. 땅속이라 보이지 않는다
+        /// </summary>
+        /// <param name="blueprint">`TryCollect` 가 만든 도면, 또는 `BlueprintCatalog.Save` 가 돌려준 똑같은 도면</param>
+        /// <returns>놓은 건물</returns>
+        public Building ReplaceWithBuilding(Blueprint blueprint)
+        {
+            if (blueprint == null) throw new ArgumentNullException(nameof(blueprint));
+            if (_found.Count == 0) throw new InvalidOperationException("모은 조각이 없습니다");
+
+            float bottomZ = _baseZ;
+            for (int i = 0; i < _found.Count; i++)
+                if (_found[i].IsGrounded) bottomZ = Math.Min(bottomZ, _found[i].BottomZ);
+
+            int zoneX = _store.ToZone(_centerX);
+            int zoneY = _store.ToZone(_centerY);
+            Building building = new Building(blueprint, zoneX, zoneY,
+                (float)(_centerX - zoneX * (double)_store.ZoneSize), (float)(_centerY - zoneY * (double)_store.ZoneSize), _baseZ, bottomZ, _yaw);
+
+            for (int i = 0; i < _found.Count; i++) _store.Remove(_found[i]);
+            _found.Clear();
+            _store.AddBuilding(building);
+            return building;
         }
 
         /// <summary>맞닿은 조각을 따라가며 모은다. 도면이 될 수 없을 만큼 멀리 이어지면 그만두고 false.</summary>
@@ -123,12 +158,11 @@ namespace Structures
             return floor ?? _found[0];
         }
 
-        /// <summary>모은 조각을 도면 좌표로 옮긴다.</summary>
+        /// <summary>모은 조각을 도면 좌표로 옮기고, 도면 원점의 월드 자리를 적어 둔다.</summary>
         /// <param name="anchor">방향을 정하는 조각</param>
-        /// <param name="baseZ">도면의 높이 0 이 될 높이 (월드)</param>
         /// <param name="width">전체를 감싸는 사각형의 가로 (m)</param>
         /// <param name="depth">전체를 감싸는 사각형의 세로 (m)</param>
-        private List<Piece> MakeLocal(Piece anchor, float baseZ, out float width, out float depth)
+        private List<Piece> MakeLocal(Piece anchor, out float width, out float depth)
         {
             Footprint[] areas = new Footprint[_found.Count];
             Footprint origin = Footprint.Of(anchor, _store.ZoneSize);
@@ -155,13 +189,20 @@ namespace Structures
             width = (float)(maxX - minX);
             depth = (float)(maxY - minY);
 
+            double middleX = (minX + maxX) * 0.5;
+            double middleY = (minY + maxY) * 0.5;
+            _centerX = origin.X + middleX * cos - middleY * sin;
+            _centerY = origin.Y + middleX * sin + middleY * cos;
+            _yaw = anchor.Yaw;
+
             List<Piece> pieces = new List<Piece>(_found.Count);
             for (int i = 0; i < _found.Count; i++)
             {
                 Piece piece = _found[i];
-                pieces.Add(new Piece(piece.Kind, 0, 0,
-                    (float)(areas[i].X - (minX + maxX) * 0.5 + Blueprint.ORIGIN), (float)(areas[i].Y - (minY + maxY) * 0.5 + Blueprint.ORIGIN),
-                    piece.TopZ - baseZ, piece.IsGrounded ? Blueprint.OPEN_BOTTOM : piece.BottomZ - baseZ, areas[i].Yaw, piece.IsGrounded));
+                Piece local = new Piece(piece.Kind, 0, 0,
+                    (float)(areas[i].X - middleX + Blueprint.ORIGIN), (float)(areas[i].Y - middleY + Blueprint.ORIGIN),
+                    piece.TopZ - _baseZ, piece.IsGrounded ? Blueprint.OPEN_BOTTOM : piece.BottomZ - _baseZ, areas[i].Yaw, piece.IsGrounded);
+                if (!pieces.Exists(other => Blueprint.IsSamePiece(local, other, SAME_SPOT))) pieces.Add(local);
             }
             return pieces;
         }

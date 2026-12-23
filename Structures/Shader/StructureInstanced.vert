@@ -46,7 +46,8 @@ layout(std430, binding = 0) readonly buffer Instances { PieceInstance instances[
 layout(std430, binding = 2) readonly buffer Zones     { ZoneSlot      zones[];     };
 layout(std430, binding = 3) readonly buffer Models    { PieceModel    models[];    };
 
-uniform int  uMarked = -1;                  // 색을 입힐 조각 번호 (지울 조각). 없으면 -1
+uniform int  uMarked = -1;                  // 색을 입힐 첫 조각 번호 (지울 조각, 건물이면 첫 부재). 없으면 -1
+uniform int  uMarkedCount = 0;              // 거기서부터 이어진 수
 uniform vec4 uMarkTint = vec4(0.0);         // 그 색, a = 섞는 비율
 
 out vec3 vWorldPos;                         // 존 원점 기준 위치 (화면 미분용)
@@ -91,7 +92,7 @@ void main()
     vColor = aColor;
     vNormal = turn * aNormal;
     vTangent = turn * aTangent;
-    vTint = int(index) == uMarked ? uMarkTint : vec4(0.0);
+    vTint = int(index) >= uMarked && int(index) < uMarked + uMarkedCount ? uMarkTint : vec4(0.0);
 
     vWorldPos = turn * meters + vec3(piece.place.xy, z);
     gl_Position = zones[int(piece.turn.w)].viewProj * vec4(vWorldPos, 1.0);

@@ -7,8 +7,7 @@ namespace Structures
     /// 도면을 어느 자리에 놓은 것. 부재를 따로 갖지 않고 도면과 자리만 가진다. 항상 수평이다
     ///
     /// ---
-    /// > 놓은 뒤에는 값이 바뀌지 않는다
-    /// ! 아직 파일에 저장하지 않는다. 존을 내리거나 프로그램을 끄면 사라진다
+    /// > 놓은 뒤에는 값이 바뀌지 않는다. 일부만 고치려면 낱개 조각으로 푼다 (`StructureStore.SplitBuilding`)
     /// </summary>
     public sealed class Building
     {
@@ -43,7 +42,7 @@ namespace Structures
         public float Yaw { get; }
 
         /// <summary>
-        /// 생성자. `BuildingPlacer` 만 만든다.
+        /// 생성자. 놓을 때(`BuildingPlacer`, `BlueprintCollector`)와 읽을 때(`StructureZoneFile`)만 만든다.
         /// </summary>
         internal Building(Blueprint blueprint, int zoneX, int zoneY, float localX, float localY, float baseZ, float bottomZ, float yaw)
         {

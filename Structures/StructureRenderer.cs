@@ -128,11 +128,12 @@ namespace Structures
         /// <param name="previewBuilding">건물을 놓을 자리 미리보기. 없으면 null</param>
         /// <param name="previewColor">미리보기 색</param>
         /// <param name="marked">색을 입혀 보여 줄, 저장소에 있는 조각 (지울 조각). 없으면 null</param>
+        /// <param name="markedBuilding">색을 입혀 보여 줄, 저장소에 있는 건물 (지우거나 풀 건물). 없으면 null</param>
         /// <param name="markColor">그 색</param>
         /// <param name="viewProj">월드 좌표 기준의 투영 x 뷰 행렬</param>
         /// <param name="eye">카메라 위치 (월드)</param>
-        public void Render(StructureStore store, Piece preview, Building previewBuilding, Vertex3f previewColor, Piece marked, Vertex3f markColor,
-            Matrix4x4f viewProj, Vertex3f eye)
+        public void Render(StructureStore store, Piece preview, Building previewBuilding, Vertex3f previewColor,
+            Piece marked, Building markedBuilding, Vertex3f markColor, Matrix4x4f viewProj, Vertex3f eye)
         {
             Gl.Disable(EnableCap.CullFace);
             _shader.BindTextures(_textures);
@@ -142,7 +143,7 @@ namespace Structures
             {
                 LoadZones(store.ZoneSize, viewProj, eye);
                 Cull();
-                DrawInstances(marked, markColor);
+                DrawInstances(marked, markedBuilding, markColor);
             }
 
             if (preview != null || previewBuilding != null || marked != null)
@@ -293,10 +294,11 @@ namespace Structures
                 | MemoryBarrierMask.BufferUpdateBarrierBit);
         }
 
-        private void DrawInstances(Piece marked, Vertex3f markColor)
+        private void DrawInstances(Piece marked, Building markedBuilding, Vertex3f markColor)
         {
             _instancedShader.Bind();
-            _instancedShader.LoadMarked(_instances.FindIndex(marked), markColor, PREVIEW_TINT);
+            if (markedBuilding != null) _instancedShader.LoadMarked(_instances.FindIndex(markedBuilding), markedBuilding.Blueprint.Pieces.Count, markColor, PREVIEW_TINT);
+            else _instancedShader.LoadMarked(_instances.FindIndex(marked), 1, markColor, PREVIEW_TINT);
 
             Gl.BindVertexArray(_vao);
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _commandBuffer);
