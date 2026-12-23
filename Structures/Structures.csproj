@@ -79,6 +79,7 @@
     <Compile Include="Streamer\StructureFileWorker.cs" />
     <Compile Include="StructureFarZone.cs" />
     <Compile Include="StructureGround.cs" />
+    <Compile Include="StructureGroundCover.cs" />
     <Compile Include="StructureInstanceBuffer.cs" />
     <Compile Include="StructureRenderer.cs" />
     <Compile Include="Shader\StructureShader.cs" />

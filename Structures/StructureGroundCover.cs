@@ -1,0 +1,115 @@
+﻿using Common.Abstractions;
+using System;
+using System.Collections.Generic;
+
+namespace Structures
+{
+    /// <summary>
+    /// # 구조물이 차지한 땅 (StructureGroundCover)
+    /// 풀과 나무에게 비워야 할 자리를 알려 준다. 저장소에 올라와 있는 것만 본다
+    ///
+    /// | 대상 | 자리 | 여유 |
+    /// |---|---|---|
+    /// | 풀 | 땅에 닿는 부재마다. 건물은 이어 붙인 기단이라 몇 개뿐이다 | `GRASS_GAP` |
+    /// | 나무 | 건물은 전체를 감싸는 사각형, 낱개는 땅에 닿는 부재마다 | `TREE_GAP`, 담장은 `FENCE_TREE_GAP` |
+    ///
+    /// > 나무와 풀의 원본은 바꾸지 않는다. 구조물을 지우면 다시 나온다
+    /// </summary>
+    public sealed class StructureGroundCover : IGroundCover
+    {
+        private const float GRASS_GAP = 0.05f;          // 기단에서 이만큼 더 풀을 비운다 (m)
+        private const float TREE_GAP = 2.5f;            // 집에서 이만큼 더 나무를 비운다 (m)
+        private const float FENCE_TREE_GAP = 0.6f;      // 담장에서 이만큼 더 나무를 비운다 (m)
+
+        private readonly StructureStore _store;                                 // 구조물 저장소
+        private readonly List<Piece> _pieces = new List<Piece>();               // 둘레의 조각 (재사용)
+        private readonly List<Building> _buildings = new List<Building>();      // 둘레의 건물 (재사용)
+
+        /// <summary>
+        /// 생성자
+        /// </summary>
+        /// <param name="store">구조물 저장소</param>
+        public StructureGroundCover(StructureStore store)
+        {
+            _store = store ?? throw new ArgumentNullException(nameof(store));
+        }
+
+        /// <summary>땅에 닿는 부재의 자리를 덧붙인다. (풀)</summary>
+        public void CollectBases(float worldX, float worldY, float reach, List<GroundRect> output)
+        {
+            _store.CollectNear(worldX, worldY, reach, reach, _pieces);
+            for (int i = 0; i < _pieces.Count; i++)
+                if (_pieces[i].IsGrounded) output.Add(ToRect(Footprint.Of(_pieces[i], _store.ZoneSize), GRASS_GAP));
+
+            _store.CollectBuildingsNear(worldX, worldY, reach, reach, _buildings);
+            for (int i = 0; i < _buildings.Count; i++) AddBuildingBases(_buildings[i], output);
+        }
+
+        /// <summary>존 안에서 나무가 없어야 하는 자리를 채운다.</summary>
+        public void CollectTreeless(int zoneX, int zoneY, List<GroundRect> output)
+        {
+            output.Clear();
+            float half = _store.ZoneSize * 0.5f;
+            double centerX = (zoneX + 0.5) * _store.ZoneSize;
+            double centerY = (zoneY + 0.5) * _store.ZoneSize;
+            float reach = half + TREE_GAP;
+
+            _store.CollectNear(centerX, centerY, reach, reach, _pieces);
+            for (int i = 0; i < _pieces.Count; i++)
+            {
+                if (!_pieces[i].IsGrounded) continue;
+                output.Add(ToRect(Footprint.Of(_pieces[i], _store.ZoneSize), _pieces[i].Kind.IsFence ? FENCE_TREE_GAP : TREE_GAP));
+            }
+
+            _store.CollectBuildingsNear(centerX, centerY, reach, reach, _buildings);
+            for (int i = 0; i < _buildings.Count; i++) output.Add(ToRect(Footprint.Of(_buildings[i], _store.ZoneSize), TREE_GAP));
+        }
+
+        /// <summary>존과 이웃 여덟 존의 내용이 바뀔 때마다 달라지는 값</summary>
+        public int GetVersion(int zoneX, int zoneY)
+        {
+            int version = 0;
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    StructureZone zone = _store.FindZone(zoneX + dx, zoneY + dy);
+                    unchecked { version = version * 31 + (zone != null ? zone.Version : 0); }
+                }
+            }
+            return version;
+        }
+
+        /// <summary>건물의 이어 붙인 기단 가운데 땅에 닿는 것을 덧붙인다.</summary>
+        private void AddBuildingBases(Building building, List<GroundRect> output)
+        {
+            IReadOnlyList<PieceRun> runs = building.Blueprint.Runs;
+            for (int i = 0; i < runs.Count; i++)
+            {
+                if (!runs[i].IsGrounded) continue;
+
+                Footprint area = runs[i].GetFootprint();
+                float x = (float)area.X - Blueprint.ORIGIN;
+                float y = (float)area.Y - Blueprint.ORIGIN;
+                building.RotateToWorld(ref x, ref y);
+                output.Add(ToRect(new Footprint(
+                    building.ZoneX * (double)_store.ZoneSize + building.LocalX + x,
+                    building.ZoneY * (double)_store.ZoneSize + building.LocalY + y,
+                    area.HalfX * 2.0f, area.HalfY * 2.0f, building.Yaw + area.Yaw), GRASS_GAP));
+            }
+        }
+
+        private static GroundRect ToRect(Footprint area, float gap)
+        {
+            return new GroundRect
+            {
+                X = (float)area.X,
+                Y = (float)area.Y,
+                Cos = (float)Math.Cos(area.Yaw),
+                Sin = (float)Math.Sin(area.Yaw),
+                HalfX = area.HalfX + gap,
+                HalfY = area.HalfY + gap
+            };
+        }
+    }
+}

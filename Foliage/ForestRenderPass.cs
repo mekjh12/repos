@@ -67,6 +67,13 @@ namespace Foliage
             set => _forest.StatsEnabled = value;
         }
 
+        /// <summary>구조물처럼 나무를 빼야 할 자리를 알려 주는 것 (null = 빼지 않음).</summary>
+        public IGroundCover GroundCover
+        {
+            get => _binder.GroundCover;
+            set => _binder.GroundCover = value;
+        }
+
         private readonly ForestLoadResult _loaded;
         private readonly TreeForestRenderer _forest;
         private readonly ForestTileBinder _binder;

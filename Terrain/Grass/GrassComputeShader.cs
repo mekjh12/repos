@@ -76,6 +76,7 @@ namespace Terrain.Grass
         private int _locViewLean;
         private int _locActor;                                  // vec3 uGrassActor
         private int _locCenter;                                 // vec3 uGrassCenter
+        private int _locClearCount;                             // int uGrassClearCount
 
 
         public GrassComputeShader(string projectPath) : base()
@@ -146,6 +147,7 @@ namespace Terrain.Grass
             _locViewLean = GetUniformLocation("uGrassViewLean");
             _locActor = GetUniformLocation("uGrassActor");
             _locCenter = GetUniformLocation("uGrassCenter");
+            _locClearCount = GetUniformLocation("uGrassClearCount");
 
         }
 
@@ -160,6 +162,9 @@ namespace Terrain.Grass
         {
             if (_locCenter >= 0) Gl.Uniform3f(_locCenter, 1, center);
         }
+
+        /// <summary>풀을 비울 구조물 자리의 수 (프레임당 1회). 0 = 없음.</summary>
+        public void LoadClearCount(int count) => LoadUniform1i(_locClearCount, count);
 
         // ── 거리 버킷 / LOD ──────────────────────────────────────
         public void LoadViewLean(float amount) => LoadUniform1f(_locViewLean, amount);

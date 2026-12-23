@@ -34,7 +34,7 @@
 //
 //  밀도     : 풀잎마다 해시 rk 하나를 뽑고, 밀도를 곱해 가며 rk 와 비교한다.
 //             싼 마스크부터 계산하고 rk > 밀도가 되는 순간 버린다.
-//               거리 솎아내기 → 군락 노이즈 → 피처맵(도로·물) → 고도 레이어 → 경사
+//               거리 솎아내기 → 군락 노이즈 → 구조물 자리 → 피처맵(도로·물) → 고도 레이어 → 경사
 //             같은 rk 를 쓰므로 밀도가 연속적으로 줄면 풀잎도 한 장씩 연속적으로 사라진다.
 // ══════════════════════════════════════════════════════════════
 
@@ -105,11 +105,25 @@ uniform float uGrassViewLean = 0.35;   // 위에서 볼 때 더 눕히는 양 (�
 // ── 캐릭터 주변 비우기 ───────────────────────────────────────
 uniform vec3 uGrassActor = vec3(0.0, 0.0, 0.0);   // xy = 캐릭터 발 위치, z = 반경 (m), 0 = 끔
 
+// ── 구조물 자리 비우기 ───────────────────────────────────────
+// 기단처럼 땅을 덮은 회전 사각형. 풀잎마다 모두 검사하지 않게, 셀마다 닿는 것만 먼저 추린다.
+// C# : GrassRenderer.UploadClearRects
+struct GrassClearRect
+{
+    vec4 place;     // xy = 중심 (월드), zw = cos, sin (수직축 회전)
+    vec4 size;      // xy = 가로, 세로 절반 (m)
+};
+layout(std430, binding = 14) readonly buffer GrassClearRects { GrassClearRect clearRects[]; };
+uniform int uGrassClearCount = 0;                 // 사각형 수, 0 = 없음
+const int GRASS_CELL_CLEAR_MAX = 128;             // 셀 하나에서 검사하는 사각형의 최대 수
+
 // ── 거리 기준 중심 ───────────────────────────────────────────
 uniform vec3 uGrassCenter = vec3(0.0, 0.0, 0.0);  // 캐릭터 중심 (월드). 카메라와 가까운 쪽 거리를 쓴다
 
 // ── 워크그룹 공유 ────────────────────────────────────────────
 shared bool sVisible;
+shared int  sClearCount;                          // 이 셀에 닿는 구조물 자리 수
+shared int  sClearIndex[GRASS_CELL_CLEAR_MAX];    // 그 번호
 
 // ── 텍스처 크기 호이스팅용 캐시 ──────────────────────────────
 vec2 gHiTexSize;
@@ -119,6 +133,19 @@ float SampleElevFast(sampler2D hm, vec2 uv, vec2 texSize)
 {
     vec2 sampleUV = (uv * (texSize - 1.0) + 0.5) / texSize;
     return textureLod(hm, sampleUV, 0.0).r;
+}
+
+// ── 구조물 자리인가 ──────────────────────────────────────────
+bool IsCovered(vec2 worldXY)
+{
+    for (int k = 0; k < sClearCount; k++)
+    {
+        GrassClearRect r = clearRects[sClearIndex[k]];
+        vec2 rel = worldXY - r.place.xy;
+        vec2 p   = vec2(rel.x * r.place.z + rel.y * r.place.w, -rel.x * r.place.w + rel.y * r.place.z);
+        if (abs(p.x) <= r.size.x && abs(p.y) <= r.size.y) return true;
+    }
+    return false;
 }
 
 // ── TES 의 WindowWeight 복제 ─────────────────────────────────
@@ -259,6 +286,16 @@ void main()
         }
 
         sVisible = visible;
+
+        // 셀에 닿는 구조물 자리만 추린다 (감싸는 원과 셀 사각형)
+        int n = 0;
+        for (int k = 0; visible && k < uGrassClearCount && n < GRASS_CELL_CLEAR_MAX; k++)
+        {
+            GrassClearRect r = clearRects[k];
+            vec2 away = max(max(cellMin - r.place.xy, r.place.xy - cellMax), vec2(0.0));
+            if (dot(away, away) <= dot(r.size.xy, r.size.xy)) sClearIndex[n++] = k;
+        }
+        sClearCount = n;
     }
     memoryBarrierShared();
     barrier();
@@ -287,6 +324,9 @@ void main()
         // ② 군락 노이즈
         float dens = keep * GrassClumpDensity(worldXY);
         if (rk > dens) continue;
+
+        // ②-2 구조물 자리
+        if (IsCovered(worldXY)) continue;
 
         // ③ 도로·수면·강변
         vec2 zoneUV = (worldXY - uWMin.xy) / zoneSize;

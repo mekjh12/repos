@@ -49,7 +49,7 @@
         /// <summary>
         /// 생성자. `PiecePlacer` 가 놓을 때와 `StructureZoneFile` 이 읽을 때만 만든다.
         /// </summary>
-        internal Piece(PieceKind kind, int zoneX, int zoneY, float localX, float localY, float topZ, float bottomZ, float yaw, bool isGrounded)
+        public Piece(PieceKind kind, int zoneX, int zoneY, float localX, float localY, float topZ, float bottomZ, float yaw, bool isGrounded)
         {
             Kind = kind;
             ZoneX = zoneX;

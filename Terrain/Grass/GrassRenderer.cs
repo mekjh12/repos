@@ -42,6 +42,9 @@ namespace Terrain.Grass
 
         private const int SSBO_CMD = 12;
         private const int SSBO_BLADES = 13;
+        private const int SSBO_CLEAR_RECTS = 14;
+        private const int CLEAR_RECT_FLOATS = 8;             // 구조물 자리 하나의 float 수 (GrassClearRect)
+        private const int MAX_CLEAR_RECTS = 2048;            // 한 프레임에 올리는 구조물 자리의 최대 수
 
         // ── 존 ───────────────────────────────────────────────────────
         private const float OUTER_BLEND_WIDTH = 160.0f;      // NearTerrainRenderer 와 같게
@@ -108,6 +111,9 @@ namespace Terrain.Grass
         public Vertex3f ActorPosition { get; set; }          // 캐릭터 발 위치 (월드)
         public float ActorRadius { get; set; } = 0f;         // 이 반경의 풀을 비운다 (m), 0 = 끔
 
+        // ── 구조물 ───────────────────────────────────────────────────
+        public IGroundCover GroundCover { get; set; }        // 풀을 비울 자리를 알려 주는 것 (null = 비우지 않음)
+
         // ── 바람 ─────────────────────────────────────────────────────
         public float WindDirectionDeg { get; set; } = 30f;
         public float WindStrength { get; set; } = 0.9f;
@@ -158,6 +164,9 @@ namespace Terrain.Grass
         private uint _cmdBuffer;
         private uint _bladeBuffer;
         private uint _indexBuffer;
+        private uint _clearBuffer;                           // 구조물 자리 (GrassClearRect)
+        private readonly List<GroundRect> _clearRects = new List<GroundRect>();     // 이번 프레임의 구조물 자리 (재사용)
+        private float[] _clearData = new float[CLEAR_RECT_FLOATS * 32];             // 올릴 내용 (재사용)
         private uint _vao;
 
         private Vertex3f _center;   // 거리 기준 중심 (카메라 피봇 = 캐릭터)
@@ -231,6 +240,8 @@ namespace Terrain.Grass
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _bladeBuffer);
             Gl.BufferData(BufferTarget.ShaderStorageBuffer, TOTAL_CAPACITY * BLADE_BYTES, IntPtr.Zero, BufferUsage.DynamicCopy);
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+
+            _clearBuffer = Gl.GenBuffer();
 
             // VAO : 정점 속성 없음 (gl_VertexID), 인덱스 버퍼만
             ushort[] idx = indices.ToArray();
@@ -317,6 +328,7 @@ namespace Terrain.Grass
             _genShader.LoadViewLean(ViewLean);
             _genShader.LoadActor(ActorPosition.x, ActorPosition.y, ActorRadius);
             _genShader.LoadCenter(_center);
+            _genShader.LoadClearCount(UploadClearRects());
             PrepareFrame();   // 그 사이 바인딩 5 가 바뀌었어도 컴퓨트가 올바른 UBO 를 읽게
 
             _lowTileValid = false;
@@ -342,6 +354,41 @@ namespace Terrain.Grass
             _hasGenerated = true;
         }
 
+        /// <summary>캐릭터와 카메라 둘레의 구조물 자리를 올리고 그 수를 돌려준다.</summary>
+        private int UploadClearRects()
+        {
+            _clearRects.Clear();
+            if (GroundCover != null)
+            {
+                GroundCover.CollectBases(_center.x, _center.y, MaxDistance, _clearRects);
+
+                // 풀은 카메라 둘레에도 난다. 두 곳이 떨어져 있을 때만 따로 모은다 (겹친 것이 두 번 들어와도 결과는 같다)
+                float dx = _eyePos.x - _center.x, dy = _eyePos.y - _center.y;
+                if (dx * dx + dy * dy > 1f) GroundCover.CollectBases(_eyePos.x, _eyePos.y, MaxDistance, _clearRects);
+            }
+
+            int count = Math.Min(_clearRects.Count, MAX_CLEAR_RECTS);
+            if (_clearData.Length < count * CLEAR_RECT_FLOATS) _clearData = new float[count * 2 * CLEAR_RECT_FLOATS];
+            for (int i = 0; i < count; i++)
+            {
+                GroundRect rect = _clearRects[i];
+                int k = i * CLEAR_RECT_FLOATS;
+                _clearData[k] = rect.X;
+                _clearData[k + 1] = rect.Y;
+                _clearData[k + 2] = rect.Cos;
+                _clearData[k + 3] = rect.Sin;
+                _clearData[k + 4] = rect.HalfX;
+                _clearData[k + 5] = rect.HalfY;
+            }
+
+            // 비어 있어도 버퍼는 묶어 둔다 (셰이더가 선언한 버퍼이므로)
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _clearBuffer);
+            Gl.BufferData(BufferTarget.ShaderStorageBuffer, (uint)(Math.Max(count, 1) * CLEAR_RECT_FLOATS * sizeof(float)), _clearData, BufferUsage.StreamDraw);
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, SSBO_CLEAR_RECTS, _clearBuffer);
+            return count;
+        }
+
         private void DispatchZone(int zx, int zy)
         {
             ulong elevHandle = _streamingManager.GetZoneElevHandle(zx, zy);
@@ -358,7 +405,7 @@ namespace Terrain.Grass
             _genShader.LoadBlendFactor(blendFactor);
             _genShader.LoadZoneMaskHandles(_streamingManager.NearZoneStreamer.GetFeatureHandle(zx, zy),
                                            _streamingManager.GetZoneNormalHandle(zx, zy));
-            _genShader.LoadEditMaskHandle(_streamingManager.NearZoneStreamer.GetEditMaskHandle(zx, zy)); 
+            _genShader.LoadEditMaskHandle(_streamingManager.NearZoneStreamer.GetEditMaskHandle(zx, zy));
             UploadLowTile(FloorDiv(zx, ZONES_PER_TILE), FloorDiv(zy, ZONES_PER_TILE));
 
             Gl.DispatchCompute(GRASS_CELL_DIM, GRASS_CELL_DIM, 1);   // 워크그룹 = 셀 하나
@@ -643,6 +690,7 @@ namespace Terrain.Grass
             if (_cmdBuffer != 0) Gl.DeleteBuffers(_cmdBuffer);
             if (_bladeBuffer != 0) Gl.DeleteBuffers(_bladeBuffer);
             if (_indexBuffer != 0) Gl.DeleteBuffers(_indexBuffer);
+            if (_clearBuffer != 0) Gl.DeleteBuffers(_clearBuffer);
             if (_vao != 0) Gl.DeleteVertexArrays(_vao);
 
             _maskBlock?.Dispose();

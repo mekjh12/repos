@@ -51,12 +51,12 @@ namespace Structures
         }
 
         /// <summary>파일에 함께 적는 표시. 모르는 비트도 그대로 다시 저장한다</summary>
-        internal uint Flags { get; set; }
+        public uint Flags { get; set; }
 
         /// <summary>
         /// 생성자. 놓을 때(`BuildingPlacer`, `BlueprintCollector`)와 읽을 때(`StructureZoneFile`)만 만든다.
         /// </summary>
-        internal Building(Blueprint blueprint, int zoneX, int zoneY, float localX, float localY, float baseZ, float bottomZ, float yaw)
+        public Building(Blueprint blueprint, int zoneX, int zoneY, float localX, float localY, float baseZ, float bottomZ, float yaw)
         {
             Blueprint = blueprint;
             ZoneX = zoneX;

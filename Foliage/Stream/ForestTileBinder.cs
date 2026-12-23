@@ -1,4 +1,5 @@
 ﻿using Common;
+using Common.Abstractions;
 using Foliage;
 using System;
 using System.Collections.Generic;
@@ -9,6 +10,7 @@ namespace Foliage
     /// <summary>
     /// TreeStreamer 의 활성 타일 → TreeForestRenderer 슬롯 연결.
     /// 타일 하나가 슬롯 하나를 차지하고, 지형 높이가 준비되면 나무 높이(z)를 구워서 올린다.
+    /// 구조물이 선 자리(GroundCover)의 나무는 빼고 굽는다. 구조물이 바뀌면 그 타일만 다시 굽는다.
     /// 메인 스레드(GL 컨텍스트 현재)에서 Update() 를 매 프레임 불러야 한다.
     /// 측정·진단 코드는 ForestTileBinder.Debug.cs 에 있다.
     /// </summary>
@@ -21,7 +23,7 @@ namespace Foliage
         public const int SLOT_COUNT = 49;                  // 슬롯 수 = 7×7. TreeStreamer 캐시는 매 프레임 제거를 추가보다 먼저 처리하므로 49개를 넘지 않는다
         public const int MAX_BAKE_PER_FRAME = 2;           // 프레임당 새로 굽는 타일 수 상한 (성공 기준)
         public const int MAX_ATTEMPTS_PER_FRAME = 4;       // 프레임당 TryBake 시도 상한 (실패 포함). 실패도 예산을 써서 헛도는 비용을 막는다
-        public const int MAX_REBAKE_PER_FRAME = 1;         // 프레임당 저해상도 → 고해상도 다시 굽기 상한
+        public const int MAX_REBAKE_PER_FRAME = 1;         // 프레임당 다시 굽기 상한 (저해상도 → 고해상도, 구조물이 바뀜)
         public const int BACKOFF_BASE_FRAMES = 4;          // 실패한 타일의 첫 재시도 대기 [프레임]. 실패할 때마다 두 배
         public const int BACKOFF_MAX_FRAMES = 60;          // 재시도 대기 상한 [프레임]
         public const float HEIGHT_OFFSET = -0.1f;          // 나무 뿌리를 땅에 살짝 묻는 높이 오프셋 [m]
@@ -62,6 +64,8 @@ namespace Foliage
         // 슬롯 = TreeForestRenderer 가 가진 GPU 버퍼 칸 (49칸). 타일 하나가 한 칸을 차지한다.
         private readonly TreeTile[] _slotTile = new TreeTile[SLOT_COUNT];      // [슬롯] → 그 칸을 쓰는 타일. null 이면 빈 칸
         private readonly bool[] _slotHiRes = new bool[SLOT_COUNT];             // [슬롯] 구울 때 타일 중심에 고해상도 존 높이가 있었는가. false 면 저해상도로 구운 것 → 다시 굽기 대상 (Update 4단계)
+        private readonly int[] _slotCount = new int[SLOT_COUNT];               // [슬롯] 올린 그루 수. 구조물 자리의 나무를 뺀 수
+        private readonly int[] _slotCoverVersion = new int[SLOT_COUNT];        // [슬롯] 구울 때의 구조물 버전. 지금과 다르면 다시 굽는다
         private readonly Stack<int> _freeSlots = new Stack<int>();             // 비어 있는 슬롯 번호 (0번부터 꺼냄). 굽기 성공 때 Pop, 타일이 사라지면 Push
         private readonly Dictionary<TreeTile, int> _tileToSlot = new Dictionary<TreeTile, int>();   // 타일 → 슬롯 (_slotTile 의 반대 방향). 이미 올라간 타일인지 확인, 참조 비교
         private readonly HashSet<TreeTile> _seen = new HashSet<TreeTile>();    // 이번 프레임 ActiveTiles 목록. 사라진 타일을 찾는 기준. 매 프레임 비우고 재사용
@@ -80,11 +84,17 @@ namespace Foliage
         // ── 굽기 작업 ────────────────────────────────────────────────
         private readonly GpuInstance[] _scratch = new GpuInstance[TreeTile.SLOT_CAPACITY];   // TryBake 가 채우는 임시 배열. 성공하면 UploadSlot 으로 올린다
         private readonly float[] _scratchBaseZ = new float[TreeTile.SLOT_CAPACITY];          // TryBake 가 채우는 밑동 높이 (레코드 순서). 굽기가 끝까지 성공하면 타일의 충돌 색인에 복사
+        private readonly List<GroundRect> _treeless = new List<GroundRect>();  // 지금 굽는 타일에서 나무를 뺄 자리 (재사용)
+        private int _bakedCount;                                               // TryBake 가 _scratch 에 채운 그루 수
+        private int _bakedCoverVersion;                                        // TryBake 때의 구조물 버전
         private int _rebakeCursor;                                             // 다시 굽기 검색 시작 슬롯. 실패해도 다음 슬롯부터 돌려 한 슬롯만 굶기지 않게 한다
 
         // =================================================================
         //  속성
         // =================================================================
+
+        /// <summary>나무를 뺄 자리를 알려 주는 것 (null = 빼지 않음). 바꾸면 다음 갱신부터 다시 굽는다</summary>
+        public IGroundCover GroundCover { get; set; }
 
         /// <summary>지금 슬롯을 차지하고 있는 타일 수</summary>
         public int ActiveSlotCount => _tileToSlot.Count;
@@ -114,7 +124,7 @@ namespace Foliage
             {
                 int n = 0;
                 for (int i = 0; i < SLOT_COUNT; i++)
-                    if (_slotTile[i] != null) n += _slotTile[i].Count;
+                    if (_slotTile[i] != null) n += _slotCount[i];
                 return n;
             }
         }
@@ -256,7 +266,9 @@ namespace Foliage
                 if (TryBake(tile, out hiRes))
                 {
                     int slot = _freeSlots.Pop();
-                    _forest.UploadSlot(slot, _scratch, tile.Count);
+                    _forest.UploadSlot(slot, _scratch, _bakedCount);
+                    _slotCount[slot] = _bakedCount;
+                    _slotCoverVersion[slot] = _bakedCoverVersion;
                     _slotTile[slot] = tile;
                     _slotHiRes[slot] = hiRes;
                     _tileToSlot[tile] = slot;
@@ -274,15 +286,17 @@ namespace Foliage
                 }
             }
 
-            // ── 4. 저해상도로 구운 슬롯을 고해상도 높이로 다시 굽기 ──
+            // ── 4. 저해상도로 구웠거나 구조물이 바뀐 슬롯을 다시 굽기 ──
             int rebaked = 0;
             for (int n = 0; n < SLOT_COUNT && rebaked < MAX_REBAKE_PER_FRAME; n++)
             {
                 int slot = (_rebakeCursor + n) % SLOT_COUNT;
                 TreeTile tile = _slotTile[slot];
-                if (tile == null || _slotHiRes[slot]) continue;
+                if (tile == null) continue;
+                bool isCoverChanged = tile.Count > 0 && _slotCoverVersion[slot] != GetCoverVersion(tile);
+                if (_slotHiRes[slot] && !isCoverChanged) continue;
                 if (!IsRetryDue(tile)) continue;
-                if (!HasZoneHeightAtCenter(tile)) continue;
+                if (!isCoverChanged && !HasZoneHeightAtCenter(tile)) continue;
 
                 _rebakeCursor = (slot + 1) % SLOT_COUNT;   // 실패해도 다음 슬롯부터 (굶지 않게)
                 rebaked++;
@@ -290,7 +304,9 @@ namespace Foliage
                 bool hiRes;
                 if (TryBake(tile, out hiRes))
                 {
-                    _forest.UploadSlot(slot, _scratch, tile.Count);
+                    _forest.UploadSlot(slot, _scratch, _bakedCount);
+                    _slotCount[slot] = _bakedCount;
+                    _slotCoverVersion[slot] = _bakedCoverVersion;
                     _slotHiRes[slot] = hiRes;
                     SetSlotSpeciesCounts(slot, _bakeSpeciesCounts);
                     _retry.Remove(tile);
@@ -375,6 +391,20 @@ namespace Foliage
             if (changed) SpeciesCountsVersion++;
         }
 
+        /// <summary>타일 자리의 구조물 버전. 타일은 존과 같은 칸이다.</summary>
+        private int GetCoverVersion(TreeTile tile)
+        {
+            return GroundCover != null ? GroundCover.GetVersion(tile.Tx, tile.Ty) : 0;
+        }
+
+        /// <summary>구조물이 차지해서 나무를 뺄 자리인가 (_treeless).</summary>
+        private bool IsTreeless(float x, float y)
+        {
+            for (int i = 0; i < _treeless.Count; i++)
+                if (_treeless[i].Contains(x, y)) return true;
+            return false;
+        }
+
         private bool HasZoneHeightAtCenter(TreeTile tile)
         {
             float half = Constants.TERRAIN_ZONE_SIZE * 0.5f;
@@ -404,7 +434,8 @@ namespace Foliage
         }
 
         /// <summary>
-        /// 타일의 나무를 _scratch 에 채운다 (업로드는 호출 측).
+        /// 타일의 나무를 _scratch 의 앞에서부터 _bakedCount 그루 채운다 (업로드는 호출 측).
+        /// 구조물 자리의 나무는 건너뛴다. 충돌 색인에는 밑동 높이를 NaN 으로 넣어 부딪히지 않게 한다.
         /// 나무 하나라도 높이를 못 구하면 타일 전체를 포기한다 (0 으로 대체하지 않음).
         /// </summary>
         private bool TryBake(TreeTile tile, out bool hiRes)
@@ -415,9 +446,20 @@ namespace Foliage
             byte[] rec = tile.Records;
             Array.Clear(_bakeSpeciesCounts, 0, _speciesCount);
 
+            _bakedCount = 0;
+            _bakedCoverVersion = GetCoverVersion(tile);
+            _treeless.Clear();
+            GroundCover?.CollectTreeless(tile.Tx, tile.Ty, _treeless);
+
             for (int i = 0; i < count; i++)
             {
                 TreeInstance t = tile.GetInstance(i);
+                if (IsTreeless(t.WorldX, t.WorldY))
+                {
+                    _scratchBaseZ[i] = float.NaN;
+                    continue;
+                }
+
                 int sp = _speciesLut[t.Species];   // 데이터 수종 번호 → 렌더러 수종
                 float scale = _scaleMin[sp] + t.Scale01 * (_scaleMax[sp] - _scaleMin[sp]);
                 float r = TRUNK_PROBE_RADIUS * scale;
@@ -446,7 +488,7 @@ namespace Foliage
                 int qy = rec[o + 2] | (rec[o + 3] << 8);
                 uint h = Hash(tile.Tx, tile.Ty, qx, qy);
 
-                _scratch[i] = new GpuInstance
+                _scratch[_bakedCount++] = new GpuInstance
                 {
                     X = x,
                     Y = y,
