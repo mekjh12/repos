@@ -59,8 +59,7 @@ namespace Structures
         private readonly StructureCullShader _cullShader;               // 그릴 조각 고르기
         private readonly StructureTextureArray _textures;               // 재질 텍스처
         private readonly StructureInstanceBuffer _instances;            // 놓인 조각
-        private readonly Dictionary<PieceKind, MeshRange> _meshes
-            = new Dictionary<PieceKind, MeshRange>();                   // 종류별 메시 구간 (LOD0, 미리보기용)
+        private readonly MeshRange[] _meshes;                           // 모델마다의 메시 구간 (LOD0, 미리보기용)
         private readonly MeshRange _cube;                               // -1 ~ 1 상자 (기초, 미리보기 모서리)
         private readonly uint _vao;                                     // 모든 메시의 VAO
         private readonly uint _vbo;                                     // 꼭짓점
@@ -106,23 +105,24 @@ namespace Structures
             _textures = new StructureTextureArray(Path.Combine(projectPath, TEXTURE_FOLDER), PieceMeshBuilder.MATERIALS);
             _instances = new StructureInstanceBuffer();
 
-            // 메시: 종류마다 LOD 순서로, 마지막에 상자
+            // 메시: 모델마다 LOD 순서로, 마지막에 상자
             PieceMeshBuilder builder = new PieceMeshBuilder();
-            int kindCount = PieceKind.All.Count;
-            float[] models = new float[kindCount * MODEL_FLOATS];
-            _commands = new uint[(kindCount * PieceMeshBuilder.LOD_COUNT + 1) * COMMAND_UINTS];
+            int modelCount = PieceModel.Count;
+            float[] models = new float[modelCount * MODEL_FLOATS];
+            _meshes = new MeshRange[modelCount];
+            _commands = new uint[(modelCount * PieceMeshBuilder.LOD_COUNT + 1) * COMMAND_UINTS];
 
-            for (int i = 0; i < kindCount; i++)
+            for (int i = 0; i < modelCount; i++)
             {
-                PieceKind kind = PieceKind.All[i];
+                PieceKind kind = PieceModel.GetKind(i);
                 int firstVertex = builder.VertexCount;
                 for (int lod = 0; lod < PieceMeshBuilder.LOD_COUNT; lod++)
                 {
                     int firstIndex = builder.IndexCount;
-                    builder.Append(kind, lod);
+                    builder.Append(kind, lod, PieceModel.GetOpenEnds(i));
                     MeshRange mesh = new MeshRange { First = firstIndex, Count = builder.IndexCount - firstIndex };
                     SetCommandMesh(i * PieceMeshBuilder.LOD_COUNT + lod, mesh);
-                    if (lod == 0) _meshes.Add(kind, mesh);
+                    if (lod == 0) _meshes[i] = mesh;
                 }
 
                 int k = i * MODEL_FLOATS;
@@ -141,7 +141,7 @@ namespace Structures
             int firstCubeIndex = builder.IndexCount;
             builder.AppendUnitCube();
             _cube = new MeshRange { First = firstCubeIndex, Count = builder.IndexCount - firstCubeIndex };
-            SetCommandMesh(kindCount * PieceMeshBuilder.LOD_COUNT, _cube);
+            SetCommandMesh(modelCount * PieceMeshBuilder.LOD_COUNT, _cube);
 
             _visibleBuffer = Gl.GenBuffer();
             _commandBuffer = Gl.GenBuffer();
@@ -201,13 +201,17 @@ namespace Structures
                 if (preview != null)
                 {
                     _shader.LoadViewProj(GetZoneMatrix(viewProj, preview.ZoneX * store.ZoneSize, preview.ZoneY * store.ZoneSize));
-                    DrawPiece(preview, previewColor);
+                    DrawPiece(preview, PieceModel.Of(preview.Kind), previewColor);
                     DrawEdges(preview, previewColor);
                 }
                 if (previewBuilding != null)
                 {
                     _shader.LoadViewProj(GetZoneMatrix(viewProj, previewBuilding.ZoneX * store.ZoneSize, previewBuilding.ZoneY * store.ZoneSize));
-                    for (int i = 0; i < previewBuilding.Blueprint.Pieces.Count; i++) DrawPiece(previewBuilding.ToPiece(i), previewColor);
+                    for (int i = 0; i < previewBuilding.Blueprint.Pieces.Count; i++)
+                    {
+                        int model = previewBuilding.Blueprint.GetModel(i, out bool isTurned);
+                        DrawPiece(previewBuilding.ToPiece(i), model, previewColor, isTurned);
+                    }
                 }
                 if (marked != null)
                 {
@@ -375,13 +379,14 @@ namespace Structures
         }
 
         /// <summary>미리보기 조각의 메시와, 있으면 기초를 그린다.</summary>
-        private void DrawPiece(Piece piece, Vertex3f tint)
+        private void DrawPiece(Piece piece, int model, Vertex3f tint, bool isTurned = false)
         {
             _shader.LoadTint(tint, PREVIEW_TINT);
-            Draw(_meshes[piece.Kind], piece, 0.0f, 0.0f, piece.TopZ, 1.0f, 1.0f, 1.0f, PieceMeshBuilder.NO_LAYER);
+            float turn = isTurned ? -1.0f : 1.0f;     // 가로와 세로를 함께 뒤집으면 180도 돌린 것과 같다
+            Draw(_meshes[model], piece, 0.0f, 0.0f, piece.TopZ, turn, turn, 1.0f, PieceMeshBuilder.NO_LAYER);
 
             float bodyBottom = piece.TopZ - piece.Kind.Thickness;
-            if (piece.BottomZ >= bodyBottom) return;
+            if (piece.BottomZ >= bodyBottom - PieceMeshBuilder.MIN_FOUNDATION) return;
 
             Draw(_cube, piece, 0.0f, 0.0f, (piece.BottomZ + bodyBottom) * 0.5f,
                 piece.Kind.Width * 0.5f, piece.Kind.Depth * 0.5f, (bodyBottom - piece.BottomZ) * 0.5f,

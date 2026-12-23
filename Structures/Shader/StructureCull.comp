@@ -20,6 +20,7 @@ layout(local_size_x = 64) in;
 const uint FOUNDATION_BIT     = 0x80000000u;    // StructureInstanced.vert 와 같게
 const uint LOD_SHIFT          = 29u;            // visible 값에서 LOD 가 들어가는 자리 (2비트). StructureInstanced.vert 와 같게
 const uint LOD_COUNT          = 4u;             // 모델마다의 메시 수 (PieceMeshBuilder.LOD_COUNT)
+const float MIN_FOUNDATION    = 0.01;           // 이보다 얇은 기초는 그리지 않는다 (m). 높은 땅에서는 float 반올림으로 땅에 닿지 않는 지붕에도 0.1 mm 쯤의 틈이 생긴다. PieceMeshBuilder 의 값과 같게
 const uint CMD_STRIDE         = 5u;             // count, instanceCount, firstIndex, baseVertex, baseInstance
 const uint CMD_INSTANCE_COUNT = 1u;
 const uint CMD_BASE_INSTANCE  = 4u;             // 이 메시의 visible 구간이 시작하는 자리
@@ -86,7 +87,7 @@ void main()
     int modelIndex = GetModel(piece.turn.z);
     ivec2 count = GetCount(piece.turn.z);
     PieceModel model = models[modelIndex];
-    bool hasFoundation = piece.place.w < piece.place.z - model.size.z;
+    bool hasFoundation = piece.place.w < piece.place.z - model.size.z - MIN_FOUNDATION;
 
     // 지형이 거친 높이로 그려지는 만큼 옮긴다 (StructureInstanced.vert 와 같게)
     float low = 1.0 - GetHighWeight(piece.lift.yz, zone.eye.xy, zone.eye.w - 1.0);

@@ -26,13 +26,20 @@ namespace Structures
     /// | 기둥 | 벽 | 양 끝 |
     /// | 기둥 | 기둥 | 네 방향으로 한 칸 |
     /// | 지붕 | 기둥, 벽 | 기둥이나 벽이 지붕의 모퉁이, 변, 가운데 줄에 오는 자리 |
-    /// | 지붕 | 지붕 | 도리 방향으로 한 칸 옆 |
+    /// | 난간 | 기단, 마루 | 네 변 |
+    /// | 난간 | 난간 | 양 끝에 이어서, 양 끝에서 직각으로 꺾어서 |
+    /// | 난간 | 기둥 | 기둥에서 네 방향 |
+    /// | 지붕 | 지붕 | 지붕이 이어지는 쪽끼리 맞댄 자리 (아래) |
+    ///
+    /// ## 지붕끼리 잇기
+    /// 지붕마다 이어지는 쪽(`GetRoofArms`)이 있다. 기와지붕은 양쪽, 팔작지붕은 -x 한쪽, 모퉁이지붕은 -x 와 -y, 사모지붕은 없다
+    /// 기준 지붕의 한쪽과 놓을 지붕의 한쪽을 마주 대는 자리가 모두 후보이다. 그래서 방향이 저절로 맞는다. 방향이 있는 지붕은 기둥보다 옆 지붕에 먼저 맞춘다
     ///
     /// - 지붕은 네 모퉁이를 받치는 기둥이나 벽이 많은 자리를 먼저 고른다
     ///
     /// ---
     /// > 월드 좌표를 double 로 계산한다. 원점에서 40 km 떨어지면 float 간격이 4 mm 라 이을 때마다 틈이 생긴다
-    /// ! 기단, 마루, 기둥은 정사각형이라고 본다 (90도 돌려도 자리가 같다)
+    /// > 돌려도 모양이 같은 각도(`PieceKind.TurnSymmetry`) 가운데 사용자가 정한 방향에 가장 가까운 것을 쓴다
     /// </summary>
     public sealed class PieceSnapper
     {
@@ -40,6 +47,7 @@ namespace Structures
         private const float ROOF_SNAP_DISTANCE = 1.4f;      // 지붕은 커서 조금 더 멀리서도 붙는다 (m)
         private const float ANGLE_PENALTY = 0.5f;           // 방향이 90도 다를 때 거리에 더하는 점수 (m)
         private const float CEILING_PENALTY = 0.3f;         // 벽을 기준으로 한 기단에 더하는 점수. 옆 기단에 맞추는 것이 먼저다 (m)
+        private const float ROOF_JOINT_BONUS = 1.1f;        // 방향이 있는 지붕을 옆 지붕에 이을 때 빼는 점수. 방향이 어긋날 때의 최대 점수(1.0)보다 커야 이어지는 방향을 먼저 고른다 (m)
         private const float UNSUPPORTED_PENALTY = 0.6f;     // 지붕 모퉁이 하나가 받쳐지지 않을 때마다 더하는 점수 (m)
         private const float SUPPORT_RANGE = 0.15f;          // 지붕 모퉁이에서 이 거리 안에 기둥이나 벽이 있으면 받쳐진 것으로 본다 (m)
         private const float CONTACT_TOLERANCE = 0.05f;      // 높이가 이만큼 떨어져도 기준 조각과 맞닿은 것으로 본다 (m)
@@ -47,6 +55,12 @@ namespace Structures
         private const float SAME_SPOT_HEIGHT = 0.5f;        // 찬 자리를 볼 때 윗면 높이 차이의 한계 (m)
         private const float SAME_SPOT_COS = 0.98f;          // 찬 자리를 볼 때 같은 방향으로 보는 한계 (약 11도)
         private const float HALF_PI = (float)(Math.PI * 0.5);
+        private const float PI = (float)Math.PI;
+
+        private static readonly float[] BOTH_ARMS = { 0.0f, PI };              // 기와지붕이 이어지는 쪽 (+x, -x)
+        private static readonly float[] HIP_ARMS = { PI };                     // 팔작지붕 (-x)
+        private static readonly float[] CORNER_ARMS = { PI, -HALF_PI };        // 모퉁이지붕 (-x, -y)
+        private static readonly float[] NO_ARMS = new float[0];                // 사모지붕
 
         /// <summary>붙을 수 있는 자리 하나</summary>
         private struct Candidate
@@ -163,6 +177,24 @@ namespace Structures
                     }
                     break;
 
+                case PieceRole.Rail:
+                    if (isOnPlate)
+                    {
+                        AddPair(anchor, 0.0f, a.Depth * 0.5f, 0.0f, 0.0f);
+                        AddPair(anchor, halfA, 0.0f, HALF_PI, 0.0f);
+                    }
+                    else if (on == PieceRole.Rail)
+                    {
+                        AddPair(anchor, halfA + halfK, 0.0f, 0.0f, 0.0f);
+                        AddCorners(anchor, halfA, halfK, HALF_PI);
+                    }
+                    else if (on == PieceRole.Post)
+                    {
+                        AddPair(anchor, halfK, 0.0f, 0.0f, 0.0f);
+                        AddPair(anchor, 0.0f, halfK, HALF_PI, 0.0f);
+                    }
+                    break;
+
                 case PieceRole.Post:
                     if (isOnPlate) AddCorners(anchor, halfA, a.Depth * 0.5f, 0.0f);
                     else if (on == PieceRole.Wall) AddPair(anchor, halfA, 0.0f, 0.0f, 0.0f);
@@ -172,23 +204,80 @@ namespace Structures
                 case PieceRole.Roof:
                     if (on == PieceRole.Roof)
                     {
-                        AddPair(anchor, halfA + halfK, 0.0f, 0.0f, 0.0f);
+                        AddRoofJoints(anchor);
                     }
-                    else if (on == PieceRole.Wall && a.IsCarrier)
+                    else if (_kind.Width == _kind.Depth)
                     {
-                        AddCandidate(anchor, 0.0f, 0.0f, 0.0f, 0.0f);                       // 가운데 줄의 벽
-                        AddPair(anchor, 0.0f, halfDepth, 0.0f, 0.0f);                       // 앞뒤 벽
-                        AddCorners(anchor, halfDepth * 0.5f, halfK, HALF_PI);               // 옆벽 (한쪽에 두 장)
+                        AddSquareRoof(anchor, on, halfK);
                     }
-                    else if (on == PieceRole.Post)
+                    else
                     {
-                        AddCorners(anchor, halfK, halfDepth, 0.0f);
-                        AddPair(anchor, halfK, 0.0f, 0.0f, 0.0f);
-                        AddCorners(anchor, halfDepth, halfK, HALF_PI);
-                        AddPair(anchor, 0.0f, halfK, HALF_PI, 0.0f);
+                        AddLongRoof(anchor, on, halfK, halfDepth);
                     }
                     break;
             }
+        }
+
+        /// <summary>기준 지붕의 이어지는 쪽마다, 놓을 지붕의 이어지는 쪽을 마주 댄 후보를 넣는다.</summary>
+        private void AddRoofJoints(Piece anchor)
+        {
+            // 이어지는 쪽의 끝까지 거리. 모든 지붕의 이어지는 쪽은 가로 절반만큼 떨어져 있다 (모퉁이지붕은 정사각형)
+            float distance = (anchor.Kind.Width + _kind.Width) * 0.5f;
+            float penalty = _kind.TurnSymmetry == 1 ? -ROOF_JOINT_BONUS : 0.0f;
+            foreach (float arm in GetRoofArms(anchor.Kind))
+            {
+                float x = (float)Math.Cos(arm) * distance;
+                float y = (float)Math.Sin(arm) * distance;
+                foreach (float own in GetRoofArms(_kind)) AddCandidate(anchor, x, y, arm + PI - own, penalty);
+            }
+        }
+
+        /// <summary>한 칸 x 두 칸 지붕을 기둥이나 벽 위에 얹는 후보를 넣는다. 앞뒤가 다른 지붕은 뒤집은 것도 넣는다.</summary>
+        private void AddLongRoof(Piece anchor, PieceRole on, float halfK, float halfDepth)
+        {
+            for (int i = 0; i < 2 / _kind.TurnSymmetry; i++)
+            {
+                float turn = i * PI;
+                if (on == PieceRole.Wall && anchor.Kind.IsCarrier)
+                {
+                    AddCandidate(anchor, 0.0f, 0.0f, turn, 0.0f);                       // 가운데 줄의 벽
+                    AddPair(anchor, 0.0f, halfDepth, turn, 0.0f);                       // 앞뒤 벽
+                    AddCorners(anchor, halfDepth * 0.5f, halfK, turn + HALF_PI);        // 옆벽 (한쪽에 두 장)
+                }
+                else if (on == PieceRole.Post)
+                {
+                    AddCorners(anchor, halfK, halfDepth, turn);
+                    AddPair(anchor, halfK, 0.0f, turn, 0.0f);
+                    AddCorners(anchor, halfDepth, halfK, turn + HALF_PI);
+                    AddPair(anchor, 0.0f, halfK, turn + HALF_PI, 0.0f);
+                }
+            }
+        }
+
+        /// <summary>두 칸 x 두 칸 지붕을 기둥이나 벽 위에 얹는 후보를 넣는다. 놓을 수 있는 방향마다 하나씩이다.</summary>
+        private void AddSquareRoof(Piece anchor, PieceRole on, float half)
+        {
+            for (int i = 0; i < 4 / _kind.TurnSymmetry; i++)
+            {
+                float turn = i * HALF_PI;
+                if (on == PieceRole.Post)
+                {
+                    AddCorners(anchor, half, half, turn);           // 모퉁이의 기둥
+                    AddCross(anchor, half, turn);                   // 변 가운데의 기둥
+                }
+                else if (on == PieceRole.Wall && anchor.Kind.IsCarrier)
+                {
+                    AddCorners(anchor, half * 0.5f, half, turn);    // 한 변에 벽이 두 장
+                }
+            }
+        }
+
+        /// <summary>지붕이 이어지는 쪽의 방향 (지붕의 +x 에서 잰 각도)</summary>
+        private static float[] GetRoofArms(PieceKind kind)
+        {
+            if (kind == PieceKind.TileRoof) return BOTH_ARMS;
+            if (kind == PieceKind.HipRoof) return HIP_ARMS;
+            return kind == PieceKind.CornerRoof ? CORNER_ARMS : NO_ARMS;
         }
 
         /// <summary>(x, y) 와 그 반대쪽, 후보 두 개를 넣는다.</summary>
@@ -232,9 +321,9 @@ namespace Structures
             float distance = (float)Math.Sqrt(dx * dx + dy * dy);
             if (distance > _snapDistance) return;
 
-            // 돌려도 자리가 같은 각도(정사각형 90도, 벽과 지붕 180도) 가운데 사용자가 정한 방향에 가장 가까운 것을 쓴다
-            bool isSquare = IsSquare(_kind);
-            double symmetry = isSquare ? Math.PI * 0.5 : Math.PI;
+            // 돌려도 모양이 같은 각도 가운데 사용자가 정한 방향에 가장 가까운 것을 쓴다
+            bool isSquare = _kind.TurnSymmetry == 4;
+            double symmetry = Math.PI * 2.0 / _kind.TurnSymmetry;
             double difference = Math.IEEERemainder(anchor.Yaw + turn - _aimYaw, symmetry);
             c.Yaw = (float)Math.IEEERemainder(_aimYaw + difference, Math.PI * 2.0);
 
@@ -293,7 +382,7 @@ namespace Structures
                 float dy = (other.ZoneY - piece.ZoneY) * _store.ZoneSize + other.LocalY - piece.LocalY;
                 if (dx * dx + dy * dy > SAME_SPOT_DISTANCE * SAME_SPOT_DISTANCE) continue;
 
-                if (IsSquare(piece.Kind)) return true;   // 방향이 달라도 같은 자리이다
+                if (piece.Kind.Width == piece.Kind.Depth) return true;   // 방향이 달라도 같은 자리이다
                 if (Math.Abs(Math.Cos(other.Yaw - piece.Yaw)) > SAME_SPOT_COS) return true;
             }
             return false;
@@ -311,12 +400,6 @@ namespace Structures
             bool isOnTop = anchor.Kind.Role == PieceRole.Wall
                 && (piece.Kind.Role == PieceRole.Floor || piece.Kind.Role == PieceRole.Roof);
             return !isOnTop || piece.TopZ > anchor.TopZ;
-        }
-
-        /// <summary>90도 돌려도 자리가 같은 종류인가 (기단, 마루, 기둥)</summary>
-        private static bool IsSquare(PieceKind kind)
-        {
-            return kind.Role != PieceRole.Wall && kind.Role != PieceRole.Roof;
         }
     }
 }

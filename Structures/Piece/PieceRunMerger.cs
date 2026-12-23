@@ -7,7 +7,7 @@ namespace Structures
     /// # 부재 이어 붙이기 (PieceRunMerger)
     /// 조각 목록을 멀리서 그릴 몇 개의 `PieceRun` 으로 줄인다. 상태가 없어 어느 스레드에서나 부를 수 있다
     ///
-    /// 1. 멀리서 보이지 않는 것을 뺀다: 마루, 벽 끝에 붙은 기둥
+    /// 1. 멀리서 보이지 않는 것을 뺀다: 마루, 난간, 벽 끝에 붙은 기둥
     /// 2. 종류, 높이, 방향이 같은 것끼리 모은다. 뒤집어도 모양이 같은 것은 같은 방향으로 본다
     /// 3. 한 줄에서 빈틈없이 이어진 것을 하나로 잇는다. 기단은 길이가 같은 줄끼리 한 번 더 잇는다
     ///
@@ -17,7 +17,7 @@ namespace Structures
     {
         private const float JOIN_GAP = 0.05f;       // 이만큼 어긋나거나 벌어져도 이어진 것으로 본다 (m)
         private const float LEVEL_STEP = 0.05f;     // 높이를 나누는 간격 (m)
-        private const int YAW_STEPS = 360;          // 한 주기를 나누는 방향의 수 (벽과 지붕 0.5 도, 기단 0.25 도)
+        private const int YAW_STEPS = 360;          // 한 주기를 나누는 방향의 수 (팔작지붕 1 도, 벽과 기와지붕 0.5 도, 기단 0.25 도)
 
         /// <summary>같은 방향으로 늘어놓은 조각 하나, 또는 이어 붙인 한 줄</summary>
         private struct Strip
@@ -37,7 +37,7 @@ namespace Structures
             for (int i = 0; i < pieces.Count; i++)
             {
                 Piece piece = pieces[i];
-                if (piece.Kind.Role == PieceRole.Deck) continue;
+                if (piece.Kind.Role == PieceRole.Deck || piece.Kind.Role == PieceRole.Rail) continue;
                 if (piece.Kind.Role == PieceRole.Post && IsHiddenByWall(piece, pieces)) continue;
 
                 (int kind, int level, int yaw, bool isGrounded) key = (piece.Kind.Id, (int)Math.Round(piece.TopZ / LEVEL_STEP), GetYawStep(piece), piece.IsGrounded);
@@ -66,7 +66,7 @@ namespace Structures
                 strips.Add(new Strip { U = dx * cos + dy * sin, V = -dx * sin + dy * cos, CountX = 1, CountY = 1, BottomZ = group[i].BottomZ });
             }
 
-            if (kind.Role != PieceRole.Post && kind != PieceKind.Gate) strips = JoinRows(strips, kind.Width);
+            if (!kind.IsSingle) strips = JoinRows(strips, kind.Width);
             if (kind.Role == PieceRole.Floor) strips = JoinColumns(strips, kind.Depth);
 
             for (int i = 0; i < strips.Count; i++)
@@ -169,11 +169,10 @@ namespace Structures
             return false;
         }
 
-        /// <summary>방향을 정수로 나눈 값. 기단과 기둥은 90 도, 나머지는 180 도 돌려도 같은 값이다</summary>
+        /// <summary>방향을 정수로 나눈 값. 모양이 같아지는 각도만큼 돌리면 같은 값이다 (`PieceKind.TurnSymmetry`)</summary>
         private static int GetYawStep(Piece piece)
         {
-            bool isSquare = piece.Kind.Role == PieceRole.Floor || piece.Kind.Role == PieceRole.Post;
-            double period = isSquare ? Math.PI * 0.5 : Math.PI;
+            double period = Math.PI * 2.0 / piece.Kind.TurnSymmetry;
             double yaw = piece.Yaw - Math.Floor(piece.Yaw / period) * period;
             return (int)Math.Round(yaw / period * YAW_STEPS) % YAW_STEPS;
         }

@@ -35,14 +35,16 @@ namespace Structures
     /// | 3 | 벽, 기와면, 박공, 용마루가 저마다 면 한 장. 이어 붙인 부재(`PieceRun`)를 가로로 늘여 그리므로 늘여도 되는 면만 쓴다 |
     ///
     /// ---
+    /// > 추녀가 있는 지붕(팔작, 모퉁이, 사모)은 `PieceMeshBuilder.Roof.cs`, 난간과 홍살문은 `PieceMeshBuilder.Wood.cs` 에 있다
     /// > 바깥 크기는 `PieceKind` 의 값을 따른다. 처마, 주춧돌, 대문 지붕처럼 조금 튀어나온 것은 충돌에 넣지 않는다
     /// ! 창호, 마루, 박석 그림은 부재의 치수에 맞춰 그려져 있다. 치수를 바꾸면 그림도 바꿔야 한다
     /// ! 면의 감는 방향은 맞추지 않으므로 면 제거를 끄고 그린다
     /// </summary>
-    public sealed class PieceMeshBuilder
+    public sealed partial class PieceMeshBuilder
     {
         public const int FLOATS_PER_VERTEX = 15;       // 꼭짓점 하나의 float 수 (위치 3, 색 3, 법선 3, 접선 3, 재질 3)
         public const float NO_LAYER = -1.0f;           // 텍스처가 없는 면의 재질 번호
+        public const float MIN_FOUNDATION = 0.01f;     // 이보다 얇은 기초는 그리지 않는다 (m). StructureCull.comp 와 같게
         public const int LOD_COUNT = 4;                // 종류마다 만드는 메시의 수
 
         // 재질 번호. MATERIALS 의 순서와 같아야 한다
@@ -104,6 +106,7 @@ namespace Structures
         private readonly List<float> _vertices = new List<float>(131072);    // 만드는 중인 꼭짓점
         private readonly List<uint> _indices = new List<uint>(16384);         // 만드는 중인 인덱스 (삼각형 목록)
         private int _lod;                                                    // 만드는 중인 LOD
+        private int _openEnds;                                               // 만드는 중인 기와지붕의 열린 끝 (`PieceModel`)
         private int _woodCount;                                              // 이 종류에서 지금까지 만든 나무 수. 나무마다 다른 결을 쓰게 한다
 
         /// <summary>지금까지 만든 꼭짓점 수</summary>
@@ -117,12 +120,14 @@ namespace Structures
         /// </summary>
         /// <param name="kind">종류</param>
         /// <param name="lod">자세한 정도 (0 ~ `LOD_COUNT` - 1). 0 이 가장 자세하다</param>
-        public void Append(PieceKind kind, int lod)
+        /// <param name="openEnds">기와지붕에서 박공으로 막지 않을 끝 (`PieceModel`). 나머지 종류는 쓰지 않는다</param>
+        internal void Append(PieceKind kind, int lod, int openEnds = PieceModel.CLOSED)
         {
             if (lod < 0 || lod >= LOD_COUNT) throw new ArgumentOutOfRangeException(nameof(lod));
 
             _lod = lod;
             _woodCount = 0;
+            _openEnds = openEnds;
             if (kind == PieceKind.Platform) BuildPlatform(kind);
             else if (kind == PieceKind.Column) BuildColumn(kind);
             else if (kind == PieceKind.PlasterWall) BuildPlasterWall(kind);
@@ -131,6 +136,11 @@ namespace Structures
             else if (kind == PieceKind.TileRoof) BuildTileRoof(kind);
             else if (kind == PieceKind.YardWall) BuildYardWall(kind);
             else if (kind == PieceKind.Gate) BuildGate(kind);
+            else if (kind == PieceKind.HipRoof) BuildHipRoof(kind);
+            else if (kind == PieceKind.CornerRoof) BuildCornerRoof(kind);
+            else if (kind == PieceKind.PavilionRoof) BuildPavilionRoof(kind);
+            else if (kind == PieceKind.Railing) BuildRailing(kind);
+            else if (kind == PieceKind.RedGate) BuildRedGate(kind);
             else throw new ArgumentException("메시가 없는 종류입니다: " + kind.Name, nameof(kind));
         }
 
@@ -336,7 +346,7 @@ namespace Structures
             AddTop(half, half, WHITE, LAYER_DECK);
         }
 
-        /// <summary>기와지붕: 안으로 휜 두 지붕면, 수키와 골, 용마루, 서까래, 도리, 양옆 박공</summary>
+        /// <summary>기와지붕: 안으로 휜 두 지붕면, 수키와 골, 용마루, 서까래, 도리와 대들보, 막힌 끝의 박공</summary>
         private void BuildTileRoof(PieceKind kind)
         {
             float half = kind.Width * 0.5f;
@@ -346,9 +356,15 @@ namespace Structures
 
             int segments = ROOF_SEGMENTS[_lod];
 
-            // 도리 세 줄 (앞, 가운데, 뒤)
-            for (int i = -1; i <= 1 && _lod < 2; i++)
-                AddWood(-half, half, i * wall - 0.1f, i * wall + 0.1f, support, support + 0.2f, WOOD, _lod == 0 ? Faces.All : Faces.Front | Faces.Back | Faces.Bottom);
+            // 도리 다섯 줄과, 양 끝의 대들보 반쪽
+            for (int i = -1; i <= 1; i += 2)
+            {
+                AddPurlin(-half, half, i * wall, false, support);
+                AddPurlin(-half, half, i * MIDDLE_PURLIN, false, support + MIDDLE_PURLIN_Z);
+                float outer = IsOpen(i) ? half : half - 0.03f;      // 막힌 끝에서는 박공 안쪽에 둔다
+                AddFrame(i < 0 ? -outer : outer - BEAM_HALF, i < 0 ? -outer + BEAM_HALF : outer, false, support);
+            }
+            AddPurlin(-half, half, 0.0f, false, support + RIDGE_PURLIN_Z);
 
             for (int side = -1; side <= 1; side += 2)
             {
@@ -367,6 +383,7 @@ namespace Structures
                         Shade(WHITE, 0.72f), LAYER_PLASTER, P(0.0f, 0.0f, -1.0f), up, null, run);                                                   // 처마 밑
                     for (int end = -1; end <= 1 && _lod < 3; end += 2)                                                                             // 옆 마구리
                     {
+                        if (IsOpen(end)) continue;
                         float x = end * (half + 0.005f);          // 용마루의 옆면과 겹쳐 지글거리지 않게 조금 내민다
                         AddSheet(P(x, y0, z0), P(x, y1, z1), Add(P(x, y1, z1), sheet), Add(P(x, y0, z0), sheet), WOOD_LIGHT, LAYER_WOOD, P(end, 0.0f, 0.0f), up, null, run);
                     }
@@ -389,6 +406,7 @@ namespace Structures
                     float top1 = support + RoofHeight(Math.Abs(g1) / length) - ROOF_SHEET;
                     for (int end = -1; end <= 1; end += 2)
                     {
+                        if (IsOpen(end)) continue;
                         float x = end * (half - 0.02f);
                         AddSheet(P(x, g0, support), P(x, g1, support), P(x, g1, top1), P(x, g0, top0), WHITE, LAYER_PLASTER, P(end, 0.0f, 0.0f), AXIS_Z);
                     }
@@ -399,6 +417,7 @@ namespace Structures
                     // 박공을 한 장으로. 지붕면 밑까지 막는다
                     for (int end = -1; end <= 1; end += 2)
                     {
+                        if (IsOpen(end)) continue;
                         float x = end * (half - 0.02f);
                         AddSheet(P(x, 0.0f, support), P(x, side * wall, support), P(x, side * wall, support + RoofHeight(wall / length) - ROOF_SHEET * 0.5f),
                             P(x, 0.0f, support + RoofHeight(0.0f) - ROOF_SHEET * 0.5f), WHITE, LAYER_PLASTER, P(end, 0.0f, 0.0f), AXIS_Z);
@@ -413,30 +432,25 @@ namespace Structures
                          P(half, side * length, eave - ROOF_SHEET), P(-half, side * length, eave - ROOF_SHEET), WHITE, LAYER_RIDGE_TILE, P(0.0f, side, 0.0f), AXIS_Z);
             }
 
-            // 용마루: 회줄 위에 적새를 쌓고 수키와로 덮는다
             float ridge = support + ROOF_RIDGE;
             if (_lod == 3)
             {
-                // 박공은 삼각형 하나로 두고, 용마루는 앞뒤 면만 남긴다
+                // 박공은 삼각형 하나로 둔다
                 for (int end = -1; end <= 1; end += 2)
                 {
+                    if (IsOpen(end)) continue;
                     float x = end * (half - 0.02f);
                     AddSheet(P(x, -wall, support), P(x, wall, support), P(x, 0.0f, ridge - ROOF_SHEET * 0.5f), P(x, 0.0f, ridge - ROOF_SHEET * 0.5f),
                         WHITE, LAYER_PLASTER, P(end, 0.0f, 0.0f), AXIS_Z);
                 }
-                AddBox(-half, half, -0.15f, 0.15f, ridge - 0.1f, ridge + 0.32f, RIDGE_FAR, LAYER_PLASTER, Faces.Front | Faces.Back);
-                return;
             }
-            if (_lod > 0)
-            {
-                // 수키와의 둥근 등은 넓이가 같은 높이만큼 적새를 올려 대신한다
-                AddBox(-half, half, -0.14f, 0.14f, ridge - 0.1f, ridge + 0.1f, Shade(WHITE, 0.9f), LAYER_PLASTER, _lod == 1 ? Faces.Sides : Faces.Front | Faces.Back);
-                AddBox(-half, half, -0.17f, 0.17f, ridge + 0.1f, ridge + 0.32f, WHITE, LAYER_RIDGE_TILE, Faces.Sides | Faces.Top);
-                return;
-            }
-            AddBox(-half, half, -0.14f, 0.14f, ridge - 0.1f, ridge + 0.1f, Shade(WHITE, 0.9f), LAYER_PLASTER);
-            AddBox(-half, half, -0.17f, 0.17f, ridge + 0.1f, ridge + 0.27f, WHITE, LAYER_RIDGE_TILE);
-            AddTileRow(P(-half, 0.0f, ridge + 0.27f), P(half, 0.0f, ridge + 0.27f), AXIS_Y, 0.1f, -(ridge + 0.27f), TILE_PITCH * 0.5f, 0.0f, true, true);
+            AddMainRidge(-half, half, false, ridge);
+        }
+
+        /// <summary>만드는 중인 기와지붕의 끝(+x 는 1, -x 는 -1)이 열려 있는가</summary>
+        private bool IsOpen(int end)
+        {
+            return _openEnds == PieceModel.BOTH_OPEN || (_openEnds == PieceModel.ONE_OPEN && end < 0);
         }
 
         /// <summary>담장: 토석담 텍스처를 입힌 몸통과 기와 지붕</summary>

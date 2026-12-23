@@ -12,17 +12,26 @@ namespace Structures
         Deck,       // 마루. 기단 위에 올린다
         Wall,       // 벽, 문, 담. 기단이나 땅 위에 선다
         Post,       // 기둥. 기단의 모퉁이에 선다
-        Roof        // 지붕. 기둥이나 벽 위에만 얹힌다
+        Roof,       // 지붕. 기둥이나 벽 위에만 얹힌다
+        Rail        // 난간. 기단이나 마루의 변에 선다
     }
 
     /// <summary>
     /// # 부재 종류 (PieceKind)
-    /// 같은 종류의 조각이 함께 쓰는 값. 조각마다 따로 저장하지 않는다. 지금은 양반 기와집의 부재 8가지이다
+    /// 같은 종류의 조각이 함께 쓰는 값. 조각마다 따로 저장하지 않는다. 지금은 양반 기와집의 부재들이다
     ///
     /// ## 치수
     /// - 기둥 사이 한 칸 = `KAN` (8자, 약 2.4 m). 모든 부재가 이 격자에 맞는다
     /// - 벽과 기둥의 **중심선**이 기단의 변과 모퉁이에 온다
-    /// - 지붕은 앞뒤 두 칸을 덮는 맞배지붕이다. 도리 방향으로 한 칸씩 잇는다. 처마는 크기에 넣지 않는다
+    /// - 지붕은 모두 앞뒤 두 칸을 덮는다. 처마는 크기에 넣지 않는다
+    ///
+    /// ## 지붕을 짜 맞추기
+    /// | 부재 | 크기 | 방향 (회전 전) |
+    /// |---|---|---|
+    /// | 기와지붕 | 1 x 2 칸 | 용마루가 x 방향. 도리 방향으로 한 칸씩 잇는다 |
+    /// | 팔작지붕 | 1 x 2 칸 | 지붕의 끝 칸. **+x 쪽이 바깥**이고 -x 쪽에 기와지붕이 이어진다 |
+    /// | 모퉁이지붕 | 2 x 2 칸 | ㄱ자로 꺾이는 곳. **-x 쪽과 -y 쪽**에 지붕이 이어진다 |
+    /// | 사모지붕 | 2 x 2 칸 | 혼자 쓰는 정자 지붕. 네 방향이 같다 |
     ///
     /// ## 번호 (`Id`)
     /// 파일에 저장하는 값이다. `All` 의 순서와 상관없다
@@ -30,7 +39,6 @@ namespace Structures
     ///
     /// ---
     /// > 겉모양은 `PieceMeshBuilder` 가 만든다
-    /// TODO: 팔작지붕과 모퉁이
     /// </summary>
     public sealed class PieceKind
     {
@@ -59,12 +67,28 @@ namespace Structures
         public static readonly PieceKind YardWall = new PieceKind(7, "담장", PieceRole.Wall, KAN, 0.36f, 1.7f, 1.7f, isFence: true);
 
         /// <summary>대문. 가운데 1.6 m 가 열려 있다</summary>
-        public static readonly PieceKind Gate = new PieceKind(8, "대문", PieceRole.Wall, KAN, 0.3f, 3.1f, 3.1f, openingWidth: 1.6f, isFence: true);
+        public static readonly PieceKind Gate = new PieceKind(8, "대문", PieceRole.Wall, KAN, 0.3f, 3.1f, 3.1f, openingWidth: 1.6f, isFence: true, isSingle: true);
 
-        /// <summary>모든 종류 (핫바에 놓는 순서)</summary>
+        /// <summary>팔작지붕의 끝 칸. 옆으로도 처마가 돌고, 위쪽에 세모난 합각이 남는다</summary>
+        public static readonly PieceKind HipRoof = new PieceKind(9, "팔작지붕", PieceRole.Roof, KAN, KAN * 2.0f, 2.1f, 2.35f, isSingle: true, turnSymmetry: 1);
+
+        /// <summary>ㄱ자로 꺾이는 곳의 지붕</summary>
+        public static readonly PieceKind CornerRoof = new PieceKind(10, "모퉁이지붕", PieceRole.Roof, KAN * 2.0f, KAN * 2.0f, 2.1f, 2.35f, isSingle: true, turnSymmetry: 1);
+
+        /// <summary>정자의 사모지붕. 네 면이 꼭대기 하나로 모인다</summary>
+        public static readonly PieceKind PavilionRoof = new PieceKind(11, "사모지붕", PieceRole.Roof, KAN * 2.0f, KAN * 2.0f, 2.1f, 2.35f, isSingle: true, turnSymmetry: 4);
+
+        /// <summary>난간. 넘어갈 수 없다</summary>
+        public static readonly PieceKind Railing = new PieceKind(12, "난간", PieceRole.Rail, KAN, 0.1f, 0.85f, 0.85f);
+
+        /// <summary>홍살문. 두 칸 너비이고 가운데 4.2 m 가 열려 있다</summary>
+        public static readonly PieceKind RedGate = new PieceKind(13, "홍살문", PieceRole.Wall, KAN * 2.0f, 0.3f, 4.8f, 4.8f, openingWidth: 4.2f, isFence: true, isSingle: true);
+
+        /// <summary>모든 종류. 뒤에만 덧붙인다</summary>
         public static readonly IReadOnlyList<PieceKind> All = new[]
         {
-            Platform, Column, PlasterWall, PaperDoor, WoodDeck, TileRoof, YardWall, Gate
+            Platform, Column, PlasterWall, PaperDoor, WoodDeck, TileRoof, YardWall, Gate,
+            HipRoof, CornerRoof, PavilionRoof, Railing, RedGate
         };
 
         /// <summary>가장 큰 부재의 `Radius` (m). 둘레의 조각을 찾을 때 이만큼 넓게 살핀다</summary>
@@ -100,6 +124,12 @@ namespace Structures
         /// <summary>집이 아니라 마당을 두르는 것인가 (담장, 대문). 비탈에서 땅을 따라가므로 도면에 넣지 않는다</summary>
         public bool IsFence { get; }
 
+        /// <summary>이어 붙일 수 없는가. 멀리서 그릴 때 옆의 것과 하나로 늘이지 않는다 (`PieceRunMerger`)</summary>
+        public bool IsSingle { get; }
+
+        /// <summary>한 바퀴 도는 동안 모양과 자리가 같아지는 횟수. 4 = 90도마다, 2 = 180도마다, 1 = 방향이 하나뿐</summary>
+        public int TurnSymmetry { get; }
+
         /// <summary>위에서 볼 때 중심에서 모퉁이까지의 거리 (m)</summary>
         public float Radius { get; }
 
@@ -107,7 +137,7 @@ namespace Structures
         /// 생성자
         /// </summary>
         private PieceKind(int id, string name, PieceRole role, float width, float depth, float rise, float thickness,
-            float openingWidth = 0.0f, bool isCarrier = false, bool isFence = false)
+            float openingWidth = 0.0f, bool isCarrier = false, bool isFence = false, bool isSingle = false, int turnSymmetry = 0)
         {
             Id = id;
             Name = name;
@@ -119,6 +149,8 @@ namespace Structures
             OpeningWidth = openingWidth;
             IsCarrier = isCarrier;
             IsFence = isFence;
+            IsSingle = isSingle || role == PieceRole.Post;
+            TurnSymmetry = turnSymmetry > 0 ? turnSymmetry : role == PieceRole.Floor || role == PieceRole.Deck || role == PieceRole.Post ? 4 : 2;
             Radius = (float)Math.Sqrt(width * width + depth * depth) * 0.5f;
         }
 

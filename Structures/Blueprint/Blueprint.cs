@@ -27,6 +27,9 @@ namespace Structures
 
         private readonly StructureStore _store = new StructureStore(SPACE_SIZE);    // 부재 (존 하나)
 
+        private readonly int[] _models;             // 부재마다의 모델 번호 (`PieceModel`)
+        private readonly bool[] _isTurned;          // 부재마다 180도 돌려 그리는가
+
         /// <summary>파일에 저장하는 번호 (1 부터)</summary>
         public int Id { get; }
 
@@ -77,8 +80,20 @@ namespace Structures
             Radius = (float)Math.Sqrt(Width * Width + Depth * Depth) * 0.5f;
 
             Runs = PieceRunMerger.Merge(pieces);
+            _models = new int[pieces.Count];
+            _isTurned = new bool[pieces.Count];
+            for (int i = 0; i < pieces.Count; i++) _models[i] = PieceModel.Of(pieces[i], pieces, SPACE_SIZE, out _isTurned[i]);
             Collision = new StructureCollision(_store);
             Picker = new PiecePicker(_store, (x, y) => null);
+        }
+
+        /// <summary>부재를 그릴 모델 번호. 옆에 이어진 지붕에 따라 다르다 (`PieceModel`)</summary>
+        /// <param name="index">`Pieces` 의 번호</param>
+        /// <param name="isTurned">180도 돌려 그려야 하는가</param>
+        internal int GetModel(int index, out bool isTurned)
+        {
+            isTurned = _isTurned[index];
+            return _models[index];
         }
 
         /// <summary>번호와 이름을 새로 붙인 도면. 부재는 함께 쓴다.</summary>

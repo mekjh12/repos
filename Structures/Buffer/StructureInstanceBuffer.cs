@@ -22,7 +22,7 @@ namespace Structures
     /// | 4 ~ 7 | cos, sin, 모델 번호와 이은 수(`PackModel`), 존 자리 번호 |
     /// | 8 ~ 11 | 거친 땅까지 옮기는 거리, 묶음의 자리 X, Y, 거친 땅에서 기초를 더 내리는 깊이 (`StructureGround`) |
     ///
-    /// > 모델 번호는 `PieceKind.All` 의 순서이다. 존 자리 번호는 렌더러가 존마다의 행렬을 두는 자리이다
+    /// > 모델 번호는 `PieceModel` 이 정한다. 기와지붕은 옆에 이어진 지붕에 따라 모델이 다르다. 존 자리 번호는 렌더러가 존마다의 행렬을 두는 자리이다
     /// </summary>
     internal sealed class StructureInstanceBuffer : IDisposable
     {
@@ -44,20 +44,23 @@ namespace Structures
             public int Capacity;                        // 자리 수
             public int Slot;                            // 존 자리 번호
             public int Mark;                            // 마지막으로 본 `Sync` 번호
-            public readonly int[] Counts = new int[PieceKind.All.Count];    // 모델마다의 조각 수
+            public bool HasLooseRoof;                   // 낱개로 놓은 기와지붕이 있는가. 있으면 이웃 존이 바뀔 때도 다시 올린다
+            public int NeighborVersion;                 // 올릴 때의 이웃 존 버전 (`HasLooseRoof` 일 때만)
+            public readonly int[] Counts = new int[PieceModel.Count];    // 모델마다의 조각 수
         }
 
-        private readonly Dictionary<PieceKind, int> _models = new Dictionary<PieceKind, int>();     // 종류 -> 모델 번호
+        private readonly List<Piece> _near = new List<Piece>();     // 지붕 둘레의 조각 (재사용)
         private readonly Dictionary<(int, int), Range> _ranges = new Dictionary<(int, int), Range>();   // 존마다의 구간
         private readonly List<(int first, int capacity)> _holes = new List<(int, int)>();           // 비어 있는 구간
         private readonly List<(int, int)> _keys = new List<(int, int)>();   // 뺄 존 (재사용)
         private readonly List<IStructureContent> _slots = new List<IStructureContent>();    // 존 자리 번호 -> 존의 내용 (빈 자리는 null)
-        private readonly int[] _counts = new int[PieceKind.All.Count];      // 모델마다의 전체 조각 수
+        private readonly int[] _counts = new int[PieceModel.Count];         // 모델마다의 전체 조각 수
         private float[] _scratch = new float[RANGE_STEP * FLOATS_PER_PIECE];    // 올릴 내용을 만드는 배열 (재사용)
         private uint _buffer;                                               // SSBO
         private int _capacity;                                              // 버퍼의 자리 수
         private int _mark;                                                  // `Sync` 를 부른 횟수
         private StructureGround _ground;                                    // 화면에 그려지는 땅 (null = 옮기지 않는다)
+        private StructureStore _store;                                      // 지금 맞추는 저장소
         private int _zoneSize;                                              // 존 한 변 (m)
 
         /// <summary>SSBO 의 id</summary>
@@ -80,7 +83,6 @@ namespace Structures
         /// </summary>
         public StructureInstanceBuffer()
         {
-            for (int i = 0; i < PieceKind.All.Count; i++) _models.Add(PieceKind.All[i], i);
             _buffer = Gl.GenBuffer();
         }
 
@@ -94,6 +96,7 @@ namespace Structures
             _mark++;
             _ground = ground;
             _zoneSize = store.ZoneSize;
+            _store = store;
 
             foreach (StructureZone zone in store.Zones) isChanged |= SyncZone(zone);
             for (int i = 0; i < farZones.Count; i++) isChanged |= SyncZone(farZones[i]);
@@ -175,7 +178,8 @@ namespace Structures
         private bool SyncZone(IStructureContent content)
         {
             _ranges.TryGetValue((content.ZoneX, content.ZoneY), out Range range);
-            bool isSame = range != null && range.Content == content && range.Version == content.Version;
+            bool isSame = range != null && range.Content == content && range.Version == content.Version
+                && (!range.HasLooseRoof || range.NeighborVersion == GetNeighborVersion(content));
             // 필요한 높이를 다 읽고 올린 존은 땅을 다시 묻지 않는다. 먼 존은 묶음마다 땅의 높이가 있어 거친 높이만 있으면 된다
             int needed = _ground == null ? 0 : content is StructureZone ? StructureGround.HAS_LOW | StructureGround.HAS_HIGH : StructureGround.HAS_LOW;
             bool isSettled = isSame && (range.Ground & needed) == needed;
@@ -291,12 +295,14 @@ namespace Structures
             Array.Clear(range.Counts, 0, range.Counts.Length);
 
             WriteEmpty(range.Content.DrawCount, range.Capacity);
+            range.HasLooseRoof = false;
             if (range.Content is StructureZone zone) WriteZone(zone, range);
             else WriteFarZone((StructureFarZone)range.Content, range);
             Write(range.First, range.Capacity);
 
             AddCounts(range, 1);
             range.Version = range.Content.Version;
+            if (range.HasLooseRoof) range.NeighborVersion = GetNeighborVersion(range.Content);
         }
 
         /// <summary>저장소의 존: 낱개 조각이 앞, 건물의 부재가 뒤</summary>
@@ -306,7 +312,16 @@ namespace Structures
             for (int i = 0; i < zone.Pieces.Count; i++)
             {
                 Piece piece = zone.Pieces[i];
-                WriteInstance(next++, range, piece.Kind, piece.LocalX, piece.LocalY, piece.TopZ, piece.BottomZ, piece.Yaw, 1, 1, GetPieceLift(zone, piece));
+                int model = PieceModel.Of(piece.Kind);
+                bool isTurned = false;
+                if (piece.Kind == PieceKind.TileRoof)
+                {
+                    float reach = piece.Kind.Radius;
+                    _store.CollectNear(zone.ZoneX * (double)_zoneSize + piece.LocalX, zone.ZoneY * (double)_zoneSize + piece.LocalY, reach, reach, _near);
+                    model = PieceModel.Of(piece, _near, _zoneSize, out isTurned);
+                    range.HasLooseRoof = true;
+                }
+                WritePiece(next++, range, piece, model, isTurned, GetPieceLift(zone, piece));
             }
             for (int i = 0; i < zone.Buildings.Count; i++)
             {
@@ -315,8 +330,8 @@ namespace Structures
                 Vertex4f lift = GetGroupLift(zone, area, building.BaseZ, false);
                 for (int k = 0; k < building.Blueprint.Pieces.Count; k++)
                 {
-                    Piece piece = building.ToPiece(k);
-                    WriteInstance(next++, range, piece.Kind, piece.LocalX, piece.LocalY, piece.TopZ, piece.BottomZ, piece.Yaw, 1, 1, lift);
+                    int model = building.Blueprint.GetModel(k, out bool isTurned);
+                    WritePiece(next++, range, building.ToPiece(k), model, isTurned, lift);
                 }
             }
         }
@@ -330,15 +345,37 @@ namespace Structures
             for (int i = 0; i < zone.Runs.Count; i++)
             {
                 PieceRun run = zone.Runs[i];
-                WriteInstance(i, range, run.Kind, run.LocalX, run.LocalY, run.TopZ, run.BottomZ, run.Yaw, run.CountX, run.CountY, lifts[run.Group]);
+                WriteInstance(i, range, PieceModel.Of(run.Kind), run.LocalX, run.LocalY, run.TopZ, run.BottomZ, run.Yaw, run.CountX, run.CountY, lifts[run.Group]);
             }
         }
 
+        /// <summary>조각 하나를 적는다. 뒤집어 그릴 모델이면 180도 돌린다.</summary>
+        private void WritePiece(int index, Range range, Piece piece, int model, bool isTurned, Vertex4f lift)
+        {
+            float yaw = isTurned ? piece.Yaw + (float)Math.PI : piece.Yaw;
+            WriteInstance(index, range, model, piece.LocalX, piece.LocalY, piece.TopZ, piece.BottomZ, yaw, 1, 1, lift);
+        }
+
+        /// <summary>이웃 여덟 존의 버전을 섞은 값</summary>
+        private int GetNeighborVersion(IStructureContent content)
+        {
+            int version = 0;
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if (dx == 0 && dy == 0) continue;
+                    StructureZone zone = _store.FindZone(content.ZoneX + dx, content.ZoneY + dy);
+                    unchecked { version = version * 31 + (zone != null ? zone.Version : 0); }
+                }
+            }
+            return version;
+        }
+
         /// <summary>올릴 배열의 index 번째 자리에 조각 하나를 적는다.</summary>
-        private void WriteInstance(int index, Range range, PieceKind kind, float x, float y, float topZ, float bottomZ, float yaw,
+        private void WriteInstance(int index, Range range, int model, float x, float y, float topZ, float bottomZ, float yaw,
             int countX, int countY, Vertex4f lift)
         {
-            int model = _models[kind];
             int k = index * FLOATS_PER_PIECE;
             _scratch[k] = x;
             _scratch[k + 1] = y;

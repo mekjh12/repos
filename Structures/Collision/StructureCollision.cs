@@ -46,6 +46,8 @@ namespace Structures
         /// <param name="maxTopZ">디딜 수 있는 가장 높은 높이 (발 높이 + 턱 높이). 이보다 높은 윗면은 건너뛴다</param>
         public float? GetSupportHeight(float worldX, float worldY, float maxTopZ)
         {
+            const float SEAM = 1.0e-3f;     // 이음선 바로 위에 섰을 때 양쪽 모두에서 빠지지 않게 한다 (m)
+
             _store.CollectNear(worldX, worldY, 0.0f, 0.0f, _near);
 
             float? best = null;
@@ -56,7 +58,7 @@ namespace Structures
                 if (best.HasValue && piece.TopZ <= best.Value) continue;
 
                 _store.ToPieceSpace(piece, worldX, worldY, out float x, out float y);
-                if (Math.Abs(x) > piece.Kind.Width * 0.5f || Math.Abs(y) > piece.Kind.Depth * 0.5f) continue;
+                if (Math.Abs(x) > piece.Kind.Width * 0.5f + SEAM || Math.Abs(y) > piece.Kind.Depth * 0.5f + SEAM) continue;
 
                 best = piece.TopZ;
             }

@@ -23,9 +23,10 @@ namespace Structures
     /// | 마루 | 마루 | 같은 높이 | 기준 + `ON_FLOOR_REACH` |
     /// | 벽, 기둥 | 기단 | 기단 윗면 + 벽 높이 | 기준 + `ON_FLOOR_REACH` |
     /// | 벽, 기둥 | 벽 | 벽 윗면 + 벽 높이 | 기준 + `WALL_ON_WALL_REACH` |
+    /// | 난간 | 기단, 마루 | 가장 높은 것의 윗면 + 난간 높이 | 기준 + `ON_FLOOR_REACH` |
     /// | 지붕 | 기둥, 벽 | 가장 높은 것의 윗면 + 지붕 높이 | 기준 + `ROOF_REACH` |
     ///
-    /// - 벽과 기둥은 마루를 못 본 체한다. 마루를 먼저 깔아도 기둥 높이가 달라지지 않게 하려는 것이다
+    /// - 벽과 기둥은 마루를 못 본 체한다. 마루를 먼저 깔아도 기둥 높이가 달라지지 않게 하려는 것이다. 난간은 마루 위에 선다
     /// - 지붕은 받치는 것이 없으면 놓을 수 없다
     /// - 기준은 놓는 사람의 발과 그 자리 땅 중 높은 쪽이다. 살피는 높이보다 높은 조각은 없는 것으로 본다
     /// - 옆 기단에 이을 때는 비탈에 조금 묻히더라도 높이를 맞춘다. 가장 높은 땅이 옆 기단의 윗면까지 올라오면 땅을 따른다
@@ -35,7 +36,7 @@ namespace Structures
     /// > 옆 조각에 자리와 방향을 맞추는 일은 `PieceSnapper` 가 한다
     ///
     /// ## 놓으면 안 되는 자리 (`FindConflict`)
-    /// - 역할이 같은 조각과 높이가 겹치고, 자리가 절반 넘게 겹친다. 벽과 지붕은 나란할 때만 본다 (직각으로 만나는 것은 괜찮다)
+    /// - 역할이 같은 조각과 높이가 겹치고, 자리가 절반 넘게 겹친다. 벽, 난간, 지붕은 나란할 때만 본다 (직각으로 만나는 것은 괜찮다)
     /// - 건물의 부재와 자리가 겹친다. 건물을 고치려면 먼저 풀어야 한다
     ///
     /// ---
@@ -177,7 +178,7 @@ namespace Structures
             return true;
         }
 
-        /// <summary>벽과 기둥의 윗면을 정한다. 겹치는 기단이나 발밑의 벽 위에 세울 때 더 높아지면 그 높이를 쓴다.</summary>
+        /// <summary>벽, 기둥, 난간의 윗면을 정한다. 겹치는 기단이나 발밑의 벽 위에 세울 때 더 높아지면 그 높이를 쓴다. 난간은 기단과 마루만 본다.</summary>
         /// <param name="referenceZ">살피는 높이의 기준 (발과 땅 중 높은 쪽)</param>
         private void StandWall(PieceKind kind, double worldX, double worldY, float yaw, float referenceZ,
             ref float topZ, ref bool isGrounded)
@@ -185,9 +186,12 @@ namespace Structures
             for (int i = 0; i < _near.Count; i++)
             {
                 Piece other = _near[i];
-                if (other.Kind.Role == PieceRole.Deck || other.Kind.Role == PieceRole.Roof) continue;
+                PieceRole on = other.Kind.Role;
+                bool isPlate = on == PieceRole.Floor || (on == PieceRole.Deck && kind.Role == PieceRole.Rail);
+                bool isWall = (on == PieceRole.Wall || on == PieceRole.Post) && kind.Role != PieceRole.Rail;
+                if (!isPlate && !isWall) continue;
 
-                float reach = other.Kind.Role == PieceRole.Floor ? ON_FLOOR_REACH : WALL_ON_WALL_REACH;
+                float reach = isPlate ? ON_FLOOR_REACH : WALL_ON_WALL_REACH;
 
                 if (other.TopZ > referenceZ + reach || other.TopZ + kind.Rise <= topZ) continue;
                 if (!IsOverlapping(kind, worldX, worldY, yaw, other, MIN_OVERLAP)) continue;
@@ -304,7 +308,8 @@ namespace Structures
 
             // 기초는 빼고 몸체끼리만 견준다. 쌓은 기단은 높이가 맞닿기만 하므로 괜찮다
             if (piece.TopZ - piece.Kind.Thickness > other.TopZ - MIN_OVERLAP || other.TopZ - other.Kind.Thickness > piece.TopZ - MIN_OVERLAP) return false;
-            if ((role == PieceRole.Wall || role == PieceRole.Roof) && Math.Abs(Math.Cos(piece.Yaw - other.Yaw)) < PARALLEL_COS) return false;
+            bool isSquare = piece.Kind.Width == piece.Kind.Depth && other.Kind.Width == other.Kind.Depth;
+            if (!isSquare && Math.Abs(Math.Cos(piece.Yaw - other.Yaw)) < PARALLEL_COS) return false;
 
             Footprint otherArea = Footprint.Of(other, _store.ZoneSize);
             return area.IsOverlappingHalf(otherArea) && otherArea.IsOverlappingHalf(area);
