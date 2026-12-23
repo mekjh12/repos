@@ -45,6 +45,9 @@ namespace Structures
         /// <summary>위에서 볼 때 중심에서 모퉁이까지 (m)</summary>
         public float Radius { get; }
 
+        /// <summary>멀리서 그릴 때 쓰는, 나란한 부재를 이어 붙인 것 (도면 기준)</summary>
+        internal IReadOnlyList<PieceRun> Runs { get; }
+
         /// <summary>도면 좌표에서의 충돌</summary>
         internal StructureCollision Collision { get; }
 
@@ -73,6 +76,7 @@ namespace Structures
             }
             Radius = (float)Math.Sqrt(Width * Width + Depth * Depth) * 0.5f;
 
+            Runs = PieceRunMerger.Merge(pieces);
             Collision = new StructureCollision(_store);
             Picker = new PiecePicker(_store, (x, y) => null);
         }

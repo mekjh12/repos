@@ -5,6 +5,8 @@ using System;
 using System.IO;
 using System.Windows.Forms;
 using Structures;
+using Terrain;
+using Terrain.Streamer;
 
 namespace csgl3d
 {
@@ -44,6 +46,7 @@ namespace csgl3d
         private StructureCollision _structureCollision;          // 캐릭터 충돌
         private PieceSnapper _pieceSnapper;                      // 옆 조각에 자리와 방향 맞추기
         private StructureRenderer _structureRenderer;            // 구조물 렌더러
+        private StructureGround _structureGround;                // 화면에 그려지는 땅. 먼 집을 거친 지형에 맞춘다
         private Piece _piecePreview;                             // 놓일 자리 미리보기 (null = 구조물을 고르지 않았거나 놓을 수 없음)
         private bool _isPieceSnapped;                            // 미리보기가 옆 조각에 붙은 자리인가
         private string _pieceConflict;                           // 미리보기 자리에 놓을 수 없는 까닭 (놓을 수 있으면 null)
@@ -71,7 +74,9 @@ namespace csgl3d
             _piecePicker = new PiecePicker(_structures, zoneHeight);
             _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
             _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
-            _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH);
+            _structureGround = new StructureGround(zoneHeight, (x, y) => _terrainStreamer.SampleTileHeight(x, y),
+                (zoneX, zoneY) => _terrainStreamer.GetZoneBlendFactor(zoneX, zoneY), NearTerrainRenderer.OUTER_BLEND_WIDTH);
+            _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH) { Streamer = _structureStreamer, Ground = _structureGround };
             _glControl3.MouseWheelFilter = HandleStructureWheel;
         }
 
@@ -262,7 +267,8 @@ namespace csgl3d
         private void RenderStructures(Camera camera)
         {
             if (_structures == null) return;
-            if (_structures.Count == 0 && _structures.BuildingCount == 0 && _piecePreview == null && _buildingPreview == null) return;
+            if (_structures.Count == 0 && _structures.BuildingCount == 0 && _structureStreamer.FarZoneCount == 0
+                && _piecePreview == null && _buildingPreview == null) return;
 
             Gl.Enable(EnableCap.DepthTest);
             Gl.DepthFunc(DepthFunction.Less);
@@ -272,23 +278,44 @@ namespace csgl3d
             Gl.Disable(EnableCap.Blend);
             Gl.PolygonMode(MaterialFace.FrontAndBack, _glControl3.PolygonMode);
 
-            // 지형 깊이가 근거리 패스 클립으로 기록돼 있으므로 같은 클립으로 투영한다 (RenderPhysics 와 같음)
+            // 지형 깊이와 비교할 수 있게 같은 클립으로 투영한다. 근거리 지형 위의 것과 중거리 지형 위의 것이 다를 수 있다
             float baseNear = camera.NEAR;
             float baseFar = camera.FAR;
             camera.NEAR = ACTOR_CLIP_NEAR;
             camera.FAR = ACTOR_CLIP_FAR;
             Matrix4x4f vp = camera.VPMatrix;
+            TerrainRenderer3.ApplyMidPassClip(camera);
+            Matrix4x4f farVp = camera.VPMatrix;
             camera.NEAR = baseNear;
             camera.FAR = baseFar;
             _ = camera.VPMatrix;   // 행렬 캐시를 원래 클립으로 되돌린다
 
+            ZoneStreamer zones = _terrainStreamer.NearZoneStreamer;
+            _structureGround.SetWindow(zones.CurrentZoneX, zones.CurrentZoneY, zones.PrevZoneX, zones.PrevZoneY,
+                ZoneStreamer.RADIUS_NORMAL, Constants.TERRAIN_ZONE_SIZE, zones.WindowLerp);
+            _structureRenderer.ViewHeight = _glControl3.Height;
             Vertex3f previewColor = _isPieceSnapped ? PREVIEW_COLOR_SNAP : PREVIEW_COLOR_FREE;
             if (_pieceConflict != null) previewColor = ERASE_COLOR;
             if (_buildingPreview != null) previewColor = _canPlaceBuilding ? PREVIEW_COLOR_SNAP : ERASE_COLOR;
             _structureRenderer.Render(_structures, _piecePreview, _buildingPreview, previewColor,
-                _erasePiece, _eraseBuilding, _isSplitting ? SPLIT_COLOR : ERASE_COLOR, vp, camera.Position);
+                _erasePiece, _eraseBuilding, _isSplitting ? SPLIT_COLOR : ERASE_COLOR, vp, farVp, camera.Position);
 
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
+        }
+
+        /// <summary>구조물 LOD 색 보기를 켜고 끈다. 상태를 돌려준다. (디버그 키)</summary>
+        private string ToggleStructureLodColor()
+        {
+            _structureRenderer.IsLodColorShown = !_structureRenderer.IsLodColorShown;
+            return $"구조물 LOD 색 {(_structureRenderer.IsLodColorShown ? "ON (0 초록, 1 노랑, 2 빨강, 3 보라, 기초 파랑)" : "OFF")}";
+        }
+
+        /// <summary>구조물 LOD 를 강제한다 (자동 -> 0 -> 1 -> 2 -> 3 -> 자동). 상태를 돌려준다. (디버그 키)</summary>
+        private string CycleStructureForcedLod()
+        {
+            int next = _structureRenderer.ForcedLod + 1;
+            _structureRenderer.ForcedLod = next >= PieceMeshBuilder.LOD_COUNT ? -1 : next;
+            return $"구조물 LOD {(_structureRenderer.ForcedLod < 0 ? "자동" : _structureRenderer.ForcedLod.ToString())}";
         }
 
         /// <summary>창을 닫을 때 부른다. 저장이 끝날 때까지 기다린다.</summary>

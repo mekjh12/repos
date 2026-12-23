@@ -1,11 +1,12 @@
 ﻿using Common;
+using OpenGL;
 using System.IO;
 
 namespace Structures
 {
     /// <summary>
     /// # 그릴 구조물 고르기 셰이더 (StructureCullShader)
-    /// `Structures\Shader\StructureCull.comp`. 조각을 거리와 프러스텀으로 거르고 간접 명령을 채운다
+    /// `Structures\Shader\StructureCull.comp`. 조각을 거리와 프러스텀으로 거르고, LOD 를 골라 간접 명령을 채운다
     ///
     /// | SSBO | 내용 |
     /// |---|---|
@@ -29,6 +30,11 @@ namespace Structures
         private int _locInstanceCount;              // uInstanceCount 위치
         private int _locFoundationCommand;          // uFoundationCommand 위치
         private int _locRenderDistance;             // uRenderDistance 위치
+        private int _locLodScale;                   // uLodScale 위치
+        private int _locForcedLod;                  // uForcedLod 위치
+        private int _locGroundWindow;               // uGroundWindow 위치
+        private int _locGroundPreviousWindow;       // uGroundPreviousWindow 위치
+        private int _locGroundBlend;                // uGroundBlend 위치
 
         /// <summary>
         /// 생성자 (GL 컨텍스트 필요)
@@ -49,6 +55,11 @@ namespace Structures
             _locInstanceCount = GetUniformLocation("uInstanceCount");
             _locFoundationCommand = GetUniformLocation("uFoundationCommand");
             _locRenderDistance = GetUniformLocation("uRenderDistance");
+            _locLodScale = GetUniformLocation("uLodScale");
+            _locForcedLod = GetUniformLocation("uForcedLod");
+            _locGroundWindow = GetUniformLocation("uGroundWindow");
+            _locGroundPreviousWindow = GetUniformLocation("uGroundPreviousWindow");
+            _locGroundBlend = GetUniformLocation("uGroundBlend");
         }
 
         /// <summary>살필 자리 수</summary>
@@ -59,6 +70,26 @@ namespace Structures
 
         /// <summary>그리는 거리 (수평, m)</summary>
         public void LoadRenderDistance(float distance) => LoadUniform1f(_locRenderDistance, distance);
+
+        /// <summary>세부의 크기(m)에 곱하면 LOD 를 바꾸는 거리(m)가 되는 값과, 강제할 LOD (-1 = 거리로 고른다)</summary>
+        public void LoadLod(float scale, int forcedLod)
+        {
+            LoadUniform1f(_locLodScale, scale);
+            LoadUniform1i(_locForcedLod, forcedLod);
+        }
+
+        /// <summary>화면의 땅에 맞춰 옮기는 값 (`inc_structure_ground.glsl`). ground 가 null 이면 옮기지 않는다</summary>
+        /// <param name="ground">화면에 그려지는 땅</param>
+        /// <param name="eye">카메라 위치 (월드)</param>
+        public void LoadGround(StructureGround ground, Vertex3f eye)
+        {
+            const float ALL = 1.0e9f;     // 땅을 모르면 온 세상을 창 안으로 본다
+
+            Vertex4f everywhere = new Vertex4f(-ALL, -ALL, ALL, ALL);
+            LoadUniform4f(_locGroundWindow, ground != null ? ground.Window : everywhere);
+            LoadUniform4f(_locGroundPreviousWindow, ground != null ? ground.PreviousWindow : everywhere);
+            LoadUniform4f(_locGroundBlend, new Vertex4f(ground != null ? ground.Lerp : 1.0f, ground != null ? ground.BlendWidth : 1.0f, eye.x, eye.y));
+        }
 
         /// <summary>자리 수에 맞는 작업 그룹 수</summary>
         public static uint GetGroupCount(int instanceCount) => (uint)((instanceCount + LOCAL_SIZE - 1) / LOCAL_SIZE);

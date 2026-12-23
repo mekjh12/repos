@@ -12,15 +12,31 @@ namespace Structures
     /// ## 매 프레임
     /// 1. 바뀐 존의 조각을 GPU 버퍼에 올린다 (`StructureInstanceBuffer`)
     /// 2. 존마다 행렬과 프러스텀 평면을 올린다. 그리는 거리 밖의 존은 끈다
-    /// 3. 컴퓨트 셰이더가 보이는 조각을 골라 간접 명령을 채운다 (`StructureCullShader`)
-    /// 4. `MultiDrawElementsIndirect` 한 번으로 그린다. 명령은 부재 종류마다 하나와, 기초 상자 하나이다
+    /// 3. 컴퓨트 셰이더가 보이는 조각을 고르고 LOD 를 정해 간접 명령을 채운다 (`StructureCullShader`)
+    /// 4. `MultiDrawElementsIndirect` 한 번으로 그린다. 명령은 부재 종류마다 LOD 수만큼과, 기초 상자 하나이다
     /// 5. 놓일 자리 미리보기와 모서리는 유니폼으로 따로 그린다 (`StructureShader`)
+    ///
+    /// ## LOD
+    /// 뺄 세부가 화면에서 `LodPixels` 보다 작아지는 거리에서 바꾼다. 화면이 높거나 시야각이 좁으면 저절로 더 멀어진다
+    /// | LOD | 빼는 것 | 크기 | 바뀌는 거리 (세로 1080, 시야각 45도) |
+    /// |---|---|---|---|
+    /// | 0 -> 1 | 수키와의 높이, 서까래 | 0.06 m | 약 52 m |
+    /// | 1 -> 2 | 처마 밑, 주춧돌 | 0.18 m | 약 156 m |
+    /// | 1 -> 2 (벽, 창호문, 대문) | 벽의 나무 뼈대 | 0.4 m (`PieceMeshBuilder.GetLodDetail`) | 약 350 m |
+    /// | 2 -> 3 | 처마 두께, 용마루의 줄 | 1 m | 약 870 m |
+    ///
+    /// - 집이 아니라 부재마다 고른다. 낱개 조각과 건물이 같은 길로 간다
+    /// - 저장소에 없는 먼 존(약 900 m 밖)은 나란한 부재를 이어 붙인 것을 그린다 (`Streamer`, `StructureFarStreamer`)
+    ///
+    /// ## 먼 땅
+    /// 지형이 거친 높이로 그려지는 곳에서는 집도 그 높이로 옮긴다 (`Ground`, `StructureGround`)
+    /// 카메라를 멀리 빼면 중거리 지형은 다른 클립으로 그려진다. 그 위의 존은 같은 클립의 행렬로 그린다
     ///
     /// ---
     /// > 모든 종류의 메시를 버퍼 하나에 이어 담는다
     /// > 존 원점 기준 좌표로 그린다. 월드 원점에서 멀어도 꼭짓점이 떨리지 않는다
     /// ! 깊이 검사, 클립 범위 같은 GL 상태는 부르는 쪽이 정한다
-    /// TODO: LOD, Hi-Z 로 가려진 것 거르기, 그림자
+    /// TODO: Hi-Z 로 가려진 것 거르기, 그림자
     /// </summary>
     public sealed class StructureRenderer : IDisposable
     {
@@ -29,7 +45,7 @@ namespace Structures
         private const float PREVIEW_TINT = 0.55f;           // 미리보기와 지울 조각의 메시에 색을 섞는 비율
         private const int COMMAND_UINTS = 5;                // 간접 명령 하나의 uint 수 (count, instanceCount, firstIndex, baseVertex, baseInstance)
         private const int ZONE_FLOATS = 36;                 // 존 하나의 float 수 (행렬 16, 평면 4 x 4, 카메라 자리 4)
-        private const int MODEL_FLOATS = 8;                 // 모델 하나의 float 수
+        private const int MODEL_FLOATS = 12;                // 모델 하나의 float 수
 
         /// <summary>인덱스 버퍼에서 메시 하나가 차지하는 구간</summary>
         private struct MeshRange
@@ -44,7 +60,7 @@ namespace Structures
         private readonly StructureTextureArray _textures;               // 재질 텍스처
         private readonly StructureInstanceBuffer _instances;            // 놓인 조각
         private readonly Dictionary<PieceKind, MeshRange> _meshes
-            = new Dictionary<PieceKind, MeshRange>();                   // 종류별 메시 구간
+            = new Dictionary<PieceKind, MeshRange>();                   // 종류별 메시 구간 (LOD0, 미리보기용)
         private readonly MeshRange _cube;                               // -1 ~ 1 상자 (기초, 미리보기 모서리)
         private readonly uint _vao;                                     // 모든 메시의 VAO
         private readonly uint _vbo;                                     // 꼭짓점
@@ -55,9 +71,28 @@ namespace Structures
         private readonly uint _modelBuffer;                             // 모델 크기
         private readonly uint[] _commands;                              // 간접 명령의 처음 값 (instanceCount = 0). 매 프레임 이것으로 되돌린다
         private float[] _zones = new float[ZONE_FLOATS * 16];           // 올릴 존 자료 (재사용)
+        private readonly List<StructureFarZone> _farZones = new List<StructureFarZone>();   // 이번에 그릴 먼 존 (재사용)
 
-        /// <summary>카메라에서 이 거리(m)보다 먼 조각은 그리지 않는다. 기본 300.</summary>
-        public float RenderDistance { get; set; } = 300.0f;
+        /// <summary>카메라에서 이 거리(m)보다 먼 조각은 그리지 않는다. 기본 5000. 먼 존을 읽는 거리(타일 7x7)보다 멀리는 그릴 것이 없다</summary>
+        public float RenderDistance { get; set; } = 5000.0f;
+
+        /// <summary>먼 존을 읽어 둔 것. null 이면 저장소에 있는 것만 그린다</summary>
+        public StructureStreamer Streamer { get; set; }
+
+        /// <summary>화면에 그려지는 땅. null 이면 언제나 실제 높이에 그린다</summary>
+        public StructureGround Ground { get; set; }
+
+        /// <summary>화면의 세로 픽셀 수. LOD 를 바꾸는 거리를 정하는 데 쓴다. 기본 1080.</summary>
+        public int ViewHeight { get; set; } = 1080;
+
+        /// <summary>세부가 화면에서 이 픽셀 수보다 작아지면 다음 LOD 로 바꾼다. 크게 하면 빨라지고 거칠어진다. 기본 1.5.</summary>
+        public float LodPixels { get; set; } = 1.5f;
+
+        /// <summary>LOD 마다 색을 입혀 보여 주는가 (확인용). 0 초록, 1 노랑, 2 빨강, 3 보라, 기초 파랑</summary>
+        public bool IsLodColorShown { get; set; }
+
+        /// <summary>모든 조각을 이 LOD 로 그린다 (확인용). -1 이면 거리로 고른다</summary>
+        public int ForcedLod { get; set; } = -1;
 
         /// <summary>
         /// 생성자 (GL 4.3 컨텍스트 필요). 재질 텍스처를 읽고 모든 종류의 메시를 만든다.
@@ -71,20 +106,24 @@ namespace Structures
             _textures = new StructureTextureArray(Path.Combine(projectPath, TEXTURE_FOLDER), PieceMeshBuilder.MATERIALS);
             _instances = new StructureInstanceBuffer();
 
-            // 메시: 종류마다 하나, 마지막에 상자
+            // 메시: 종류마다 LOD 순서로, 마지막에 상자
             PieceMeshBuilder builder = new PieceMeshBuilder();
             int kindCount = PieceKind.All.Count;
             float[] models = new float[kindCount * MODEL_FLOATS];
-            _commands = new uint[(kindCount + 1) * COMMAND_UINTS];
+            _commands = new uint[(kindCount * PieceMeshBuilder.LOD_COUNT + 1) * COMMAND_UINTS];
 
             for (int i = 0; i < kindCount; i++)
             {
                 PieceKind kind = PieceKind.All[i];
                 int firstVertex = builder.VertexCount;
-                int firstIndex = builder.IndexCount;
-                builder.Append(kind);
-                _meshes.Add(kind, new MeshRange { First = firstIndex, Count = builder.IndexCount - firstIndex });
-                SetCommandMesh(i, _meshes[kind]);
+                for (int lod = 0; lod < PieceMeshBuilder.LOD_COUNT; lod++)
+                {
+                    int firstIndex = builder.IndexCount;
+                    builder.Append(kind, lod);
+                    MeshRange mesh = new MeshRange { First = firstIndex, Count = builder.IndexCount - firstIndex };
+                    SetCommandMesh(i * PieceMeshBuilder.LOD_COUNT + lod, mesh);
+                    if (lod == 0) _meshes.Add(kind, mesh);
+                }
 
                 int k = i * MODEL_FLOATS;
                 models[k] = kind.Width * 0.5f;
@@ -93,11 +132,16 @@ namespace Structures
                 models[k + 3] = PieceMeshBuilder.GetFoundationLayer(kind);
                 models[k + 4] = Math.Max(kind.Radius, builder.GetRadius(firstVertex));
                 models[k + 5] = PieceMeshBuilder.IsTextureWorldAligned(kind) ? 1.0f : 0.0f;
+                models[k + 6] = PieceMeshBuilder.GetLodDetail(kind, 2);
+                models[k + 8] = PieceMeshBuilder.GetLodDetail(kind, 0);
+                models[k + 9] = PieceMeshBuilder.GetLodDetail(kind, 1);
+                models[k + 10] = PieceMeshBuilder.GetDepthOrder(kind, true);
+                models[k + 11] = PieceMeshBuilder.GetDepthOrder(kind, false);
             }
             int firstCubeIndex = builder.IndexCount;
             builder.AppendUnitCube();
             _cube = new MeshRange { First = firstCubeIndex, Count = builder.IndexCount - firstCubeIndex };
-            SetCommandMesh(kindCount, _cube);
+            SetCommandMesh(kindCount * PieceMeshBuilder.LOD_COUNT, _cube);
 
             _visibleBuffer = Gl.GenBuffer();
             _commandBuffer = Gl.GenBuffer();
@@ -130,20 +174,24 @@ namespace Structures
         /// <param name="marked">색을 입혀 보여 줄, 저장소에 있는 조각 (지울 조각). 없으면 null</param>
         /// <param name="markedBuilding">색을 입혀 보여 줄, 저장소에 있는 건물 (지우거나 풀 건물). 없으면 null</param>
         /// <param name="markColor">그 색</param>
-        /// <param name="viewProj">월드 좌표 기준의 투영 x 뷰 행렬</param>
+        /// <param name="viewProj">월드 좌표 기준의 투영 x 뷰 행렬. 가까운 지형과 같은 클립이어야 한다</param>
+        /// <param name="farViewProj">먼 지형과 같은 클립의 행렬. 화면의 땅이 거친 지형인 존을 그린다. 클립이 같으면 viewProj 를 그대로 준다</param>
         /// <param name="eye">카메라 위치 (월드)</param>
         public void Render(StructureStore store, Piece preview, Building previewBuilding, Vertex3f previewColor,
-            Piece marked, Building markedBuilding, Vertex3f markColor, Matrix4x4f viewProj, Vertex3f eye)
+            Piece marked, Building markedBuilding, Vertex3f markColor,
+            Matrix4x4f viewProj, Matrix4x4f farViewProj, Vertex3f eye)
         {
             Gl.Disable(EnableCap.CullFace);
             _shader.BindTextures(_textures);
 
-            if (_instances.Sync(store)) UpdateCommands();
+            _farZones.Clear();
+            Streamer?.CollectFarZones(_farZones);
+            if (_instances.Sync(store, _farZones, Ground)) UpdateCommands();
             if (_instances.Count > 0)
             {
-                LoadZones(store.ZoneSize, viewProj, eye);
-                Cull();
-                DrawInstances(marked, markedBuilding, markColor);
+                LoadZones(store.ZoneSize, viewProj, farViewProj, eye);
+                Cull(viewProj, eye);
+                DrawInstances(marked, markedBuilding, markColor, eye);
             }
 
             if (preview != null || previewBuilding != null || marked != null)
@@ -220,16 +268,17 @@ namespace Structures
             Gl.BindBuffer(BufferTarget.ElementArrayBuffer, 0);
         }
 
-        /// <summary>조각 수가 바뀌었으므로 모델마다의 구간을 다시 나눈다. 모두 보여도 넘치지 않는 크기로 잡는다.</summary>
+        /// <summary>조각 수가 바뀌었으므로 메시마다의 구간을 다시 나눈다. 모두 한 LOD 로 보여도 넘치지 않는 크기로 잡는다.</summary>
         private void UpdateCommands()
         {
             uint first = 0;
-            for (int i = 0; i < _instances.Counts.Count; i++)
+            int foundation = _instances.Counts.Count * PieceMeshBuilder.LOD_COUNT;
+            for (int i = 0; i < foundation; i++)
             {
                 _commands[i * COMMAND_UINTS + 4] = first;
-                first += (uint)_instances.Counts[i];
+                first += (uint)_instances.Counts[i / PieceMeshBuilder.LOD_COUNT];
             }
-            _commands[_instances.Counts.Count * COMMAND_UINTS + 4] = first;     // 기초: 모든 조각에 하나씩 있을 수 있다
+            _commands[foundation * COMMAND_UINTS + 4] = first;     // 기초: 모든 조각에 하나씩 있을 수 있다
             first += (uint)_instances.Count;
 
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _visibleBuffer);
@@ -238,9 +287,9 @@ namespace Structures
         }
 
         /// <summary>존마다의 행렬, 프러스텀 평면, 카메라 자리를 올린다.</summary>
-        private void LoadZones(int zoneSize, Matrix4x4f viewProj, Vertex3f eye)
+        private void LoadZones(int zoneSize, Matrix4x4f viewProj, Matrix4x4f farViewProj, Vertex3f eye)
         {
-            IReadOnlyList<StructureZone> slots = _instances.Slots;
+            IReadOnlyList<IStructureContent> slots = _instances.Slots;
             if (_zones.Length < slots.Count * ZONE_FLOATS) _zones = new float[slots.Count * 2 * ZONE_FLOATS];
 
             for (int i = 0; i < slots.Count; i++)
@@ -251,17 +300,16 @@ namespace Structures
 
                 float originX = slots[i].ZoneX * zoneSize;
                 float originY = slots[i].ZoneY * zoneSize;
-                float margin = slots[i].Buildings.Count > 0 ? Blueprint.MAX_RADIUS : 0.0f;     // 건물은 존 밖으로 나갈 수 있다
-                if (IsZoneTooFar(eye.x - originX, eye.y - originY, zoneSize, margin)) continue;
+                if (IsZoneTooFar(eye.x - originX, eye.y - originY, zoneSize)) continue;
 
-                Matrix4x4f matrix = GetZoneMatrix(viewProj, originX, originY);
-                for (uint column = 0; column < 4; column++)
-                    for (uint row = 0; row < 4; row++) _zones[k + column * 4 + row] = matrix[column, row];
-                WritePlanes(matrix, _zones, k + 16);
+                // 깊이를 비교할 수 있게, 그 자리의 지형을 그린 것과 같은 클립을 쓴다
+                bool isNearGround = Ground == null || Ground.IsHighDrawn(slots[i].ZoneX, slots[i].ZoneY, zoneSize);
+                WriteZoneMatrix(isNearGround ? viewProj : farViewProj, originX, originY, _zones, k);
+                WritePlanes(_zones, k, k + 16);
                 _zones[k + 32] = eye.x - originX;
                 _zones[k + 33] = eye.y - originY;
                 _zones[k + 34] = eye.z;
-                _zones[k + 35] = 1.0f;
+                _zones[k + 35] = 1.0f + (Ground != null ? Ground.GetZoneBlend(slots[i].ZoneX, slots[i].ZoneY) : 1.0f);
             }
 
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _zoneBuffer);
@@ -270,8 +318,12 @@ namespace Structures
         }
 
         /// <summary>보이는 조각을 골라 간접 명령을 채운다.</summary>
-        private void Cull()
+        private void Cull(Matrix4x4f viewProj, Vertex3f eye)
         {
+            // 1 m 떨어진 1 m 가 화면에서 몇 픽셀인가. 투영 x 뷰 행렬에서 세로 배율(cot(시야각 / 2))을 되찾아 구한다
+            float scale = (float)Math.Sqrt(viewProj[0, 1] * viewProj[0, 1] + viewProj[1, 1] * viewProj[1, 1] + viewProj[2, 1] * viewProj[2, 1]);
+            float pixelsPerMeter = scale * ViewHeight * 0.5f;
+
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _commandBuffer);
             StructureInstanceBuffer.SetSubData(BufferTarget.ShaderStorageBuffer, _commands, _commands.Length * sizeof(uint), 0);
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
@@ -284,8 +336,10 @@ namespace Structures
 
             _cullShader.Bind();
             _cullShader.LoadInstanceCount(_instances.End);
-            _cullShader.LoadFoundationCommand(_instances.Counts.Count);
+            _cullShader.LoadFoundationCommand(_instances.Counts.Count * PieceMeshBuilder.LOD_COUNT);
             _cullShader.LoadRenderDistance(RenderDistance);
+            _cullShader.LoadGround(Ground, eye);
+            _cullShader.LoadLod(pixelsPerMeter / LodPixels, ForcedLod);
             Gl.DispatchCompute(StructureCullShader.GetGroupCount(_instances.End), 1, 1);
             _cullShader.Unbind();
 
@@ -294,9 +348,11 @@ namespace Structures
                 | MemoryBarrierMask.BufferUpdateBarrierBit);
         }
 
-        private void DrawInstances(Piece marked, Building markedBuilding, Vertex3f markColor)
+        private void DrawInstances(Piece marked, Building markedBuilding, Vertex3f markColor, Vertex3f eye)
         {
             _instancedShader.Bind();
+            _instancedShader.LoadShowLod(IsLodColorShown);
+            _instancedShader.LoadGround(Ground, eye);
             if (markedBuilding != null) _instancedShader.LoadMarked(_instances.FindIndex(markedBuilding), markedBuilding.Blueprint.Pieces.Count, markColor, PREVIEW_TINT);
             else _instancedShader.LoadMarked(_instances.FindIndex(marked), 1, markColor, PREVIEW_TINT);
 
@@ -309,11 +365,12 @@ namespace Structures
             _instancedShader.Unbind();
         }
 
-        /// <summary>존 전체가 그리는 거리 밖에 있는가. (x, y) 는 존 원점에서 잰 카메라 자리, margin 은 존을 벗어날 수 있는 거리이다</summary>
-        private bool IsZoneTooFar(float x, float y, float zoneSize, float margin)
+        /// <summary>존 전체가 그리는 거리 밖에 있는가. (x, y) 는 존 원점에서 잰 카메라 자리이다</summary>
+        private bool IsZoneTooFar(float x, float y, float zoneSize)
         {
-            float dx = Math.Max(0.0f, Math.Max(-x, x - zoneSize) - margin);
-            float dy = Math.Max(0.0f, Math.Max(-y, y - zoneSize) - margin);
+            const float MARGIN = Blueprint.MAX_RADIUS;      // 건물은 존 밖으로 이만큼 나갈 수 있다
+            float dx = Math.Max(0.0f, Math.Max(-x, x - zoneSize) - MARGIN);
+            float dy = Math.Max(0.0f, Math.Max(-y, y - zoneSize) - MARGIN);
             return dx * dx + dy * dy > RenderDistance * RenderDistance;
         }
 
@@ -395,24 +452,38 @@ namespace Structures
             return viewProj * zoneToWorld;
         }
 
-        /// <summary>행렬에서 프러스텀의 옆면 4개(좌, 우, 하, 상)를 뽑아 길이를 1 로 맞춰 적는다.</summary>
-        private static void WritePlanes(Matrix4x4f matrix, float[] output, int offset)
+        /// <summary>`GetZoneMatrix` 와 같은 행렬을 배열에 바로 적는다. 존이 수백 개이므로 행렬 객체를 만들지 않는다.</summary>
+        private static void WriteZoneMatrix(Matrix4x4f viewProj, float originX, float originY, float[] output, int offset)
+        {
+            for (uint row = 0; row < 4; row++)
+            {
+                float x = viewProj[0, row];
+                float y = viewProj[1, row];
+                output[offset + row] = x;
+                output[offset + 4 + row] = y;
+                output[offset + 8 + row] = viewProj[2, row];
+                output[offset + 12 + row] = (float)((double)x * originX + (double)y * originY + viewProj[3, row]);
+            }
+        }
+
+        /// <summary>열 우선으로 적힌 행렬에서 프러스텀의 옆면 4개(좌, 우, 하, 상)를 뽑아 길이를 1 로 맞춰 적는다.</summary>
+        private static void WritePlanes(float[] values, int matrix, int offset)
         {
             for (int i = 0; i < 4; i++)
             {
-                uint axis = (uint)(i / 2);
+                int axis = i / 2;
                 float sign = i % 2 == 0 ? 1.0f : -1.0f;
-                float x = matrix[0, 3] + sign * matrix[0, axis];
-                float y = matrix[1, 3] + sign * matrix[1, axis];
-                float z = matrix[2, 3] + sign * matrix[2, axis];
-                float w = matrix[3, 3] + sign * matrix[3, axis];
+                float x = values[matrix + 3] + sign * values[matrix + axis];
+                float y = values[matrix + 7] + sign * values[matrix + 4 + axis];
+                float z = values[matrix + 11] + sign * values[matrix + 8 + axis];
+                float w = values[matrix + 15] + sign * values[matrix + 12 + axis];
                 float length = (float)Math.Sqrt(x * x + y * y + z * z);
                 float scale = length > 1.0e-12f ? 1.0f / length : 1.0f;
 
-                output[offset + i * 4] = x * scale;
-                output[offset + i * 4 + 1] = y * scale;
-                output[offset + i * 4 + 2] = z * scale;
-                output[offset + i * 4 + 3] = w * scale;
+                values[offset + i * 4] = x * scale;
+                values[offset + i * 4 + 1] = y * scale;
+                values[offset + i * 4 + 2] = z * scale;
+                values[offset + i * 4 + 3] = w * scale;
             }
         }
     }

@@ -556,8 +556,9 @@ namespace Terrain
         /// <summary>
         /// 중거리 패스 클립. 카메라가 가까우면 근접 클립(0.1~10km),
         /// 멀면 원거리 클립(500m~100km)으로 깊이 정밀도를 확보한다.
+        /// 중거리 지형 위의 구조물도 이 클립으로 그려야 깊이를 비교할 수 있다. 부른 쪽이 클립을 되돌려야 한다
         /// </summary>
-        private static void ApplyMidPassClip(Camera camera)
+        public static void ApplyMidPassClip(Camera camera)
         {
             if (camera.Distance < MID_PASS_SWITCH_DISTANCE)
                 SetClip(camera, MID_PASS_CLOSE_NEAR, MID_PASS_CLOSE_FAR);

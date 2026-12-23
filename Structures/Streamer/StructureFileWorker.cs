@@ -6,7 +6,7 @@ namespace Structures
 {
     /// <summary>
     /// # 구조물 파일 스레드 (StructureFileWorker)
-    /// 존 파일을 백그라운드에서 읽고 쓴다. 읽기를 먼저 한다
+    /// 존 파일을 백그라운드에서 읽고 쓴다. 가까운 존 읽기, 저장, 먼 타일 읽기 순으로 한다
     ///
     /// ## 아직 쓰지 못한 내용
     /// 저장을 맡기면 `_unsaved` 에 두었다가 다 쓴 뒤에 뺀다. 읽을 때는 파일보다 `_unsaved` 를 먼저 본다
@@ -45,6 +45,14 @@ namespace Structures
             public StructureZone Zone;  // 읽은 존. 파일이 없거나 읽지 못했으면 null
         }
 
+        /// <summary>먼 타일을 읽은 결과 하나</summary>
+        internal struct TileResult
+        {
+            public int TileX;                       // 타일 X
+            public int TileY;                       // 타일 Y
+            public List<StructureFarZone> Zones;    // 그릴 것이 있는 존
+        }
+
         private readonly string _folder;                                    // 저장 폴더
         private readonly int _zoneSize;                                     // 존 한 변 (m)
         private readonly StructureZoneFile.PackSignature _signature;        // 지금 고도 pack 의 서명
@@ -53,6 +61,8 @@ namespace Structures
         private readonly object _lock = new object();                       // 아래 목록들을 지킨다
         private readonly Queue<LoadRequest> _loads = new Queue<LoadRequest>();      // 읽을 존
         private readonly Queue<LoadResult> _results = new Queue<LoadResult>();      // 읽은 존 (메인 스레드가 가져간다)
+        private readonly Queue<(int, int)> _tiles = new Queue<(int, int)>();        // 읽을 먼 타일
+        private readonly Queue<TileResult> _tileResults = new Queue<TileResult>();  // 읽은 먼 타일 (메인 스레드가 가져간다)
         private readonly Dictionary<(int, int), byte[]> _unsaved
             = new Dictionary<(int, int), byte[]>();                         // 아직 쓰지 못한 존의 내용
         private readonly HashSet<(int, int)> _failed = new HashSet<(int, int)>();   // 쓰기에 실패해 기다리는 존
@@ -94,6 +104,23 @@ namespace Structures
             {
                 result = _results.Count > 0 ? _results.Dequeue() : new LoadResult();
                 return result.Serial != 0;
+            }
+        }
+
+        /// <summary>먼 타일 읽기를 맡긴다. 결과는 `TryTakeTile` 로 가져간다.</summary>
+        public void RequestTile(int tileX, int tileY)
+        {
+            lock (_lock) _tiles.Enqueue((tileX, tileY));
+            _wake.Set();
+        }
+
+        /// <summary>읽은 먼 타일을 하나 가져간다. 없으면 false.</summary>
+        public bool TryTakeTile(out TileResult result)
+        {
+            lock (_lock)
+            {
+                result = _tileResults.Count > 0 ? _tileResults.Dequeue() : new TileResult();
+                return result.Zones != null;
             }
         }
 
@@ -157,6 +184,7 @@ namespace Structures
                 if (_isClosing) return;
                 _isClosing = true;
                 _loads.Clear();
+                _tiles.Clear();
                 _failed.Clear();    // 실패했던 것도 마지막으로 한 번 더 써 본다
             }
             _wake.Set();
@@ -176,6 +204,7 @@ namespace Structures
                 LoadRequest load = new LoadRequest();
                 int zoneX = 0, zoneY = 0;
                 byte[] bytes = null;    // 쓸 내용. 없으면 null
+                (int x, int y)? tile = null;    // 읽을 먼 타일
                 bool isClosing;
 
                 lock (_lock)
@@ -183,6 +212,7 @@ namespace Structures
                     isClosing = _isClosing;
                     if (_loads.Count > 0) load = _loads.Dequeue();
                     else bytes = FindUnsaved(out zoneX, out zoneY);
+                    if (load.Serial == 0 && bytes == null && _tiles.Count > 0) tile = _tiles.Dequeue();
                 }
 
                 if (load.Serial != 0)
@@ -194,6 +224,11 @@ namespace Structures
                 {
                     Save(zoneX, zoneY, bytes);
                 }
+                else if (tile.HasValue)
+                {
+                    TileResult result = LoadTile(tile.Value.x, tile.Value.y);
+                    lock (_lock) _tileResults.Enqueue(result);
+                }
                 else if (isClosing)
                 {
                     return;
@@ -203,6 +238,21 @@ namespace Structures
                     lock (_lock) _failed.Clear();   // 한동안 할 일이 없었다. 실패한 것을 다시 해 본다
                 }
             }
+        }
+
+        /// <summary>타일 안의 존을 모두 읽어 멀리서 그릴 만큼만 줄인다.</summary>
+        private TileResult LoadTile(int tileX, int tileY)
+        {
+            const int SIDE = StructureFarStreamer.ZONES_PER_TILE;
+
+            TileResult result = new TileResult { TileX = tileX, TileY = tileY, Zones = new List<StructureFarZone>() };
+            for (int i = 0; i < SIDE * SIDE; i++)
+            {
+                StructureZone zone = Load(tileX * SIDE + i % SIDE, tileY * SIDE + i / SIDE);
+                StructureFarZone farZone = zone == null ? null : StructureFarZone.Create(zone);
+                if (farZone != null) result.Zones.Add(farZone);
+            }
+            return result;
         }
 
         /// <summary>파일을 읽는다. 잠깐 열리지 않을 수 있으므로 몇 번 해 본다. 파일이 없으면 true 이고 bytes 는 null 이다.</summary>

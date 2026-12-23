@@ -15,6 +15,8 @@ namespace Structures
     /// | 3 이하 (7x7) | 가까운 것부터 백그라운드에서 읽는다 |
     /// | 5 이상 | 내린다. 4 에서는 그대로 두어 경계를 오갈 때 다시 읽지 않는다 |
     ///
+    /// 올라오지 않은 먼 존은 `StructureFarStreamer` 가 멀리서 보일 만큼만 줄여서 갖고 있는다
+    ///
     /// ## 저장
     /// - 마지막으로 바뀐 뒤 `SAVE_DELAY` 초가 지나면 저장한다
     /// - 내리거나 프로그램을 닫을 때는 기다리지 않고 저장한다
@@ -36,6 +38,7 @@ namespace Structures
 
         private readonly StructureStore _store;                 // 구조물 저장소
         private readonly StructureFileWorker _worker;           // 파일 스레드
+        private readonly StructureFarStreamer _far;             // 먼 존
         private readonly Dictionary<(int, int), int> _states
             = new Dictionary<(int, int), int>();                // 존마다 LOADED 또는 요청 번호. 없으면 읽지 않은 존
         private readonly Dictionary<(int, int), double> _changed
@@ -43,12 +46,16 @@ namespace Structures
         private readonly List<(int, int)> _keys = new List<(int, int)>();      // 돌면서 지울 존 (재사용)
         private readonly Stopwatch _clock = Stopwatch.StartNew();               // 저장 시각을 재는 시계
 
+        private readonly Func<int, int, bool> _isLoaded;        // `IsLoaded` (프레임마다 새로 만들지 않게 담아 둔다)
         private int _centerX = int.MinValue;        // 캐릭터가 있는 존 X
         private int _centerY = int.MinValue;        // 캐릭터가 있는 존 Y
         private int _serial;                        // 마지막 요청 번호 (1 부터)
 
         /// <summary>아직 저장을 맡기지 않은 바뀐 존의 수</summary>
         public int ChangedCount => _changed.Count;
+
+        /// <summary>읽어 둔 먼 존의 수</summary>
+        public int FarZoneCount => _far.ZoneCount;
 
         /// <summary>
         /// 생성자. 파일 스레드를 바로 시작한다.
@@ -65,6 +72,8 @@ namespace Structures
 
             _store = store;
             _worker = new StructureFileWorker(folder, store.ZoneSize, StructureZoneFile.MakeSignature(elevationPackPath), blueprints.Find);
+            _far = new StructureFarStreamer(_worker);
+            _isLoaded = IsLoaded;
             _store.ZoneChanged += OnZoneChanged;
         }
 
@@ -91,6 +100,7 @@ namespace Structures
                 UnloadFar();
                 LoadAround();
             }
+            _far.Update(zoneX, zoneY);
 
             SaveChanged(false);
         }
@@ -100,6 +110,9 @@ namespace Structures
         {
             return _states.TryGetValue((zoneX, zoneY), out int state) && state == LOADED;
         }
+
+        /// <summary>저장소에 없는, 지금 그릴 먼 존을 모은다.</summary>
+        internal void CollectFarZones(List<StructureFarZone> output) => _far.CollectVisible(_isLoaded, output);
 
         /// <summary>바뀐 존을 모두 저장하고 끝낸다.</summary>
         public void Dispose()
@@ -151,6 +164,7 @@ namespace Structures
             foreach ((int x, int y) key in _keys)
             {
                 if (_changed.Remove(key)) _worker.RequestSave(key.x, key.y, _store.FindZone(key.x, key.y));
+                if (_states[key] == LOADED) _far.HandOver(key.x, key.y, _store.FindZone(key.x, key.y));
                 _store.RemoveZone(key.x, key.y);
                 _states.Remove(key);
             }

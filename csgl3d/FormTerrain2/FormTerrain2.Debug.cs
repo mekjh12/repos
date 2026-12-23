@@ -167,12 +167,16 @@ namespace csgl3d
                     break;
 
                 // ── 나무 ──
-                case Keys.L:   // 나무 LOD 색 보기
-                    if (_forestPass != null)
+                case Keys.L:   // 나무 LOD 색 보기, Shift + L = 구조물 LOD 색 보기
+                    if (e.Shift && _structureRenderer != null)
+                        _hudGroup.SetText("culled", ToggleStructureLodColor());
+                    else if (_forestPass != null)
                         _hudGroup.SetText("culled", _forestPass.ToggleLodColor());
                     break;
-                case Keys.P:   // 나무 LOD 강제 (자동 → 0 → 1 → 2 → 3 임포스터 → 자동)
-                    if (_forestPass != null)
+                case Keys.P:   // 나무 LOD 강제 (자동 → 0 → 1 → 2 → 3 임포스터 → 자동), Shift + P = 구조물 LOD 강제
+                    if (e.Shift && _structureRenderer != null)
+                        _hudGroup.SetText("culled", CycleStructureForcedLod());
+                    else if (_forestPass != null)
                         _hudGroup.SetText("culled", _forestPass.CycleForcedLod());
                     break;
 

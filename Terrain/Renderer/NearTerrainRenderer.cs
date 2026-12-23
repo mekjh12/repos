@@ -30,7 +30,7 @@ namespace Terrain
         public const float TESS_DIST_MAX = 250.0f;
 
         // ── 윈도우 경계 블렌딩 폭 (m) ────────────────────────────────
-        private const float OUTER_BLEND_WIDTH = 160.0f;
+        public const float OUTER_BLEND_WIDTH = 160.0f;
 
         // ── 존 ↔ mid 타일 비율 (1024 / 256 = 4) ─────────────────────
         private const int ZONES_PER_TILE = Constants.TERRAIN_TILE_SIZE / Constants.TERRAIN_ZONE_SIZE;

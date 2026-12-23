@@ -231,6 +231,18 @@ namespace Terrain.Streamer
         public float? SampleZoneHeight(float worldX, float worldY)
             => _nearZoneStreamer.SampleHeight(worldX, worldY);
 
+        /// <summary>
+        /// 중거리 타일(32 m 간격)의 높이. 존이 올라와 있어도 거친 높이를 준다. 타일이 없으면 null.
+        /// 먼 구조물을 화면에 그려지는 땅에 맞추는 데 쓴다
+        /// </summary>
+        public float? SampleTileHeight(float worldX, float worldY)
+        {
+            _midElevStreamer.GetTileCoord(worldX, worldY, out int tx, out int ty);
+            float u = (worldX - tx * Constants.TERRAIN_TILE_SIZE_LOW) / Constants.TERRAIN_TILE_SIZE_LOW;
+            float v = (worldY - ty * Constants.TERRAIN_TILE_SIZE_LOW) / Constants.TERRAIN_TILE_SIZE_LOW;
+            return _midElevStreamer.SampleHeight(tx, ty, u, v);
+        }
+
         public void GetZoneCoord(float worldX, float worldY, out int zx, out int zy)
             => _nearZoneStreamer.GetZoneCoord(worldX, worldY, out zx, out zy);
 

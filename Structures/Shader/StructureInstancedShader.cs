@@ -25,6 +25,10 @@ namespace Structures
         private int _locMarked;             // uMarked 위치
         private int _locMarkedCount;        // uMarkedCount 위치
         private int _locMarkTint;           // uMarkTint 위치
+        private int _locShowLod;            // uShowLod 위치
+        private int _locGroundWindow;       // uGroundWindow 위치
+        private int _locGroundPreviousWindow;// uGroundPreviousWindow 위치
+        private int _locGroundBlend;        // uGroundBlend 위치
 
         /// <summary>
         /// 생성자 (GL 컨텍스트 필요)
@@ -54,7 +58,27 @@ namespace Structures
             _locMarked = GetUniformLocation("uMarked");
             _locMarkedCount = GetUniformLocation("uMarkedCount");
             _locMarkTint = GetUniformLocation("uMarkTint");
+            _locShowLod = GetUniformLocation("uShowLod");
+            _locGroundWindow = GetUniformLocation("uGroundWindow");
+            _locGroundPreviousWindow = GetUniformLocation("uGroundPreviousWindow");
+            _locGroundBlend = GetUniformLocation("uGroundBlend");
         }
+
+        /// <summary>화면의 땅에 맞춰 옮기는 값 (`inc_structure_ground.glsl`). ground 가 null 이면 옮기지 않는다</summary>
+        /// <param name="ground">화면에 그려지는 땅</param>
+        /// <param name="eye">카메라 위치 (월드)</param>
+        public void LoadGround(StructureGround ground, Vertex3f eye)
+        {
+            const float ALL = 1.0e9f;     // 땅을 모르면 온 세상을 창 안으로 본다
+
+            Vertex4f everywhere = new Vertex4f(-ALL, -ALL, ALL, ALL);
+            LoadUniform4f(_locGroundWindow, ground != null ? ground.Window : everywhere);
+            LoadUniform4f(_locGroundPreviousWindow, ground != null ? ground.PreviousWindow : everywhere);
+            LoadUniform4f(_locGroundBlend, new Vertex4f(ground != null ? ground.Lerp : 1.0f, ground != null ? ground.BlendWidth : 1.0f, eye.x, eye.y));
+        }
+
+        /// <summary>LOD 마다 색을 입혀 보여 주는가 (확인용)</summary>
+        public void LoadShowLod(bool isOn) => LoadUniform1i(_locShowLod, isOn ? 1 : 0);
 
         /// <summary>색을 입혀 보여 줄 조각의 첫 번호, 이어진 수, 색. 번호가 -1 이면 없다.</summary>
         public void LoadMarked(int index, int count, Vertex3f color, float amount)

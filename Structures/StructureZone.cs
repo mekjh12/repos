@@ -21,7 +21,7 @@ namespace Structures
     /// ---
     /// ! 셀 밖으로 튀어나온 조각도 있다. 찾을 때는 `PieceKind.MaxRadius` 만큼 넓게 살펴야 한다 (`StructureStore.CollectNear` 가 한다)
     /// </summary>
-    public sealed class StructureZone
+    public sealed class StructureZone : IStructureContent
     {
         public const int CELLS_PER_SIDE = 64;     // 존 한 변의 셀 수 (256 m / 64 = 4 m)
 
@@ -45,6 +45,8 @@ namespace Structures
         /// <summary>조각이나 건물을 넣거나 뺄 때마다 1 씩 오른다. 렌더러가 다시 올려야 하는지 알아보는 데 쓴다</summary>
         internal int Version { get; private set; }
 
+        int IStructureContent.Version => Version;
+
         /// <summary>이 존의 조각 목록</summary>
         public IReadOnlyList<Piece> Pieces => _pieces;
 
@@ -53,6 +55,8 @@ namespace Structures
 
         /// <summary>그릴 조각 수. 조각과, 건물마다의 부재를 더한 것이다</summary>
         internal int DrawCount { get; private set; }
+
+        int IStructureContent.DrawCount => DrawCount;
 
         /// <summary>원본에서 지운 번호 (보관만 한다)</summary>
         internal uint[] RemovedIds { get; set; } = new uint[0];
