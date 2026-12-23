@@ -46,6 +46,7 @@ namespace csgl3d
         private StructureCollision _structureCollision;          // 캐릭터 충돌
         private PieceSnapper _pieceSnapper;                      // 옆 조각에 자리와 방향 맞추기
         private StructureRenderer _structureRenderer;            // 구조물 렌더러
+        private StructureGroundCover _structureGroundCover;      // 풀과 나무를 비울 자리
         private StructureGround _structureGround;                // 화면에 그려지는 땅. 먼 집을 거친 지형에 맞춘다
         private Piece _piecePreview;                             // 놓일 자리 미리보기 (null = 구조물을 고르지 않았거나 놓을 수 없음)
         private bool _isPieceSnapped;                            // 미리보기가 옆 조각에 붙은 자리인가
@@ -75,6 +76,8 @@ namespace csgl3d
             _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
             _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
             _villageMaker = new VillageMaker(_structures, _buildingPlacer, zoneHeight, _structureStreamer.IsLoaded);
+            _structureGroundCover = new StructureGroundCover(_structures);
+            _terrainRenderer.Grass.GroundCover = _structureGroundCover;   // 나무는 숲을 만든 뒤에 잇는다 (Start)
             _structureGround = new StructureGround(zoneHeight, (x, y) => _terrainStreamer.SampleTileHeight(x, y),
                 (zoneX, zoneY) => _terrainStreamer.GetZoneBlendFactor(zoneX, zoneY), NearTerrainRenderer.OUTER_BLEND_WIDTH);
             _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH) { Streamer = _structureStreamer, Ground = _structureGround };

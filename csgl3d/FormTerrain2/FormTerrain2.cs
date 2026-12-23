@@ -10,6 +10,7 @@ using Occlusion;
 using OpenGL;
 using Renderer;
 using Shader;
+using Structures;
 using System;
 using System.Drawing;
 using System.IO;
@@ -304,6 +305,7 @@ namespace csgl3d
             _forestPass = ForestRenderPass.CreateDefault(
                 StrRes.PROJECT_PATH, Application.StartupPath,
                 _terrainStreamer, _glControl3.Width, _glControl3.Height);
+            if (_forestPass != null) _forestPass.GroundCover = _structureGroundCover;   // 집이 선 자리의 나무를 뺀다 (FormTerrain2.Structure.cs)
             // _forestPass.StatsLog = true;   // 숲 통계 로그(굽기·높이 샘플·LOD)가 필요할 때
 
             RegisterShadowCasters();
