@@ -37,6 +37,8 @@ namespace csgl3d
 
         // UI 2D
         private UiText2.Panel _hudGroup;
+        private const string TERRAIN_NAME = "Wulingyuan";   // 지형 이름 (Res\Terrain 아래의 폴더). 다른 지형: "TigerCanyon", "Reunion"
+
         private float _hudCamTimer;                         // camPos HUD 갱신 주기 제한
         private const float HUD_CAM_INTERVAL = 0.1f;
 
@@ -225,9 +227,7 @@ namespace csgl3d
             // HiZ 버퍼를 지형 렌더러보다 먼저 만든다 (생성자에 null 이 넘어가지 않도록)
             var hiZBuffer = _hiZ.CreateBuffer(width, height);
 
-            //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "TigerCanyon");
-            //_terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Reunion");
-            _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, "Wulingyuan");
+            _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, TERRAIN_NAME);
             _terrainRenderer = new TerrainRenderer3(_terrainStreamer, hiZBuffer);
 
             string toledoRoot = Path.Combine(EXE_PATH, @"Res\Terrain\blend\toledo\");
@@ -343,6 +343,7 @@ namespace csgl3d
             {
                 _terrainStreamer.Update(duration, worldX, worldY);
             }
+            StreamStructures(worldX, worldY);   // 구조물 읽기와 저장 (FormTerrain2.Structure.cs)
 
             // 나무 타일 → 슬롯 (높이가 준비된 타일부터 굽기)
             using (new Probe("Update_Forest"))

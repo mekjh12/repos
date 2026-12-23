@@ -2,6 +2,7 @@
 using Common.Abstractions;
 using OpenGL;
 using System;
+using System.IO;
 using System.Windows.Forms;
 using Structures;
 
@@ -15,9 +16,11 @@ namespace csgl3d
     // 기단은 아래를 보면 지금 층에, 수평이나 위를 보면 벽 위(위층)에 놓인다
     // 짓는 순서: 기단 -> 기둥 -> 벽, 창호문 -> 마루 -> 지붕. 지붕은 기둥이나 벽 위에만 얹힌다
     // 지우기: Delete 를 누르고 있으면 화면 가운데로 겨눈 조각이 빨갛게 보이고, 떼면 지워진다. 빈 곳을 보고 떼면 아무것도 지우지 않는다
+    // 놓거나 지운 것은 저절로 저장되고, 다음에 켜면 다시 나온다 (Saves\{지형 이름}\structures)
     // 캐릭터는 윗면을 밟고 높은 옆면에 막힌다. 던진 물체는 아직 통과한다.
     public partial class FormTerrain2
     {
+        private const string STRUCTURE_SAVE_FOLDER = "Saves";     // 저장 폴더 (프로젝트 폴더 기준). bin 을 지워도 남도록 밖에 둔다
         private const float STRUCTURE_PLACE_DISTANCE = 2.5f;     // 캐릭터에서 놓을 자리 중심까지의 수평 거리 (m)
         private const float ROOF_PLACE_DISTANCE = 3.5f;          // 지붕은 커서 중심을 더 멀리 둔다 (m)
         private const float CHARACTER_STEP_HEIGHT = 0.4f;        // 캐릭터가 걸어서 올라설 수 있는 턱 높이 (m)
@@ -30,7 +33,8 @@ namespace csgl3d
         private static readonly Vertex3f PREVIEW_COLOR_SNAP = new Vertex3f(0.1f, 0.75f, 1.0f);    // 미리보기 색: 옆 조각에 붙은 자리
         private static readonly Vertex3f ERASE_COLOR = new Vertex3f(1.0f, 0.15f, 0.1f);           // 지울 조각의 색
 
-        private StructureStore _structures;                      // 놓은 구조물 (파일에 저장하지 않아 껐다 켜면 사라진다)
+        private StructureStore _structures;                      // 캐릭터 둘레의 구조물
+        private StructureStreamer _structureStreamer;            // 파일에서 읽고 저장하기
         private PiecePlacer _piecePlacer;                        // 놓을 높이 정하기
         private PiecePicker _piecePicker;                        // 겨눈 조각 찾기 (지우기)
         private StructureCollision _structureCollision;          // 캐릭터 충돌
@@ -51,12 +55,21 @@ namespace csgl3d
             // 존이 없으면 거친 높이로 넘어가는 SampleHeight 대신, 1 m 간격 높이만 주는 SampleZoneHeight 를 쓴다
             Func<float, float, float?> zoneHeight = (x, y) => _terrainStreamer.SampleZoneHeight(x, y);
             _structures = new StructureStore(Constants.TERRAIN_ZONE_SIZE);
+            _structureStreamer = new StructureStreamer(_structures,
+                Path.Combine(StrRes.PROJECT_PATH, STRUCTURE_SAVE_FOLDER, TERRAIN_NAME, "structures"),
+                Path.Combine(StrRes.TERRAIN_ROOT_PATH, TERRAIN_NAME, "Tiles", "near_elev.pack"));
             _structureCollision = new StructureCollision(_structures);
             _piecePlacer = new PiecePlacer(_structures, zoneHeight);
             _piecePicker = new PiecePicker(_structures, zoneHeight);
             _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
             _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH);
             _glControl3.MouseWheelFilter = HandleStructureWheel;
+        }
+
+        /// <summary>캐릭터 둘레의 구조물을 읽고, 바뀐 것을 저장한다. 캐릭터를 움직이기 전에 매 프레임 부른다.</summary>
+        private void StreamStructures(float worldX, float worldY)
+        {
+            _structureStreamer?.Update(worldX, worldY);
         }
 
         /// <summary>구조물 놓기를 요청한다. 실제로 놓는 일은 UpdateStructures 가 한다.</summary>
@@ -138,6 +151,7 @@ namespace csgl3d
                 && _pieceSnapper.TrySnap(kind, x, y, yaw, footZ, aimHeight, out _piecePreview);
             bool canPlace = _isPieceSnapped
                 || _piecePlacer.TryCreate(kind, x, y, yaw, footZ, aimHeight, isFree, out _piecePreview);
+            canPlace = canPlace && _structureStreamer.IsLoaded(_piecePreview.ZoneX, _piecePreview.ZoneY);   // 읽지 않은 존에 놓으면 파일의 것을 덮어쓴다
             if (!isPlaceRequested) return;
 
             if (!canPlace)
@@ -150,7 +164,7 @@ namespace csgl3d
 
             _structures.Add(_piecePreview);
             _hudGroup.SetText("culled",
-                $"{kind.Name} 놓음 (전체 {_structures.Count}개), 윗면 {_piecePreview.TopZ:F2}m{(_isPieceSnapped ? ", 붙임" : "")}");
+                $"{kind.Name} 놓음 (둘레에 {_structures.Count}개), 윗면 {_piecePreview.TopZ:F2}m{(_isPieceSnapped ? ", 붙임" : "")}");
         }
 
         /// <summary>Delete 를 누르고 있으면 겨눈 조각을 찾고, 뗐으면 지운다. 지우는 중이면 true.</summary>
@@ -178,7 +192,7 @@ namespace csgl3d
                 return true;
             }
             _structures.Remove(target);
-            _hudGroup.SetText("culled", $"{target.Kind.Name} 지움 (전체 {_structures.Count}개)");
+            _hudGroup.SetText("culled", $"{target.Kind.Name} 지움 (둘레에 {_structures.Count}개)");
             return true;
         }
 
@@ -235,9 +249,11 @@ namespace csgl3d
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
         }
 
-        /// <summary>창을 닫을 때 부른다.</summary>
+        /// <summary>창을 닫을 때 부른다. 저장이 끝날 때까지 기다린다.</summary>
         private void DisposeStructures()
         {
+            _structureStreamer?.Dispose();
+            _structureStreamer = null;
             _structureRenderer?.Dispose();
             _structureRenderer = null;
             _structures = null;

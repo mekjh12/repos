@@ -12,6 +12,11 @@ namespace Structures
     /// - 셀 i 의 조각 = `_cellItems` 의 [`_cellStart[i]`, `_cellStart[i + 1]`)
     /// - 넣거나 빼면 다음에 찾을 때 이 존의 색인만 다시 만든다
     ///
+    /// ## 쓰지 않고 보관하는 것
+    /// 파일에 있었지만 이 프로그램이 모르는 것은 버리지 않고 두었다가 그대로 다시 저장한다
+    /// - `RemovedIds` 원본에서 지운 번호, `BuildingRecords` 건물 (둘 다 아직 만들지 않은 기능)
+    /// - `UnknownPieces` 모르는 종류의 조각
+    ///
     /// ---
     /// ! 셀 밖으로 튀어나온 조각도 있다. 찾을 때는 `PieceKind.MaxRadius` 만큼 넓게 살펴야 한다 (`StructureStore.CollectNear` 가 한다)
     /// </summary>
@@ -19,6 +24,7 @@ namespace Structures
     {
         public const int CELLS_PER_SIDE = 64;     // 존 한 변의 셀 수 (256 m / 64 = 4 m)
 
+        private const uint FIRST_USER_ID = 0x80000000;                       // 사용자가 놓은 조각의 첫 번호. 이보다 작은 번호는 원본 몫이다
         private const int CELL_COUNT = CELLS_PER_SIDE * CELLS_PER_SIDE;     // 존의 셀 수
 
         private readonly float _cellSize;                                   // 셀 한 변 (m)
@@ -26,6 +32,7 @@ namespace Structures
         private readonly int[] _cellStart = new int[CELL_COUNT + 1];        // 셀마다 _cellItems 에서 시작하는 자리
         private int[] _cellItems = new int[16];                             // 셀 순서로 늘어놓은 조각 번호 (_pieces 의 번호)
         private bool _isIndexStale;                                         // 조각이 바뀌어 색인을 다시 만들어야 하는가
+        private uint _nextId = FIRST_USER_ID;                               // 다음에 놓을 조각의 번호
 
         /// <summary>존 X</summary>
         public int ZoneX { get; }
@@ -35,6 +42,18 @@ namespace Structures
 
         /// <summary>이 존의 조각 목록</summary>
         public IReadOnlyList<Piece> Pieces => _pieces;
+
+        /// <summary>원본에서 지운 번호 (보관만 한다)</summary>
+        internal uint[] RemovedIds { get; set; } = new uint[0];
+
+        /// <summary>건물 기록 (보관만 한다)</summary>
+        internal byte[] BuildingRecords { get; set; } = new byte[0];
+
+        /// <summary>모르는 종류의 조각 기록 (보관만 한다)</summary>
+        internal byte[] UnknownPieces { get; set; } = new byte[0];
+
+        /// <summary>저장할 것이 하나도 없는가</summary>
+        public bool IsEmpty => _pieces.Count == 0 && RemovedIds.Length == 0 && BuildingRecords.Length == 0 && UnknownPieces.Length == 0;
 
         /// <summary>
         /// 생성자
@@ -47,9 +66,12 @@ namespace Structures
             _cellSize = zoneSize / (float)CELLS_PER_SIDE;
         }
 
-        /// <summary>조각을 넣는다.</summary>
+        /// <summary>조각을 넣는다. 번호가 없으면 새로 준다.</summary>
         internal void Add(Piece piece)
         {
+            if (piece.Id == 0) piece.Id = _nextId;
+            if (piece.Id >= _nextId) _nextId = piece.Id + 1;
+
             _pieces.Add(piece);
             _isIndexStale = true;
         }

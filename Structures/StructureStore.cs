@@ -14,12 +14,12 @@ namespace Structures
     /// | 옆 조각에 자리 맞추기 | `PieceSnapper` |
     /// | 겨눈 조각 찾기 | `PiecePicker` |
     /// | 캐릭터 충돌 | `StructureCollision` |
+    /// | 파일에서 읽고 저장하기 | `StructureStreamer` |
     ///
     /// ---
     /// > 조각은 중심이 들어 있는 존 하나만 가진다. 존 경계에 걸친 조각은 찾을 때 이웃 존까지 살펴서 찾는다
-    /// > 조각이 없는 존은 두지 않는다
+    /// > 저장할 것이 없는 존은 두지 않는다
     /// ! 메인 스레드 전용이다
-    /// TODO: 파일 저장, 존 단위로 읽고 버리기
     /// </summary>
     public sealed class StructureStore
     {
@@ -27,7 +27,10 @@ namespace Structures
         private readonly Dictionary<(int, int), StructureZone> _zones
             = new Dictionary<(int, int), StructureZone>();      // 조각이 있는 존
 
-        /// <summary>놓인 조각 수</summary>
+        /// <summary>조각을 놓거나 지워 존이 바뀌었다 (존 X, 존 Y). 파일에서 읽어 올린 것은 알리지 않는다</summary>
+        public event Action<int, int> ZoneChanged;
+
+        /// <summary>올라와 있는 조각 수</summary>
         public int Count { get; private set; }
 
         /// <summary>존 한 변의 길이 (m)</summary>
@@ -61,6 +64,7 @@ namespace Structures
             }
             zone.Add(piece);
             Count++;
+            ZoneChanged?.Invoke(piece.ZoneX, piece.ZoneY);
         }
 
         /// <summary>
@@ -73,9 +77,32 @@ namespace Structures
             if (piece == null) throw new ArgumentNullException(nameof(piece));
             if (!_zones.TryGetValue((piece.ZoneX, piece.ZoneY), out StructureZone zone) || !zone.Remove(piece)) return false;
 
-            if (zone.Pieces.Count == 0) _zones.Remove((piece.ZoneX, piece.ZoneY));
+            if (zone.IsEmpty) _zones.Remove((piece.ZoneX, piece.ZoneY));
             Count--;
+            ZoneChanged?.Invoke(piece.ZoneX, piece.ZoneY);
             return true;
+        }
+
+        /// <summary>파일에서 읽은 존을 통째로 올린다. 같은 존이 이미 있으면 안 된다.</summary>
+        internal void AddZone(StructureZone zone)
+        {
+            _zones.Add((zone.ZoneX, zone.ZoneY), zone);
+            Count += zone.Pieces.Count;
+        }
+
+        /// <summary>존을 통째로 내린다. 없으면 아무것도 하지 않는다. (지우는 것이 아니므로 알리지 않는다)</summary>
+        internal void RemoveZone(int zoneX, int zoneY)
+        {
+            if (!_zones.TryGetValue((zoneX, zoneY), out StructureZone zone)) return;
+
+            _zones.Remove((zoneX, zoneY));
+            Count -= zone.Pieces.Count;
+        }
+
+        /// <summary>올라와 있는 존. 없으면 null.</summary>
+        internal StructureZone FindZone(int zoneX, int zoneY)
+        {
+            return _zones.TryGetValue((zoneX, zoneY), out StructureZone zone) ? zone : null;
         }
 
         /// <summary>

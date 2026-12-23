@@ -63,11 +63,14 @@
     <Compile Include="PieceSnapper.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="StructureCollision.cs" />
+    <Compile Include="Streamer\StructureFileWorker.cs" />
     <Compile Include="StructureRenderer.cs" />
     <Compile Include="StructureShader.cs" />
     <Compile Include="StructureStore.cs" />
+    <Compile Include="Streamer\StructureStreamer.cs" />
     <Compile Include="StructureTextureArray.cs" />
     <Compile Include="StructureZone.cs" />
+    <Compile Include="Streamer\StructureZoneFile.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />

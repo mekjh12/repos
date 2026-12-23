@@ -13,6 +13,9 @@
     /// </summary>
     public sealed class Piece
     {
+        /// <summary>존 안에서 하나뿐인 번호. 저장소에 넣을 때 정해진다. 넣기 전(미리보기)에는 0</summary>
+        public uint Id { get; internal set; }
+
         /// <summary>종류 (크기, 두께, 색)</summary>
         public PieceKind Kind { get; }
 
@@ -44,7 +47,7 @@
         public float Yaw { get; }
 
         /// <summary>
-        /// 생성자. `PiecePlacer` 가 놓을 때만 만든다.
+        /// 생성자. `PiecePlacer` 가 놓을 때와 `StructureZoneFile` 이 읽을 때만 만든다.
         /// </summary>
         internal Piece(PieceKind kind, int zoneX, int zoneY, float localX, float localY, float topZ, float bottomZ, float yaw, bool isGrounded)
         {
