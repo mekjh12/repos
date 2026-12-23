@@ -17,6 +17,7 @@ namespace csgl3d
     // 짓는 순서: 기단 -> 기둥 -> 벽, 창호문 -> 마루 -> 지붕. 지붕은 기둥이나 벽 위에만 얹힌다
     // 지우기: Delete 를 누르고 있으면 화면 가운데로 겨눈 조각이 빨갛게 보이고, 떼면 지워진다. 빈 곳을 보고 떼면 아무것도 지우지 않는다
     // 놓거나 지운 것은 저절로 저장되고, 다음에 켜면 다시 나온다 (Saves\{지형 이름}\structures)
+    // 집을 통째로 저장하고 놓기는 FormTerrain2.Blueprint.cs 에 있다
     // 캐릭터는 윗면을 밟고 높은 옆면에 막힌다. 던진 물체는 아직 통과한다.
     public partial class FormTerrain2
     {
@@ -30,8 +31,8 @@ namespace csgl3d
         private const float STRUCTURE_AIM_RAISE = 0.5f;          // 겨눈 높이에 더하는 값 (m). 살짝 내려다볼 때(약 7도)부터 천장이 되게 한다
 
         private static readonly Vertex3f PREVIEW_COLOR_FREE = new Vertex3f(0.15f, 1.0f, 0.3f);    // 미리보기 색: 붙지 않은 자리
-        private static readonly Vertex3f PREVIEW_COLOR_SNAP = new Vertex3f(0.1f, 0.75f, 1.0f);    // 미리보기 색: 옆 조각에 붙은 자리
-        private static readonly Vertex3f ERASE_COLOR = new Vertex3f(1.0f, 0.15f, 0.1f);           // 지울 조각의 색
+        private static readonly Vertex3f PREVIEW_COLOR_SNAP = new Vertex3f(0.1f, 0.75f, 1.0f);    // 미리보기 색: 옆 조각에 붙은 자리, 건물을 놓을 수 있는 자리
+        private static readonly Vertex3f ERASE_COLOR = new Vertex3f(1.0f, 0.15f, 0.1f);           // 지울 조각의 색, 건물을 놓을 수 없는 자리의 색
 
         private StructureStore _structures;                      // 캐릭터 둘레의 구조물
         private StructureStreamer _structureStreamer;            // 파일에서 읽고 저장하기
@@ -64,6 +65,7 @@ namespace csgl3d
             _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
             _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH);
             _glControl3.MouseWheelFilter = HandleStructureWheel;
+            InitBlueprints();   // FormTerrain2.Blueprint.cs
         }
 
         /// <summary>캐릭터 둘레의 구조물을 읽고, 바뀐 것을 저장한다. 캐릭터를 움직이기 전에 매 프레임 부른다.</summary>
@@ -87,9 +89,10 @@ namespace csgl3d
             return true;
         }
 
-        /// <summary>Delete 를 떼면 겨눈 조각을 지우도록 요청하고 true. 폼의 KeyUp 에서 부른다.</summary>
+        /// <summary>Delete 를 떼면 겨눈 조각을 지우고, 도면 저장 키를 떼면 겨눈 집을 도면으로 저장하도록 요청하고 true. 폼의 KeyUp 에서 부른다.</summary>
         private bool HandleStructureKeyUp(KeyEventArgs e)
         {
+            if (HandleBlueprintKeyUp(e)) return true;
             if (e.KeyCode != Keys.Delete) return false;
 
             _structureEraseRequested = _isErasing;
@@ -97,12 +100,12 @@ namespace csgl3d
         }
 
         /// <summary>
-        /// 핫바에서 구조물을 골랐고 Ctrl 을 누르고 있으면 휠로 놓을 방향을 돌리고 true (줌을 하지 않는다).
+        /// 핫바에서 구조물이나 도면을 골랐고 Ctrl 을 누르고 있으면 휠로 놓을 방향을 돌리고 true (줌을 하지 않는다).
         /// 아니면 false (평소처럼 줌).
         /// </summary>
         private bool HandleStructureWheel(int delta)
         {
-            if (_glControl3.IsUi2dMode || GetSelectedPieceKind() == null) return false;
+            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected())) return false;
             if ((ModifierKeys & Keys.Control) == 0) return false;
 
             // 한 칸(120)보다 잘게 오는 휠은 모았다가 한 칸이 되면 돌린다
@@ -123,18 +126,21 @@ namespace csgl3d
             _structurePlaceRequested = false;
             _piecePreview = null;
             _isPieceSnapped = false;
+            _buildingPreview = null;
 
+            UpdateBlueprintSaving(camera);
             if (UpdateErasing(camera)) return;   // 지우는 동안에는 놓지 않는다
+
+            if (IsBlueprintSelected())
+            {
+                UpdateBuildingPlacing(camera, isPlaceRequested);
+                return;
+            }
 
             PieceKind kind = GetSelectedPieceKind();
             if (kind == null) return;
 
-            // 카메라가 보는 쪽의 수평 방향. 똑바로 내려다보면 방향을 정할 수 없으므로 x 축을 쓴다
-            Vertex3f forward = camera.Forward;
-            float length = (float)Math.Sqrt(forward.x * forward.x + forward.y * forward.y);
-            float dirX = length > 1.0e-3f ? forward.x / length : 1.0f;
-            float dirY = length > 1.0e-3f ? forward.y / length : 0.0f;
-
+            float length = GetHorizontalForward(camera, out float dirX, out float dirY);
             Vertex3f pivot = camera.PivotPosition;   // 발에서 ACTOR_CAMERA_HEIGHT 위에 있다
             float distance = kind.Role == PieceRole.Roof ? ROOF_PLACE_DISTANCE : STRUCTURE_PLACE_DISTANCE;
             float x = pivot.x + dirX * distance;
@@ -143,7 +149,7 @@ namespace csgl3d
 
             // 놓을 자리에서 시선이 지나는 높이 (발 기준). 발보다 아래를 봐도 지금 층으로 본다
             float footZ = pivot.z - ACTOR_CAMERA_HEIGHT;
-            float slope = length > 1.0e-3f ? forward.z / length : 0.0f;
+            float slope = length > 1.0e-3f ? camera.Forward.z / length : 0.0f;
             float aimHeight = Math.Max(0.0f, ACTOR_CAMERA_HEIGHT + slope * distance + STRUCTURE_AIM_RAISE);
 
             bool isFree = (ModifierKeys & Keys.Shift) != 0;   // 붙지 않고 놓기. 바닥은 겹치면 쌓는다
@@ -178,7 +184,7 @@ namespace csgl3d
             if (!_isErasing) return false;
 
             // 눈이 아니라 캐릭터 머리(피봇)에서 시작한다. 카메라와 캐릭터 사이의 조각이 잡히지 않는다
-            Piece target = _piecePicker.Pick(camera.PivotPosition, camera.Forward, ERASE_DISTANCE);
+            Piece target = _piecePicker.Pick(camera.PivotPosition, camera.Forward, ERASE_DISTANCE, out Building building);
             if (!isEraseRequested)
             {
                 _erasePiece = target;
@@ -188,7 +194,7 @@ namespace csgl3d
             _isErasing = false;
             if (target == null)
             {
-                _hudGroup.SetText("culled", "지울 구조물이 없음");
+                _hudGroup.SetText("culled", building == null ? "지울 구조물이 없음" : $"{building.Blueprint.Name}: 건물은 아직 지울 수 없음");
                 return true;
             }
             _structures.Remove(target);
@@ -223,7 +229,8 @@ namespace csgl3d
         /// <summary>구조물을 G-버퍼에 그린다. 지형 뒤에, G-버퍼가 바인딩된 상태로 부른다.</summary>
         private void RenderStructures(Camera camera)
         {
-            if (_structures == null || (_structures.Count == 0 && _piecePreview == null)) return;
+            if (_structures == null) return;
+            if (_structures.Count == 0 && _structures.BuildingCount == 0 && _piecePreview == null && _buildingPreview == null) return;
 
             Gl.Enable(EnableCap.DepthTest);
             Gl.DepthFunc(DepthFunction.Less);
@@ -243,7 +250,9 @@ namespace csgl3d
             camera.FAR = baseFar;
             _ = camera.VPMatrix;   // 행렬 캐시를 원래 클립으로 되돌린다
 
-            _structureRenderer.Render(_structures, _piecePreview, _isPieceSnapped ? PREVIEW_COLOR_SNAP : PREVIEW_COLOR_FREE,
+            Vertex3f previewColor = _isPieceSnapped ? PREVIEW_COLOR_SNAP : PREVIEW_COLOR_FREE;
+            if (_buildingPreview != null) previewColor = _canPlaceBuilding ? PREVIEW_COLOR_SNAP : ERASE_COLOR;
+            _structureRenderer.Render(_structures, _piecePreview, _buildingPreview, previewColor,
                 _erasePiece, ERASE_COLOR, vp, camera.Position);
 
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
@@ -256,6 +265,7 @@ namespace csgl3d
             _structureStreamer = null;
             _structureRenderer?.Dispose();
             _structureRenderer = null;
+            DisposeBlueprints();
             _structures = null;
             _structureCollision = null;
             _piecePlacer = null;

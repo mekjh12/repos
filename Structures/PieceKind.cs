@@ -56,10 +56,10 @@ namespace Structures
         public static readonly PieceKind TileRoof = new PieceKind(6, "기와지붕", PieceRole.Roof, KAN, KAN * 2.0f, 2.1f, 2.35f);
 
         /// <summary>기와를 얹은 담장</summary>
-        public static readonly PieceKind YardWall = new PieceKind(7, "담장", PieceRole.Wall, KAN, 0.36f, 1.7f, 1.7f);
+        public static readonly PieceKind YardWall = new PieceKind(7, "담장", PieceRole.Wall, KAN, 0.36f, 1.7f, 1.7f, isFence: true);
 
         /// <summary>대문. 가운데 1.6 m 가 열려 있다</summary>
-        public static readonly PieceKind Gate = new PieceKind(8, "대문", PieceRole.Wall, KAN, 0.3f, 3.1f, 3.1f, openingWidth: 1.6f);
+        public static readonly PieceKind Gate = new PieceKind(8, "대문", PieceRole.Wall, KAN, 0.3f, 3.1f, 3.1f, openingWidth: 1.6f, isFence: true);
 
         /// <summary>모든 종류 (핫바에 놓는 순서)</summary>
         public static readonly IReadOnlyList<PieceKind> All = new[]
@@ -97,6 +97,9 @@ namespace Structures
         /// <summary>지붕을 받칠 수 있는가 (기둥, 벽, 창호문)</summary>
         public bool IsCarrier { get; }
 
+        /// <summary>집이 아니라 마당을 두르는 것인가 (담장, 대문). 비탈에서 땅을 따라가므로 도면에 넣지 않는다</summary>
+        public bool IsFence { get; }
+
         /// <summary>위에서 볼 때 중심에서 모퉁이까지의 거리 (m)</summary>
         public float Radius { get; }
 
@@ -104,7 +107,7 @@ namespace Structures
         /// 생성자
         /// </summary>
         private PieceKind(int id, string name, PieceRole role, float width, float depth, float rise, float thickness,
-            float openingWidth = 0.0f, bool isCarrier = false)
+            float openingWidth = 0.0f, bool isCarrier = false, bool isFence = false)
         {
             Id = id;
             Name = name;
@@ -115,6 +118,7 @@ namespace Structures
             Thickness = thickness;
             OpeningWidth = openingWidth;
             IsCarrier = isCarrier;
+            IsFence = isFence;
             Radius = (float)Math.Sqrt(width * width + depth * depth) * 0.5f;
         }
 

@@ -96,7 +96,7 @@ namespace Structures
             bool isGrounded = true;
             float referenceZ = Math.Max(footZ, highest);
 
-            GetExtent(kind, yaw, out float extentX, out float extentY);
+            new Footprint(worldX, worldY, kind.Width, kind.Depth, yaw).GetExtent(out float extentX, out float extentY);
             _store.CollectNear(worldX, worldY, extentX + FLOOR_JOIN_GAP, extentY + FLOOR_JOIN_GAP, _near);
             switch (kind.Role)
             {
@@ -126,7 +126,7 @@ namespace Structures
         }
 
         /// <summary>중앙과 네 모퉁이의 지형 높이를 읽어 가장 낮은 값과 높은 값을 구한다. 높이가 없는 곳이 있으면 false.</summary>
-        private bool ProbeGround(PieceKind kind, double worldX, double worldY, float yaw, out float lowest, out float highest)
+        internal bool ProbeGround(PieceKind kind, double worldX, double worldY, float yaw, out float lowest, out float highest)
         {
             lowest = float.MaxValue;
             highest = float.MinValue;
@@ -268,36 +268,11 @@ namespace Structures
             isGrounded = false;   // 천장이므로 방 안을 기초로 채우지 않는다
         }
 
-        /// <summary>놓을 자리와 기존 조각의 사각형이 겹치는가 (위에서 본 회전 사각형 두 개의 분리 축 검사)</summary>
+        /// <summary>놓을 자리와 기존 조각의 사각형이 겹치는가</summary>
         /// <param name="minOverlap">이보다 많이 겹쳐야 true (m). 음수이면 그만큼 떨어져 있어도 true</param>
         private bool IsOverlapping(PieceKind kind, double worldX, double worldY, float yaw, Piece other, float minOverlap)
         {
-            float dx = (float)(other.ZoneX * (double)_store.ZoneSize + other.LocalX - worldX);
-            float dy = (float)(other.ZoneY * (double)_store.ZoneSize + other.LocalY - worldY);
-
-            return IsOverlappingOnAxes(kind, yaw, other.Kind, other.Yaw, dx, dy, minOverlap)
-                && IsOverlappingOnAxes(other.Kind, other.Yaw, kind, yaw, dx, dy, minOverlap);
-        }
-
-        /// <summary>a 의 두 축에서 두 사각형이 겹치는가. (dx, dy) 는 두 중심의 차이 (부호는 상관없다)</summary>
-        private static bool IsOverlappingOnAxes(PieceKind a, float yawA, PieceKind b, float yawB, float dx, float dy, float minOverlap)
-        {
-            float cos = (float)Math.Cos(yawA);
-            float sin = (float)Math.Sin(yawA);
-            GetExtent(b, yawB - yawA, out float extentX, out float extentY);
-
-            return Math.Abs(dx * cos + dy * sin) < a.Width * 0.5f + extentX - minOverlap
-                && Math.Abs(-dx * sin + dy * cos) < a.Depth * 0.5f + extentY - minOverlap;
-        }
-
-        /// <summary>회전한 사각형을 감싸는 축 정렬 범위의 절반 크기</summary>
-        private static void GetExtent(PieceKind kind, float yaw, out float extentX, out float extentY)
-        {
-            float cos = Math.Abs((float)Math.Cos(yaw));
-            float sin = Math.Abs((float)Math.Sin(yaw));
-
-            extentX = kind.Width * 0.5f * cos + kind.Depth * 0.5f * sin;
-            extentY = kind.Width * 0.5f * sin + kind.Depth * 0.5f * cos;
+            return new Footprint(worldX, worldY, kind.Width, kind.Depth, yaw).IsOverlapping(Footprint.Of(other, _store.ZoneSize), minOverlap);
         }
     }
 }

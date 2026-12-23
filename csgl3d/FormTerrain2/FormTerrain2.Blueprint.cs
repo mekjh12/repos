@@ -1,0 +1,149 @@
+﻿using Common;
+using Common.Abstractions;
+using OpenGL;
+using System;
+using System.IO;
+using System.Windows.Forms;
+using Structures;
+
+namespace csgl3d
+{
+    // 도면과 건물의 폼 쪽 연결. 모으기, 저장, 놓는 규칙은 Structures 프로젝트에 있다.
+    // 저장: 부재로 지은 집을 화면 가운데로 겨누고 ` 키 (숫자 1 의 왼쪽, BLUEPRINT_SAVE_KEY). 맞닿은 부재를 따라가 한 채를 도면으로 저장한다 (담장과 대문은 뺀다). 지은 집은 그대로 남는다
+    // 고르기: 핫바의 "집" 칸 (0 키). 다시 누르면 다음 도면
+    // 놓기: 왼쪽 클릭. Ctrl + 휠 = 방향 돌리기. 하늘색 = 놓을 수 있음, 빨강 = 놓을 수 없음 (비탈이 심하거나 겹침)
+    // 놓은 건물은 아직 저장하지도 지우지도 못한다. 프로그램을 끄거나 멀리(존 5칸) 가면 사라진다. 도면 파일은 남는다
+    public partial class FormTerrain2
+    {
+        private const Keys BLUEPRINT_SAVE_KEY = Keys.Oemtilde;   // 겨눈 집을 도면으로 저장하는 키. 바꾸면 아래 이름도 바꾼다
+        private const string BLUEPRINT_SAVE_KEY_NAME = "` (1 왼쪽)";     // 안내 글에 쓰는 그 키의 이름
+        private const float BLUEPRINT_PICK_DISTANCE = 20.0f;     // 도면으로 저장할 집을 찾는 거리 (캐릭터 머리에서, m)
+        private const float BUILDING_PLACE_GAP = 2.0f;           // 캐릭터와 놓을 건물 사이의 거리 (m)
+
+        private BlueprintCatalog _blueprints;                    // 저장한 도면
+        private BlueprintCollector _blueprintCollector;          // 놓인 조각에서 집 한 채 모으기
+        private BuildingPlacer _buildingPlacer;                  // 건물의 높이와 놓을 수 있는지 정하기
+        private int _blueprintIndex;                             // 고른 도면 (_blueprints.All 의 번호)
+        private bool _blueprintSaveRequested;                    // 도면 저장 요청 (카메라가 필요하므로 Update 에서 처리)
+        private Building _buildingPreview;                       // 놓일 건물 미리보기 (null = 도면을 고르지 않았거나 지형 높이가 없음)
+        private bool _canPlaceBuilding;                          // 미리보기 자리에 놓을 수 있는가
+
+        /// <summary>InitStructures 끝에서 부른다.</summary>
+        private void InitBlueprints()
+        {
+            _blueprints = new BlueprintCatalog(Path.Combine(StrRes.PROJECT_PATH, "Res", "Structure", "Blueprints"));
+            _blueprintCollector = new BlueprintCollector(_structures);
+            _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
+        }
+
+        /// <summary>도면 저장 키를 떼면 겨눈 집을 도면으로 저장하도록 요청하고 true.</summary>
+        private bool HandleBlueprintKeyUp(KeyEventArgs e)
+        {
+            if (e.KeyCode != BLUEPRINT_SAVE_KEY) return false;
+
+            _blueprintSaveRequested = true;
+            return true;
+        }
+
+        /// <summary>핫바의 도면 칸을 골랐을 때 부른다.</summary>
+        /// <param name="isRepeated">이미 고른 칸을 다시 골랐는가. 그러면 다음 도면으로 넘어간다</param>
+        private void SelectBlueprint(bool isRepeated)
+        {
+            if (_blueprints == null || _blueprints.All.Count == 0)
+            {
+                _hudGroup.SetText("culled", $"저장한 도면이 없음. 지은 집을 겨누고 {BLUEPRINT_SAVE_KEY_NAME} 키");
+                return;
+            }
+
+            if (isRepeated) _blueprintIndex = (_blueprintIndex + 1) % _blueprints.All.Count;
+            Blueprint blueprint = _blueprints.All[_blueprintIndex];
+            _hudGroup.SetText("culled", $"{DescribeBlueprint(blueprint)}  [{_blueprintIndex + 1}/{_blueprints.All.Count}, 0 = 다음 도면]");
+        }
+
+        /// <summary>도면 저장 요청을 처리한다.</summary>
+        private void UpdateBlueprintSaving(Camera camera)
+        {
+            if (!_blueprintSaveRequested) return;
+            _blueprintSaveRequested = false;
+
+            Piece target = _piecePicker.Pick(camera.PivotPosition, camera.Forward, BLUEPRINT_PICK_DISTANCE, out Building building);
+            if (target == null)
+            {
+                _hudGroup.SetText("culled", building == null ? "도면으로 저장할 집이 없음. 집을 화면 가운데로 겨눠야 한다"
+                    : $"이미 도면으로 놓은 건물임 ({building.Blueprint.Name})");
+                return;
+            }
+            if (!_blueprintCollector.TryCollect(target, out Blueprint collected, out string problem))
+            {
+                _hudGroup.SetText("culled", $"도면으로 만들 수 없음: {problem}");
+                return;
+            }
+
+            Blueprint saved = _blueprints.Save(collected, out bool isNew);
+            if (saved == null)
+            {
+                _hudGroup.SetText("culled", "도면 파일을 쓰지 못함 (콘솔 참고)");
+                return;
+            }
+            _blueprintIndex = _blueprints.IndexOf(saved);
+            _hudGroup.SetText("culled", isNew ? $"{DescribeBlueprint(saved)} 저장. 0 키로 골라 놓는다" : $"이미 저장한 도면임: {DescribeBlueprint(saved)}");
+        }
+
+        /// <summary>놓일 건물 미리보기를 갱신하고 놓기 요청을 처리한다. 핫바에서 도면을 골랐을 때만 부른다.</summary>
+        private void UpdateBuildingPlacing(Camera camera, bool isPlaceRequested)
+        {
+            if (_blueprints.All.Count == 0)
+            {
+                if (isPlaceRequested) SelectBlueprint(false);   // 저장하는 방법을 알려 준다
+                return;
+            }
+
+            // 건물이 어느 방향이든 캐릭터에 닿지 않게, 감싸는 원의 반지름만큼 더 앞에 둔다
+            Blueprint blueprint = _blueprints.All[_blueprintIndex];
+            GetHorizontalForward(camera, out float dirX, out float dirY);
+            Vertex3f pivot = camera.PivotPosition;
+            float distance = BUILDING_PLACE_GAP + blueprint.Radius;
+            float yaw = _structureYawDegree * (float)Math.PI / 180.0f;
+
+            _canPlaceBuilding = _buildingPlacer.TryCreate(blueprint, pivot.x + dirX * distance, pivot.y + dirY * distance, yaw,
+                out _buildingPreview, out string problem);
+            if (_canPlaceBuilding && !_structureStreamer.IsLoaded(_buildingPreview.ZoneX, _buildingPreview.ZoneY))
+            {
+                _canPlaceBuilding = false;   // 읽지 않은 존에 놓으면 나중에 읽은 것을 올릴 수 없다
+                problem = "구조물을 읽는 중";
+            }
+            if (!isPlaceRequested) return;
+
+            if (!_canPlaceBuilding)
+            {
+                _hudGroup.SetText("culled", $"{blueprint.Name}: 놓을 수 없음. {problem}");
+                return;
+            }
+            _structures.AddBuilding(_buildingPreview);
+            _hudGroup.SetText("culled", $"{blueprint.Name} 놓음 (둘레에 건물 {_structures.BuildingCount}채). 건물은 아직 저장되지 않음");
+        }
+
+        private void DisposeBlueprints()
+        {
+            _blueprints = null;
+            _blueprintCollector = null;
+            _buildingPlacer = null;
+            _buildingPreview = null;
+        }
+
+        private static string DescribeBlueprint(Blueprint blueprint)
+        {
+            return $"{blueprint.Name} (부재 {blueprint.Pieces.Count}개, {blueprint.Width:F1} x {blueprint.Depth:F1}m)";
+        }
+
+        /// <summary>카메라가 보는 쪽의 수평 방향. 똑바로 내려다보면 방향을 정할 수 없으므로 x 축을 쓴다. 수평 길이를 돌려준다.</summary>
+        private static float GetHorizontalForward(Camera camera, out float dirX, out float dirY)
+        {
+            Vertex3f forward = camera.Forward;
+            float length = (float)Math.Sqrt(forward.x * forward.x + forward.y * forward.y);
+            dirX = length > 1.0e-3f ? forward.x / length : 1.0f;
+            dirY = length > 1.0e-3f ? forward.y / length : 0.0f;
+            return length;
+        }
+    }
+}

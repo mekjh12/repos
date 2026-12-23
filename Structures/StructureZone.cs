@@ -5,7 +5,7 @@ namespace Structures
 {
     /// <summary>
     /// # 구조물 존 (StructureZone)
-    /// 존(256 m) 하나의 구조물. 중심이 이 존에 있는 조각만 가진다. 이웃 존과 아무것도 나누지 않으므로 따로 읽고 버릴 수 있다
+    /// 존(256 m) 하나의 구조물. 중심이 이 존에 있는 조각과 건물만 가진다. 이웃 존과 아무것도 나누지 않으므로 따로 읽고 버릴 수 있다
     ///
     /// ## 셀 색인
     /// 조각을 중심이 들어 있는 4 m 셀 하나에만 적는다. 같은 셀의 조각은 배열에서 이어져 있다
@@ -14,7 +14,7 @@ namespace Structures
     ///
     /// ## 쓰지 않고 보관하는 것
     /// 파일에 있었지만 이 프로그램이 모르는 것은 버리지 않고 두었다가 그대로 다시 저장한다
-    /// - `RemovedIds` 원본에서 지운 번호, `BuildingRecords` 건물 (둘 다 아직 만들지 않은 기능)
+    /// - `RemovedIds` 원본에서 지운 번호, `BuildingRecords` 파일의 건물 (둘 다 아직 만들지 않은 기능)
     /// - `UnknownPieces` 모르는 종류의 조각
     ///
     /// ---
@@ -29,6 +29,7 @@ namespace Structures
 
         private readonly float _cellSize;                                   // 셀 한 변 (m)
         private readonly List<Piece> _pieces = new List<Piece>();           // 이 존의 조각
+        private readonly List<Building> _buildings = new List<Building>();  // 이 존의 건물
         private readonly int[] _cellStart = new int[CELL_COUNT + 1];        // 셀마다 _cellItems 에서 시작하는 자리
         private int[] _cellItems = new int[16];                             // 셀 순서로 늘어놓은 조각 번호 (_pieces 의 번호)
         private bool _isIndexStale;                                         // 조각이 바뀌어 색인을 다시 만들어야 하는가
@@ -40,8 +41,17 @@ namespace Structures
         /// <summary>존 Y</summary>
         public int ZoneY { get; }
 
+        /// <summary>조각이나 건물을 넣거나 뺄 때마다 1 씩 오른다. 렌더러가 다시 올려야 하는지 알아보는 데 쓴다</summary>
+        internal int Version { get; private set; }
+
         /// <summary>이 존의 조각 목록</summary>
         public IReadOnlyList<Piece> Pieces => _pieces;
+
+        /// <summary>이 존의 건물 목록. 아직 파일에 저장하지 않는다</summary>
+        public IReadOnlyList<Building> Buildings => _buildings;
+
+        /// <summary>그릴 조각 수. 조각과, 건물마다의 부재를 더한 것이다</summary>
+        internal int DrawCount { get; private set; }
 
         /// <summary>원본에서 지운 번호 (보관만 한다)</summary>
         internal uint[] RemovedIds { get; set; } = new uint[0];
@@ -52,7 +62,7 @@ namespace Structures
         /// <summary>모르는 종류의 조각 기록 (보관만 한다)</summary>
         internal byte[] UnknownPieces { get; set; } = new byte[0];
 
-        /// <summary>저장할 것이 하나도 없는가</summary>
+        /// <summary>파일에 저장할 것이 하나도 없는가. 아직 저장하지 않는 `Buildings` 는 보지 않는다</summary>
         public bool IsEmpty => _pieces.Count == 0 && RemovedIds.Length == 0 && BuildingRecords.Length == 0 && UnknownPieces.Length == 0;
 
         /// <summary>
@@ -74,6 +84,17 @@ namespace Structures
 
             _pieces.Add(piece);
             _isIndexStale = true;
+            DrawCount++;
+            Version++;
+        }
+
+        /// <summary>건물을 넣고 새 번호를 준다.</summary>
+        internal void AddBuilding(Building building)
+        {
+            building.Id = _nextId++;
+            _buildings.Add(building);
+            DrawCount += building.Blueprint.Pieces.Count;
+            Version++;
         }
 
         /// <summary>조각을 뺀다. 이 존에 없으면 false.</summary>
@@ -82,6 +103,8 @@ namespace Structures
             if (!_pieces.Remove(piece)) return false;
 
             _isIndexStale = true;
+            DrawCount--;
+            Version++;
             return true;
         }
 

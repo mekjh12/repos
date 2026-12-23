@@ -6,7 +6,7 @@ namespace Structures
 {
     /// <summary>
     /// # 부재 메시 만들기 (PieceMeshBuilder)
-    /// 양반 기와집 부재의 윤곽을 상자와 면으로 만들고, 면마다 재질 텍스처를 정한다
+    /// 양반 기와집 부재의 윤곽을 상자와 면으로 만들고, 면마다 재질 텍스처를 정한다. 사각형 하나 = 꼭짓점 4개 + 인덱스 6개
     ///
     /// ## 좌표
     /// - 가운데가 (0, 0), **윗면이 z = 0** 이고 아래로 내려간다. (`Piece.TopZ` 에 맞춘다)
@@ -70,10 +70,14 @@ namespace Structures
         private static readonly Vertex3f AXIS_Z = new Vertex3f(0.0f, 0.0f, 1.0f);          // 높이
 
         private readonly List<float> _vertices = new List<float>(131072);    // 만드는 중인 꼭짓점
+        private readonly List<uint> _indices = new List<uint>(16384);         // 만드는 중인 인덱스 (삼각형 목록)
         private int _woodCount;                                              // 이 종류에서 지금까지 만든 나무 수. 나무마다 다른 결을 쓰게 한다
 
         /// <summary>지금까지 만든 꼭짓점 수</summary>
         public int VertexCount => _vertices.Count / FLOATS_PER_VERTEX;
+
+        /// <summary>지금까지 만든 인덱스 수</summary>
+        public int IndexCount => _indices.Count;
 
         /// <summary>
         /// 종류 하나의 메시를 뒤에 덧붙인다.
@@ -104,9 +108,28 @@ namespace Structures
         /// <summary>
         /// 만든 꼭짓점을 배열로 돌려준다.
         /// </summary>
-        public float[] ToArray()
+        public float[] ToVertexArray()
         {
             return _vertices.ToArray();
+        }
+
+        /// <summary>
+        /// 만든 인덱스를 배열로 돌려준다.
+        /// </summary>
+        public uint[] ToIndexArray()
+        {
+            return _indices.ToArray();
+        }
+
+        /// <summary>
+        /// first 번째부터의 꼭짓점이 가운데 축에서 가장 멀리 떨어진 거리 (수평, m). 처마처럼 튀어나온 것까지 잰다.
+        /// </summary>
+        public float GetRadius(int first)
+        {
+            float max = 0.0f;
+            for (int i = first * FLOATS_PER_VERTEX; i < _vertices.Count; i += FLOATS_PER_VERTEX)
+                max = Math.Max(max, _vertices[i] * _vertices[i] + _vertices[i + 1] * _vertices[i + 1]);
+            return (float)Math.Sqrt(max);
         }
 
         /// <summary>
@@ -477,12 +500,18 @@ namespace Structures
         private void AddFace(Vertex3f a, Vertex3f b, Vertex3f c, Vertex3f d, Vertex3f color, Vertex3f normal, Vertex3f tangent, float layer, float shiftU, float shiftV)
         {
             Vertex3f material = P(layer, shiftU, shiftV);
+            uint first = (uint)VertexCount;
             AddVertex(a, color, normal, tangent, material);
             AddVertex(b, color, normal, tangent, material);
             AddVertex(c, color, normal, tangent, material);
-            AddVertex(a, color, normal, tangent, material);
-            AddVertex(c, color, normal, tangent, material);
             AddVertex(d, color, normal, tangent, material);
+
+            _indices.Add(first);
+            _indices.Add(first + 1);
+            _indices.Add(first + 2);
+            _indices.Add(first);
+            _indices.Add(first + 2);
+            _indices.Add(first + 3);
         }
 
         private void AddVertex(Vertex3f p, Vertex3f color, Vertex3f normal, Vertex3f tangent, Vertex3f material)

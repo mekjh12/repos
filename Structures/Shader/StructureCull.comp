@@ -1,0 +1,84 @@
+﻿#version 430 core
+
+// =====================================================================
+//  StructureCull.comp — 그릴 구조물 고르기
+//
+//  조각 하나당 스레드 하나:
+//    1) 빈 자리와, 통째로 그리지 않는 존의 조각을 버린다
+//    2) 그리는 거리(수평)와 프러스텀 옆면 4개로 거른다
+//    3) 남으면 그 모델의 구간에 조각 번호를 적고 간접 명령의 instanceCount 를 1 올린다
+//    4) 땅까지 기초가 있으면 기초 상자의 구간에도 적는다 (맨 위 비트 = 기초)
+//
+//  CPU 는 결과를 읽지 않는다. 명령 버퍼가 그대로 MultiDrawElementsIndirect 로 들어간다
+// =====================================================================
+
+layout(local_size_x = 64) in;
+
+const uint FOUNDATION_BIT     = 0x80000000u;    // StructureInstanced.vert 와 같게
+const uint CMD_STRIDE         = 5u;             // count, instanceCount, firstIndex, baseVertex, baseInstance
+const uint CMD_INSTANCE_COUNT = 1u;
+const uint CMD_BASE_INSTANCE  = 4u;             // 이 모델의 visible 구간이 시작하는 자리
+
+// ── 구조체 (std430. C# 의 StructureInstanceBuffer, StructureRenderer 와 같게) ──
+struct PieceInstance        // 32 B
+{
+    vec4 place;             // xy = 존 원점 기준 중심, z = 윗면 높이, w = 기초 바닥 높이
+    vec4 turn;              // x = cos, y = sin, z = 모델 번호 (음수 = 빈 자리), w = 존 자리 번호
+};
+
+struct ZoneSlot             // 144 B
+{
+    mat4 viewProj;          // 투영 x 뷰 x 존 원점 이동
+    vec4 planes[4];         // 존 원점 기준 프러스텀 평면 (좌, 우, 하, 상). xyz = 안쪽 법선, w = 오프셋
+    vec4 eye;               // xyz = 존 원점 기준 카메라 자리, w = 그리는가 (0, 1)
+};
+
+struct PieceModel           // 32 B
+{
+    vec4 size;              // x = 가로 절반, y = 세로 절반, z = 몸체 높이, w = 기초에 입힐 재질 번호
+    vec4 bounds;            // x = 메시의 수평 반지름 (처마 포함), y = 텍스처의 세로 기준이 월드 높이인가 (0, 1)
+};
+
+layout(std430, binding = 0) readonly  buffer Instances { PieceInstance instances[]; };
+layout(std430, binding = 1) writeonly buffer Visible   { uint          visible[];   };
+layout(std430, binding = 2) readonly  buffer Zones     { ZoneSlot      zones[];     };
+layout(std430, binding = 3) readonly  buffer Models    { PieceModel    models[];    };
+layout(std430, binding = 4)           buffer Commands  { uint          cmds[];      };  // DrawElementsIndirectCommand x (모델 수 + 1). 마지막이 기초
+
+uniform int   uInstanceCount;       // 살필 자리 수
+uniform int   uFoundationCommand;   // 기초 상자의 명령 번호
+uniform float uRenderDistance;      // 그리는 거리 (수평, m)
+
+void Emit(uint command, uint value)
+{
+    uint slot = atomicAdd(cmds[command * CMD_STRIDE + CMD_INSTANCE_COUNT], 1u);
+    visible[cmds[command * CMD_STRIDE + CMD_BASE_INSTANCE] + slot] = value;
+}
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= uint(uInstanceCount)) return;
+
+    PieceInstance piece = instances[i];
+    if (piece.turn.z < 0.0) return;             // 빈 자리
+
+    ZoneSlot zone = zones[int(piece.turn.w)];
+    if (zone.eye.w == 0.0) return;              // 통째로 그리지 않는 존
+
+    vec2 toEye = piece.place.xy - zone.eye.xy;
+    if (dot(toEye, toEye) > uRenderDistance * uRenderDistance) return;
+
+    // 몸체와 기초를 함께 감싸는 구
+    PieceModel model = models[int(piece.turn.z)];
+    float bodyBottom = piece.place.z - model.size.z;
+    float bottom = min(bodyBottom, piece.place.w);
+    float halfHeight = (piece.place.z - bottom) * 0.5;
+    vec3 center = vec3(piece.place.xy, bottom + halfHeight);
+    float radius = length(vec2(model.bounds.x, halfHeight));
+    for (int k = 0; k < 4; k++)
+        if (dot(zone.planes[k].xyz, center) + zone.planes[k].w < -radius) return;
+
+    Emit(uint(piece.turn.z), i);
+    if (piece.place.w < bodyBottom) Emit(uint(uFoundationCommand), i | FOUNDATION_BIT);
+}

@@ -13,6 +13,7 @@ namespace Structures
     /// | `ResolveCircle` | 올라설 수 없는 옆면에 막혔을 때 밀려난 자리 |
     ///
     /// - 윗면이 `발 높이 + 턱 높이` 이하이면 바닥이고, 그보다 높으면 벽이다. 조각 종류로 나누지 않는다
+    /// - 건물은 그 자리에서 도면 좌표로 옮겨 도면의 부재와 검사한다. 건물이 늘어도 도면은 하나이다
     /// - 문은 뚫린 곳(`OpeningWidth`)으로 지나갈 수 있다. 지붕은 막지도 받치지도 않는다
     ///
     /// ---
@@ -25,6 +26,7 @@ namespace Structures
 
         private readonly StructureStore _store;                         // 구조물 저장소
         private readonly List<Piece> _near = new List<Piece>(32);       // 둘레의 조각 (재사용)
+        private readonly List<Building> _nearBuildings = new List<Building>();  // 둘레의 건물 (재사용)
 
         /// <summary>
         /// 생성자
@@ -58,6 +60,15 @@ namespace Structures
 
                 best = piece.TopZ;
             }
+
+            _store.CollectBuildingsNear(worldX, worldY, 0.0f, 0.0f, _nearBuildings);
+            for (int i = 0; i < _nearBuildings.Count; i++)
+            {
+                Building building = _nearBuildings[i];
+                building.ToBlueprintSpace(worldX, worldY, _store.ZoneSize, out float x, out float y);
+                float? top = building.Blueprint.Collision.GetSupportHeight(x, y, maxTopZ - building.BaseZ);
+                if (top.HasValue && (!best.HasValue || top.Value + building.BaseZ > best.Value)) best = top.Value + building.BaseZ;
+            }
             return best;
         }
 
@@ -88,7 +99,7 @@ namespace Structures
             return hit;
         }
 
-        /// <summary>원에 닿을 수 있는 조각마다 한 번씩 밀어낸다. 하나라도 밀었으면 true.</summary>
+        /// <summary>원에 닿을 수 있는 조각과 건물마다 한 번씩 밀어낸다. 하나라도 밀었으면 true.</summary>
         private bool PushOutOnce(ref float worldX, ref float worldY, float footZ, float height, float radius, float stepHeight)
         {
             _store.CollectNear(worldX, worldY, radius, radius, _near);
@@ -103,7 +114,29 @@ namespace Structures
 
                 if (PushOutOfPiece(piece, radius, ref worldX, ref worldY)) moved = true;
             }
+
+            _store.CollectBuildingsNear(worldX, worldY, radius, radius, _nearBuildings);
+            for (int i = 0; i < _nearBuildings.Count; i++)
+            {
+                if (PushOutOfBuilding(_nearBuildings[i], ref worldX, ref worldY, footZ, height, radius, stepHeight)) moved = true;
+            }
             return moved;
+        }
+
+        /// <summary>도면 좌표에서 밀어낸 만큼을 월드 방향으로 돌려 더한다. 겹치지 않으면 false.</summary>
+        private bool PushOutOfBuilding(Building building, ref float worldX, ref float worldY, float footZ, float height, float radius, float stepHeight)
+        {
+            building.ToBlueprintSpace(worldX, worldY, _store.ZoneSize, out float startX, out float startY);
+            float x = startX;
+            float y = startY;
+            if (!building.Blueprint.Collision.PushOutOnce(ref x, ref y, footZ - building.BaseZ, height, radius, stepHeight)) return false;
+
+            float pushX = x - startX;
+            float pushY = y - startY;
+            building.RotateToWorld(ref pushX, ref pushY);
+            worldX += pushX;
+            worldY += pushY;
+            return true;
         }
 
         /// <summary>원을 조각 밖으로 민다. 문은 뚫린 곳 양옆의 두 토막으로 나눠 본다. 겹치지 않으면 false.</summary>

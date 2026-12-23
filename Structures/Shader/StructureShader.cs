@@ -7,7 +7,7 @@ namespace Structures
 {
     /// <summary>
     /// # 구조물 셰이더 (StructureShader)
-    /// 꼭짓점 색 또는 재질 텍스처를 G-버퍼에 기록한다. 조명은 디퍼드 셰이더가 한다
+    /// 구조물 하나를 유니폼으로 그린다. 놓일 자리 미리보기와 모서리에 쓴다. 놓인 조각은 `StructureInstancedShader` 가 한꺼번에 그린다
     ///
     /// | 단계 | 파일 |
     /// |---|---|
@@ -15,7 +15,7 @@ namespace Structures
     /// | Fragment | `Structures\Shader\Structure.frag` |
     ///
     /// - 재질 번호가 0 이상이면 텍스처 배열의 색과 법선을 쓴다 (꼭짓점 색을 곱한다). 음수이면 꼭짓점 색만 쓴다
-    /// - 텍스처 좌표를 구하는 방법은 `Structure.vert` 에 있다
+    /// - 텍스처 좌표를 구하는 방법은 `inc_structure.glsl` 에 있다
     ///
     /// ---
     /// > 텍스처 유닛은 셰이더에 고정되어 있다 (색 0, 법선 1)
@@ -25,7 +25,7 @@ namespace Structures
     {
         private const string VERTEX_FILE = @"Structures\Shader\Structure.vert";      // 버텍스 셰이더 (프로젝트 폴더 기준)
         private const string FRAGMENT_FILE = @"Structures\Shader\Structure.frag";    // 프래그먼트 셰이더 (프로젝트 폴더 기준)
-        private const float TEXTURE_SIZE = 2.4f;    // 텍스처 한 변의 실제 길이 (m). Structure.vert 의 TEXTURE_SIZE 와 같아야 한다
+        private const float TEXTURE_SIZE = 2.4f;    // 텍스처 한 변의 실제 길이 (m). inc_structure.glsl 의 STRUCTURE_TEXTURE_SIZE 와 같아야 한다
         private const int COLOR_UNIT = 0;           // 색 배열의 텍스처 유닛 (법선은 그다음 유닛). Structure.frag 의 binding 과 같아야 한다
 
         private int _locViewProj;           // uViewProj 위치

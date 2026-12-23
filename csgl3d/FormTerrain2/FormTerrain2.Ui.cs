@@ -20,7 +20,7 @@ namespace csgl3d
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
     /// 버튼·체크박스에는 툴팁이 있고, "물체 삭제"는 확인 대화상자(모달)를 거친다.
     /// "도움말 창"은 끌어서 옮길 수 있는 창이다.
-    /// 화면 하단 핫바(SlotBar): 처음 배치는 1 곡괭이, 2~9 기와집 부재 (기단, 기둥, 회벽, 창호문, 대청마루, 기와지붕, 담장, 대문). 숫자 키 1~9 로 고르고 왼쪽 클릭으로 사용하며,
+    /// 화면 하단 핫바(SlotBar): 처음 배치는 1 곡괭이, 2~9 기와집 부재 (기단, 기둥, 회벽, 창호문, 대청마루, 기와지붕, 담장, 대문), 0 도면. 숫자 키 1~9, 0 으로 고르고 왼쪽 클릭으로 사용하며,
     /// UI 모드(Tab)에서 칸을 끌어 다른 칸에 놓으면 아이템이 이동(빈 칸)하거나 맞바뀐다(차 있는 칸).
     /// 결과 문구는 기존처럼 HUD 의 "culled" 줄에 표시한다.
     /// </summary>
@@ -41,11 +41,12 @@ namespace csgl3d
         private const float UI_HELP_X = 0.40f;       // 도움말 창 왼쪽 위치 (화면 비율)
         private const float UI_HELP_Y = 0.15f;       // 도움말 창 위쪽 위치 (화면 비율)
         private const float UI_HELP_W = 0.30f;       // 도움말 창 너비 (화면 비율)
-        private const float UI_HELP_H = 0.36f;       // 도움말 창 높이 (화면 비율, 타이틀바 포함)
+        private const float UI_HELP_H = 0.43f;       // 도움말 창 높이 (화면 비율, 타이틀바 포함)
         private const float UI_HELP_PAD = 0.05f;     // 도움말 본문 좌우 여백 (본문 대비 비율)
-        private const int HOTBAR_SLOT_COUNT = 9;     // 핫바 슬롯 개수 (숫자 키 1~9)
+        private const int HOTBAR_SLOT_COUNT = 10;    // 핫바 슬롯 개수 (숫자 키 1~9, 0)
         private const int ITEM_PICKAXE = 1;         // 아이템 번호: 곡괭이 (칸을 옮겨도 따라간다)
         private const int ITEM_STRUCTURE = 2;       // 아이템 번호: 첫 구조물. 그 뒤로 PieceKind.All 의 순서대로 이어진다
+        private const int ITEM_BLUEPRINT = 100;     // 아이템 번호: 도면 (고른 도면은 FormTerrain2.Blueprint.cs 가 기억한다)
         private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
 
         // ── 멤버 ─────────────────────────────────────────────────────
@@ -61,6 +62,7 @@ namespace csgl3d
         private Window _uiHelpWindow;                // 도움말 창
         private bool _uiHelpOpen;                    // 사용자가 도움말 창을 열어 둔 상태인가 (UI 모드가 꺼져도 유지)
         private Action<UiDialogResult> _uiOnClearConfirm;   // "물체 삭제" 확인 결과 처리 (한 번만 만든다)
+        private int _hotbarActiveIndex = -1;         // 마지막으로 고른 핫바 칸. 같은 칸을 다시 골랐는지 알아보는 데 쓴다
         private SlotBar _uiHotbar;                   // 화면 하단 핫바 (UI 모드와 상관없이 항상 보인다. null = 아직 만들지 않음)
 
         // ── 초기화 / 갱신 ────────────────────────────────────────────
@@ -163,6 +165,14 @@ namespace csgl3d
             ItemSlot slot = _uiHotbar.GetSlot(index);
             if (slot == null) return;
 
+            bool isRepeated = index == _hotbarActiveIndex;
+            _hotbarActiveIndex = index;
+            if (slot.ItemId == ITEM_BLUEPRINT)
+            {
+                SelectBlueprint(isRepeated);
+                return;
+            }
+
             _hudGroup.SetText("culled", slot.ItemId == 0
                 ? $"{index + 1}번: 빈 칸"
                 : $"{index + 1}번: {GetItemName(slot.ItemId)} (왼쪽 클릭으로 사용)");
@@ -181,7 +191,7 @@ namespace csgl3d
             if (slot == null) return false;
 
             if (slot.ItemId == ITEM_PICKAXE) return HandleActorMouseDown(e);
-            if (GetPieceKind(slot.ItemId) == null) return false;
+            if (GetPieceKind(slot.ItemId) == null && slot.ItemId != ITEM_BLUEPRINT) return false;
 
             RequestPlaceStructure();
             return true;
@@ -194,6 +204,13 @@ namespace csgl3d
             return slot == null ? null : GetPieceKind(slot.ItemId);
         }
 
+        /// <summary>핫바에서 도면 칸을 골랐는가</summary>
+        private bool IsBlueprintSelected()
+        {
+            ItemSlot slot = _uiHotbar?.GetSlot(_uiHotbar.SelectedIndex);
+            return slot != null && slot.ItemId == ITEM_BLUEPRINT;
+        }
+
         /// <summary>아이템 번호의 구조물 종류. 구조물이 아니면 null.</summary>
         private static PieceKind GetPieceKind(int itemId)
         {
@@ -204,16 +221,17 @@ namespace csgl3d
         /// <summary>아이템 이름 (툴팁, HUD 문구)</summary>
         private static string GetItemName(int itemId)
         {
+            if (itemId == ITEM_BLUEPRINT) return "도면";
             return itemId == ITEM_PICKAXE ? "곡괭이" : GetPieceKind(itemId)?.Name ?? "";
         }
 
-        /// <summary>숫자 키 1~9 를 핫바 선택으로 넘긴다. 처리했으면 true (Ctrl/Alt/Shift 와 함께 누른 건 무시).</summary>
+        /// <summary>숫자 키 1~9, 0 을 핫바 선택으로 넘긴다. 처리했으면 true (Ctrl/Alt/Shift 와 함께 누른 건 무시).</summary>
         private bool HandleHotbarKey(KeyEventArgs e)
         {
             if (_uiHotbar == null) return false;
             if (e.Control || e.Alt || e.Shift) return false;
 
-            int index = (int)e.KeyCode - (int)Keys.D1;   // D1~D9 는 연속된 값
+            int index = e.KeyCode == Keys.D0 ? 9 : (int)e.KeyCode - (int)Keys.D1;   // D1~D9 는 연속된 값, 0 은 열 번째 칸
             if (index < 0 || index >= HOTBAR_SLOT_COUNT) return false;
 
             _uiHotbar.SelectByKey(index);
@@ -346,6 +364,7 @@ namespace csgl3d
             _uiHotbar.SetSlot(0, "곡", new Vertex4f(0.55f, 0.38f, 0.20f, 1f), 1, GetItemName(ITEM_PICKAXE), ITEM_PICKAXE);
             for (int i = 0; i < PieceKind.All.Count; i++)
                 _uiHotbar.SetSlot(i + 1, STRUCTURE_LABELS[i], colors[i], 1, PieceKind.All[i].Name, ITEM_STRUCTURE + i);
+            _uiHotbar.SetSlot(HOTBAR_SLOT_COUNT - 1, "집", new Vertex4f(0.25f, 0.45f, 0.62f, 1f), 1, GetItemName(ITEM_BLUEPRINT), ITEM_BLUEPRINT);
 
             _uiHotbar.SlotActivated += (bar, index) => SelectHotbarSlot(index);
         }
@@ -366,6 +385,8 @@ namespace csgl3d
                 "Shift+클릭 : 붙지 않고 놓기, 기단 쌓기",
                 "Delete : 겨눈 구조물 지우기 (떼면 지움)",
                 "1~9 : 아이템 고르기  왼쪽 클릭 : 사용",
+                "0 : 도면 고르기 (다시 누르면 다음 도면)",
+                BLUEPRINT_SAVE_KEY_NAME + " : 겨눈 집을 도면으로 저장",
                 "Space : 이동 속도 변경",
                 "M 그림자  R 나무  E 풀  Q 성능",
                 "Tab : UI 모드 켜기/끄기",

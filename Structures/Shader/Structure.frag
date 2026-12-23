@@ -2,6 +2,7 @@
 
 // =====================================================================
 //  Structure.frag — 구조물 (불투명) → G버퍼
+//  버텍스 셰이더는 Structure.vert (미리보기) 또는 StructureInstanced.vert (놓인 조각)
 //  조명은 디퍼드 셰이더가 한다. 여기서는 표면 정보만 쓴다 (레이아웃은 inc_gbuffer.glsl)
 //
 //  재질 번호가 0 이상 : 텍스처 배열의 색(꼭짓점 색을 곱한다)과 법선
@@ -17,11 +18,10 @@ in vec3 vTangent;
 in vec2 vTexCoord;
 in float vViewZ;
 flat in float vLayer;
+flat in vec4 vTint;                         // 섞을 색, a = 섞는 비율 (미리보기, 지울 조각)
 
 layout(binding = 0) uniform sampler2DArray uColorMaps;      // 텍스처 유닛 0: 색 (RGB) + 높이 (A, 아직 쓰지 않음)
 layout(binding = 1) uniform sampler2DArray uNormalMaps;     // 텍스처 유닛 1: 법선 (R = 오른쪽, G = 위쪽, B = 바깥쪽)
-
-uniform vec4 uTint = vec4(0.0);             // 섞을 색, a = 섞는 비율 (미리보기, 지울 조각)
 
 layout(location = 0) out vec4  gAlbedo;
 layout(location = 1) out vec4  gNormal;
@@ -48,7 +48,7 @@ void main()
         N = normalize(right * texNormal.x + cross(face, right) * texNormal.y + face * texNormal.z) * side;
         baseColor *= texColor;
     }
-    baseColor = mix(baseColor, uTint.rgb, uTint.a);
+    baseColor = mix(baseColor, vTint.rgb, vTint.a);
 
     gAlbedo = vec4(baseColor, 1.0);
     gNormal = GBufPackNormal(N, GM_OPAQUE, 0.0);

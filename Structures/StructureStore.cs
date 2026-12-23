@@ -5,20 +5,21 @@ namespace Structures
 {
     /// <summary>
     /// # 구조물 저장소 (StructureStore)
-    /// 놓은 조각을 존(256 m) -> 셀(4 m) -> 조각으로 보관하고 찾아 준다
+    /// 놓은 조각을 존(256 m) -> 셀(4 m) -> 조각으로 보관하고 찾아 준다. 도면으로 놓은 건물도 존마다 보관한다
     ///
     /// | 하는 일 | 클래스 |
     /// |---|---|
     /// | 보관, 찾기 | `StructureStore` |
     /// | 놓을 높이 정하기 | `PiecePlacer` |
     /// | 옆 조각에 자리 맞추기 | `PieceSnapper` |
+    /// | 도면으로 건물 놓기 | `BuildingPlacer` |
     /// | 겨눈 조각 찾기 | `PiecePicker` |
     /// | 캐릭터 충돌 | `StructureCollision` |
     /// | 파일에서 읽고 저장하기 | `StructureStreamer` |
     ///
     /// ---
     /// > 조각은 중심이 들어 있는 존 하나만 가진다. 존 경계에 걸친 조각은 찾을 때 이웃 존까지 살펴서 찾는다
-    /// > 저장할 것이 없는 존은 두지 않는다
+    /// > 저장할 것도 건물도 없는 존은 두지 않는다
     /// ! 메인 스레드 전용이다
     /// </summary>
     public sealed class StructureStore
@@ -32,6 +33,9 @@ namespace Structures
 
         /// <summary>올라와 있는 조각 수</summary>
         public int Count { get; private set; }
+
+        /// <summary>올라와 있는 건물 수</summary>
+        public int BuildingCount { get; private set; }
 
         /// <summary>존 한 변의 길이 (m)</summary>
         public int ZoneSize => _zoneSize;
@@ -57,14 +61,22 @@ namespace Structures
         {
             if (piece == null) throw new ArgumentNullException(nameof(piece));
 
-            if (!_zones.TryGetValue((piece.ZoneX, piece.ZoneY), out StructureZone zone))
-            {
-                zone = new StructureZone(piece.ZoneX, piece.ZoneY, _zoneSize);
-                _zones.Add((piece.ZoneX, piece.ZoneY), zone);
-            }
-            zone.Add(piece);
+            GetOrAddZone(piece.ZoneX, piece.ZoneY).Add(piece);
             Count++;
             ZoneChanged?.Invoke(piece.ZoneX, piece.ZoneY);
+        }
+
+        /// <summary>
+        /// 건물을 보관한다. (`BuildingPlacer` 가 만든 건물)
+        /// ! 아직 파일에 저장하지 않으므로 `ZoneChanged` 를 알리지 않는다
+        /// </summary>
+        /// <param name="building">보관할 건물</param>
+        public void AddBuilding(Building building)
+        {
+            if (building == null) throw new ArgumentNullException(nameof(building));
+
+            GetOrAddZone(building.ZoneX, building.ZoneY).AddBuilding(building);
+            BuildingCount++;
         }
 
         /// <summary>
@@ -77,7 +89,7 @@ namespace Structures
             if (piece == null) throw new ArgumentNullException(nameof(piece));
             if (!_zones.TryGetValue((piece.ZoneX, piece.ZoneY), out StructureZone zone) || !zone.Remove(piece)) return false;
 
-            if (zone.IsEmpty) _zones.Remove((piece.ZoneX, piece.ZoneY));
+            if (zone.IsEmpty && zone.Buildings.Count == 0) _zones.Remove((piece.ZoneX, piece.ZoneY));
             Count--;
             ZoneChanged?.Invoke(piece.ZoneX, piece.ZoneY);
             return true;
@@ -88,6 +100,7 @@ namespace Structures
         {
             _zones.Add((zone.ZoneX, zone.ZoneY), zone);
             Count += zone.Pieces.Count;
+            BuildingCount += zone.Buildings.Count;
         }
 
         /// <summary>존을 통째로 내린다. 없으면 아무것도 하지 않는다. (지우는 것이 아니므로 알리지 않는다)</summary>
@@ -97,6 +110,7 @@ namespace Structures
 
             _zones.Remove((zoneX, zoneY));
             Count -= zone.Pieces.Count;
+            BuildingCount -= zone.Buildings.Count;
         }
 
         /// <summary>올라와 있는 존. 없으면 null.</summary>
@@ -149,6 +163,44 @@ namespace Structures
             }
         }
 
+        /// <summary>
+        /// 월드 사각형에 닿을 수 있는 건물을 모은다. 이웃 존의 건물도 들어온다. 건물을 감싸는 원으로 거른다.
+        /// </summary>
+        /// <param name="worldX">중심 X (월드)</param>
+        /// <param name="worldY">중심 Y (월드)</param>
+        /// <param name="extentX">가로 절반 크기 (m)</param>
+        /// <param name="extentY">세로 절반 크기 (m)</param>
+        /// <param name="output">채울 목록 (먼저 비운다)</param>
+        public void CollectBuildingsNear(double worldX, double worldY, float extentX, float extentY, List<Building> output)
+        {
+            output.Clear();
+            if (BuildingCount == 0) return;
+
+            double reachX = extentX + Blueprint.MAX_RADIUS;
+            double reachY = extentY + Blueprint.MAX_RADIUS;
+            int zoneMinX = ToZone(worldX - reachX), zoneMaxX = ToZone(worldX + reachX);
+            int zoneMinY = ToZone(worldY - reachY), zoneMaxY = ToZone(worldY + reachY);
+
+            for (int zy = zoneMinY; zy <= zoneMaxY; zy++)
+            {
+                for (int zx = zoneMinX; zx <= zoneMaxX; zx++)
+                {
+                    if (!_zones.TryGetValue((zx, zy), out StructureZone zone)) continue;
+
+                    // 존 하나에 많아야 수십 채이므로 색인을 두지 않는다
+                    float localX = (float)(worldX - zx * (double)_zoneSize);
+                    float localY = (float)(worldY - zy * (double)_zoneSize);
+                    for (int i = 0; i < zone.Buildings.Count; i++)
+                    {
+                        Building building = zone.Buildings[i];
+                        if (Math.Abs(building.LocalX - localX) > extentX + building.Blueprint.Radius) continue;
+                        if (Math.Abs(building.LocalY - localY) > extentY + building.Blueprint.Radius) continue;
+                        output.Add(building);
+                    }
+                }
+            }
+        }
+
         /// <summary>월드 위치를 조각의 중심과 방향 기준 좌표로 바꾼다.</summary>
         internal void ToPieceSpace(Piece piece, float worldX, float worldY, out float x, out float y)
         {
@@ -165,6 +217,16 @@ namespace Structures
         internal int ToZone(double world)
         {
             return (int)Math.Floor(world / _zoneSize);
+        }
+
+        private StructureZone GetOrAddZone(int zoneX, int zoneY)
+        {
+            if (!_zones.TryGetValue((zoneX, zoneY), out StructureZone zone))
+            {
+                zone = new StructureZone(zoneX, zoneY, _zoneSize);
+                _zones.Add((zoneX, zoneY), zone);
+            }
+            return zone;
         }
     }
 }

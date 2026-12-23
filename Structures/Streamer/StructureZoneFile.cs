@@ -251,7 +251,8 @@ namespace Structures
             return ex is IOException || ex is UnauthorizedAccessException;
         }
 
-        private static void WritePiece(BinaryWriter writer, Piece piece)
+        /// <summary>조각 기록을 쓴다. (도면 파일도 쓴다)</summary>
+        internal static void WritePiece(BinaryWriter writer, Piece piece)
         {
             writer.Write(piece.Id);
             writer.Write((ushort)piece.Kind.Id);
@@ -265,7 +266,7 @@ namespace Structures
         }
 
         /// <summary>조각 기록을 읽는다. 모르는 종류이면 null. 숫자가 아니거나 존을 벗어난 값이 있으면 isDamaged 가 true 이다.</summary>
-        private static Piece ReadPiece(byte[] record, int zoneX, int zoneY, int zoneSize, out bool isDamaged)
+        internal static Piece ReadPiece(byte[] record, int zoneX, int zoneY, int zoneSize, out bool isDamaged)
         {
             const float MARGIN = 1.0f;    // 반올림으로 존을 조금 벗어난 것은 괜찮다 (m)
 
