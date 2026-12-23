@@ -12,6 +12,7 @@ namespace csgl3d
     // 저장: 부재로 지은 집을 화면 가운데로 겨누고 ` 키 (숫자 1 의 왼쪽, BLUEPRINT_SAVE_KEY). 맞닿은 부재를 따라가 한 채를 도면으로 저장하고, 지은 집은 그 자리에서 건물로 바꾼다 (담장과 대문은 뺀다)
     // 고르기: 핫바의 "집" 칸 (0 키). 다시 누르면 다음 도면
     // 놓기: 왼쪽 클릭. Ctrl + 휠 = 방향 돌리기. 하늘색 = 놓을 수 있음, 빨강 = 놓을 수 없음 (비탈이 심하거나 겹침)
+    // 시험용 마을: Shift + V = 캐릭터 둘레에 집을 자동으로 놓기 (만드는 중에 누르면 멈춤, 다시 누르면 더 놓음), Ctrl + V = 자동으로 놓은 집만 지우기
     // 건물의 저장, 지우기, 풀기는 낱개 조각과 함께 FormTerrain2.Structure.cs 가 맡는다
     public partial class FormTerrain2
     {
@@ -20,6 +21,11 @@ namespace csgl3d
         private const float BLUEPRINT_PICK_DISTANCE = 20.0f;     // 도면으로 저장할 집을 찾는 거리 (캐릭터 머리에서, m)
         private const float BUILDING_PLACE_GAP = 2.0f;           // 캐릭터와 놓을 건물 사이의 거리 (m)
 
+        private const Keys VILLAGE_KEY = Keys.V;                 // 시험용 마을 키 (Shift = 만들기, Ctrl = 지우기). 그냥 V 는 지형 디버그가 쓴다
+        private const int VILLAGE_COUNT = 150;                   // 한 번에 놓을 집의 수
+        private const float VILLAGE_RADIUS = 350.0f;             // 마을의 반지름 (m)
+        private const double VILLAGE_STEP_MS = 4.0;              // 마을을 만드는 데 프레임마다 쓰는 시간 (ms)
+
         private BlueprintCatalog _blueprints;                    // 저장한 도면
         private BlueprintCollector _blueprintCollector;          // 놓인 조각에서 집 한 채 모으기
         private BuildingPlacer _buildingPlacer;                  // 건물의 높이와 놓을 수 있는지 정하기
@@ -27,6 +33,8 @@ namespace csgl3d
         private bool _blueprintSaveRequested;                    // 도면 저장 요청 (카메라가 필요하므로 Update 에서 처리)
         private Building _buildingPreview;                       // 놓일 건물 미리보기 (null = 도면을 고르지 않았거나 지형 높이가 없음)
         private bool _canPlaceBuilding;                          // 미리보기 자리에 놓을 수 있는가
+        private VillageMaker _villageMaker;                      // 시험용 마을 만들기
+        private bool _villageToggleRequested;                    // 마을 만들기나 멈추기 요청 (캐릭터 자리가 필요하므로 Update 에서 처리)
 
         /// <summary>도면을 읽는다. InitStructures 에서 저장소를 만든 뒤, 스트리머를 만들기 전에 부른다.</summary>
         private void InitBlueprints()
@@ -41,6 +49,16 @@ namespace csgl3d
             if (e.KeyCode != BLUEPRINT_SAVE_KEY) return false;
 
             _blueprintSaveRequested = true;
+            return true;
+        }
+
+        /// <summary>시험용 마을 키를 떼면 만들기(Shift)나 지우기(Ctrl)를 하고 true. 폼의 KeyUp 에서 부른다.</summary>
+        private bool HandleVillageKeyUp(KeyEventArgs e)
+        {
+            if (e.KeyCode != VILLAGE_KEY || _villageMaker == null || e.Shift == e.Control) return false;
+
+            if (e.Shift) _villageToggleRequested = true;
+            else _hudGroup.SetText("culled", $"시험용 마을: 자동으로 놓은 집 {_villageMaker.RemoveAll()}채 지움 (둘레에 건물 {_structures.BuildingCount}채). 멀리 남은 집은 그 근처에서 다시 지운다");
             return true;
         }
 
@@ -123,8 +141,38 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"{blueprint.Name} 놓음 (둘레에 건물 {_structures.BuildingCount}채)");
         }
 
+        /// <summary>마을 만들기 요청을 처리하고, 만드는 중이면 조금 더 놓는다.</summary>
+        private void UpdateVillage(Camera camera)
+        {
+            if (_villageToggleRequested)
+            {
+                _villageToggleRequested = false;
+                if (_villageMaker.IsRunning)
+                {
+                    _villageMaker.Stop();
+                    ShowVillageResult("멈춤");
+                    return;
+                }
+
+                Vertex3f pivot = camera.PivotPosition;
+                if (!_villageMaker.Start(_blueprints.All, pivot.x, pivot.y, VILLAGE_RADIUS, VILLAGE_COUNT, Environment.TickCount))
+                    _hudGroup.SetText("culled", "시험용 마을: 지붕이 있는 도면이 없음");
+            }
+            if (!_villageMaker.IsRunning) return;
+
+            _villageMaker.Step(VILLAGE_STEP_MS);
+            if (_villageMaker.IsRunning) _hudGroup.SetText("culled", $"시험용 마을 만드는 중 {_villageMaker.PlacedCount} / {_villageMaker.TargetCount}");
+            else ShowVillageResult(_villageMaker.PlacedCount < _villageMaker.TargetCount ? "놓을 자리가 모자람" : "다 놓음");
+        }
+
+        private void ShowVillageResult(string state)
+        {
+            _hudGroup.SetText("culled", $"시험용 마을: {state}. 집 {_villageMaker.PlacedCount}채 (둘레에 건물 {_structures.BuildingCount}채). Shift + V = 더 놓기, Ctrl + V = 지우기");
+        }
+
         private void DisposeBlueprints()
         {
+            _villageMaker = null;
             _blueprints = null;
             _blueprintCollector = null;
             _buildingPlacer = null;

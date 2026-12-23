@@ -25,7 +25,7 @@ namespace Structures
     /// ## 본문 (나중에 만들 원본 pack 의 항목과 같은 형식)
     /// 1. 머리말 20 바이트: 버전 u16, 건물 기록 크기 u16, 조각 기록 크기 u16, 예약 u16, 지운 수 u32, 건물 수 u32, 조각 수 u32
     /// 2. 원본에서 지운 번호 (u32 x 지운 수)
-    /// 3. 건물 (32 바이트 x 건물 수): 번호 u32, 도면 번호 u32, LocalX, LocalY, BaseZ, BottomZ, Yaw (f32), 예약 u32
+    /// 3. 건물 (32 바이트 x 건물 수): 번호 u32, 도면 번호 u32, LocalX, LocalY, BaseZ, BottomZ, Yaw (f32), 표시 u32 (`Building.Flags`)
     /// 4. 조각 (28 바이트 x 조각 수): 번호 u32, 종류 u16, 표시 u8, 변화 u8, LocalX, LocalY, TopZ, BottomZ, Yaw (f32)
     ///
     /// ---
@@ -319,7 +319,7 @@ namespace Structures
             writer.Write(building.BaseZ);
             writer.Write(building.BottomZ);
             writer.Write(building.Yaw);
-            writer.Write(0);
+            writer.Write(building.Flags);
         }
 
         /// <summary>건물 기록을 읽는다. 도면을 찾을 수 없으면 null. 숫자가 아니거나 존을 벗어난 값이 있으면 isDamaged 가 true 이다.</summary>
@@ -335,7 +335,11 @@ namespace Structures
 
             isDamaged = !IsPlaceValid(localX, localY, baseZ, bottomZ, yaw, zoneSize);
             Blueprint blueprint = isDamaged ? null : findBlueprint(blueprintId);
-            return blueprint == null ? null : new Building(blueprint, zoneX, zoneY, localX, localY, baseZ, bottomZ, yaw) { Id = id };
+            return blueprint == null ? null : new Building(blueprint, zoneX, zoneY, localX, localY, baseZ, bottomZ, yaw)
+            {
+                Id = id,
+                Flags = BitConverter.ToUInt32(record, 28)
+            };
         }
 
         /// <summary>존 안의 자리로 쓸 수 있는 값들인가. 숫자가 아닌 값이 섞여 있으면 false 이다.</summary>

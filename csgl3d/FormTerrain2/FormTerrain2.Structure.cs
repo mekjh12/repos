@@ -74,6 +74,7 @@ namespace csgl3d
             _piecePicker = new PiecePicker(_structures, zoneHeight);
             _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
             _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
+            _villageMaker = new VillageMaker(_structures, _buildingPlacer, zoneHeight, _structureStreamer.IsLoaded);
             _structureGround = new StructureGround(zoneHeight, (x, y) => _terrainStreamer.SampleTileHeight(x, y),
                 (zoneX, zoneY) => _terrainStreamer.GetZoneBlendFactor(zoneX, zoneY), NearTerrainRenderer.OUTER_BLEND_WIDTH);
             _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH) { Streamer = _structureStreamer, Ground = _structureGround };
@@ -106,7 +107,7 @@ namespace csgl3d
         /// <summary>Delete 를 떼면 겨눈 것을 지우거나 풀고, 도면 저장 키를 떼면 겨눈 집을 도면으로 저장하도록 요청하고 true. 폼의 KeyUp 에서 부른다.</summary>
         private bool HandleStructureKeyUp(KeyEventArgs e)
         {
-            if (HandleBlueprintKeyUp(e)) return true;
+            if (HandleBlueprintKeyUp(e) || HandleVillageKeyUp(e)) return true;
             if (e.KeyCode != Keys.Delete) return false;
 
             _structureEraseRequested = _isErasing;
@@ -144,6 +145,7 @@ namespace csgl3d
             _buildingPreview = null;
 
             UpdateBlueprintSaving(camera);
+            UpdateVillage(camera);
             if (UpdateErasing(camera)) return;   // 지우는 동안에는 놓지 않는다
 
             if (IsBlueprintSelected())

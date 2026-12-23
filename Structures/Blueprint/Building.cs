@@ -11,6 +11,8 @@ namespace Structures
     /// </summary>
     public sealed class Building
     {
+        private const uint FLAG_GENERATED = 1;     // `Flags` 의 비트: 자동으로 놓은 집
+
         private readonly float _cos;    // cos(Yaw)
         private readonly float _sin;    // sin(Yaw)
 
@@ -40,6 +42,16 @@ namespace Structures
 
         /// <summary>수직축 회전 (라디안, 위에서 볼 때 반시계 방향)</summary>
         public float Yaw { get; }
+
+        /// <summary>자동으로 놓은 집인가 (`VillageMaker`). 사용자가 놓은 것은 false</summary>
+        public bool IsGenerated
+        {
+            get { return (Flags & FLAG_GENERATED) != 0; }
+            internal set { Flags = value ? Flags | FLAG_GENERATED : Flags & ~FLAG_GENERATED; }
+        }
+
+        /// <summary>파일에 함께 적는 표시. 모르는 비트도 그대로 다시 저장한다</summary>
+        internal uint Flags { get; set; }
 
         /// <summary>
         /// 생성자. 놓을 때(`BuildingPlacer`, `BlueprintCollector`)와 읽을 때(`StructureZoneFile`)만 만든다.

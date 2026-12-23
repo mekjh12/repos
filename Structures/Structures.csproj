@@ -87,6 +87,7 @@
     <Compile Include="StructureTextureArray.cs" />
     <Compile Include="StructureZone.cs" />
     <Compile Include="Streamer\StructureZoneFile.cs" />
+    <Compile Include="VillageMaker.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
