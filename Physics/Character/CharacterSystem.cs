@@ -25,6 +25,15 @@ namespace Physics.Characters
     public delegate bool CharacterSlopeQuery(float x, float y, float footZ, out float downX, out float downY);
 
     /// <summary>
+    /// 머리 위에서 막는 면(위층 바닥, 마루, 지붕) 가운데 가장 낮은 것의 높이. 없으면 null
+    /// </summary>
+    /// <param name="x">캐릭터 월드 X</param>
+    /// <param name="y">캐릭터 월드 Y</param>
+    /// <param name="headZ">지금 머리 높이. 이보다 낮은 면은 보지 않는다</param>
+    /// <param name="radius">캐릭터 반지름</param>
+    public delegate float? CharacterCeilingQuery(float x, float y, float headZ, float radius);
+
+    /// <summary>
     /// 캐릭터를 장애물(나무, 구조물의 높은 옆면) 밖으로 민다. 부딪혔으면 true 이고 (resolvedX, resolvedY) 가 밀려난 위치이다.
     /// - 부딪히지 않았으면 false 이고 위치는 입력 그대로이다
     /// </summary>
@@ -55,6 +64,13 @@ namespace Physics.Characters
     /// - 이번 갱신을 시작한 높이와 지금 높이 사이의 바닥에 내려선다. 빨리 떨어져도 바닥을 뚫지 않는다
     /// - 처음 배치, 순간이동, 바닥 높이를 몰랐던 다음, 아주 빨리 움직일 때(`MAX_FALL_MOVE`)는 떨어지지 않고 바로 붙는다
     ///
+    /// ## 점프 (`JumpHeight` 가 0 보다 큰 캐릭터만)
+    /// - `RequestJump` 를 받으면 바닥에서 뛴다. 끝에서 벗어난 뒤 `COYOTE_TIME` 까지도 뛸 수 있다
+    /// - 공중에서 한 번 더 뛰거나, 구르는 중이거나, `RollSlope` 보다 가파른 땅에서는 뛰지 못한다
+    /// - 오르막을 달리다 뛰면 올라가던 빠르기를 더한다. 비탈에 발이 걸려 점프가 사라지지 않게 한다
+    /// - 공중에서는 `AIR_STEP` 까지만 올라선다. 담장과 싸리울은 뛰어넘을 수 없다
+    /// - 머리가 위층 바닥이나 지붕에 닿으면 거기서 내려온다 (`CeilingQuery`)
+    ///
     /// ## 구르기 (`CanRoll` 인 캐릭터만)
     /// 1. `RollSlope` 보다 가파른 땅에 `ROLL_DELAY` 동안 있거나, 떨어져서 비탈에 닿으면 구르기 시작한다
     /// 2. 내리막으로 빨라지고 굴러가는 저항으로 느려진다. 약 31도보다 가파르면 빨라지고 완만하면 느려진다
@@ -71,6 +87,7 @@ namespace Physics.Characters
     /// | `StepHeight` | 떨어지지 않고 내려서는 턱의 높이. 기본 0.4 m |
     /// | `Gravity` | 떨어지는 가속도. 기본 9.8 |
     /// | `SlopeQuery` | 땅의 기울기. null 이면 아무도 구르지 않는다 |
+    /// | `CeilingQuery` | 머리 위에서 막는 면. null 이면 막지 않는다 |
     /// | `RollSlope` | 이보다 가파르면 구른다. 기본 1 (45도) |
     ///
     /// ---
@@ -101,8 +118,12 @@ namespace Physics.Characters
         const float ROLL_END_TIME = 0.3f;           // 느려진 채로 이만큼 지나면 일어난다 (초)
         const float ROLL_REST = 1.0f;               // 일어난 뒤 다시 구르지 않는 시간 (초). 나무에 걸렸을 때 걸어 나올 틈을 준다
         const float MAX_ROLL_MOVE = 20.0f;          // 이보다 빨리 움직이려 하면 구르지 않는다 (m/s). 빠르게 돌아다닐 때 붙잡지 않는다
-        const float ROLL_IMPACT_SPEED = 3.0f;       // 이보다 빨리 떨어져 비탈에 닿으면 바로 구른다 (m/s)
+        const float ROLL_IMPACT_SPEED = 6.0f;       // 이보다 빨리 떨어져 비탈에 닿으면 바로 구른다 (m/s). 비탈에서 제자리 점프로는 구르지 않게 한다
         const float ROLL_IMPACT_KEEP = 0.5f;        // 떨어지던 속도 가운데 구르는 속도로 바뀌는 비율
+        const float COYOTE_TIME = 0.1f;             // 끝에서 벗어난 뒤에도 점프할 수 있는 시간 (초)
+        const float AIR_STEP = 0.15f;               // 공중에서 올라설 수 있는 턱의 높이 (m). 서 있을 때는 `StepHeight` 이다
+        const float MAX_JUMP_CARRY = 6.0f;          // 오르막에서 뛸 때 더하는 속도의 상한 (m/s)
+        const float HEAD_GAP = 0.01f;               // 머리와 천장 사이에 남기는 틈 (m)
         const float AIR_PUSH_SPEED = 3.0f;          // 떨어지는 동안 옆면에서 밀려나는 빠르기 (m/s). 끝에서 벗어날 때 옆으로 튀지 않게 한다
 
         readonly PhysicsActiveArea _area;                                                 // 물리 활성 영역
@@ -131,6 +152,9 @@ namespace Physics.Characters
 
         /// <summary>땅의 기울기. null 이면 아무도 구르지 않는다. 기본 null.</summary>
         public CharacterSlopeQuery SlopeQuery { get; set; }
+
+        /// <summary>머리 위에서 막는 면. null 이면 점프할 때 위를 막지 않는다. 기본 null.</summary>
+        public CharacterCeilingQuery CeilingQuery { get; set; }
 
         /// <summary>이보다 가파른 땅에서 구른다 (1 m 갈 때 내려가는 높이). 기본 1 (45도).</summary>
         public float RollSlope { get; set; } = 1.0f;
@@ -224,23 +248,26 @@ namespace Physics.Characters
                 if (m.Tier == CharacterTier.Near) _near.Add(m);
             }
 
-            // 2. 가까움: 떨어지기, 이동, 지형, 나무
+            // 2. 가까움: 점프, 떨어지기, 이동, 지형, 나무
             for (int i = 0; i < _near.Count; i++)
             {
                 CharacterMotion m = _near[i];
                 Vertex3f foot = m.FootWorld;
+                float desiredSpeed = GetHorizontalLength(m.DesiredVelocity);
+                TryJump(m, desiredSpeed, duration);
                 float drop = 0.0f;
                 if (!m.IsGrounded)
                 {
+                    float startSpeed = m.FallSpeed;
                     m.AirTime += duration;
                     m.FallSpeed = Math.Min(MAX_FALL_SPEED, m.FallSpeed + Gravity * duration);
-                    drop = m.FallSpeed * duration;
+                    drop = (startSpeed + m.FallSpeed) * 0.5f * duration;    // 앞뒤 속도의 평균이라 프레임 시간이 달라도 점프 높이가 같다
                 }
-                float desiredSpeed = GetHorizontalLength(m.DesiredVelocity);
                 if (desiredSpeed > MAX_FALL_MOVE) m.SnapPending = true;
                 UpdateRoll(m, desiredSpeed, duration);
                 m.MoveVelocity = m.IsRolling ? m.RollVelocity : m.DesiredVelocity;
                 m.SetFoot(new Vertex3f(foot.x + m.MoveVelocity.x * duration, foot.y + m.MoveVelocity.y * duration, foot.z - drop));
+                if (drop < 0.0f) StopAtCeiling(m, foot.z);
                 ResolveGround(m, duration);
             }
 
@@ -297,6 +324,49 @@ namespace Physics.Characters
                 m.StopRoll();
                 m.SnapPending = true;
             }
+        }
+
+        // 부탁받은 점프를 할 수 있으면 한다. 할 수 없으면 부탁이 살아 있는 동안 다음 갱신에서 다시 본다.
+        private void TryJump(CharacterMotion m, float desiredSpeed, float duration)
+        {
+            if (m.JumpRequestTime <= 0.0f) return;
+
+            m.JumpRequestTime -= duration;
+            if (m.JumpHeight <= 0.0f || m.IsRolling || m.SnapPending || desiredSpeed > MAX_FALL_MOVE) return;
+            if (!m.IsGrounded && (m.IsJumping || m.AirTime > COYOTE_TIME)) return;
+
+            float carry = 0.0f;
+            float downX, downY;
+            Vertex3f foot = m.FootWorld;
+            if (m.IsGrounded && SlopeQuery != null && SlopeQuery(foot.x, foot.y, foot.z, out downX, out downY))
+            {
+                if (downX * downX + downY * downY > RollSlope * RollSlope) return;
+
+                float rise = -(downX * m.DesiredVelocity.x + downY * m.DesiredVelocity.y);      // 비탈을 따라 올라가던 빠르기
+                carry = Math.Max(0.0f, Math.Min(MAX_JUMP_CARRY, rise));
+            }
+
+            m.JumpRequestTime = 0.0f;
+            m.IsGrounded = false;
+            m.IsJumping = true;
+            m.AirTime = 0.0f;
+            m.FallSpeed = -((float)Math.Sqrt(2.0f * Gravity * m.JumpHeight) + carry);
+        }
+
+        // 올라가다 머리가 닿으면 그 높이에서 멈추고 떨어지기 시작한다.
+        private void StopAtCeiling(CharacterMotion m, float startZ)
+        {
+            if (CeilingQuery == null) return;
+
+            Vertex3f foot = m.FootWorld;
+            float? ceiling = CeilingQuery(foot.x, foot.y, startZ + m.Height, m.Radius);
+            if (!ceiling.HasValue) return;
+
+            float highest = ceiling.Value - m.Height - HEAD_GAP;
+            if (foot.z <= highest) return;
+
+            m.SetFoot(new Vertex3f(foot.x, foot.y, Math.Max(startZ, highest)));
+            m.FallSpeed = 0.0f;
         }
 
         // 구르기를 시작하거나 끝내고, 구르는 속도를 땅의 기울기로 갱신한다. 떨어지는 동안에는 구르던 속도로 날아간다.
@@ -405,12 +475,18 @@ namespace Physics.Characters
 
             Vertex3f foot = m.FootWorld;
             float resolvedX, resolvedY;
-            if (_obstacleResolver(foot.x, foot.y, foot.z, m.Height, m.Radius, out resolvedX, out resolvedY))
+            if (_obstacleResolver(foot.x, foot.y, GetStepBase(m, foot.z), m.Height, m.Radius, out resolvedX, out resolvedY))
             {
                 if (!m.IsGrounded) LimitAirPush(m, foot, duration, ref resolvedX, ref resolvedY);
                 m.SetFoot(new Vertex3f(resolvedX, resolvedY, foot.z));
                 SettleHeight(m);
             }
+        }
+
+        // 바닥과 장애물을 물을 때 쓰는 발 높이. 공중에서는 올라설 수 있는 턱이 `AIR_STEP` 이 되도록 낮춰서 묻는다.
+        private float GetStepBase(CharacterMotion m, float footZ)
+        {
+            return m.IsGrounded ? footZ : footZ - Math.Max(0.0f, StepHeight - AIR_STEP);
         }
 
         // 떨어지는 동안 한 프레임에 밀려나는 거리를 줄인다. 스스로 움직인 만큼은 언제나 되돌릴 수 있어서 벽을 뚫지 않는다.
@@ -431,7 +507,7 @@ namespace Physics.Characters
         {
             Vertex3f foot = m.FootWorld;
             float startZ = Math.Max(foot.z, m.PrevFoot.z);      // 떨어지며 지나친 바닥을 놓치지 않게 시작한 높이에서 찾는다
-            float? height = _groundQuery(foot.x, foot.y, startZ);
+            float? height = _groundQuery(foot.x, foot.y, GetStepBase(m, startZ));
             if (!height.HasValue)
             {
                 // 바닥을 아직 모른다 (타일이 없다). 높이를 그대로 두고, 알게 되면 바로 붙는다

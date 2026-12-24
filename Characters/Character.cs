@@ -37,6 +37,7 @@ namespace Characters
         const float SPEED_SMOOTH_TIME = 0.1f;       // 걷기/달리기 판정에 쓰는 속도를 고르는 시간 (초). 프레임 시간이 튀어도 속도가 튀지 않게 한다
         const float SPEED_HYSTERESIS = 0.2f;        // 걷기 <-> 달리기 경계의 여유 비율. WalkSpeed 의 이 비율만큼 넘어야 바뀐다
         const float FALL_DELAY = 0.12f;             // 떨어지기 시작한 뒤 이 시간이 지나야 떨어지는 행동으로 바꾼다 (초). 낮은 턱에서 모션이 깜빡이지 않게 한다
+        const float JUMP_BLEND = 0.08f;             // 점프 모션으로 넘어가는 시간 (초). 뛰는 순간이 늦어 보이지 않게 짧게 한다
         const float MIN_ROLL_PLAY = 0.8f;           // 구르기 모션의 가장 느린 재생 속도
         const float MAX_ROLL_PLAY = 3.0f;           // 구르기 모션의 가장 빠른 재생 속도
         const float ROLL_UPRIGHT = 0.12f;           // 구르기 모션에서 몸이 바로 선 것으로 보는 구간 (한 바퀴의 비율, 처음과 끝)
@@ -124,7 +125,7 @@ namespace Characters
             Name = name;
             IsPlayer = isPlayer;
 
-            _motion = new CharacterMotion(kind.Radius, kind.Height, footWorld) { IsPushable = !isPlayer, CanRoll = kind.CanRoll };
+            _motion = new CharacterMotion(kind.Radius, kind.Height, footWorld) { IsPushable = !isPlayer, CanRoll = kind.CanRoll, JumpHeight = kind.JumpHeight };
             _stats = new CharacterStats(kind.MaxHealth, kind.MaxEnergy);
             _model = kind.ModelFactory != null ? kind.ModelFactory(name) : null;
 
@@ -158,8 +159,9 @@ namespace Characters
         /// 3. 걷기 / 달리기는 `WalkSpeed` 둘레에 `SPEED_HYSTERESIS` 만큼 여유를 두어 정한다
         /// 4. 멈춘 지 `StopDelay` 가 지나면 대기로 바꾼다
         /// 5. 떨어진 지 `FALL_DELAY` 가 지나면 떨어지기로 바꾸고, 바닥에 닿으면 바로 푼다
-        /// 6. 구르기가 끝나도 몸이 바로 설 때까지는 구르기 모션을 잇는다
-        /// 7. 행동이 바뀌어도 모션 이름이 같으면 모델의 모션은 그대로 둔다
+        /// 6. 점프하면 바로 점프로 바꾸고, `JumpTime` 이 지나도 공중이면 떨어지기로 바꾼다
+        /// 7. 구르기가 끝나도 몸이 바로 설 때까지는 구르기 모션을 잇는다
+        /// 8. 행동이 바뀌어도 모션 이름이 같으면 모델의 모션은 그대로 둔다
         ///
         /// ---
         /// > 걷기와 달리기가 같은 모션이면 바뀔 때 모션이 다시 시작하지 않는다
@@ -209,7 +211,8 @@ namespace Characters
             if (_motion.IsRolling || IsFinishingRoll(duration)) wanted = CharacterAction.Roll;
             else if (!_motion.IsGrounded)
             {
-                if (_motion.AirTime >= FALL_DELAY) wanted = CharacterAction.Fall;
+                if (_motion.IsJumping && _motion.AirTime < _kind.JumpTime) wanted = CharacterAction.Jump;
+                else if (_motion.AirTime >= FALL_DELAY) wanted = CharacterAction.Fall;
             }
             else if (isMoving)
             {
@@ -218,7 +221,7 @@ namespace Characters
                 if (Action == CharacterAction.Run) wanted = _smoothSpeed < limit * (1.0f - SPEED_HYSTERESIS) ? CharacterAction.Walk : CharacterAction.Run;
                 else wanted = _smoothSpeed > limit * (1.0f + SPEED_HYSTERESIS) ? CharacterAction.Run : CharacterAction.Walk;
             }
-            else if (_stopTime > _kind.StopDelay || _forceMotion || Action == CharacterAction.Fall || Action == CharacterAction.Roll) wanted = CharacterAction.Idle;
+            else if (_stopTime > _kind.StopDelay || _forceMotion || !IsLocomotion(Action)) wanted = CharacterAction.Idle;
 
             UpdateRollPlaySpeed(wanted == CharacterAction.Roll, speed);
             if (wanted == Action && !_forceMotion) return;
@@ -236,7 +239,8 @@ namespace Characters
             string motionName = _kind.GetMotionName(wanted);
             if (_model != null && motionName != null && (force || motionName != _motionName))
             {
-                _model.SetMotion(motionName);
+                if (wanted == CharacterAction.Jump) _model.SetMotion(motionName, JUMP_BLEND);
+                else _model.SetMotion(motionName);
                 _motionName = motionName;
             }
         }

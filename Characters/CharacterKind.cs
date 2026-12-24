@@ -21,13 +21,15 @@ namespace Characters
     /// | `MoveThreshold` | 이 속도(m/s) 이하이면 멈춘 것으로 본다 |
     /// | `StopDelay` | 멈춘 뒤 대기로 바꾸기까지의 시간 (초) |
     /// | `TurnRate` | 이동 방향으로 도는 빠르기 |
-    /// | `IdleMotion` / `WalkMotion` / `RunMotion` / `FallMotion` / `RollMotion` | 행동별 모션 이름 |
+    /// | `IdleMotion` / `WalkMotion` / `RunMotion` / `FallMotion` / `RollMotion` / `JumpMotion` | 행동별 모션 이름 |
+    /// | `JumpHeight` | 제자리에서 뛰어오르는 높이 |
+    /// | `JumpTime` | 점프 모션을 쓰는 시간. 이보다 오래 공중에 있으면 떨어지기로 바뀐다 |
     /// | `CanRoll` | 가파른 비탈에서 구르는가 |
     /// | `RollLength` | 구르기 모션이 한 바퀴 도는 동안 나아가는 거리 |
     /// | `ModelFactory` | 모델을 만드는 함수 (리그 공유는 이 안에서) |
     ///
     /// ---
-    /// > 떨어지기나 구르기 모션이 없으면(`FallMotion`, `RollMotion` 이 null) 하던 모션을 그대로 잇는다
+    /// > 떨어지기, 구르기, 점프 모션이 없으면(`FallMotion`, `RollMotion`, `JumpMotion` 이 null) 하던 모션을 그대로 잇는다
     /// > 걷기 모션이 없으면(`WalkMotion` 이 null) 걷기에도 달리기 모션을 쓴다
     /// > `ModelFactory` 가 null 이면 모델 없이 동작한다 (충돌과 행동만)
     /// </summary>
@@ -81,6 +83,15 @@ namespace Characters
         /// <summary>구르기 모션이 한 바퀴 도는 동안 나아가는 거리 (m). 모션의 빠르기를 구르는 속도에 맞춘다.</summary>
         public float RollLength { get; set; } = 2.8f;
 
+        /// <summary>점프 모션 이름. null 이면 점프하는 동안 하던 모션을 그대로 잇는다.</summary>
+        public string JumpMotion { get; set; }
+
+        /// <summary>제자리에서 뛰어오르는 높이 (m). 0 이면 뛰지 못한다. 기본 0.</summary>
+        public float JumpHeight { get; set; }
+
+        /// <summary>점프 모션을 쓰는 시간 (초). 이보다 오래 공중에 있으면 떨어지기로 바뀐다. 기본 1.05.</summary>
+        public float JumpTime { get; set; } = 1.05f;
+
         /// <summary>모델을 만드는 함수. null 이면 모델이 없다.</summary>
         public CharacterModelFactory ModelFactory { get; set; }
 
@@ -99,6 +110,8 @@ namespace Characters
                     return FallMotion;
                 case CharacterAction.Roll:
                     return RollMotion;
+                case CharacterAction.Jump:
+                    return JumpMotion;
                 default:
                     return IdleMotion;
             }

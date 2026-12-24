@@ -10,6 +10,7 @@
         Walk = 1,   // 걷기 (`CharacterKind.WalkSpeed` 이하)
         Run = 2,    // 달리기 (`CharacterKind.WalkSpeed` 초과)
         Fall = 3,   // 떨어지는 중 (`CharacterMotion.IsGrounded` 가 false)
-        Roll = 4    // 가파른 비탈에서 구르는 중 (`CharacterMotion.IsRolling`)
+        Roll = 4,   // 가파른 비탈에서 구르는 중 (`CharacterMotion.IsRolling`)
+        Jump = 5    // 점프해서 공중에 있는 중 (`CharacterMotion.IsJumping`)
     }
 }

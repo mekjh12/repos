@@ -176,7 +176,7 @@ namespace csgl3d
             {
                 UiRadioButton radio = _uiMenu.AddRadioButton("rdoMove" + i, NextRowRect(1),
                     MOVE_SPEEDS[i].ToString("0") + " m/s", _uiMoveGroup);
-                radio.TooltipText = "카메라 이동 속도 (Space 로 순환)";
+                radio.TooltipText = "카메라 이동 속도 (= 키로 순환)";
             }
             _uiMoveGroup.Changed += (g, index) => SetMoveSpeed(index);
 
@@ -433,7 +433,7 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"그리드 {(_glControl3.IsVisibleGrid ? "ON" : "OFF")}");
         }
 
-        /// <summary>카메라 이동 속도를 MOVE_SPEEDS[index] 로 바꾼다 (Space 키와 같은 결과).</summary>
+        /// <summary>카메라 이동 속도를 MOVE_SPEEDS[index] 로 바꾼다 (= 키와 같은 결과).</summary>
         private void SetMoveSpeed(int index)
         {
             if (index < 0 || index >= MOVE_SPEEDS.Length) return;
@@ -511,7 +511,7 @@ namespace csgl3d
                 BLUEPRINT_SAVE_KEY_NAME + " : 겨눈 집을 도면으로 저장",
                 "Shift + Delete : 겨눈 건물을 낱개로 풀기",
                 "Shift + V : 마을 만들기  Ctrl + V : 지우기  Ctrl + Shift + V : 마을의 성격",
-                "Space : 이동 속도 변경",
+                "Space : 점프  = : 이동 속도 변경",
                 "M 그림자  R 나무  E 풀  Q 성능",
                 "Tab : UI 모드 켜기/끄기",
             };

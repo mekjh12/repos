@@ -11,10 +11,11 @@ namespace Structures
     /// |---|---|
     /// | `GetSupportHeight` | 이 자리에서 디딜 수 있는 가장 높은 윗면 |
     /// | `ResolveCircle` | 올라설 수 없는 옆면에 막혔을 때 밀려난 자리 |
+    /// | `GetCeilingHeight` | 뛰어오를 때 머리를 막는 가장 낮은 밑면 |
     ///
     /// - 윗면이 `발 높이 + 턱 높이` 이하이면 바닥이고, 그보다 높으면 벽이다. 조각 종류로 나누지 않는다
     /// - 건물은 그 자리에서 도면 좌표로 옮겨 도면의 부재와 검사한다. 건물이 늘어도 도면은 하나이다
-    /// - 문은 뚫린 곳(`OpeningWidth`)으로 지나갈 수 있다. 지붕은 막지도 받치지도 않는다
+    /// - 문은 뚫린 곳(`OpeningWidth`)으로 지나갈 수 있다. 지붕은 옆을 막지도 받치지도 않고, 밑에서 뛰어오를 때만 머리를 막는다
     /// - 돌계단은 단마다 높이가 다른 바닥으로 본다. 올라설 수 없는 단부터 위쪽만 막는다
     ///
     /// ---
@@ -101,6 +102,40 @@ namespace Structures
                 hit = true;
             }
             return hit;
+        }
+
+        /// <summary>
+        /// 이 자리의 머리 위에서 막는 가장 낮은 밑면(위층 바닥, 마루, 지붕의 도리). 없으면 null.
+        /// </summary>
+        /// <param name="worldX">중심 X (월드)</param>
+        /// <param name="worldY">중심 Y (월드)</param>
+        /// <param name="headZ">머리 높이 (월드). 이보다 낮은 밑면은 건너뛴다</param>
+        /// <param name="radius">반지름 (m)</param>
+        public float? GetCeilingHeight(float worldX, float worldY, float headZ, float radius)
+        {
+            _store.CollectNear(worldX, worldY, radius, radius, _near);
+
+            float? lowest = null;
+            for (int i = 0; i < _near.Count; i++)
+            {
+                Piece piece = _near[i];
+                if (piece.BottomZ < headZ || (lowest.HasValue && piece.BottomZ >= lowest.Value)) continue;
+
+                _store.ToPieceSpace(piece, worldX, worldY, out float x, out float y);
+                float dx = Math.Max(0.0f, Math.Abs(x) - piece.Kind.Width * 0.5f);
+                float dy = Math.Max(0.0f, Math.Abs(y) - piece.Kind.Depth * 0.5f);
+                if (dx * dx + dy * dy < radius * radius) lowest = piece.BottomZ;
+            }
+
+            _store.CollectBuildingsNear(worldX, worldY, radius, radius, _nearBuildings);
+            for (int i = 0; i < _nearBuildings.Count; i++)
+            {
+                Building building = _nearBuildings[i];
+                building.ToBlueprintSpace(worldX, worldY, _store.ZoneSize, out float x, out float y);
+                float? bottom = building.Blueprint.Collision.GetCeilingHeight(x, y, headZ - building.BaseZ, radius);
+                if (bottom.HasValue && (!lowest.HasValue || bottom.Value + building.BaseZ < lowest.Value)) lowest = bottom.Value + building.BaseZ;
+            }
+            return lowest;
         }
 
         /// <summary>원에 닿을 수 있는 조각과 건물마다 한 번씩 밀어낸다. 하나라도 밀었으면 true.</summary>

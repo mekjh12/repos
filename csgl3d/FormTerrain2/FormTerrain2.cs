@@ -106,7 +106,7 @@ namespace csgl3d
         // 수종 카탈로그와 경로는 Foliage 프로젝트의 ForestCatalog 에 있다.
         private ForestRenderPass _forestPass;   // 숲 불러오기·갱신·렌더·HUD·통계를 맡는 패스 (null = 숲 없음)
 
-        // 카메라 이동 속도 순환 (Space)
+        // 카메라 이동 속도 순환 (= 키, 숫자 0 의 오른쪽 두 번째. Space 는 점프)
         private static readonly float[] MOVE_SPEEDS = { 3f, 10f, 50f, 800f };
         private int _moveSpeedIndex = 0;
 
@@ -676,6 +676,7 @@ namespace csgl3d
             if (_glControl3.IsUi2dMode) return;   // UI 모드에서는 게임 키 무시 (Tab 은 GlControl3 가 처리)
 
             if (HandleStructureKeyDown(e)) return;   // Delete: 지울 구조물 보기 (FormTerrain2.Structure.cs)
+            if (HandleActorKeyDown(e)) return;   // Space: 점프 (FormTerrain2.Actor.cs)
 
             float deltaTheta = 3;
             bool needUpdate = false;
@@ -699,6 +700,7 @@ namespace csgl3d
         {
             if (_glControl3.IsUi2dMode) return;   // UI 모드에서는 게임 키 무시 (Tab 은 GlControl3 가 처리)
 
+            if (HandleActorKeyUp(e)) return;   // Space: 점프 키 떼기 (FormTerrain2.Actor.cs)
             if (HandleFootIkTestKey(e)) return;   // Ctrl+Shift+숫자열: 발 IK 시험 (FormTerrain2.FootIkTest.cs)
             if (HandleIkTestKey(e)) return;   // Ctrl+숫자열: 팔 IK 시험 (FormTerrain2.IkTest.cs). 핫바보다 먼저 본다
 
@@ -764,7 +766,7 @@ namespace csgl3d
                     // 중거리 가시 인덱스 GPU→CPU 동기 리드백 토글 — 기본 꺼짐 (프레임 총 GPU 작업량에 비례해 CPU 스톨 발생)
                     _hudGroup.SetText("culled", _terrainRenderer.ToggleDebugReadback());
                     break;
-                case Keys.Space:
+                case Keys.Oemplus:
                     _moveSpeedIndex = (_moveSpeedIndex + 1) % MOVE_SPEEDS.Length;
                     Constants.CAMERA_MOVE_DELTA = MOVE_SPEEDS[_moveSpeedIndex];
                     _hudGroup.SetText("culled", $"이동속도={Constants.CAMERA_MOVE_DELTA}m/s");

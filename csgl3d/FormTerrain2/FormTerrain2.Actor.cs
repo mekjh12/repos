@@ -6,6 +6,7 @@ using Common.Abstractions;
 using OpenGL;
 using System.IO;
 using Terrain.Streamer;
+using System.Windows.Forms;
 
 namespace csgl3d
 {
@@ -16,6 +17,9 @@ namespace csgl3d
         private const string ACTOR_MOTION_FOLDER = @"Res\Action\Human\"; // 믹사모 모션 폴더
         private const string ACTOR_FALL_MOTION = "Falling"; // 떨어지기 모션 (모션 폴더의 파일 이름). 파일이 없으면 하던 모션을 그대로 잇는다
         private const string ACTOR_ROLL_MOTION = "Rolling"; // 구르기 모션 (한 번 재생에 앞으로 한 바퀴). 파일이 없으면 하던 모션을 그대로 잇는다
+        private const string ACTOR_JUMP_MOTION = "Jump"; // 점프 모션 (제자리, 공중에 있는 동안의 자세만). 파일이 없으면 하던 모션을 그대로 잇는다
+        private const float ACTOR_JUMP_HEIGHT = 1.1f; // 뛰어오르는 높이 (m)
+        private const Keys ACTOR_JUMP_KEY = Keys.Space; // 점프 키
         private const string ACTOR_DONKEY_FILE = @"Res\Actor\Donkey\donkey.dae"; // 캐릭터 모델
         private const string ACTOR_DONKEY_MOTION_FOLDER = @"Res\Action\Donkey\"; // 믹사모 모션 폴더
 
@@ -43,6 +47,7 @@ namespace csgl3d
         private AxisShader _axisShader; // 디버그 좌표축 셰이더
         private Human _human; // 캐릭터 (null = 불러오지 못함)
         private bool _isActorPlaced = false; // 플레이어를 지형 위에 배치했는가
+        private bool _isJumpKeyDown = false; // 점프 키를 누르고 있는가 (누르고 있는 동안의 반복 입력을 거른다)
         private bool _isVisibleActorAxis = true; // 발밑 좌표축 표시 여부 (숫자패드 2)
         private CharacterKind _humanKind; // 사람 종류 (플레이어)
         private CharacterKind _donkeyKind; // 당나귀 종류 (NPC)
@@ -126,6 +131,8 @@ namespace csgl3d
                 FallMotion = _human.AniRig.GetMotion(ACTOR_FALL_MOTION) != null ? ACTOR_FALL_MOTION : null,
                 RollMotion = _human.AniRig.GetMotion(ACTOR_ROLL_MOTION) != null ? ACTOR_ROLL_MOTION : null,
                 CanRoll = true,
+                JumpMotion = _human.AniRig.GetMotion(ACTOR_JUMP_MOTION) != null ? ACTOR_JUMP_MOTION : null,
+                JumpHeight = ACTOR_JUMP_HEIGHT,
                 ModelFactory = name => _human
             };
 
@@ -171,6 +178,7 @@ namespace csgl3d
             }
 
             Character player = _characters?.Player;
+            if (_glControl3.IsUi2dMode) _isJumpKeyDown = false;   // UI 모드에서는 키를 떼도 알 수 없다
 
             // 피봇까지의 거리를 플레이어의 원하는 속도로 넘긴다. 캐릭터 관리자가 충돌을 처리한다.
             if (_physicsEngine != null)
@@ -210,6 +218,25 @@ namespace csgl3d
 
             // 곡괭이질 중이면 지형 브러시를 적용한다. UpdateActorDig는 캐릭터가 배치되지 않아도 부른다.
             UpdateActorDig(duration);
+        }
+
+        /// <summary>점프 키를 누르면 플레이어를 뛰게 하고 true. 한 번 누르면 한 번만 뛴다. 폼의 KeyDown 에서 부른다.</summary>
+        private bool HandleActorKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode != ACTOR_JUMP_KEY) return false;
+
+            if (!_isJumpKeyDown && !_isActorDigging) _characters?.Player?.Motion.RequestJump();
+            _isJumpKeyDown = true;
+            return true;
+        }
+
+        /// <summary>점프 키를 떼면 다시 누를 수 있게 하고 true. 폼의 KeyUp 에서 부른다.</summary>
+        private bool HandleActorKeyUp(KeyEventArgs e)
+        {
+            if (e.KeyCode != ACTOR_JUMP_KEY) return false;
+
+            _isJumpKeyDown = false;
+            return true;
         }
 
         /// <summary>플레이어(0번)와 NPC 를 처음 세운다.</summary>

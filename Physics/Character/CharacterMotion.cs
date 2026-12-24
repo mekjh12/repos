@@ -21,8 +21,8 @@ namespace Physics.Characters
     /// | `FootWorld` | 처음 배치는 게임, 이후는 `CharacterSystem` | 모두 (위치의 원본) |
     /// | `DesiredVelocity` | 게임 (플레이어 입력, AI) | `CharacterSystem` |
     /// | `Velocity` | `CharacterSystem` | 게임 (행동 정리) |
-    /// | `IsGrounded`, `FallSpeed`, `AirTime`, `IsRolling` | `CharacterSystem` | 게임 (행동 정리) |
-    /// | `CanRoll` | 게임 (종류마다) | `CharacterSystem` |
+    /// | `IsGrounded`, `FallSpeed`, `AirTime`, `IsJumping`, `IsRolling` | `CharacterSystem` | 게임 (행동 정리) |
+    /// | `CanRoll`, `JumpHeight` | 게임 (종류마다) | `CharacterSystem` |
     /// | `Tier` | `CharacterSystem` | 게임 (필요하면) |
     ///
     /// ---
@@ -32,6 +32,8 @@ namespace Physics.Characters
     /// </summary>
     public class CharacterMotion
     {
+        const float JUMP_BUFFER = 0.15f;         // 점프 부탁을 기억하는 시간 (초). 바닥에 닿기 조금 전에 눌러도 닿자마자 뛴다
+
         readonly CharacterBody _body;            // 그림자 캡슐 (Near 일 때만 영역에 등록)
         Vertex3f _footWorld;                     // 발 위치 (월드, 원본)
 
@@ -41,6 +43,7 @@ namespace Physics.Characters
         internal bool TeleportPending;           // 다음 동기화에서 캡슐 속도를 0 으로 놓아야 하는가
         internal bool SnapPending = true;        // 다음 갱신에서 떨어지지 않고 바닥에 바로 붙어야 하는가 (처음 배치, 순간이동, 바닥 높이를 몰랐을 때)
 
+        internal float JumpRequestTime;          // 점프 부탁이 살아 있는 남은 시간 (초). 0 이면 부탁이 없다
         internal Vertex3f MoveVelocity;          // 이번 갱신에 실제로 쓴 수평 속도 (원하는 속도이거나 구르는 속도)
         internal Vertex3f RollVelocity;          // 구르는 수평 속도 (m/s)
         internal float SteepTime;                // 가파른 곳에 서 있은 시간 (초)
@@ -66,10 +69,16 @@ namespace Physics.Characters
         /// <summary>구르는 중인가. 구르는 동안에는 `DesiredVelocity` 로 방향만 조금 바꿀 수 있다.</summary>
         public bool IsRolling { get; internal set; }
 
-        /// <summary>떨어지는 속도 (m/s, 아래쪽이 양수). 바닥에 있으면 0.</summary>
+        /// <summary>제자리에서 뛰어오르는 높이 (m). 0 이면 뛰지 못한다. 기본 0.</summary>
+        public float JumpHeight { get; set; }
+
+        /// <summary>점프해서 공중에 있는가. 바닥에 닿으면 false. 끝에서 벗어나 떨어지는 것은 점프가 아니다.</summary>
+        public bool IsJumping { get; internal set; }
+
+        /// <summary>떨어지는 속도 (m/s, 아래쪽이 양수. 점프해서 올라가는 동안은 음수). 바닥에 있으면 0.</summary>
         public float FallSpeed { get; internal set; }
 
-        /// <summary>떨어지기 시작한 뒤 지난 시간 (초). 바닥에 있으면 0.</summary>
+        /// <summary>바닥에서 떨어진 뒤 지난 시간 (초). 바닥에 있으면 0.</summary>
         public float AirTime { get; internal set; }
 
         /// <summary>캡슐 반지름</summary>
@@ -119,6 +128,16 @@ namespace Physics.Characters
         }
 
         /// <summary>
+        /// 점프를 부탁한다. 다음 갱신에서 뛸 수 있으면 뛴다.
+        /// - 공중이면 `JUMP_BUFFER` 동안 기억했다가 바닥에 닿자마자 뛴다
+        /// - 구르는 중이거나 `JumpHeight` 가 0 이면 뛰지 않는다
+        /// </summary>
+        public void RequestJump()
+        {
+            JumpRequestTime = JUMP_BUFFER;
+        }
+
+        /// <summary>
         /// `CharacterSystem` 이 충돌을 처리한 위치를 쓴다.
         /// </summary>
         internal void SetFoot(Vertex3f footWorld)
@@ -132,6 +151,7 @@ namespace Physics.Characters
         internal void Land()
         {
             IsGrounded = true;
+            IsJumping = false;
             FallSpeed = 0.0f;
             AirTime = 0.0f;
         }

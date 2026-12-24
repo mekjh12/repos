@@ -132,7 +132,7 @@ namespace csgl3d
             // 캐릭터 충돌은 바닥 높이(지형, 구조물)와 장애물(나무, 구조물) 질의를 델리게이트로 받는다 (Physics 는 Terrain 을 모른다)
             CharacterSystem system = new CharacterSystem(_physicsEngine.Area,
                 SampleCharacterGround, ResolveCharacterObstacles)
-            { StepHeight = CHARACTER_STEP_HEIGHT, RollSlope = CHARACTER_ROLL_SLOPE, SlopeQuery = GetCharacterSlope };
+            { StepHeight = CHARACTER_STEP_HEIGHT, RollSlope = CHARACTER_ROLL_SLOPE, SlopeQuery = GetCharacterSlope, CeilingQuery = GetCharacterCeiling };
             _characters = new CharacterManager(system);
 
             // 시험 NPC 는 캐릭터 관리자가 있어야 만들 수 있다. 당나귀 리그가 없으면 만들지 않는다.
@@ -146,6 +146,12 @@ namespace csgl3d
             bool hitTree = ResolveCharacterTrees(x, y, footZ, height, radius, out resolvedX, out resolvedY);
             bool hitStructure = ResolveCharacterStructures(resolvedX, resolvedY, footZ, height, radius, out resolvedX, out resolvedY);
             return hitTree || hitStructure;
+        }
+
+        /// <summary>캐릭터의 머리 위에서 막는 구조물의 밑면. 없으면 null.</summary>
+        private float? GetCharacterCeiling(float x, float y, float headZ, float radius)
+        {
+            return _structureCollision?.GetCeilingHeight(x, y, headZ, radius);
         }
 
         /// <summary>캐릭터가 선 땅의 내리막. 구조물 위에 있거나 정밀한 높이가 없으면 false.</summary>
