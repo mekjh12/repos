@@ -28,6 +28,8 @@ namespace csgl3d
         private const float CONE_HEIGHT = 0.7f;             // 원뿔 전체 높이
 
         private const float TERRAIN_RESTITUTION = 0.35f;     // 지형 반발계수 (TerrainHalfPlaneCollider 에 넘긴다)
+        private const float CHARACTER_ROLL_SLOPE = 1.0f;     // 이보다 가파른 땅에서 캐릭터가 구른다 (1 m 갈 때 내려가는 높이. 1 = 45도)
+        private const float SLOPE_REACH = 1.5f;              // 캐릭터가 선 땅의 기울기를 재는 거리 (m). 곡괭이로 판 작은 구덩이에서는 구르지 않게 넓게 잰다
         private const float TERRAIN_FRICTION = 0.6f;         // 지형 마찰계수 (TerrainHalfPlaneCollider 에 넘긴다)
 
         private PhysicsEngine _physicsEngine;               // null = 아직 던진 물체 없음 (한 번 만들면 계속 쓴다). 영역은 _physicsEngine.Area
@@ -129,7 +131,8 @@ namespace csgl3d
 
             // 캐릭터 충돌은 바닥 높이(지형, 구조물)와 장애물(나무, 구조물) 질의를 델리게이트로 받는다 (Physics 는 Terrain 을 모른다)
             CharacterSystem system = new CharacterSystem(_physicsEngine.Area,
-                SampleCharacterGround, ResolveCharacterObstacles);
+                SampleCharacterGround, ResolveCharacterObstacles)
+            { StepHeight = CHARACTER_STEP_HEIGHT, RollSlope = CHARACTER_ROLL_SLOPE, SlopeQuery = GetCharacterSlope };
             _characters = new CharacterManager(system);
 
             // 시험 NPC 는 캐릭터 관리자가 있어야 만들 수 있다. 당나귀 리그가 없으면 만들지 않는다.
@@ -143,6 +146,26 @@ namespace csgl3d
             bool hitTree = ResolveCharacterTrees(x, y, footZ, height, radius, out resolvedX, out resolvedY);
             bool hitStructure = ResolveCharacterStructures(resolvedX, resolvedY, footZ, height, radius, out resolvedX, out resolvedY);
             return hitTree || hitStructure;
+        }
+
+        /// <summary>캐릭터가 선 땅의 내리막. 구조물 위에 있거나 정밀한 높이가 없으면 false.</summary>
+        private bool GetCharacterSlope(float x, float y, float footZ, out float downX, out float downY)
+        {
+            const float ON_GROUND = 0.05f;      // 땅보다 이만큼 높으면 구조물 위에 있다 (m)
+            downX = 0f;
+            downY = 0f;
+            float? here = _terrainStreamer.SampleZoneHeight(x, y);
+            if (!here.HasValue || footZ > here.Value + ON_GROUND) return false;
+
+            float? east = _terrainStreamer.SampleZoneHeight(x + SLOPE_REACH, y);
+            float? west = _terrainStreamer.SampleZoneHeight(x - SLOPE_REACH, y);
+            float? north = _terrainStreamer.SampleZoneHeight(x, y + SLOPE_REACH);
+            float? south = _terrainStreamer.SampleZoneHeight(x, y - SLOPE_REACH);
+            if (!east.HasValue || !west.HasValue || !north.HasValue || !south.HasValue) return false;
+
+            downX = (west.Value - east.Value) / (2f * SLOPE_REACH);
+            downY = (south.Value - north.Value) / (2f * SLOPE_REACH);
+            return true;
         }
 
         /// <summary>캐릭터를 나무 밖으로 민다. 나무 스트리머가 없거나 부딪히지 않았으면 false.</summary>

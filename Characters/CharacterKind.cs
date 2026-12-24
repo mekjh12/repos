@@ -21,10 +21,13 @@ namespace Characters
     /// | `MoveThreshold` | 이 속도(m/s) 이하이면 멈춘 것으로 본다 |
     /// | `StopDelay` | 멈춘 뒤 대기로 바꾸기까지의 시간 (초) |
     /// | `TurnRate` | 이동 방향으로 도는 빠르기 |
-    /// | `IdleMotion` / `WalkMotion` / `RunMotion` | 행동별 모션 이름 |
+    /// | `IdleMotion` / `WalkMotion` / `RunMotion` / `FallMotion` / `RollMotion` | 행동별 모션 이름 |
+    /// | `CanRoll` | 가파른 비탈에서 구르는가 |
+    /// | `RollLength` | 구르기 모션이 한 바퀴 도는 동안 나아가는 거리 |
     /// | `ModelFactory` | 모델을 만드는 함수 (리그 공유는 이 안에서) |
     ///
     /// ---
+    /// > 떨어지기나 구르기 모션이 없으면(`FallMotion`, `RollMotion` 이 null) 하던 모션을 그대로 잇는다
     /// > 걷기 모션이 없으면(`WalkMotion` 이 null) 걷기에도 달리기 모션을 쓴다
     /// > `ModelFactory` 가 null 이면 모델 없이 동작한다 (충돌과 행동만)
     /// </summary>
@@ -66,11 +69,23 @@ namespace Characters
         /// <summary>달리기 모션 이름</summary>
         public string RunMotion { get; set; }
 
+        /// <summary>떨어지기 모션 이름. null 이면 떨어지는 동안 하던 모션을 그대로 잇는다.</summary>
+        public string FallMotion { get; set; }
+
+        /// <summary>구르기 모션 이름. 되풀이 한 번이 앞으로 한 바퀴이다. null 이면 구르는 동안 하던 모션을 그대로 잇는다.</summary>
+        public string RollMotion { get; set; }
+
+        /// <summary>가파른 비탈에서 구르는가. 기본 false.</summary>
+        public bool CanRoll { get; set; }
+
+        /// <summary>구르기 모션이 한 바퀴 도는 동안 나아가는 거리 (m). 모션의 빠르기를 구르는 속도에 맞춘다.</summary>
+        public float RollLength { get; set; } = 2.8f;
+
         /// <summary>모델을 만드는 함수. null 이면 모델이 없다.</summary>
         public CharacterModelFactory ModelFactory { get; set; }
 
         /// <summary>
-        /// 행동에 맞는 모션 이름을 돌려준다.
+        /// 행동에 맞는 모션 이름을 돌려준다. null 이면 모션을 바꾸지 않는다.
         /// </summary>
         public string GetMotionName(CharacterAction action)
         {
@@ -80,6 +95,10 @@ namespace Characters
                     return WalkMotion ?? RunMotion;
                 case CharacterAction.Run:
                     return RunMotion;
+                case CharacterAction.Fall:
+                    return FallMotion;
+                case CharacterAction.Roll:
+                    return RollMotion;
                 default:
                     return IdleMotion;
             }

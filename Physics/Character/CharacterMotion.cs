@@ -21,6 +21,8 @@ namespace Physics.Characters
     /// | `FootWorld` | 처음 배치는 게임, 이후는 `CharacterSystem` | 모두 (위치의 원본) |
     /// | `DesiredVelocity` | 게임 (플레이어 입력, AI) | `CharacterSystem` |
     /// | `Velocity` | `CharacterSystem` | 게임 (행동 정리) |
+    /// | `IsGrounded`, `FallSpeed`, `AirTime`, `IsRolling` | `CharacterSystem` | 게임 (행동 정리) |
+    /// | `CanRoll` | 게임 (종류마다) | `CharacterSystem` |
     /// | `Tier` | `CharacterSystem` | 게임 (필요하면) |
     ///
     /// ---
@@ -37,6 +39,14 @@ namespace Physics.Characters
         internal float FarTime;                  // 멂 등급에서 아직 쓰지 않은 시간 (초)
         internal bool BodyAttached;              // 캡슐을 영역에 올리는 중인가
         internal bool TeleportPending;           // 다음 동기화에서 캡슐 속도를 0 으로 놓아야 하는가
+        internal bool SnapPending = true;        // 다음 갱신에서 떨어지지 않고 바닥에 바로 붙어야 하는가 (처음 배치, 순간이동, 바닥 높이를 몰랐을 때)
+
+        internal Vertex3f MoveVelocity;          // 이번 갱신에 실제로 쓴 수평 속도 (원하는 속도이거나 구르는 속도)
+        internal Vertex3f RollVelocity;          // 구르는 수평 속도 (m/s)
+        internal float SteepTime;                // 가파른 곳에 서 있은 시간 (초)
+        internal float SlowRollTime;             // 구르는 중에 느려진 채로 지난 시간 (초)
+        internal float RollRest;                 // 구르기가 끝난 뒤 다시 구르지 않는 남은 시간 (초)
+        internal float ImpactSpeed;              // 방금 바닥에 닿을 때의 떨어지는 속도 (m/s). 비탈에 떨어지면 구르는 속도로 바뀐다
 
         /// <summary>발 위치 (월드 좌표). 위치의 원본.</summary>
         public Vertex3f FootWorld => _footWorld;
@@ -46,6 +56,21 @@ namespace Physics.Characters
 
         /// <summary>원하는 속도 (월드, m/s). 수평 성분만 쓴다. 게임이 매 프레임 정한다. 기본 0 (제자리).</summary>
         public Vertex3f DesiredVelocity { get; set; } = Vertex3f.Zero;
+
+        /// <summary>바닥에 서 있는가. 떨어지는 동안 false. 멂 등급은 언제나 true.</summary>
+        public bool IsGrounded { get; internal set; } = true;
+
+        /// <summary>가파른 비탈에서 구를 수 있는가. 기본 false.</summary>
+        public bool CanRoll { get; set; }
+
+        /// <summary>구르는 중인가. 구르는 동안에는 `DesiredVelocity` 로 방향만 조금 바꿀 수 있다.</summary>
+        public bool IsRolling { get; internal set; }
+
+        /// <summary>떨어지는 속도 (m/s, 아래쪽이 양수). 바닥에 있으면 0.</summary>
+        public float FallSpeed { get; internal set; }
+
+        /// <summary>떨어지기 시작한 뒤 지난 시간 (초). 바닥에 있으면 0.</summary>
+        public float AirTime { get; internal set; }
 
         /// <summary>캡슐 반지름</summary>
         public float Radius => _body.Radius;
@@ -79,7 +104,7 @@ namespace Physics.Characters
         }
 
         /// <summary>
-        /// 발 위치를 한 번에 옮긴다. 이번 갱신의 속도는 0 이 된다.
+        /// 발 위치를 한 번에 옮긴다. 이번 갱신의 속도는 0 이 되고, 다음 갱신에서 바닥에 바로 붙는다.
         /// </summary>
         /// <param name="footWorld">새 발 위치 (월드)</param>
         public void Teleport(Vertex3f footWorld)
@@ -88,6 +113,9 @@ namespace Physics.Characters
             PrevFoot = footWorld;
             Velocity = Vertex3f.Zero;
             TeleportPending = true;
+            SnapPending = true;
+            Land();
+            StopRoll();
         }
 
         /// <summary>
@@ -96,6 +124,28 @@ namespace Physics.Characters
         internal void SetFoot(Vertex3f footWorld)
         {
             _footWorld = footWorld;
+        }
+
+        /// <summary>
+        /// 바닥에 선 상태로 바꾼다.
+        /// </summary>
+        internal void Land()
+        {
+            IsGrounded = true;
+            FallSpeed = 0.0f;
+            AirTime = 0.0f;
+        }
+
+        /// <summary>
+        /// 구르기를 끝낸다.
+        /// </summary>
+        internal void StopRoll()
+        {
+            IsRolling = false;
+            RollVelocity = Vertex3f.Zero;
+            SteepTime = 0.0f;
+            SlowRollTime = 0.0f;
+            ImpactSpeed = 0.0f;
         }
     }
 }

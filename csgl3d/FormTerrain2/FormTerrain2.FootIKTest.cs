@@ -325,6 +325,8 @@ namespace csgl3d
             if (_terrainStreamer == null) return null;
 
             Character player = _characters?.Player;
+            if (player != null && !player.Motion.IsGrounded) return null;   // 떨어지는 동안에는 발을 바닥에 끌어당기지 않는다
+
             return player == null ? _terrainStreamer.SampleHeight(x, y) : SampleCharacterGround(x, y, player.FootWorld.z);
         }
 

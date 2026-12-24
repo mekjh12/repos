@@ -36,6 +36,11 @@ namespace Characters
     {
         const float SPEED_SMOOTH_TIME = 0.1f;       // 걷기/달리기 판정에 쓰는 속도를 고르는 시간 (초). 프레임 시간이 튀어도 속도가 튀지 않게 한다
         const float SPEED_HYSTERESIS = 0.2f;        // 걷기 <-> 달리기 경계의 여유 비율. WalkSpeed 의 이 비율만큼 넘어야 바뀐다
+        const float FALL_DELAY = 0.12f;             // 떨어지기 시작한 뒤 이 시간이 지나야 떨어지는 행동으로 바꾼다 (초). 낮은 턱에서 모션이 깜빡이지 않게 한다
+        const float MIN_ROLL_PLAY = 0.8f;           // 구르기 모션의 가장 느린 재생 속도
+        const float MAX_ROLL_PLAY = 3.0f;           // 구르기 모션의 가장 빠른 재생 속도
+        const float ROLL_UPRIGHT = 0.12f;           // 구르기 모션에서 몸이 바로 선 것으로 보는 구간 (한 바퀴의 비율, 처음과 끝)
+        const float MAX_ROLL_FINISH = 1.0f;         // 다 구른 뒤 몸이 바로 설 때까지 기다리는 최대 시간 (초)
         const float MIN_ACTION_TIME = 0.25f;        // 걷기 <-> 달리기 모션을 한 번 바꾼 뒤 최소로 유지하는 시간 (초)
 
         readonly CharacterKind _kind;            // 종류 (공유)
@@ -48,6 +53,7 @@ namespace Characters
         bool _forceMotion;                       // 다음 갱신에서 행동이 같아도 모션을 다시 정해야 하는가
         float _smoothSpeed;                      // 고른 수평 속도 (m/s). 걷기/달리기 판정용
         float _actionTime;                       // 지금 행동이 된 뒤 지난 시간 (초)
+        float _rollFinishTime;                   // 다 구른 뒤 몸이 바로 서기를 기다린 시간 (초)
         string _motionName;                      // 모델에 마지막으로 정해 준 모션 이름 (같은 모션을 다시 정해 처음부터 재생되는 것을 막는다)
 
         internal float PendingSeconds;           // 아직 애니메이터에 쓰지 않은 시간 (초)
@@ -118,7 +124,7 @@ namespace Characters
             Name = name;
             IsPlayer = isPlayer;
 
-            _motion = new CharacterMotion(kind.Radius, kind.Height, footWorld) { IsPushable = !isPlayer };
+            _motion = new CharacterMotion(kind.Radius, kind.Height, footWorld) { IsPushable = !isPlayer, CanRoll = kind.CanRoll };
             _stats = new CharacterStats(kind.MaxHealth, kind.MaxEnergy);
             _model = kind.ModelFactory != null ? kind.ModelFactory(name) : null;
 
@@ -151,7 +157,9 @@ namespace Characters
         /// 2. 속도를 `SPEED_SMOOTH_TIME` 동안 고른다
         /// 3. 걷기 / 달리기는 `WalkSpeed` 둘레에 `SPEED_HYSTERESIS` 만큼 여유를 두어 정한다
         /// 4. 멈춘 지 `StopDelay` 가 지나면 대기로 바꾼다
-        /// 5. 행동이 바뀌어도 모션 이름이 같으면 모델의 모션은 그대로 둔다
+        /// 5. 떨어진 지 `FALL_DELAY` 가 지나면 떨어지기로 바꾸고, 바닥에 닿으면 바로 푼다
+        /// 6. 구르기가 끝나도 몸이 바로 설 때까지는 구르기 모션을 잇는다
+        /// 7. 행동이 바뀌어도 모션 이름이 같으면 모델의 모션은 그대로 둔다
         ///
         /// ---
         /// > 걷기와 달리기가 같은 모션이면 바뀔 때 모션이 다시 시작하지 않는다
@@ -191,22 +199,32 @@ namespace Characters
 
             _actionTime += duration;
 
-            if (_isActionLocked) return;
+            if (_isActionLocked)
+            {
+                UpdateRollPlaySpeed(false, speed);   // 특수 동작은 원래 빠르기로 재생한다
+                return;
+            }
 
             CharacterAction wanted = Action;
-            if (isMoving)
+            if (_motion.IsRolling || IsFinishingRoll(duration)) wanted = CharacterAction.Roll;
+            else if (!_motion.IsGrounded)
+            {
+                if (_motion.AirTime >= FALL_DELAY) wanted = CharacterAction.Fall;
+            }
+            else if (isMoving)
             {
                 // 현재 행동 쪽으로 여유를 둔다: 달리는 중이면 더 느려져야 걷기로, 걷는 중이면 더 빨라져야 달리기로 바뀐다
                 float limit = _kind.WalkSpeed;
                 if (Action == CharacterAction.Run) wanted = _smoothSpeed < limit * (1.0f - SPEED_HYSTERESIS) ? CharacterAction.Walk : CharacterAction.Run;
                 else wanted = _smoothSpeed > limit * (1.0f + SPEED_HYSTERESIS) ? CharacterAction.Run : CharacterAction.Walk;
             }
-            else if (_stopTime > _kind.StopDelay || _forceMotion) wanted = CharacterAction.Idle;
+            else if (_stopTime > _kind.StopDelay || _forceMotion || Action == CharacterAction.Fall || Action == CharacterAction.Roll) wanted = CharacterAction.Idle;
 
+            UpdateRollPlaySpeed(wanted == CharacterAction.Roll, speed);
             if (wanted == Action && !_forceMotion) return;
 
             // 걷기 <-> 달리기는 바꾼 직후에 다시 바꾸지 않는다 (대기로 가고 대기에서 오는 것은 바로)
-            bool isLocomotionSwitch = wanted != CharacterAction.Idle && Action != CharacterAction.Idle;
+            bool isLocomotionSwitch = IsLocomotion(wanted) && IsLocomotion(Action);
             if (isLocomotionSwitch && !_forceMotion && _actionTime < MIN_ACTION_TIME) return;
 
             bool force = _forceMotion;
@@ -232,6 +250,41 @@ namespace Characters
 
             _model.Transform.SetPosition(_motion.FootWorld);
             _model.Transform.SetForward(_forward);
+        }
+
+        /// <summary>물리에서는 다 굴렀지만 몸이 아직 뒤집혀 있어 모션을 마저 돌려야 하는가</summary>
+        private bool IsFinishingRoll(float duration)
+        {
+            if (_motion.IsRolling || Action != CharacterAction.Roll || _model == null || _kind.RollMotion == null)
+            {
+                _rollFinishTime = 0.0f;
+                return false;
+            }
+
+            _rollFinishTime += duration;
+            Motionable motion = _model.CurrentMotion;
+            if (_rollFinishTime > MAX_ROLL_FINISH || motion == null || motion.PeriodTime <= 0.0f) return false;
+
+            float turn = _model.MotionTime / motion.PeriodTime;
+            return turn > ROLL_UPRIGHT && turn < 1.0f - ROLL_UPRIGHT;
+        }
+
+        /// <summary>구르기 모션의 빠르기를 구르는 속도에 맞춘다. 구르지 않으면 원래 빠르기로 되돌린다.</summary>
+        private void UpdateRollPlaySpeed(bool isRolling, float speed)
+        {
+            if (_model == null || _kind.RollMotion == null || (!isRolling && Action != CharacterAction.Roll)) return;
+
+            Motionable motion = _model.CurrentMotion;
+            float period = motion != null && motion.Name == _kind.RollMotion ? motion.PeriodTime : 0.0f;    // 전환 모션은 원래 빠르기로 재생한다
+            _model.Animator.PlaySpeed = isRolling && period > 0.0f
+                ? Math.Max(MIN_ROLL_PLAY, Math.Min(MAX_ROLL_PLAY, speed / _kind.RollLength * period))
+                : 1.0f;
+        }
+
+        /// <summary>걷기나 달리기인가</summary>
+        private static bool IsLocomotion(CharacterAction action)
+        {
+            return action == CharacterAction.Walk || action == CharacterAction.Run;
         }
     }
 }

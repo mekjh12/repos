@@ -1,7 +1,11 @@
 ﻿//-----------------------------------------------------------------------------
 // SkyLut.comp - 스카이 LUT 빌드 (컴퓨트 셰이더)
 //-----------------------------------------------------------------------------
-// 128x64 RGBA16F 텍스처에 대기 산란 결과를 저장한다.
+// 128x64 RGBA16F 텍스처에 대기 산란의 적분값을 저장한다.
+//
+// 위상함수(태양과 이루는 각에 따른 밝기)는 곱하지 않는다. 디퍼드의 SkyRadiance() 가 픽셀마다 곱한다.
+// 태양 둘레는 몇 도 안에서 밝기가 수백 배 변해서, 여기 구우면 해가 텍셀 모양으로 네모나게 보인다.
+// 위상함수를 뺀 값은 매끄러워서 이 해상도로 충분하다.
 //
 // X축 (0→1) : 태양과의 수평 방위각 차이 0°→180°  (태양을 지나는 수직면 기준 좌우 대칭 활용)
 //              X=0 → 태양과 같은 쪽, X=1 → 태양 반대쪽
@@ -10,7 +14,7 @@
 //
 // ※ 디퍼드 셰이더의 SkyDirToUv() 와 정확히 역변환이어야 한다. 한쪽을 고치면 반드시 같이 고친다.
 //
-// 톤맵은 하지 않는다. 선형 HDR(RGBA16F)로 저장하고 디퍼드에서 톤맵한다.
+// 톤맵도 하지 않는다. 디퍼드에서 한다.
 // AtmosphereBlock(binding=2), LightingBlock(binding=1) 은 디퍼드와 공유한다.
 //-----------------------------------------------------------------------------
 #version 430 core
@@ -99,8 +103,8 @@ float atmo_scale_n(float fCos, float sd)
     return sd * exp(clamp(val, -20.0, 20.0));
 }
 
-// 선형 HDR 반환 (톤맵 없음)
-vec3 ComputeAtmosphereHDR(vec3 rayDir)
+// 시선을 따라 산란된 빛의 적분 (위상함수와 산란 계수를 곱하기 전)
+vec3 ComputeInscatter(vec3 rayDir)
 {
     float invInner      = 1.0 / atmo.innerRadius;
     float camAlt        = max(uCameraAltitude, 1.0);
@@ -149,20 +153,7 @@ vec3 ComputeAtmosphereHDR(vec3 rayDir)
         v3SamplePoint   += v3SampleRay;
     }
 
-    vec3  rayleigh = v3FrontColor * (atmo.invWavelength.xyz * atmo.krESun);
-    vec3  mie      = v3FrontColor * atmo.kmESun;
-
-    float fCos  = dot(-lightDir, rayDir);
-    float fCos2 = fCos * fCos;
-
-    float rayleighPhase = 0.75 * (1.0 + fCos2);
-
-    float denom   = max(0.001, 1.0 + atmo.g2 - 2.0 * atmo.g * fCos);
-    float miePhase = 1.5 * ((1.0 - atmo.g2) / (2.0 + atmo.g2))
-                        * (1.0 + fCos2) / (denom * sqrt(denom));   // pow(denom,1.5) → denom*sqrt(denom)
-
-    // 톤맵 없이 선형 HDR 반환
-    return rayleighPhase * rayleigh + miePhase * mie;
+    return v3FrontColor;
 }
 
 // ════════════════════════════════════════════════════════════
@@ -174,7 +165,6 @@ void main()
 
     vec2  uv     = (vec2(coord) + 0.5) / vec2(lutSize);
     vec3  rayDir = UvToRayDir(uv, normalize(uSunDirection));
-    vec3  hdr    = ComputeAtmosphereHDR(rayDir);
 
-    imageStore(uSkyLut, coord, vec4(hdr, 1.0));
+    imageStore(uSkyLut, coord, vec4(ComputeInscatter(rayDir), 1.0));
 }

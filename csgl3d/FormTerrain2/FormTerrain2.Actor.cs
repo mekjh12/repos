@@ -14,6 +14,8 @@ namespace csgl3d
     {
         private const string ACTOR_FILE = @"Res\Actor\abe\abe.dae"; // 캐릭터 모델
         private const string ACTOR_MOTION_FOLDER = @"Res\Action\Human\"; // 믹사모 모션 폴더
+        private const string ACTOR_FALL_MOTION = "Falling"; // 떨어지기 모션 (모션 폴더의 파일 이름). 파일이 없으면 하던 모션을 그대로 잇는다
+        private const string ACTOR_ROLL_MOTION = "Rolling"; // 구르기 모션 (한 번 재생에 앞으로 한 바퀴). 파일이 없으면 하던 모션을 그대로 잇는다
         private const string ACTOR_DONKEY_FILE = @"Res\Actor\Donkey\donkey.dae"; // 캐릭터 모델
         private const string ACTOR_DONKEY_MOTION_FOLDER = @"Res\Action\Donkey\"; // 믹사모 모션 폴더
 
@@ -121,6 +123,9 @@ namespace csgl3d
                 IdleMotion = HumanActions.GetActionName(HUMAN_ACTION.BREATHING_IDLE),
                 WalkMotion = HumanActions.GetActionName(HUMAN_ACTION.SLOW_RUN),   // 걷기 전용 모션이 없어 달리기와 같은 모션을 쓴다
                 RunMotion = HumanActions.GetActionName(HUMAN_ACTION.SLOW_RUN),
+                FallMotion = _human.AniRig.GetMotion(ACTOR_FALL_MOTION) != null ? ACTOR_FALL_MOTION : null,
+                RollMotion = _human.AniRig.GetMotion(ACTOR_ROLL_MOTION) != null ? ACTOR_ROLL_MOTION : null,
+                CanRoll = true,
                 ModelFactory = name => _human
             };
 
@@ -194,6 +199,13 @@ namespace csgl3d
 
                 _terrainRenderer.Grass.ActorPosition = foot;
                 _terrainRenderer.Grass.ActorRadius = ACTOR_GRASS_RADIUS;
+            }
+
+            // 구르기 시작하면 곡괭이질을 그만둔다
+            if (_isActorDigging && player != null && player.Motion.IsRolling)
+            {
+                StopActorDigRepeat();
+                EndActorDig();
             }
 
             // 곡괭이질 중이면 지형 브러시를 적용한다. UpdateActorDig는 캐릭터가 배치되지 않아도 부른다.

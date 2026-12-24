@@ -510,7 +510,7 @@ namespace csgl3d
                 "0 : 도면 고르기 (다시 누르면 다음 도면)",
                 BLUEPRINT_SAVE_KEY_NAME + " : 겨눈 집을 도면으로 저장",
                 "Shift + Delete : 겨눈 건물을 낱개로 풀기",
-                "Shift + V : 시험용 마을 만들기  Ctrl + V : 지우기",
+                "Shift + V : 마을 만들기  Ctrl + V : 지우기  Ctrl + Shift + V : 마을의 성격",
                 "Space : 이동 속도 변경",
                 "M 그림자  R 나무  E 풀  Q 성능",
                 "Tab : UI 모드 켜기/끄기",

@@ -14,7 +14,7 @@ uniform sampler2DArrayShadow gCascadeShadowMap;
 uniform int uShadowDebug = 0;
 
 // ── 스카이 LUT ───────────────────────────────────────────────
-// 128×64 RGBA16F, 선형 HDR. 디스패치는 SkyLutShader.Dispatch() 가 담당.
+// 128×64 RGBA16F, 산란된 빛의 적분값 (위상함수를 곱하기 전). 디스패치는 SkyLutShader.Dispatch() 가 담당.
 uniform sampler2D uSkyLut;
 
 // ── 구름 지도 ────────────────────────────────────────────────
@@ -223,6 +223,24 @@ vec3 ToneMap(vec3 hdr)
 }
 
 /// <summary>
+/// LUT 의 적분값에 산란 계수와 위상함수를 곱해 하늘의 복사휘도(선형 HDR)를 구한다.
+/// 해는 미 위상함수의 뾰족한 봉우리다. 픽셀마다 계산하므로 LUT 해상도와 상관없이 둥글다.
+/// </summary>
+vec3 SkyRadiance(vec3 inscatter, vec3 rayDir, vec3 sunDir)
+{
+    float fCos  = dot(-sunDir, rayDir);
+    float fCos2 = fCos * fCos;
+
+    float rayleighPhase = 0.75 * (1.0 + fCos2);
+
+    float denom    = max(0.001, 1.0 + atmo.g2 - 2.0 * atmo.g * fCos);
+    float miePhase = 1.5 * ((1.0 - atmo.g2) / (2.0 + atmo.g2))
+                         * (1.0 + fCos2) / (denom * sqrt(denom));   // pow(denom,1.5) → denom*sqrt(denom)
+
+    return inscatter * (atmo.invWavelength.xyz * (atmo.krESun * rayleighPhase) + atmo.kmESun * miePhase);
+}
+
+/// <summary>
 /// 구름 지도 샘플링. 구운 뒤에 움직인 만큼 읽는 자리를 옮긴다.
 /// </summary>
 vec4 SampleCloudMap(vec3 rayDir)
@@ -248,7 +266,7 @@ vec3 SampleSkyLut(vec3 rayDir)
     vec2 uv     = SkyDirToUv(rayDir, sunDir);
 
     // ClampToEdge 로 지평선 아래는 자동으로 지평선 색에 고정
-    vec3 hdr = texture(uSkyLut, uv).rgb;
+    vec3 hdr = SkyRadiance(texture(uSkyLut, uv).rgb, rayDir, sunDir);
 
     // 밤하늘 바닥색: 제곱합으로 섞어서 낮에는 영향이 없고 LUT 가 0 으로 꺼지는 밤에만 남는다. 지평선 쪽이 살짝 밝다.
     float horizon = 1.0 - clamp(abs(rayDir.z), 0.0, 1.0);

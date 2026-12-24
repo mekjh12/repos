@@ -83,6 +83,7 @@ namespace csgl3d
         private void StartActorDig()
         {
             if (_human == null || _characters?.Player == null || _isActorDigging) return;
+            if (_characters.Player.Motion.IsRolling || !_characters.Player.Motion.IsGrounded) return;   // 구르거나 떨어지는 중에는 하지 않는다
 
             _isActorDigging = true;
             _isDigImpactDone = false;
