@@ -100,7 +100,7 @@ namespace csgl3d
         // 구름. 끄면 노이즈 텍스처와 버퍼도 만들지 않는다 (실행 중에 켜고 끄는 것은 메뉴의 "구름")
         private static readonly bool ENABLE_CLOUD = true;
         CloudNoiseGenerator _cloudNoise;            // 3D 노이즈 텍스처
-        VolumetricCloudRenderer _cloudRenderer;     // 구름 렌더러 (null = 구름 없음)
+        CloudMapRenderer _cloudRenderer;            // 구름 지도 렌더러 (null = 구름 없음)
 
         // ── 숲 (GPU-driven 나무, 스트리밍 슬롯) ──────────────────────
         // 수종 카탈로그와 경로는 Foliage 프로젝트의 ForestCatalog 에 있다.
@@ -256,7 +256,7 @@ namespace csgl3d
                 string cloudCacheDir = Path.Combine(StrRes.PROJECT_PATH, @"Res\Cloud\NoiseCache\");
                 _cloudNoise = new CloudNoiseGenerator();
                 _cloudNoise.BakeAndUpload(cloudCacheDir);
-                _cloudRenderer = new VolumetricCloudRenderer(StrRes.PROJECT_PATH, _cloudNoise, weatherTex: null);   // 날씨 텍스처는 아직 쓰지 않는다
+                _cloudRenderer = new CloudMapRenderer(StrRes.PROJECT_PATH, _cloudNoise);
             }
 
             CharacterTextureAtlas.Initialize();
@@ -574,6 +574,15 @@ namespace csgl3d
             // 디버그 뷰(HiZ 깊이 / G-버퍼)가 켜져 있으면 그것만 그린다 (FormTerrain2.Debug.cs)
             if (!TryRenderDebugView(camera, w, h))
             {
+                // 구름 지도 굽기. 디퍼드가 읽으므로 먼저 한다
+                if (_cloudRenderer != null)
+                {
+                    using (new Probe("Blit_Cloud"))
+                    {
+                        UpdateClouds(deltaTime, camera);
+                    }
+                }
+
                 using (new Probe("Blit_Deferred"))
                 {
                     // 하늘 LUT 는 태양이 바뀌었거나 고도가 눈에 띄게 달라졌을 때만 다시 계산한다
@@ -586,6 +595,7 @@ namespace csgl3d
                     }
                     _deferredShadingShader.Bind();
                     _deferredShadingShader.LoadSkyLut(_skyLutShader.LutTexture);
+                    _cloudRenderer?.Bind(_deferredShadingShader);
                     _shadow.Bind(_deferredShadingShader, _shadowDebugMode);
                     _deferredShadingShader.Unbind();
 
@@ -601,14 +611,6 @@ namespace csgl3d
                     int rh = Math.Max(16, (int)(h * _renderScale));
                     Gl.BlitFramebuffer(0, 0, rw, rh, 0, 0, w, h, ClearBufferMask.DepthBufferBit, BlitFramebufferFilter.Nearest);
                     Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
-                }
-
-                if (ENABLE_CLOUD && _cloudRenderer != null)
-                {
-                    using (new Probe("Blit_Cloud"))
-                    {
-                        _cloudRenderer.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
-                    }
                 }
             }
 
@@ -639,6 +641,20 @@ namespace csgl3d
             //_terrainRenderer.zDEBUG_RenderGpuCulledTileGrid(camera.Width, camera.Height);
 
             EndFrameCodeProbe();   // Frame_Code 닫기 (여기 이후 GlControl3 의 작업은 Frame_All 에만 들어간다)
+        }
+
+        /// <summary>이번 프레임 몫의 구름 지도를 굽는다. 빛은 디퍼드가 쓰는 LightingBlock 과 같은 값이다.</summary>
+        private void UpdateClouds(int deltaTime, Camera camera)
+        {
+            LightingUBO light = _lightingManager.Lighting.ToUBO();
+            Vertex4f sunDir = light.SunLightDirection;
+            Vertex4f sun = light.SunLightColor;
+            Vertex4f sky = light.AmbientData;
+
+            _cloudRenderer.Update(deltaTime, camera,
+                new Vertex3f(sunDir.x, sunDir.y, sunDir.z),
+                new Vertex3f(sun.x * sun.w, sun.y * sun.w, sun.z * sun.w),
+                new Vertex3f(sky.x * sky.w, sky.y * sky.w, sky.z * sky.w));
         }
 
         // ── 입력 ─────────────────────────────────────────────────────

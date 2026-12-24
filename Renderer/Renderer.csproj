@@ -58,6 +58,8 @@
   <ItemGroup>
     <Compile Include="AABBRenderer.cs" />
     <Compile Include="Atmosphere\AtmosphereDataBuilder.cs" />
+    <Compile Include="Atmosphere\CloudMapRenderer.cs" />
+    <Compile Include="Atmosphere\CloudMapShader.cs" />
     <Compile Include="Atmosphere\GaussianBlurShader.cs" />
     <Compile Include="Billboard\CrossBillboardRenderer.cs" />
     <Compile Include="Billboard\ImposterRenderer.cs" />
@@ -93,8 +95,10 @@
     <None Include="app.config" />
     <None Include="Atmosphere\cloudComposite.frag" />
     <None Include="Atmosphere\cloudComposite.vert" />
+    <None Include="Atmosphere\cloudMap.comp" />
     <None Include="Atmosphere\gaussianBlur.frag" />
     <None Include="Atmosphere\inc_cloud.glsl" />
+    <None Include="Atmosphere\inc_cloud_map.glsl" />
     <None Include="Atmosphere\volumetricCloud.frag" />
     <None Include="Atmosphere\volumetricCloud.vert" />
     <None Include="packages.config" />

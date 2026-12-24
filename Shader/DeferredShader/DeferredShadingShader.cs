@@ -27,10 +27,20 @@ namespace Shader
         // ── 스카이 LUT uniform 위치 ──────────────────────────
         private int loc_uSkyLut;
 
+        // ── 구름 지도 uniform 위치 ───────────────────────────
+        private int loc_uCloudMapPrev;
+        private int loc_uCloudMapCur;
+        private int loc_uCloudBlend;
+        private int loc_uCloudOffsetPrev;
+        private int loc_uCloudOffsetCur;
+        private int loc_uCloudHeight;
+
         // ── 텍스처 유닛 ──────────────────────────────────────
-        // 0 albedo, 1 normal, 2 depth, 3 (예비), 4 캐스케이드 섀도맵, 6 스카이 LUT
+        // 0 albedo, 1 normal, 2 depth, 3 (예비), 4 캐스케이드 섀도맵, 6 스카이 LUT, 7~8 구름 지도
         private const int UNIT_CASCADE_SHADOW = 4;
         private const int UNIT_SKY_LUT = 6;
+        private const int UNIT_CLOUD_PREV = 7;
+        private const int UNIT_CLOUD_CUR = 8;
 
         // ── 대기 UBO ─────────────────────────────────────────
         public const int BINDING_ATMOSPHERE = 2;
@@ -91,6 +101,12 @@ namespace Shader
             loc_uFogColor = GetUniformLocation("uFogColor");
             loc_uTime = GetUniformLocation("uTime");
             loc_uSkyLut = GetUniformLocation("uSkyLut");
+            loc_uCloudMapPrev = GetUniformLocation("uCloudMapPrev");
+            loc_uCloudMapCur = GetUniformLocation("uCloudMapCur");
+            loc_uCloudBlend = GetUniformLocation("uCloudBlend");
+            loc_uCloudOffsetPrev = GetUniformLocation("uCloudOffsetPrev");
+            loc_uCloudOffsetCur = GetUniformLocation("uCloudOffsetCur");
+            loc_uCloudHeight = GetUniformLocation("uCloudHeight");
         }
 
         protected override void BindAttributes() { }
@@ -166,6 +182,36 @@ namespace Shader
             Gl.BindTexture(TextureTarget.Texture2d, lutTexture);
             Gl.ActiveTexture(TextureUnit.Texture0);
         }
+
+        /// <summary>
+        /// 구름 지도 두 장을 텍스처 유닛 7, 8 에 바인딩한다. Bind() 된 상태에서 호출한다 (CloudMapRenderer.Bind).
+        /// </summary>
+        /// <param name="prevMap">사라지는 장</param>
+        /// <param name="curMap">나타나는 장</param>
+        /// <param name="blend">0 = 사라지는 장, 1 = 나타나는 장</param>
+        /// <param name="prevOffset">사라지는 장을 구운 뒤 카메라와 구름이 움직인 거리 (m)</param>
+        /// <param name="curOffset">나타나는 장을 구운 뒤 카메라와 구름이 움직인 거리 (m)</param>
+        /// <param name="cloudHeight">카메라에서 구름까지의 높이 (m, 0 보다 커야 구름이 보인다)</param>
+        public void LoadCloudMap(uint prevMap, uint curMap, float blend, Vertex3f prevOffset, Vertex3f curOffset, float cloudHeight)
+        {
+            LoadUniform1i(loc_uCloudMapPrev, UNIT_CLOUD_PREV);
+            Gl.ActiveTexture(TextureUnit.Texture7);
+            Gl.BindTexture(TextureTarget.Texture2d, prevMap);
+
+            LoadUniform1i(loc_uCloudMapCur, UNIT_CLOUD_CUR);
+            Gl.ActiveTexture(TextureUnit.Texture8);
+            Gl.BindTexture(TextureTarget.Texture2d, curMap);
+            Gl.ActiveTexture(TextureUnit.Texture0);
+
+            LoadUniform1f(loc_uCloudBlend, blend);
+            LoadUniform3f(loc_uCloudOffsetPrev, prevOffset);
+            LoadUniform3f(loc_uCloudOffsetCur, curOffset);
+            LoadUniform1f(loc_uCloudHeight, cloudHeight);
+        }
+
+        /// <summary>구름을 그리지 않는다. Bind() 된 상태에서 호출한다.</summary>
+        public void DisableCloudMap()
+            => LoadUniform1f(loc_uCloudHeight, 0f);
 
         [Obsolete("셰이더가 lightView/lightProj 를 더 쓰지 않는다 (ShadowBlock UBO 로 대체).")]
         public void LoadLightMatrices(in Matrix4x4f lightView, in Matrix4x4f lightProj) { }

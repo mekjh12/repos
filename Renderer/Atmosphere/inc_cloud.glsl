@@ -1,8 +1,8 @@
 ﻿// ══════════════════════════════════════════════════════════════
-//  inc_cloud.glsl — 구름의 밀도와 레이마칭 (구름을 그리는 셰이더가 함께 쓴다)
+//  inc_cloud.glsl — 구름의 밀도와 레이마칭 (cloudMap.comp 가 쓴다)
 //
 //  쓰는 쪽에서 할 일
-//    - LightingBlock(binding = 1)의 값을 RaymarchCloud 에 넘긴다
+//    - 태양 방향, 햇빛, 하늘빛을 RaymarchCloud 에 넘긴다
 //    - 노이즈 샘플러 2개와 uTime 을 올린다
 //
 //  전제: 카메라는 언제나 구름층 아래에 있다 (구름 속이나 위에서는 그리지 않는다)
@@ -11,7 +11,7 @@
 #ifndef INC_CLOUD_GLSL
 #define INC_CLOUD_GLSL
 
-// UboBindings.Cloud, VolumetricCloudShader.CloudParamData 와 1:1 (80 바이트)
+// UboBindings.Cloud, CloudMapShader.CloudParamData 와 1:1 (80 바이트)
 layout(std140, binding = 6) uniform CloudBlock {
     vec4  earthCenter;              // 지구 중심 월드 좌표 (w 패딩)
     vec4  windDir;                  // 바람 방향 (정규화, w 패딩)
@@ -21,12 +21,12 @@ layout(std140, binding = 6) uniform CloudBlock {
     float globalCoverage;           // 전역 구름 양 [0,1]
     float cloudSpeed;               // 바람 이동 속도 (m/s)
     float eccentricity;             // 앞쪽 산란의 비대칭 계수 (역광일 때 테두리가 빛나는 정도)
-    float oversampleFactor;         // 화면보다 넓게 그리는 배율 (>1.0)
-    float pixelAngle;               // 구름 버퍼 한 픽셀의 각도 (rad). 밉을 고르는 데 쓴다
+    float pixelAngle;               // 구름 지도 한 텍셀의 각도 (rad). 밉을 고르는 데 쓴다
     int   sampleCountMin;           // 레이마치 최소 샘플 수
     int   sampleCountMax;           // 레이마치 최대 샘플 수
     int   _pad0;                    // std140 패딩
     int   _pad1;                    // std140 패딩
+    int   _pad2;                    // std140 패딩
 } cloud;
 
 uniform sampler3D uLowFreqNoise;    // 저주파 Perlin-Worley 노이즈 (베이스 형태)
@@ -35,7 +35,7 @@ uniform float     uTime;            // 경과 시간 (초, 바람 애니메이�
 
 // ── 상수 ─────────────────────────────────────────────────────────
 const float CLOUD_EPSILON       = 1e-5;
-const float CLOUD_EARTH_RADIUS  = 6356000.0;  // VolumetricCloudRenderer.EARTH_RADIUS 와 같은 값
+const float CLOUD_EARTH_RADIUS  = 6356000.0;  // CloudMapRenderer.EARTH_RADIUS 와 같은 값
 const float CLOUD_FADE_BEGIN    = 0.4;        // 이 높이 비율부터 구름이 옅어진다
 const float CLOUD_FADE_END      = 0.8;        // 이 높이 비율 위는 언제나 비어 있다. 행진도 여기서 끝낸다
 const float CLOUD_DETAIL_SCALE  = 6.0;        // 고주파 노이즈의 배율 (저주파 대비)
