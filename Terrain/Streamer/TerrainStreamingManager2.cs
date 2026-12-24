@@ -161,7 +161,7 @@ namespace Terrain.Streamer
                     out float _, out float _);
                 _farTerrainNormalTexId = FarTerrainLoader.LoadFarTerrainNormalPNG(normalFile);
                 _farTerrainFeatureTexId = FarTerrainLoader.LoadSdfMapRAW(
-                    Path.Combine(_terrainFolder, "region_feature_sdf.raw"));
+                    Path.Combine(_terrainFolder, "region_feature_sdf_8192.raw"));
             }
             else
             {

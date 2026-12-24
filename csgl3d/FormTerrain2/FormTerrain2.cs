@@ -38,7 +38,7 @@ namespace csgl3d
 
         // UI 2D
         private UiText2.Panel _hudGroup;
-        private const string TERRAIN_NAME = "Wulingyuan";   // 지형 이름 (Res\Terrain 아래의 폴더). 다른 지형: "TigerCanyon", "Reunion"
+        private const string TERRAIN_NAME = "Guilin";   // 지형 이름 (Res\Terrain 아래의 폴더). 다른 지형: "TigerCanyon", "Reunion"
 
         private float _hudCamTimer;                         // camPos HUD 갱신 주기 제한
         private const float HUD_CAM_INTERVAL = 0.1f;
