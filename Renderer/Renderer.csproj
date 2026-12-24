@@ -94,6 +94,7 @@
     <None Include="Atmosphere\cloudComposite.frag" />
     <None Include="Atmosphere\cloudComposite.vert" />
     <None Include="Atmosphere\gaussianBlur.frag" />
+    <None Include="Atmosphere\inc_cloud.glsl" />
     <None Include="Atmosphere\volumetricCloud.frag" />
     <None Include="Atmosphere\volumetricCloud.vert" />
     <None Include="packages.config" />

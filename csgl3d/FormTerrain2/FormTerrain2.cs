@@ -97,11 +97,10 @@ namespace csgl3d
         private float _skyLutAltitude;
         private const float SKY_LUT_ALT_EPS = 2f;// m
 
-        // 구름 (현재 렌더 보류: 켜려면 ENABLE_CLOUD 와 _weatherTexture 초기화 필요)
-        private static readonly bool ENABLE_CLOUD = false;
-        CloudNoiseGenerator _cloudNoise;
-        WeatherTexture _weatherTexture;
-        VolumetricCloudRenderer _cloudRenderer;
+        // 구름. 끄면 노이즈 텍스처와 버퍼도 만들지 않는다 (실행 중에 켜고 끄는 것은 메뉴의 "구름")
+        private static readonly bool ENABLE_CLOUD = true;
+        CloudNoiseGenerator _cloudNoise;            // 3D 노이즈 텍스처
+        VolumetricCloudRenderer _cloudRenderer;     // 구름 렌더러 (null = 구름 없음)
 
         // ── 숲 (GPU-driven 나무, 스트리밍 슬롯) ──────────────────────
         // 수종 카탈로그와 경로는 Foliage 프로젝트의 ForestCatalog 에 있다.
@@ -252,14 +251,12 @@ namespace csgl3d
             _lightingManager = new LightingManager();
             ApplySunToLighting();
 
-            // 구름은 렌더가 보류된 동안 노이즈 굽기·메모리를 쓰지 않도록 건너뛴다
             if (ENABLE_CLOUD)
             {
                 string cloudCacheDir = Path.Combine(StrRes.PROJECT_PATH, @"Res\Cloud\NoiseCache\");
                 _cloudNoise = new CloudNoiseGenerator();
                 _cloudNoise.BakeAndUpload(cloudCacheDir);
-                // TODO: _weatherTexture 초기화 (지금은 null)
-                _cloudRenderer = new VolumetricCloudRenderer(StrRes.PROJECT_PATH, _cloudNoise, _weatherTexture);
+                _cloudRenderer = new VolumetricCloudRenderer(StrRes.PROJECT_PATH, _cloudNoise, weatherTex: null);   // 날씨 텍스처는 아직 쓰지 않는다
             }
 
             CharacterTextureAtlas.Initialize();
@@ -610,7 +607,6 @@ namespace csgl3d
                 {
                     using (new Probe("Blit_Cloud"))
                     {
-                        // 수정이 필요함 (속도개선 및 _weatherTexture 초기화)
                         _cloudRenderer.Render(deltaTime, camera, sceneDepthTexId: _gbuffer.DepthTextureId, w, h);
                     }
                 }
@@ -828,6 +824,7 @@ namespace csgl3d
             DisposePhysics();
             DisposeStructures();
             _cloudRenderer?.Dispose();
+            _cloudNoise?.Dispose();
             _forestPass?.Dispose();
             _forestPass = null;
             _shadow?.Dispose();

@@ -16,5 +16,9 @@ namespace Common
         public const int Atmosphere = 2;   // DeferredShadingShader.BINDING_ATMOSPHERE 와 같은 값
         public const int Terrain = 3;
         public const int Shadow = 4;       // 디퍼드 셰이더의 ShadowBlock
+        public const int Grass = 5;        // GrassMaskBlock.BINDING 과 같은 값
+        public const int Cloud = 6;        // 구름 파라미터 (inc_cloud.glsl 의 CloudBlock)
+        public const int TerrainTextures = 7;   // BindlessTerrainTextures.UBO_BINDING 과 같은 값
+        public const int Bone = 10;        // Animate 의 BoneMatrixUBO 와 같은 값
     }
 }

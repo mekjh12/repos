@@ -11,14 +11,6 @@ const float weights[5] = float[](0.2270, 0.1945, 0.1216, 0.0540, 0.0162);
 
 void main()
 {
-    // alpha 0인 픽셀(지형)은 스킵
-    float centerAlpha = texture(uCloudTex, vTexCoord).a;
-    if (centerAlpha < 0.001)
-    {
-        fragColor = vec4(0.0);
-        return;
-    }
-
     vec4 result = texture(uCloudTex, vTexCoord) * weights[0];
 
     vec2 dir = uHorizontal ? vec2(uTexelSize.x, 0.0)

@@ -118,6 +118,7 @@ namespace csgl3d
         private UiCheckBox _uiChkTrees;              // 나무 체크박스
         private UiCheckBox _uiChkAxis;               // 월드축 체크박스
         private UiCheckBox _uiChkGrid;               // 그리드 체크박스
+        private UiCheckBox _uiChkCloud;              // 구름 체크박스
         private RadioGroup _uiMoveGroup;             // 이동 속도 라디오 그룹 (번호 = MOVE_SPEEDS 번호)
         private Slider _uiSunSlider;                 // 태양 고도 슬라이더
         private Window _uiHelpWindow;                // 도움말 창
@@ -186,6 +187,9 @@ namespace csgl3d
             _uiSunSlider.TooltipText = "드래그하거나 휠로 태양 고도를 바꿉니다 (방향키 위/아래)";
             _uiSunSlider.ValueChanged += s => SetSunElevation(s.Value);
 
+            // ── 오른쪽 열: 구름 (왼쪽 열은 줄이 다 찼다) ──
+            _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기", 1);
+
             // ── 오른쪽 열: 끝내기 ──
             AddMenuButton("btnExit", "끝내기", () => _glControl3.RequestExit(), "프로그램을 종료합니다 (Esc)", 1);
 
@@ -209,6 +213,7 @@ namespace csgl3d
             _uiChkTrees.IsChecked = _isVisibleTrees;
             _uiChkAxis.IsChecked = _isVisibleWorldAxis;
             _uiChkGrid.IsChecked = _glControl3.IsVisibleGrid;
+            _uiChkCloud.IsChecked = _cloudRenderer != null && _cloudRenderer.IsEnabled;
 
             _uiMoveGroup.SelectedIndex = _moveSpeedIndex;
 
@@ -399,6 +404,15 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"나무렌더링 {(_isVisibleTrees ? "ON" : "OFF")}");
         }
 
+        /// <summary>구름 켜기/끄기 (메뉴의 체크박스). 결과를 HUD 에 표시.</summary>
+        private void ToggleCloud()
+        {
+            if (_cloudRenderer == null) return;
+
+            _cloudRenderer.IsEnabled = !_cloudRenderer.IsEnabled;
+            _hudGroup.SetText("culled", $"구름 {(_cloudRenderer.IsEnabled ? "ON" : "OFF")}");
+        }
+
         /// <summary>성능 HUD 켜기/끄기 (Q 키와 같은 동작).</summary>
         private void TogglePerfHud()
         {
@@ -542,12 +556,12 @@ namespace csgl3d
             return btn;
         }
 
-        /// <summary>왼쪽 열 다음 줄에 체크박스 하나를 만들고 Changed 에 onToggle 을 연결한다. 시작 상태는 UpdateUi 가 맞춘다.</summary>
-        private UiCheckBox AddMenuCheck(string key, string text, Action onToggle, string tooltip = null)
+        /// <summary>열(기본 0=왼쪽)의 다음 줄에 체크박스 하나를 만들고 Changed 에 onToggle 을 연결한다. 시작 상태는 UpdateUi 가 맞춘다.</summary>
+        private UiCheckBox AddMenuCheck(string key, string text, Action onToggle, string tooltip = null, int column = 0)
         {
             if (_uiMenu == null) return null;
 
-            UiCheckBox chk = _uiMenu.AddCheckBox(key, NextRowRect(0), text);
+            UiCheckBox chk = _uiMenu.AddCheckBox(key, NextRowRect(column), text);
             chk.TooltipText = tooltip;
 
             if (onToggle != null)
