@@ -30,10 +30,14 @@ namespace Structures
     /// | 난간 | 난간 | 양 끝에 이어서, 양 끝에서 직각으로 꺾어서 |
     /// | 난간 | 기둥 | 기둥에서 네 방향 |
     /// | 지붕 | 지붕 | 지붕이 이어지는 쪽끼리 맞댄 자리 (아래) |
+    /// | 돌계단 | 기단 (건물의 것도) | 네 변에서 내려오는 자리 |
+    /// | 돌계단 | 돌계단 | 아래로 이어서, 옆으로 나란히 |
+    ///
+    /// 살림(장독대, 우물 따위)은 붙지 않는다
     ///
     /// ## 지붕끼리 잇기
-    /// 지붕마다 이어지는 쪽(`GetRoofArms`)이 있다. 기와지붕은 양쪽, 팔작지붕은 -x 한쪽, 모퉁이지붕은 -x 와 -y, 사모지붕은 없다
-    /// 기준 지붕의 한쪽과 놓을 지붕의 한쪽을 마주 대는 자리가 모두 후보이다. 그래서 방향이 저절로 맞는다. 방향이 있는 지붕은 기둥보다 옆 지붕에 먼저 맞춘다
+    /// 지붕마다 이어지는 쪽(`GetRoofArms`)이 있다. 기와지붕은 양쪽, 팔작지붕은 -x 한쪽, 모퉁이지붕은 -x 와 -y, 사모지붕은 없다. 초가의 지붕도 같다
+    /// 기준 지붕의 한쪽과 놓을 지붕의 한쪽을 마주 대는 자리가 모두 후보이다. 그래서 방향이 저절로 맞는다. 방향이 있는 지붕은 기둥보다 옆 지붕에 먼저 맞춘다. 기와와 볏짚은 서로 잇지 않는다
     ///
     /// - 지붕은 네 모퉁이를 받치는 기둥이나 벽이 많은 자리를 먼저 고른다
     ///
@@ -124,6 +128,7 @@ namespace Structures
             // 후보는 겨눈 자리에서 붙는 거리 안에 있고, 기준 조각은 그 후보와 맞닿는다
             float reach = _snapDistance + (kind.Width + kind.Depth) * 0.5f;
             _store.CollectNear(worldX, worldY, reach, reach, _near);
+            if (kind.Role == PieceRole.Stair) _store.AppendBuildingFloors(worldX, worldY, reach, reach, _near);
 
             _candidates.Clear();
             for (int i = 0; i < _near.Count; i++) AddCandidates(_near[i]);
@@ -133,7 +138,7 @@ namespace Structures
             {
                 Candidate c = _candidates[i];
                 if (!_placer.TryCreate(kind, c.X, c.Y, c.Yaw, footZ, aimHeight, false, out piece)) continue;
-                if (IsJoined(c.Anchor, piece) && !IsOccupied(piece)) return true;
+                if (IsJoined(c.Anchor, piece) && !IsOccupied(piece) && !IsInsideFloor(piece)) return true;
             }
 
             piece = null;
@@ -201,6 +206,22 @@ namespace Structures
                     else if (on == PieceRole.Post) AddCross(anchor, PieceKind.KAN, 0.0f);
                     break;
 
+                case PieceRole.Stair:
+                    if (on == PieceRole.Floor && anchor.IsGrounded)
+                    {
+                        // 돌계단의 높은 쪽(+y)이 기단을 본다
+                        AddCandidate(anchor, 0.0f, -a.Depth * 0.5f - halfDepth, 0.0f, 0.0f);
+                        AddCandidate(anchor, 0.0f, a.Depth * 0.5f + halfDepth, PI, 0.0f);
+                        AddCandidate(anchor, halfA + halfDepth, 0.0f, HALF_PI, 0.0f);
+                        AddCandidate(anchor, -halfA - halfDepth, 0.0f, -HALF_PI, 0.0f);
+                    }
+                    else if (on == PieceRole.Stair)
+                    {
+                        AddCandidate(anchor, 0.0f, -a.Depth * 0.5f - halfDepth, 0.0f, 0.0f);
+                        AddPair(anchor, halfA + halfK, 0.0f, 0.0f, 0.0f);
+                    }
+                    break;
+
                 case PieceRole.Roof:
                     if (on == PieceRole.Roof)
                     {
@@ -221,6 +242,8 @@ namespace Structures
         /// <summary>기준 지붕의 이어지는 쪽마다, 놓을 지붕의 이어지는 쪽을 마주 댄 후보를 넣는다.</summary>
         private void AddRoofJoints(Piece anchor)
         {
+            if (anchor.Kind.IsThatched != _kind.IsThatched) return;
+
             // 이어지는 쪽의 끝까지 거리. 모든 지붕의 이어지는 쪽은 가로 절반만큼 떨어져 있다 (모퉁이지붕은 정사각형)
             float distance = (anchor.Kind.Width + _kind.Width) * 0.5f;
             float penalty = _kind.TurnSymmetry == 1 ? -ROOF_JOINT_BONUS : 0.0f;
@@ -275,9 +298,9 @@ namespace Structures
         /// <summary>지붕이 이어지는 쪽의 방향 (지붕의 +x 에서 잰 각도)</summary>
         private static float[] GetRoofArms(PieceKind kind)
         {
-            if (kind == PieceKind.TileRoof) return BOTH_ARMS;
-            if (kind == PieceKind.HipRoof) return HIP_ARMS;
-            return kind == PieceKind.CornerRoof ? CORNER_ARMS : NO_ARMS;
+            if (kind == PieceKind.TileRoof || kind == PieceKind.ThatchRoof) return BOTH_ARMS;
+            if (kind == PieceKind.HipRoof || kind == PieceKind.ThatchEnd) return HIP_ARMS;
+            return kind == PieceKind.CornerRoof || kind == PieceKind.ThatchCorner ? CORNER_ARMS : NO_ARMS;
         }
 
         /// <summary>(x, y) 와 그 반대쪽, 후보 두 개를 넣는다.</summary>
@@ -321,9 +344,12 @@ namespace Structures
             float distance = (float)Math.Sqrt(dx * dx + dy * dy);
             if (distance > _snapDistance) return;
 
+            // 앞뒤가 다른 벽(방문, 널문)은 어느 쪽이 바깥인지 사용자가 정한 방향을 따른다
+            int turns = _kind.Role == PieceRole.Wall ? Math.Max(2, _kind.TurnSymmetry) : _kind.TurnSymmetry;
+
             // 돌려도 모양이 같은 각도 가운데 사용자가 정한 방향에 가장 가까운 것을 쓴다
-            bool isSquare = _kind.TurnSymmetry == 4;
-            double symmetry = Math.PI * 2.0 / _kind.TurnSymmetry;
+            bool isSquare = _kind.TurnSymmetry == 4 || _kind.Role == PieceRole.Stair;      // 돌계단은 붙는 변이 방향을 정한다
+            double symmetry = Math.PI * 2.0 / turns;
             double difference = Math.IEEERemainder(anchor.Yaw + turn - _aimYaw, symmetry);
             c.Yaw = (float)Math.IEEERemainder(_aimYaw + difference, Math.PI * 2.0);
 
@@ -385,6 +411,18 @@ namespace Structures
                 if (piece.Kind.Width == piece.Kind.Depth) return true;   // 방향이 달라도 같은 자리이다
                 if (Math.Abs(Math.Cos(other.Yaw - piece.Yaw)) > SAME_SPOT_COS) return true;
             }
+            return false;
+        }
+
+        /// <summary>돌계단이 기단과 겹치는가. 기단이 이어진 안쪽 변에는 놓지 않는다</summary>
+        private bool IsInsideFloor(Piece piece)
+        {
+            const float OVERLAP = 0.05f;    // 이보다 많이 겹쳐야 겹친 것으로 본다 (m)
+            if (piece.Kind.Role != PieceRole.Stair) return false;
+
+            Footprint area = Footprint.Of(piece, _store.ZoneSize);
+            for (int i = 0; i < _near.Count; i++)
+                if (_near[i].Kind.Role == PieceRole.Floor && area.IsOverlapping(Footprint.Of(_near[i], _store.ZoneSize), OVERLAP)) return true;
             return false;
         }
 

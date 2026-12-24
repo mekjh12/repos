@@ -27,6 +27,7 @@ namespace Structures
         private readonly int _zoneSize;                         // 존 한 변 (m)
         private readonly Dictionary<(int, int), StructureZone> _zones
             = new Dictionary<(int, int), StructureZone>();      // 조각이 있는 존
+        private readonly List<Building> _floorBuildings = new List<Building>();   // 기단을 찾는 건물 (재사용)
 
         /// <summary>조각을 놓거나 지워 존이 바뀌었다 (존 X, 존 Y). 파일에서 읽어 올린 것은 알리지 않는다</summary>
         public event Action<int, int> ZoneChanged;
@@ -227,6 +228,27 @@ namespace Structures
                         if (Math.Abs(building.LocalY - localY) > extentY + building.Blueprint.Radius) continue;
                         output.Add(building);
                     }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 월드 사각형에 닿을 수 있는 건물의 기단을 조각으로 만들어 output 뒤에 덧붙인다. 건물에 붙는 돌계단을 놓을 때 쓴다.
+        /// </summary>
+        internal void AppendBuildingFloors(double worldX, double worldY, float extentX, float extentY, List<Piece> output)
+        {
+            CollectBuildingsNear(worldX, worldY, extentX, extentY, _floorBuildings);
+            for (int i = 0; i < _floorBuildings.Count; i++)
+            {
+                Building building = _floorBuildings[i];
+                for (int k = 0; k < building.Blueprint.Pieces.Count; k++)
+                {
+                    if (building.Blueprint.Pieces[k].Kind.Role != PieceRole.Floor) continue;
+
+                    Piece floor = building.ToPiece(k);
+                    if (Math.Abs(floor.ZoneX * (double)_zoneSize + floor.LocalX - worldX) > extentX + floor.Kind.Radius) continue;
+                    if (Math.Abs(floor.ZoneY * (double)_zoneSize + floor.LocalY - worldY) > extentY + floor.Kind.Radius) continue;
+                    output.Add(floor);
                 }
             }
         }

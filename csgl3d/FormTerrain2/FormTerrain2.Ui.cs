@@ -44,10 +44,12 @@ namespace csgl3d
         private const float UI_HELP_H = 0.46f;       // 도움말 창 높이 (화면 비율, 타이틀바 포함)
         private const float UI_HELP_PAD = 0.05f;     // 도움말 본문 좌우 여백 (본문 대비 비율)
         private const int HOTBAR_SLOT_COUNT = 10;    // 핫바 슬롯 개수 (숫자 키 1~9, 0)
+        private const Keys HOTBAR_PAGE_KEY = Keys.OemMinus;   // 핫바의 쪽을 바꾸는 키 (숫자 0 의 오른쪽)
         private const int ITEM_PICKAXE = 1;         // 아이템 번호: 곡괭이 (칸을 옮겨도 따라간다)
         private const int ITEM_STRUCTURE = 2;       // 아이템 번호: 첫 구조물. 그 뒤로 PieceKind.All 의 순서대로 이어진다
         private const int ITEM_BLUEPRINT = 100;     // 아이템 번호: 도면 (고른 도면은 FormTerrain2.Blueprint.cs 가 기억한다)
-        private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문", "팔", "모", "사", "난", "홍" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
+        private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문", "팔", "모", "사", "난", "홍", "초", "끝", "꺾", "흙", "봉", "방", "널", "토", "싸", "립",
+            "독", "우", "평", "장", "짚", "굴", "승", "솟", "탑", "계" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f[] STRUCTURE_COLORS =   // PieceKind.All 의 순서 → 아이콘 색
         {
             new Vertex4f(0.62f, 0.61f, 0.58f, 1f),   // 기단
@@ -63,17 +65,49 @@ namespace csgl3d
             new Vertex4f(0.30f, 0.27f, 0.38f, 1f),   // 사모지붕
             new Vertex4f(0.66f, 0.36f, 0.24f, 1f),   // 난간
             new Vertex4f(0.72f, 0.16f, 0.12f, 1f),   // 홍살문
+            new Vertex4f(0.66f, 0.54f, 0.30f, 1f),   // 초가지붕
+            new Vertex4f(0.60f, 0.48f, 0.26f, 1f),   // 초가 끝지붕
+            new Vertex4f(0.54f, 0.44f, 0.27f, 1f),   // 초가 모퉁이지붕
+            new Vertex4f(0.64f, 0.46f, 0.28f, 1f),   // 흙벽
+            new Vertex4f(0.70f, 0.54f, 0.36f, 1f),   // 봉창 흙벽
+            new Vertex4f(0.76f, 0.62f, 0.42f, 1f),   // 방문
+            new Vertex4f(0.42f, 0.28f, 0.18f, 1f),   // 널문
+            new Vertex4f(0.52f, 0.42f, 0.30f, 1f),   // 토방
+            new Vertex4f(0.40f, 0.31f, 0.22f, 1f),   // 싸리울
+            new Vertex4f(0.46f, 0.36f, 0.25f, 1f),   // 사립문
+            new Vertex4f(0.32f, 0.18f, 0.12f, 1f),   // 장독대
+            new Vertex4f(0.30f, 0.38f, 0.44f, 1f),   // 우물
+            new Vertex4f(0.58f, 0.44f, 0.28f, 1f),   // 평상
+            new Vertex4f(0.52f, 0.36f, 0.22f, 1f),   // 장작더미
+            new Vertex4f(0.70f, 0.58f, 0.32f, 1f),   // 짚가리
+            new Vertex4f(0.56f, 0.38f, 0.26f, 1f),   // 굴뚝
+            new Vertex4f(0.64f, 0.28f, 0.18f, 1f),   // 장승
+            new Vertex4f(0.44f, 0.36f, 0.30f, 1f),   // 솟대
+            new Vertex4f(0.46f, 0.46f, 0.42f, 1f),   // 돌탑
+            new Vertex4f(0.60f, 0.60f, 0.58f, 1f),   // 돌계단
         };
         private static readonly PieceKind[][] PIECE_GROUPS =    // 핫바 한 칸에 함께 두는 구조물. 같은 칸을 다시 고르면 다음 것으로 바뀐다
         {
-            new[] { PieceKind.Platform },
+            new[] { PieceKind.Platform, PieceKind.EarthPlatform },
             new[] { PieceKind.Column },
-            new[] { PieceKind.PlasterWall },
-            new[] { PieceKind.PaperDoor },
+            new[] { PieceKind.PlasterWall, PieceKind.MudWall, PieceKind.MudWindow },
+            new[] { PieceKind.PaperDoor, PieceKind.MudDoor, PieceKind.PlankDoor },
             new[] { PieceKind.WoodDeck, PieceKind.Railing },
-            new[] { PieceKind.TileRoof, PieceKind.HipRoof, PieceKind.CornerRoof, PieceKind.PavilionRoof },
-            new[] { PieceKind.YardWall },
-            new[] { PieceKind.Gate, PieceKind.RedGate },
+            new[] { PieceKind.TileRoof, PieceKind.HipRoof, PieceKind.CornerRoof, PieceKind.PavilionRoof,
+                PieceKind.ThatchRoof, PieceKind.ThatchEnd, PieceKind.ThatchCorner },
+            new[] { PieceKind.YardWall, PieceKind.BrushFence },
+            new[] { PieceKind.Gate, PieceKind.BrushGate, PieceKind.RedGate },
+        };
+        private static readonly PieceKind[][] YARD_GROUPS =     // 핫바의 둘째 쪽 (`HOTBAR_PAGE_KEY`): 마당 살림과 마을 시설. 칸 수가 PIECE_GROUPS 와 같다
+        {
+            new[] { PieceKind.JarStand },
+            new[] { PieceKind.Well },
+            new[] { PieceKind.LowTable },
+            new[] { PieceKind.Firewood, PieceKind.Haystack },
+            new[] { PieceKind.Chimney },
+            new[] { PieceKind.Guardians, PieceKind.SpiritPole },
+            new[] { PieceKind.StoneTower },
+            new[] { PieceKind.StoneStairs },
         };
 
         // ── 멤버 ─────────────────────────────────────────────────────
@@ -89,6 +123,8 @@ namespace csgl3d
         private Window _uiHelpWindow;                // 도움말 창
         private bool _uiHelpOpen;                    // 사용자가 도움말 창을 열어 둔 상태인가 (UI 모드가 꺼져도 유지)
         private Action<UiDialogResult> _uiOnClearConfirm;   // "물체 삭제" 확인 결과 처리 (한 번만 만든다)
+        private readonly SlotContent[] _hotbarHidden = new SlotContent[HOTBAR_SLOT_COUNT];   // 핫바에서 지금 보이지 않는 쪽의 내용
+        private bool _isYardPage;                    // 핫바가 마당 살림 쪽을 보이고 있는가
         private int _hotbarActiveIndex = -1;         // 마지막으로 고른 핫바 칸. 같은 칸을 다시 골랐는지 알아보는 데 쓴다
         private SlotBar _uiHotbar;                   // 화면 하단 핫바 (UI 모드와 상관없이 항상 보인다. null = 아직 만들지 않음)
 
@@ -262,9 +298,9 @@ namespace csgl3d
         private static PieceKind[] FindPieceGroup(int itemId)
         {
             PieceKind kind = GetPieceKind(itemId);
-            for (int i = 0; i < PIECE_GROUPS.Length; i++)
-                if (kind != null && Array.IndexOf(PIECE_GROUPS[i], kind) >= 0) return PIECE_GROUPS[i];
-            return null;
+            if (kind == null) return null;
+
+            return Array.Find(PIECE_GROUPS, group => Array.IndexOf(group, kind) >= 0) ?? Array.Find(YARD_GROUPS, group => Array.IndexOf(group, kind) >= 0);
         }
 
         /// <summary>핫바의 칸 하나에 구조물을 넣는다.</summary>
@@ -286,12 +322,35 @@ namespace csgl3d
         {
             if (_uiHotbar == null) return false;
             if (e.Control || e.Alt || e.Shift) return false;
+            if (e.KeyCode == HOTBAR_PAGE_KEY)
+            {
+                SwitchHotbarPage();
+                return true;
+            }
 
             int index = e.KeyCode == Keys.D0 ? 9 : (int)e.KeyCode - (int)Keys.D1;   // D1~D9 는 연속된 값, 0 은 열 번째 칸
             if (index < 0 || index >= HOTBAR_SLOT_COUNT) return false;
 
             _uiHotbar.SelectByKey(index);
             return true;
+        }
+
+        /// <summary>핫바의 두 쪽(집 짓기, 마당 살림)을 바꾼다. 사용자가 옮겨 놓은 칸의 순서는 쪽마다 그대로 남는다.</summary>
+        private void SwitchHotbarPage()
+        {
+            StopActorDigRepeat();
+            for (int i = 0; i < HOTBAR_SLOT_COUNT; i++)
+            {
+                ItemSlot slot = _uiHotbar.GetSlot(i);
+                SlotContent shown = slot.GetContent();
+                slot.SetContent(_hotbarHidden[i]);
+                _hotbarHidden[i] = shown;
+            }
+            _isYardPage = !_isYardPage;
+            _hotbarActiveIndex = -1;    // 쪽을 바꾼 뒤 처음 고르는 칸은 다시 고른 것이 아니다
+
+            ItemSlot selected = _uiHotbar.GetSlot(_uiHotbar.SelectedIndex);
+            _hudGroup.SetText("culled", $"핫바: {(_isYardPage ? "마당 살림과 마을 시설" : "집 짓기")}{(selected == null || selected.ItemId == 0 ? "" : $" ({GetItemName(selected.ItemId)})")}");
         }
 
         /// <summary>던지기 요청. key 는 U(공) I(상자) Y(원기둥) T(원뿔). 실제 던지기는 UpdatePhysics 가 처리한다.</summary>
@@ -406,8 +465,12 @@ namespace csgl3d
 
             // 처음엔 아이템 번호 순서대로 칸에 둔다. 사용자가 칸을 옮기면 ItemId 가 같이 이동한다 (툴팁에 칸 번호를 넣지 않는 이유)
             _uiHotbar.SetSlot(0, "곡", new Vertex4f(0.55f, 0.38f, 0.20f, 1f), 1, GetItemName(ITEM_PICKAXE), ITEM_PICKAXE);
-            for (int i = 0; i < PIECE_GROUPS.Length; i++) SetPieceSlot(i + 1, PIECE_GROUPS[i][0]);
+            for (int i = 0; i < YARD_GROUPS.Length; i++) SetPieceSlot(i + 1, YARD_GROUPS[i][0]);
             _uiHotbar.SetSlot(HOTBAR_SLOT_COUNT - 1, "집", new Vertex4f(0.25f, 0.45f, 0.62f, 1f), 1, GetItemName(ITEM_BLUEPRINT), ITEM_BLUEPRINT);
+
+            // 둘째 쪽을 먼저 채워 감춰 두고, 그 위에 첫째 쪽을 채운다. 곡괭이와 도면은 두 쪽에 모두 있다
+            for (int i = 0; i < HOTBAR_SLOT_COUNT; i++) _hotbarHidden[i] = _uiHotbar.GetSlot(i).GetContent();
+            for (int i = 0; i < PIECE_GROUPS.Length; i++) SetPieceSlot(i + 1, PIECE_GROUPS[i][0]);
 
             _uiHotbar.SlotActivated += (bar, index) => SelectHotbarSlot(index);
         }
@@ -428,7 +491,8 @@ namespace csgl3d
                 "Shift+클릭 : 붙지 않고 놓기, 기단 쌓기",
                 "Delete : 겨눈 구조물 지우기 (떼면 지움)",
                 "1~9 : 아이템 고르기  왼쪽 클릭 : 사용",
-                "같은 번호를 다시 : 마루와 난간, 지붕 네 가지, 문",
+                "같은 번호를 다시 : 기와집과 초가집 부재 바꾸기",
+                "- : 핫바 바꾸기 (집 짓기, 마당 살림)",
                 "0 : 도면 고르기 (다시 누르면 다음 도면)",
                 BLUEPRINT_SAVE_KEY_NAME + " : 겨눈 집을 도면으로 저장",
                 "Shift + Delete : 겨눈 건물을 낱개로 풀기",

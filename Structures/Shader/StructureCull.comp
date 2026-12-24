@@ -29,7 +29,7 @@ const uint CMD_BASE_INSTANCE  = 4u;             // 이 메시의 visible 구간�
 struct PieceInstance        // 48 B
 {
     vec4 place;             // xy = 존 원점 기준 중심, z = 윗면 높이, w = 기초 바닥 높이
-    vec4 turn;              // x = cos, y = sin, z = 모델 번호와 이은 수 (음수 = 빈 자리), w = 존 자리 번호
+    vec4 turn;              // x = cos, y = sin, z = 모델 번호와 이은 수 (음수 = 빈 자리), w = 존 자리 번호 (12비트)와 건물의 겉모습 (GetLook)
     vec4 lift;              // x = 거친 땅까지 옮기는 거리, yz = 묶음의 자리 (존 원점 기준), w = 거친 땅에서 기초를 더 내리는 깊이
 };
 
@@ -49,6 +49,7 @@ struct PieceModel           // 48 B
 
 // turn.z 를 푼다: 모델 번호 6비트, 가로로 이은 수 - 1 이 9비트, 세로로 이은 수 - 1. (StructureInstanceBuffer.PackModel)
 int GetModel(float code)  { return int(code) & 63; }
+int GetSlot(float code)   { return int(code) & 4095; }       // turn.w 의 존 자리 번호 (StructureInstanceBuffer.PackSlot)
 ivec2 GetCount(float code) { return ivec2((int(code) >> 6) & 511, int(code) >> 15) + 1; }
 
 layout(std430, binding = 0) readonly  buffer Instances { PieceInstance instances[]; };
@@ -77,7 +78,7 @@ void main()
     PieceInstance piece = instances[i];
     if (piece.turn.z < 0.0) return;             // 빈 자리
 
-    ZoneSlot zone = zones[int(piece.turn.w)];
+    ZoneSlot zone = zones[GetSlot(piece.turn.w)];
     if (zone.eye.w == 0.0) return;              // 통째로 그리지 않는 존
 
     vec2 toEye = piece.place.xy - zone.eye.xy;

@@ -15,6 +15,7 @@ namespace Structures
     /// - 윗면이 `발 높이 + 턱 높이` 이하이면 바닥이고, 그보다 높으면 벽이다. 조각 종류로 나누지 않는다
     /// - 건물은 그 자리에서 도면 좌표로 옮겨 도면의 부재와 검사한다. 건물이 늘어도 도면은 하나이다
     /// - 문은 뚫린 곳(`OpeningWidth`)으로 지나갈 수 있다. 지붕은 막지도 받치지도 않는다
+    /// - 돌계단은 단마다 높이가 다른 바닥으로 본다. 올라설 수 없는 단부터 위쪽만 막는다
     ///
     /// ---
     /// ! 메인 스레드 전용이다
@@ -54,13 +55,14 @@ namespace Structures
             for (int i = 0; i < _near.Count; i++)
             {
                 Piece piece = _near[i];
-                if (piece.TopZ > maxTopZ || piece.Kind.Role == PieceRole.Roof) continue;
+                if (piece.Kind.Role == PieceRole.Roof || (piece.Kind.StepCount == 0 && piece.TopZ > maxTopZ)) continue;
                 if (best.HasValue && piece.TopZ <= best.Value) continue;
 
                 _store.ToPieceSpace(piece, worldX, worldY, out float x, out float y);
                 if (Math.Abs(x) > piece.Kind.Width * 0.5f + SEAM || Math.Abs(y) > piece.Kind.Depth * 0.5f + SEAM) continue;
 
-                best = piece.TopZ;
+                float topZ = GetTopZ(piece, y);
+                if (topZ <= maxTopZ && (!best.HasValue || topZ > best.Value)) best = topZ;
             }
 
             _store.CollectBuildingsNear(worldX, worldY, 0.0f, 0.0f, _nearBuildings);
@@ -114,7 +116,10 @@ namespace Structures
                 if (piece.TopZ <= footZ + stepHeight) continue;   // 올라설 수 있다
                 if (piece.BottomZ >= footZ + height) continue;    // 머리 위에 있다
 
-                if (PushOutOfPiece(piece, radius, ref worldX, ref worldY)) moved = true;
+                bool isPushed = piece.Kind.StepCount > 0
+                    ? PushOutOfStairs(piece, footZ + stepHeight, radius, ref worldX, ref worldY)
+                    : PushOutOfPiece(piece, radius, ref worldX, ref worldY);
+                if (isPushed) moved = true;
             }
 
             _store.CollectBuildingsNear(worldX, worldY, radius, radius, _nearBuildings);
@@ -146,23 +151,35 @@ namespace Structures
         {
             float halfWidth = piece.Kind.Width * 0.5f;
             float halfOpening = piece.Kind.OpeningWidth * 0.5f;
-            if (halfOpening <= 0.0f) return PushOutOfRect(piece, 0.0f, halfWidth, radius, ref worldX, ref worldY);
+            float halfDepth = piece.Kind.Depth * 0.5f;
+            if (halfOpening <= 0.0f) return PushOutOfRect(piece, 0.0f, halfWidth, 0.0f, halfDepth, radius, ref worldX, ref worldY);
 
             float jambCenter = (halfWidth + halfOpening) * 0.5f;
             float jambHalf = (halfWidth - halfOpening) * 0.5f;
-            bool left = PushOutOfRect(piece, -jambCenter, jambHalf, radius, ref worldX, ref worldY);
-            bool right = PushOutOfRect(piece, jambCenter, jambHalf, radius, ref worldX, ref worldY);
+            bool left = PushOutOfRect(piece, -jambCenter, jambHalf, 0.0f, halfDepth, radius, ref worldX, ref worldY);
+            bool right = PushOutOfRect(piece, jambCenter, jambHalf, 0.0f, halfDepth, radius, ref worldX, ref worldY);
             return left || right;
         }
 
-        /// <summary>원을 조각의 가로 일부(중심 centerX, 절반 너비 halfX)의 사각형 밖으로 민다. 겹치지 않으면 false.</summary>
-        private bool PushOutOfRect(Piece piece, float centerX, float halfX, float radius, ref float worldX, ref float worldY)
+        /// <summary>돌계단에서 maxTopZ 보다 높은 단들 밖으로 민다. 겹치지 않으면 false.</summary>
+        private bool PushOutOfStairs(Piece piece, float maxTopZ, float radius, ref float worldX, ref float worldY)
+        {
+            int blocked = 0;        // 높은 쪽(+y)부터 센, 올라설 수 없는 단의 수
+            while (blocked < piece.Kind.StepCount && piece.TopZ - (blocked + 1) * PieceKind.STAIR_RISE > maxTopZ) blocked++;
+            if (blocked == 0) return false;
+
+            float halfY = blocked * PieceKind.STAIR_RUN * 0.5f;
+            return PushOutOfRect(piece, 0.0f, piece.Kind.Width * 0.5f, piece.Kind.Depth * 0.5f - halfY, halfY, radius, ref worldX, ref worldY);
+        }
+
+        /// <summary>원을 조각의 일부(중심 center, 절반 크기 half)의 사각형 밖으로 민다. 겹치지 않으면 false.</summary>
+        private bool PushOutOfRect(Piece piece, float centerX, float halfX, float centerY, float halfY, float radius, ref float worldX, ref float worldY)
         {
             const float EPSILON = 1.0e-3f;    // 이만큼 이하로 겹친 것은 닿기만 한 것으로 본다 (m)
 
             _store.ToPieceSpace(piece, worldX, worldY, out float x, out float y);
             x -= centerX;
-            float halfY = piece.Kind.Depth * 0.5f;
+            y -= centerY;
 
             float pushX, pushY;
             if (Math.Abs(x) < halfX && Math.Abs(y) < halfY)
@@ -201,6 +218,15 @@ namespace Structures
             worldX += pushX * cos - pushY * sin;
             worldY += pushX * sin + pushY * cos;
             return true;
+        }
+
+        /// <summary>조각의 세로 자리 y 에서 디디는 높이. 돌계단만 자리마다 다르다</summary>
+        private static float GetTopZ(Piece piece, float y)
+        {
+            if (piece.Kind.StepCount == 0) return piece.TopZ;
+
+            int step = (int)Math.Floor((piece.Kind.Depth * 0.5f - y) / PieceKind.STAIR_RUN);
+            return piece.TopZ - (Math.Max(0, Math.Min(piece.Kind.StepCount - 1, step)) + 1) * PieceKind.STAIR_RISE;
         }
     }
 }

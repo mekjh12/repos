@@ -19,7 +19,7 @@ namespace Structures
     {
         private const float GRASS_GAP = 0.05f;          // 기단에서 이만큼 더 풀을 비운다 (m)
         private const float TREE_GAP = 2.5f;            // 집에서 이만큼 더 나무를 비운다 (m)
-        private const float FENCE_TREE_GAP = 0.6f;      // 담장에서 이만큼 더 나무를 비운다 (m)
+        private const float FENCE_TREE_GAP = 0.6f;      // 담장과 마당 살림에서 이만큼 더 나무를 비운다 (m)
 
         private readonly StructureStore _store;                                 // 구조물 저장소
         private readonly List<Piece> _pieces = new List<Piece>();               // 둘레의 조각 (재사용)
@@ -58,7 +58,8 @@ namespace Structures
             for (int i = 0; i < _pieces.Count; i++)
             {
                 if (!_pieces[i].IsGrounded) continue;
-                output.Add(ToRect(Footprint.Of(_pieces[i], _store.ZoneSize), _pieces[i].Kind.IsFence ? FENCE_TREE_GAP : TREE_GAP));
+                bool isYard = _pieces[i].Kind.IsFence || _pieces[i].Kind.Role == PieceRole.Prop;
+                output.Add(ToRect(Footprint.Of(_pieces[i], _store.ZoneSize), isYard ? FENCE_TREE_GAP : TREE_GAP));
             }
 
             _store.CollectBuildingsNear(centerX, centerY, reach, reach, _buildings);

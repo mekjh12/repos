@@ -65,7 +65,9 @@
     <Compile Include="Piece\Piece.cs" />
     <Compile Include="Piece\PieceKind.cs" />
     <Compile Include="Piece\PieceMeshBuilder.cs" />
+    <Compile Include="Piece\PieceMeshBuilder.Props.cs" />
     <Compile Include="Piece\PieceMeshBuilder.Roof.cs" />
+    <Compile Include="Piece\PieceMeshBuilder.Thatch.cs" />
     <Compile Include="Piece\PieceMeshBuilder.Wood.cs" />
     <Compile Include="Piece\PieceModel.cs" />
     <Compile Include="Piece\PiecePicker.cs" />
@@ -95,8 +97,10 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />
+    <Compile Include="Piece\PieceMeshBuilder.Mud.cs" />
     <None Include="Shader\inc_structure.glsl" />
     <None Include="Shader\inc_structure_ground.glsl" />
+    <None Include="Shader\inc_structure_look.glsl" />
     <None Include="Shader\Structure.frag" />
     <None Include="Shader\Structure.vert" />
     <None Include="Shader\StructureCull.comp" />

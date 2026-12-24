@@ -6,7 +6,7 @@ namespace Structures
 {
     /// <summary>
     /// # 부재 메시 만들기 (PieceMeshBuilder)
-    /// 양반 기와집 부재의 윤곽을 상자와 면으로 만들고, 면마다 재질 텍스처를 정한다. 사각형 하나 = 꼭짓점 4개 + 인덱스 6개
+    /// 기와집과 초가집 부재의 윤곽을 상자와 면으로 만들고, 면마다 재질 텍스처를 정한다. 사각형 하나 = 꼭짓점 4개 + 인덱스 6개
     ///
     /// ## 좌표
     /// - 가운데가 (0, 0), **윗면이 z = 0** 이고 아래로 내려간다. (`Piece.TopZ` 에 맞춘다)
@@ -35,7 +35,8 @@ namespace Structures
     /// | 3 | 벽, 기와면, 박공, 용마루가 저마다 면 한 장. 이어 붙인 부재(`PieceRun`)를 가로로 늘여 그리므로 늘여도 되는 면만 쓴다 |
     ///
     /// ---
-    /// > 추녀가 있는 지붕(팔작, 모퉁이, 사모)은 `PieceMeshBuilder.Roof.cs`, 난간과 홍살문은 `PieceMeshBuilder.Wood.cs` 에 있다
+    /// > 추녀가 있는 지붕(팔작, 모퉁이, 사모)은 `PieceMeshBuilder.Roof.cs`, 난간과 홍살문은 `PieceMeshBuilder.Wood.cs`,
+    /// > 초가지붕은 `PieceMeshBuilder.Thatch.cs`, 흙벽과 싸리울은 `PieceMeshBuilder.Mud.cs`, 마당 살림과 마을 시설은 `PieceMeshBuilder.Props.cs` 에 있다
     /// > 바깥 크기는 `PieceKind` 의 값을 따른다. 처마, 주춧돌, 대문 지붕처럼 조금 튀어나온 것은 충돌에 넣지 않는다
     /// ! 창호, 마루, 박석 그림은 부재의 치수에 맞춰 그려져 있다. 치수를 바꾸면 그림도 바꿔야 한다
     /// ! 면의 감는 방향은 맞추지 않으므로 면 제거를 끄고 그린다
@@ -58,6 +59,12 @@ namespace Structures
         private const float LAYER_PAPER_DOOR = 7.0f;   // 띠살 창호 (윗면에서 0.28 ~ 1.93 m 아래)
         private const float LAYER_ROOF_TILE = 8.0f;    // 기와 (골 간격 0.3 m)
         private const float LAYER_RIDGE_TILE = 9.0f;   // 용마루 적새
+        private const float LAYER_THATCH = 10.0f;      // 볏짚 이엉 (한 켜 0.4 m)
+        private const float LAYER_MUD = 11.0f;         // 황토 흙벽
+        private const float LAYER_BRUSH = 12.0f;       // 싸리울 (윗면에서 0.3, 1.0 m 아래에 띠)
+        private const float LAYER_FIELD_STONE = 13.0f; // 막돌 (진흙 없이 쌓은 돌)
+        private const float LAYER_LOG_END = 14.0f;     // 장작 마구리
+        private const float LAYER_ONGGI = 15.0f;       // 옹기
 
         private const float EAVE = 0.9f;               // 지붕 처마가 벽 중심선 밖으로 나온 길이 (m)
         private const float ROOF_RIDGE = 1.75f;        // 기둥 위에서 기와면 꼭대기까지의 높이 (m)
@@ -86,7 +93,8 @@ namespace Structures
         /// <summary>재질 이름. 순서가 재질 번호이다 (`Res\Structure\{이름}_color.png`)</summary>
         public static readonly string[] MATERIALS =
         {
-            "yardwall", "paving", "stonebase", "plaster", "wood", "deck", "gateplank", "changho", "rooftile", "ridgetile"
+            "yardwall", "paving", "stonebase", "plaster", "wood", "deck", "gateplank", "changho", "rooftile", "ridgetile",
+            "thatch", "mudwall", "brush", "fieldstone", "logend", "onggi"
         };
 
         private static readonly Vertex3f WHITE = new Vertex3f(1.0f, 1.0f, 1.0f);           // 텍스처 색 그대로
@@ -106,7 +114,7 @@ namespace Structures
         private readonly List<float> _vertices = new List<float>(131072);    // 만드는 중인 꼭짓점
         private readonly List<uint> _indices = new List<uint>(16384);         // 만드는 중인 인덱스 (삼각형 목록)
         private int _lod;                                                    // 만드는 중인 LOD
-        private int _openEnds;                                               // 만드는 중인 기와지붕의 열린 끝 (`PieceModel`)
+        private int _openEnds;                                               // 만드는 중인 지붕의 열린 끝 (`PieceModel`)
         private int _woodCount;                                              // 이 종류에서 지금까지 만든 나무 수. 나무마다 다른 결을 쓰게 한다
 
         /// <summary>지금까지 만든 꼭짓점 수</summary>
@@ -120,7 +128,7 @@ namespace Structures
         /// </summary>
         /// <param name="kind">종류</param>
         /// <param name="lod">자세한 정도 (0 ~ `LOD_COUNT` - 1). 0 이 가장 자세하다</param>
-        /// <param name="openEnds">기와지붕에서 박공으로 막지 않을 끝 (`PieceModel`). 나머지 종류는 쓰지 않는다</param>
+        /// <param name="openEnds">기와지붕과 초가지붕에서 박공으로 막지 않을 끝 (`PieceModel`). 나머지 종류는 쓰지 않는다</param>
         internal void Append(PieceKind kind, int lod, int openEnds = PieceModel.CLOSED)
         {
             if (lod < 0 || lod >= LOD_COUNT) throw new ArgumentOutOfRangeException(nameof(lod));
@@ -141,6 +149,26 @@ namespace Structures
             else if (kind == PieceKind.PavilionRoof) BuildPavilionRoof(kind);
             else if (kind == PieceKind.Railing) BuildRailing(kind);
             else if (kind == PieceKind.RedGate) BuildRedGate(kind);
+            else if (kind == PieceKind.ThatchRoof) BuildThatchRoof(kind);
+            else if (kind == PieceKind.ThatchEnd) BuildThatchEnd(kind);
+            else if (kind == PieceKind.ThatchCorner) BuildThatchCorner(kind);
+            else if (kind == PieceKind.MudWall) BuildMudWall(kind);
+            else if (kind == PieceKind.MudWindow) BuildMudWindow(kind);
+            else if (kind == PieceKind.MudDoor) BuildMudDoor(kind);
+            else if (kind == PieceKind.PlankDoor) BuildPlankDoor(kind);
+            else if (kind == PieceKind.EarthPlatform) BuildEarthPlatform(kind);
+            else if (kind == PieceKind.BrushFence) BuildBrushFence(kind);
+            else if (kind == PieceKind.BrushGate) BuildBrushGate(kind);
+            else if (kind == PieceKind.JarStand) BuildJarStand(kind);
+            else if (kind == PieceKind.Well) BuildWell(kind);
+            else if (kind == PieceKind.LowTable) BuildLowTable(kind);
+            else if (kind == PieceKind.Firewood) BuildFirewood(kind);
+            else if (kind == PieceKind.Haystack) BuildHaystack(kind);
+            else if (kind == PieceKind.Chimney) BuildChimney(kind);
+            else if (kind == PieceKind.Guardians) BuildGuardians(kind);
+            else if (kind == PieceKind.SpiritPole) BuildSpiritPole(kind);
+            else if (kind == PieceKind.StoneTower) BuildStoneTower(kind);
+            else if (kind == PieceKind.StoneStairs) BuildStoneStairs(kind);
             else throw new ArgumentException("메시가 없는 종류입니다: " + kind.Name, nameof(kind));
         }
 
@@ -180,20 +208,22 @@ namespace Structures
         }
 
         /// <summary>
-        /// 땅까지 내려가는 기초에 입힐 재질 번호. 담장은 몸통이 그대로 내려가고, 나머지는 장대석이다.
+        /// 땅까지 내려가는 기초에 입힐 재질 번호. 담장과 싸리울은 몸통이 그대로 내려가고, 토방은 토석담, 살림은 막돌, 나머지는 장대석이다.
         /// </summary>
         public static float GetFoundationLayer(PieceKind kind)
         {
-            return kind == PieceKind.YardWall ? LAYER_YARD_WALL : LAYER_STONE_BASE;
+            if (kind == PieceKind.BrushFence || kind == PieceKind.BrushGate) return LAYER_BRUSH;
+            if (kind.Role == PieceRole.Prop) return LAYER_FIELD_STONE;
+            return kind == PieceKind.YardWall || kind == PieceKind.EarthPlatform ? LAYER_YARD_WALL : LAYER_STONE_BASE;
         }
 
         /// <summary>
-        /// 텍스처의 세로 기준이 월드 높이인가. 비탈에서 한 단씩 어긋나도 무늬가 이어져야 하는 담장만 그렇다.
+        /// 텍스처의 세로 기준이 월드 높이인가. 비탈에서 한 단씩 어긋나도 무늬가 이어져야 하는 담장과 토방만 그렇다.
         /// 나머지는 조각의 윗면이 기준이라 어느 높이에 놓아도 돌 줄과 창살의 자리가 맞는다.
         /// </summary>
         public static bool IsTextureWorldAligned(PieceKind kind)
         {
-            return kind == PieceKind.YardWall;
+            return kind == PieceKind.YardWall || kind == PieceKind.EarthPlatform;
         }
 
         /// <summary>
@@ -206,7 +236,7 @@ namespace Structures
         {
             if (lod == 0) return 0.06f;                                                                             // 수키와의 높이, 인방이 튀어나온 깊이
             if (lod == 2) return 1.0f;                                                                              // 처마 두께, 용마루의 줄. 900 m 쯤에서 바꾸려고 정한 값이다
-            return kind.Role == PieceRole.Wall && kind != PieceKind.YardWall ? 0.4f : 0.18f;     // 벽의 뼈대, 나머지는 처마 두께와 주춧돌
+            return kind.Role == PieceRole.Wall && kind != PieceKind.YardWall && kind != PieceKind.BrushFence ? 0.4f : 0.18f;     // 벽의 뼈대, 나머지는 처마 두께와 주춧돌
         }
 
         /// <summary>
@@ -447,7 +477,7 @@ namespace Structures
             AddMainRidge(-half, half, false, ridge);
         }
 
-        /// <summary>만드는 중인 기와지붕의 끝(+x 는 1, -x 는 -1)이 열려 있는가</summary>
+        /// <summary>만드는 중인 지붕의 끝(+x 는 1, -x 는 -1)이 열려 있는가</summary>
         private bool IsOpen(int end)
         {
             return _openEnds == PieceModel.BOTH_OPEN || (_openEnds == PieceModel.ONE_OPEN && end < 0);

@@ -19,10 +19,10 @@ namespace Structures
     /// | 자리 | 내용 |
     /// |---|---|
     /// | 0 ~ 3 | LocalX, LocalY, TopZ, BottomZ |
-    /// | 4 ~ 7 | cos, sin, 모델 번호와 이은 수(`PackModel`), 존 자리 번호 |
+    /// | 4 ~ 7 | cos, sin, 모델 번호와 이은 수(`PackModel`), 존 자리 번호와 겉모습(`PackSlot`) |
     /// | 8 ~ 11 | 거친 땅까지 옮기는 거리, 묶음의 자리 X, Y, 거친 땅에서 기초를 더 내리는 깊이 (`StructureGround`) |
     ///
-    /// > 모델 번호는 `PieceModel` 이 정한다. 기와지붕은 옆에 이어진 지붕에 따라 모델이 다르다. 존 자리 번호는 렌더러가 존마다의 행렬을 두는 자리이다
+    /// > 모델 번호는 `PieceModel` 이 정한다. 지붕은 옆에 이어진 지붕에 따라 모델이 다르다. 존 자리 번호는 렌더러가 존마다의 행렬을 두는 자리이다
     /// </summary>
     internal sealed class StructureInstanceBuffer : IDisposable
     {
@@ -32,6 +32,7 @@ namespace Structures
         private const int SPARE = 16;                   // 새 구간에 더 잡아 두는 여유 (조각 수)
         private const int MIN_CAPACITY = 1024;          // 버퍼의 최소 크기 (조각 수)
         private const float LOW_FOUNDATION = 1.0f;      // 거친 땅에 앉힐 때 기초를 더 내리는 깊이. 땅의 높낮이에 더한다 (m)
+        private const int MAX_SLOTS = 4096;             // 존 자리의 최대 수 (`PackSlot` 의 12비트)
         private const float EMPTY = -1.0f;              // 빈 자리의 모델 번호
 
         /// <summary>존 하나가 쓰는 구간</summary>
@@ -44,7 +45,7 @@ namespace Structures
             public int Capacity;                        // 자리 수
             public int Slot;                            // 존 자리 번호
             public int Mark;                            // 마지막으로 본 `Sync` 번호
-            public bool HasLooseRoof;                   // 낱개로 놓은 기와지붕이 있는가. 있으면 이웃 존이 바뀔 때도 다시 올린다
+            public bool HasLooseRoof;                   // 낱개로 놓은 지붕이 있는가. 있으면 이웃 존이 바뀔 때도 다시 올린다
             public int NeighborVersion;                 // 올릴 때의 이웃 존 버전 (`HasLooseRoof` 일 때만)
             public readonly int[] Counts = new int[PieceModel.Count];    // 모델마다의 조각 수
         }
@@ -174,6 +175,12 @@ namespace Structures
             return model + (Math.Min(countX, 512) - 1) * 64 + (Math.Min(countY, 256) - 1) * 32768;
         }
 
+        /// <summary>존 자리 번호(12비트)와 건물의 겉모습(`Building.Look`, 12비트)을 float 하나에 담는다.</summary>
+        private static float PackSlot(int slot, int look)
+        {
+            return slot + look * MAX_SLOTS;
+        }
+
         /// <summary>존 하나를 맞춘다. 다시 올렸으면 true.</summary>
         private bool SyncZone(IStructureContent content)
         {
@@ -205,6 +212,7 @@ namespace Structures
             Range range = new Range { Content = content, Slot = _slots.IndexOf(null) };
             if (range.Slot < 0)
             {
+                if (_slots.Count >= MAX_SLOTS) throw new InvalidOperationException("그릴 존이 너무 많습니다.");
                 range.Slot = _slots.Count;
                 _slots.Add(null);
             }
@@ -314,14 +322,14 @@ namespace Structures
                 Piece piece = zone.Pieces[i];
                 int model = PieceModel.Of(piece.Kind);
                 bool isTurned = false;
-                if (piece.Kind == PieceKind.TileRoof)
+                if (PieceModel.HasOpenEnds(piece.Kind))
                 {
                     float reach = piece.Kind.Radius;
                     _store.CollectNear(zone.ZoneX * (double)_zoneSize + piece.LocalX, zone.ZoneY * (double)_zoneSize + piece.LocalY, reach, reach, _near);
                     model = PieceModel.Of(piece, _near, _zoneSize, out isTurned);
                     range.HasLooseRoof = true;
                 }
-                WritePiece(next++, range, piece, model, isTurned, GetPieceLift(zone, piece));
+                WritePiece(next++, range, piece, model, isTurned, 0, GetPieceLift(zone, piece));
             }
             for (int i = 0; i < zone.Buildings.Count; i++)
             {
@@ -331,7 +339,7 @@ namespace Structures
                 for (int k = 0; k < building.Blueprint.Pieces.Count; k++)
                 {
                     int model = building.Blueprint.GetModel(k, out bool isTurned);
-                    WritePiece(next++, range, building.ToPiece(k), model, isTurned, lift);
+                    WritePiece(next++, range, building.ToPiece(k), model, isTurned, building.Look, lift);
                 }
             }
         }
@@ -345,15 +353,16 @@ namespace Structures
             for (int i = 0; i < zone.Runs.Count; i++)
             {
                 PieceRun run = zone.Runs[i];
-                WriteInstance(i, range, PieceModel.Of(run.Kind), run.LocalX, run.LocalY, run.TopZ, run.BottomZ, run.Yaw, run.CountX, run.CountY, lifts[run.Group]);
+                WriteInstance(i, range, PieceModel.Of(run.Kind), run.LocalX, run.LocalY, run.TopZ, run.BottomZ, run.Yaw, run.CountX, run.CountY,
+                    zone.Groups[run.Group].Look, lifts[run.Group]);
             }
         }
 
         /// <summary>조각 하나를 적는다. 뒤집어 그릴 모델이면 180도 돌린다.</summary>
-        private void WritePiece(int index, Range range, Piece piece, int model, bool isTurned, Vertex4f lift)
+        private void WritePiece(int index, Range range, Piece piece, int model, bool isTurned, int look, Vertex4f lift)
         {
             float yaw = isTurned ? piece.Yaw + (float)Math.PI : piece.Yaw;
-            WriteInstance(index, range, model, piece.LocalX, piece.LocalY, piece.TopZ, piece.BottomZ, yaw, 1, 1, lift);
+            WriteInstance(index, range, model, piece.LocalX, piece.LocalY, piece.TopZ, piece.BottomZ, yaw, 1, 1, look, lift);
         }
 
         /// <summary>이웃 여덟 존의 버전을 섞은 값</summary>
@@ -374,7 +383,7 @@ namespace Structures
 
         /// <summary>올릴 배열의 index 번째 자리에 조각 하나를 적는다.</summary>
         private void WriteInstance(int index, Range range, int model, float x, float y, float topZ, float bottomZ, float yaw,
-            int countX, int countY, Vertex4f lift)
+            int countX, int countY, int look, Vertex4f lift)
         {
             int k = index * FLOATS_PER_PIECE;
             _scratch[k] = x;
@@ -384,7 +393,7 @@ namespace Structures
             _scratch[k + 4] = (float)Math.Cos(yaw);
             _scratch[k + 5] = (float)Math.Sin(yaw);
             _scratch[k + 6] = PackModel(model, countX, countY);
-            _scratch[k + 7] = range.Slot;
+            _scratch[k + 7] = PackSlot(range.Slot, look);
             _scratch[k + 8] = lift.x;
             _scratch[k + 9] = lift.y;
             _scratch[k + 10] = lift.z;

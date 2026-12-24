@@ -24,6 +24,9 @@ namespace Structures
     /// | 벽, 기둥 | 기단 | 기단 윗면 + 벽 높이 | 기준 + `ON_FLOOR_REACH` |
     /// | 벽, 기둥 | 벽 | 벽 윗면 + 벽 높이 | 기준 + `WALL_ON_WALL_REACH` |
     /// | 난간 | 기단, 마루 | 가장 높은 것의 윗면 + 난간 높이 | 기준 + `ON_FLOOR_REACH` |
+    /// | 살림 | 기단, 마루 | 가장 높은 것의 윗면 + 살림 높이 | 기준 + `ON_FLOOR_REACH` |
+    /// | 돌계단 | 높은 쪽에 맞닿은 기단 (건물의 것도) | 그 기단과 같은 높이 | 기준 + `STAIR_REACH` |
+    /// | 돌계단 | 맞닿은 돌계단 | 아래로, 옆으로, 위로 이어지는 높이 | 기준 + `STAIR_REACH` |
     /// | 지붕 | 기둥, 벽 | 가장 높은 것의 윗면 + 지붕 높이 | 기준 + `ROOF_REACH` |
     ///
     /// - 벽과 기둥은 마루를 못 본 체한다. 마루를 먼저 깔아도 기둥 높이가 달라지지 않게 하려는 것이다. 난간은 마루 위에 선다
@@ -50,6 +53,7 @@ namespace Structures
         private const float UPPER_REACH = 2.9f;          // 천장을 얹을 때 살피는 높이: 벽 한 층과 그 위의 천장까지 (m)
         private const float ON_FLOOR_REACH = 2.0f;       // 바닥 위에 세우거나 바닥에 이을 때 살피는 높이. 천장보다 낮아야 한다 (m)
         private const float ROOF_REACH = 3.5f;           // 지붕을 얹을 때 기둥과 벽을 살피는 높이 (m)
+        private const float STAIR_REACH = 4.0f;          // 돌계단이 닿을 기단을 살피는 높이. 비탈에 놓은 집의 기초(3 m)보다 높아야 한다 (m)
         private const float WALL_ON_WALL_REACH = 0.4f;   // 벽을 놓을 때 벽을 살피는 높이. 발밑의 벽 위에만 쌓는다 (m)
         private const float SAME_LEVEL_RANGE = 1.0f;     // 이 안의 높이 차이는 같은 층으로 본다 (m)
         private const float MIN_OVERLAP = 0.01f;         // 이보다 많이 겹쳐야 겹친 것으로 본다. 맞닿기만 한 것은 뺀다 (m)
@@ -116,6 +120,10 @@ namespace Structures
                     if (!TryRaiseRoof(kind, worldX, worldY, yaw, referenceZ, out topZ)) return false;
                     isGrounded = false;
                     break;
+                case PieceRole.Stair:
+                    _store.AppendBuildingFloors(worldX, worldY, extentX + FLOOR_JOIN_GAP, extentY + FLOOR_JOIN_GAP, _near);
+                    LeadStairs(kind, worldX, worldY, yaw, referenceZ, ref topZ);
+                    break;
                 default:
                     StandWall(kind, worldX, worldY, yaw, referenceZ, ref topZ, ref isGrounded);
                     break;
@@ -178,7 +186,46 @@ namespace Structures
             return true;
         }
 
-        /// <summary>벽, 기둥, 난간의 윗면을 정한다. 겹치는 기단이나 발밑의 벽 위에 세울 때 더 높아지면 그 높이를 쓴다. 난간은 기단과 마루만 본다.</summary>
+        /// <summary>
+        /// 돌계단의 윗면을 정한다. 높은 쪽(+y)에 맞닿은 기단이나 돌계단, 옆의 돌계단, 낮은 쪽의 돌계단 순으로 맞춘다.
+        /// 맞닿은 것이 없으면 높은 쪽의 땅에서 내려온다.
+        /// </summary>
+        private void LeadStairs(PieceKind kind, double worldX, double worldY, float yaw, float referenceZ, ref float topZ)
+        {
+            const float LOOK_OUT = 0.1f;        // 변에서 이만큼 밖에 있는 것을 맞닿은 것으로 본다 (m)
+            float halfX = kind.Width * 0.5f + LOOK_OUT;
+            float halfY = kind.Depth * 0.5f + LOOK_OUT;
+            float flight = kind.StepCount * PieceKind.STAIR_RISE;
+
+            float? back = _heightQuery((float)(worldX - Math.Sin(yaw) * halfY), (float)(worldY + Math.Cos(yaw) * halfY));
+            if (back.HasValue) topZ = back.Value + PieceKind.STAIR_RISE;
+
+            if (TryFindTop(worldX, worldY, yaw, 0.0f, halfY, PieceRole.Floor, referenceZ + STAIR_REACH, out float found)) topZ = found;
+            else if (TryFindTop(worldX, worldY, yaw, 0.0f, halfY, PieceRole.Stair, referenceZ + STAIR_REACH + flight, out found)) topZ = found - flight;
+            else if (TryFindTop(worldX, worldY, yaw, halfX, 0.0f, PieceRole.Stair, referenceZ + STAIR_REACH, out found)) topZ = found;
+            else if (TryFindTop(worldX, worldY, yaw, -halfX, 0.0f, PieceRole.Stair, referenceZ + STAIR_REACH, out found)) topZ = found;
+            else if (TryFindTop(worldX, worldY, yaw, 0.0f, -halfY, PieceRole.Stair, referenceZ + STAIR_REACH, out found)) topZ = found + flight;
+        }
+
+        /// <summary>놓을 자리에서 (x, y) 만큼 떨어진 점을 덮는, 이 역할의 조각 가운데 가장 높은 윗면. 없으면 false.</summary>
+        private bool TryFindTop(double worldX, double worldY, float yaw, float x, float y, PieceRole role, float maxTopZ, out float topZ)
+        {
+            float pointX = (float)(worldX + x * Math.Cos(yaw) - y * Math.Sin(yaw));
+            float pointY = (float)(worldY + x * Math.Sin(yaw) + y * Math.Cos(yaw));
+            topZ = float.MinValue;
+            for (int i = 0; i < _near.Count; i++)
+            {
+                Piece other = _near[i];
+                if (other.Kind.Role != role || other.TopZ > maxTopZ || other.TopZ <= topZ) continue;
+                if (role == PieceRole.Floor && !other.IsGrounded) continue;     // 위층 바닥에는 대지 않는다
+
+                _store.ToPieceSpace(other, pointX, pointY, out float localX, out float localY);
+                if (Math.Abs(localX) <= other.Kind.Width * 0.5f && Math.Abs(localY) <= other.Kind.Depth * 0.5f) topZ = other.TopZ;
+            }
+            return topZ != float.MinValue;
+        }
+
+        /// <summary>벽, 기둥, 난간, 살림의 윗면을 정한다. 겹치는 기단이나 발밑의 벽 위에 세울 때 더 높아지면 그 높이를 쓴다. 난간과 살림은 기단과 마루만 본다.</summary>
         /// <param name="referenceZ">살피는 높이의 기준 (발과 땅 중 높은 쪽)</param>
         private void StandWall(PieceKind kind, double worldX, double worldY, float yaw, float referenceZ,
             ref float topZ, ref bool isGrounded)
@@ -187,8 +234,9 @@ namespace Structures
             {
                 Piece other = _near[i];
                 PieceRole on = other.Kind.Role;
-                bool isPlate = on == PieceRole.Floor || (on == PieceRole.Deck && kind.Role == PieceRole.Rail);
-                bool isWall = (on == PieceRole.Wall || on == PieceRole.Post) && kind.Role != PieceRole.Rail;
+                bool isOnDeck = kind.Role == PieceRole.Rail || kind.Role == PieceRole.Prop;
+                bool isPlate = on == PieceRole.Floor || (on == PieceRole.Deck && isOnDeck);
+                bool isWall = (on == PieceRole.Wall || on == PieceRole.Post) && !isOnDeck;
                 if (!isPlate && !isWall) continue;
 
                 float reach = isPlate ? ON_FLOOR_REACH : WALL_ON_WALL_REACH;

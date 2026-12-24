@@ -19,6 +19,7 @@ namespace Structures
         {
             public Footprint Area;      // 바닥 자리 (존 원점 기준)
             public float GroundZ;       // 이 묶음이 앉은 실제 땅의 높이 (월드, m)
+            public int Look;            // 건물의 겉모습 (`Building.Look`). 낱개 조각은 0
             public bool IsFence;        // 담장인가. 가장 높은 땅이 아니라 가운데 땅에 맞춘다
         }
 
@@ -82,7 +83,8 @@ namespace Structures
             groups.Add(new Group
             {
                 Area = new Footprint(building.LocalX, building.LocalY, blueprint.Width, blueprint.Depth, building.Yaw),
-                GroundZ = building.BaseZ
+                GroundZ = building.BaseZ,
+                Look = building.Look
             });
         }
 

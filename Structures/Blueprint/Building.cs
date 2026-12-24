@@ -13,6 +13,8 @@ namespace Structures
     {
         private const uint FLAG_GENERATED = 1;     // `Flags` 의 비트: 자동으로 놓은 집
 
+        private const int LOOK_COUNT = 4096;       // 겉모습의 수 (셰이더가 12비트로 받는다)
+
         private readonly float _cos;    // cos(Yaw)
         private readonly float _sin;    // sin(Yaw)
 
@@ -50,6 +52,12 @@ namespace Structures
             internal set { Flags = value ? Flags | FLAG_GENERATED : Flags & ~FLAG_GENERATED; }
         }
 
+        /// <summary>
+        /// 겉모습 번호 (1 ~ 4095). 나무의 낡은 정도, 벽과 지붕의 색이 집마다 조금씩 다르게 한다 (`inc_structure_look.glsl`)
+        /// 놓인 자리에서 구하므로 저장하지 않아도 언제나 같은 값이다. 0 은 색을 바꾸지 않는다는 뜻이라 쓰지 않는다
+        /// </summary>
+        public int Look { get; }
+
         /// <summary>파일에 함께 적는 표시. 모르는 비트도 그대로 다시 저장한다</summary>
         public uint Flags { get; set; }
 
@@ -68,6 +76,7 @@ namespace Structures
             Yaw = yaw;
             _cos = (float)Math.Cos(yaw);
             _sin = (float)Math.Sin(yaw);
+            Look = MakeLook(zoneX, zoneY, localX, localY);
         }
 
         /// <summary>
@@ -111,6 +120,19 @@ namespace Structures
             float localX = x;
             x = localX * _cos - y * _sin;
             y = localX * _sin + y * _cos;
+        }
+
+        /// <summary>자리에서 겉모습 번호를 만든다. 가까운 집끼리도 고르게 흩어진다.</summary>
+        private static int MakeLook(int zoneX, int zoneY, float localX, float localY)
+        {
+            unchecked
+            {
+                uint hash = (uint)zoneX * 73856093u ^ (uint)zoneY * 19349663u;
+                hash = (hash ^ (uint)(int)Math.Round(localX * 16.0f)) * 2654435761u;
+                hash = (hash ^ hash >> 15 ^ (uint)(int)Math.Round(localY * 16.0f)) * 2246822519u;
+                hash ^= hash >> 13;
+                return 1 + (int)(hash % (LOOK_COUNT - 1));
+            }
         }
     }
 }

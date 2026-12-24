@@ -10,6 +10,7 @@
 
 #include "inc_structure.glsl"
 #include "inc_structure_ground.glsl"
+#include "inc_structure_look.glsl"
 
 // ── per-vertex (PieceMeshBuilder 레이아웃, stride 15 float) ─────
 layout(location = 0) in vec3 aPosition;     // 메시 좌표. 몸체는 윗면이 z = 0, 기초 상자는 -1 ~ 1
@@ -28,7 +29,7 @@ const uint LOD_SHIFT      = 29u;            // StructureCull.comp 와 같게
 struct PieceInstance        // 48 B
 {
     vec4 place;             // xy = 존 원점 기준 중심, z = 윗면 높이, w = 기초 바닥 높이
-    vec4 turn;              // x = cos, y = sin, z = 모델 번호와 이은 수 (음수 = 빈 자리), w = 존 자리 번호
+    vec4 turn;              // x = cos, y = sin, z = 모델 번호와 이은 수 (음수 = 빈 자리), w = 존 자리 번호 (12비트)와 건물의 겉모습 (GetLook)
     vec4 lift;              // x = 거친 땅까지 옮기는 거리, yz = 묶음의 자리 (존 원점 기준), w = 거친 땅에서 기초를 더 내리는 깊이
 };
 
@@ -48,6 +49,8 @@ struct PieceModel           // 48 B
 
 // turn.z 를 푼다: 모델 번호 6비트, 가로로 이은 수 - 1 이 9비트, 세로로 이은 수 - 1. (StructureInstanceBuffer.PackModel)
 int GetModel(float code)  { return int(code) & 63; }
+int GetSlot(float code)   { return int(code) & 4095; }       // turn.w 의 존 자리 번호 (StructureInstanceBuffer.PackSlot)
+int GetLook(float code)   { return int(code) >> 12; }        // turn.w 의 겉모습 번호 (Building.Look). 0 = 색을 바꾸지 않는다
 ivec2 GetCount(float code) { return ivec2((int(code) >> 6) & 511, int(code) >> 15) + 1; }
 
 layout(std430, binding = 0) readonly buffer Instances { PieceInstance instances[]; };
@@ -73,14 +76,15 @@ flat out vec4 vTint;
 const float DEPTH_STEP       = 5.0e-7;      // 순서 하나의 크기 (NDC). 깊이 눈금(2^-24)의 네 배쯤
 const float LAYER_WOOD       = 4.0;         // PieceMeshBuilder.MATERIALS 의 순서
 const float LAYER_GATE_PLANK = 6.0;
-const float LAYER_ROOF_TILE  = 8.0;         // 이것부터 끝까지 기와
+const float LAYER_ROOF_TILE  = 8.0;         // 여기부터 볏짚까지 지붕의 겉면
+const float LAYER_THATCH     = 10.0;
 
 // 앞에서부터: 지붕의 겉면과 벽의 나무 뼈대 (1) -> 회벽, 바닥 (0) -> 처마 밑과 지붕 속의 나무 (-1)
 float GetDepthOrder(float layer, vec2 order)
 {
     if (aNormal.z < -0.3) return -1.0;
     if (layer == LAYER_WOOD || layer == LAYER_GATE_PLANK) return order.x;
-    return layer >= LAYER_ROOF_TILE ? 1.0 : order.y;
+    return layer >= LAYER_ROOF_TILE && layer <= LAYER_THATCH ? 1.0 : order.y;
 }
 
 void main()
@@ -89,7 +93,7 @@ void main()
     bool isFoundation = (aVisible & FOUNDATION_BIT) != 0u;
     PieceInstance piece = instances[index];
     PieceModel model = models[GetModel(piece.turn.z)];
-    ZoneSlot zone = zones[int(piece.turn.w)];
+    ZoneSlot zone = zones[GetSlot(piece.turn.w)];
 
     // 지형이 거친 높이로 그려지는 만큼 옮긴다 (StructureCull.comp 와 같게)
     float low = 1.0 - GetHighWeight(piece.lift.yz, zone.eye.xy, zone.eye.w - 1.0);
@@ -120,7 +124,7 @@ void main()
     mat3 turn = mat3(piece.turn.x, piece.turn.y, 0.0,
                     -piece.turn.y, piece.turn.x, 0.0,
                      0.0,          0.0,          1.0);
-    vColor = aColor;
+    vColor = aColor * GetLookTint(vLayer, GetLook(piece.turn.w));
     vNormal = turn * aNormal;
     vTangent = turn * aTangent;
     vTint = int(index) >= uMarked && int(index) < uMarked + uMarkedCount ? uMarkTint : vec4(0.0);
