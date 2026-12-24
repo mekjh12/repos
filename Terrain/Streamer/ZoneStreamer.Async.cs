@@ -111,8 +111,8 @@ namespace Terrain.Streamer
             byte[] normalBuf = ReadPackOptional(_normalPackReader, zx, zy);
             byte[] featureBuf = ReadPackOptional(_featurePackReader, zx, zy);
 
-            // AABB 계산
-            AABB3f aabb = LoadAABB(zx, zy);
+            // AABB 계산 (높이 범위는 방금 읽은 고도에서 구한다)
+            AABB3f aabb = MakeAABB(zx, zy, elevBuf, elevSize);
 
             // Payload 생성 후 업로드 큐에 적재
             var payload = new ZoneLoadPayload

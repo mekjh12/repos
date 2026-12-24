@@ -427,6 +427,7 @@ namespace Terrain.Streamer
                 elevCpuData = new float[elevSize / 4];
                 System.Buffer.BlockCopy(elevBuf, 0, elevCpuData, 0, elevSize);
             }
+            AABB3f aabb = MakeAABB(zx, zy, elevBuf, elevSize);   // 버퍼를 돌려주기 전에 높이 범위를 구한다
             ArrayPool<byte>.Shared.Return(elevBuf);
 
             ulong elevHandle = MakeResident(elevTexId);
@@ -460,7 +461,7 @@ namespace Terrain.Streamer
                 CurvatureTexId = curvatureTexId,
                 CurvatureHandle = curvatureHandle,
                 ElevCpuData = elevCpuData,
-                AABB = LoadAABB(zx, zy),
+                AABB = aabb,
                 BlendFactor = 1.0f,
                 FadeSpeed = 0f,
             };
@@ -588,23 +589,24 @@ namespace Terrain.Streamer
         }
 
         // ── AABB ──────────────────────────────────────────────────────
-        private AABB3f LoadAABB(int zx, int zy)
+        /// <summary>
+        /// 존의 월드 범위. 높이 범위는 pack 에서 읽은 고도에서 직접 구한다.
+        /// ! HiZ 패스가 이 범위로 화면 밖 패치를 버린다. 높이가 틀리면 보이는 지형이 HiZ 에서 빠진다
+        /// </summary>
+        /// <param name="elevBuf">고도 (R32f). 빌린 버퍼라 뒤에 남는 부분이 있을 수 있다</param>
+        /// <param name="byteCount">고도의 바이트 수</param>
+        private unsafe AABB3f MakeAABB(int zx, int zy, byte[] elevBuf, int byteCount)
         {
-            string meta = Path.Combine(_basePath, $"tile_{zx}_{zy}_meta.txt");
-
-            float minH = 0f, maxH = 1f;
-            if (File.Exists(meta))
+            float minH = float.MaxValue, maxH = float.MinValue;
+            fixed (byte* bytes = elevBuf)
             {
-                foreach (var line in File.ReadAllLines(meta))
+                float* heights = (float*)bytes;
+                int count = byteCount / sizeof(float);
+                for (int i = 0; i < count; i++)
                 {
-                    if (line.StartsWith("minHeight="))
-                        float.TryParse(line.Substring(10),
-                            System.Globalization.NumberStyles.Float,
-                            System.Globalization.CultureInfo.InvariantCulture, out minH);
-                    else if (line.StartsWith("maxHeight="))
-                        float.TryParse(line.Substring(10),
-                            System.Globalization.NumberStyles.Float,
-                            System.Globalization.CultureInfo.InvariantCulture, out maxH);
+                    float h = heights[i];
+                    if (h < minH) minH = h;
+                    if (h > maxH) maxH = h;
                 }
             }
 
@@ -613,6 +615,13 @@ namespace Terrain.Streamer
             return new AABB3f(
                 new Vertex3f(wx, wy, minH),
                 new Vertex3f(wx + _worldZoneSize, wy + _worldZoneSize, maxH));
+        }
+
+        /// <summary>지형을 편집해 높이가 범위를 벗어나면 존의 높이 범위를 넓힌다. 줄이지는 않는다.</summary>
+        private static void ExpandHeightRange(ZoneCachedTile tile, float height)
+        {
+            if (height < tile.AABB.Min.z) tile.AABB.Min.z = height;
+            if (height > tile.AABB.Max.z) tile.AABB.Max.z = height;
         }
 
         // ── 공개 API ──────────────────────────────────────────────────

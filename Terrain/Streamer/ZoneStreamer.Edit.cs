@@ -12,7 +12,7 @@ namespace Terrain.Streamer
     /// 존 지형 편집 (최소 버전): CPU 고도(ElevCpuData)를 고치고, 같은 변화량을 존별 델타(ZoneEditData)에 쌓는다.
     /// 바뀐 부분만 GPU 고도 텍스처에 올리고, 편집이 멈추면 .edit 파일로 저장한다 (EnqueueIdleEditSaves).
     /// 존이 로드될 때 델타(메모리 우선, 없으면 .edit 파일)를 원본에 더해 GPU 까지 반영한다 (ApplyEditsOnLoad).
-    /// AABB, 법선은 아직 하지 않는다 (필요할 때 추가).
+    /// 편집으로 높이가 존의 범위를 벗어나면 AABB 를 넓힌다 (ExpandHeightRange). 줄이지는 않는다.
     /// 고친 값은 SampleHeight 로 바로 읽힌다 (캐릭터 발 높이, 충돌).
     /// GPU 업로드는 마우스를 누르는 동안 여러 번 파더라도 프레임당 존마다 한 번만 한다 (FlushEditUploads).
     ///
@@ -180,7 +180,12 @@ namespace Terrain.Streamer
 
             float[] elev = tile.ElevCpuData;
             float[] add = data.Delta;
-            for (int i = 0; i < elev.Length; i++) elev[i] += add[i];
+            for (int i = 0; i < elev.Length; i++)
+            {
+                if (add[i] == 0f) continue;
+                elev[i] += add[i];
+                ExpandHeightRange(tile, elev[i]);       // HiZ 가 쓰는 높이 범위 (ZoneStreamer.cs)
+            }
 
             data.TakeGpuDirty();                        // 이번에 올리므로 밀린 범위는 필요 없다
             UploadElevRect(tile, bounds);               // GPU 에는 pack 원본이 이미 올라가 있으니 편집된 범위만 올린다
@@ -271,6 +276,7 @@ namespace Terrain.Streamer
 
                     int index = y * EDIT_TILE_SIZE + x;
                     elev[index] += change;
+                    ExpandHeightRange(tile, elev[index]);
                     data.Delta[index] += change;
                 }
             }
