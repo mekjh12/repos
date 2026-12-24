@@ -150,7 +150,8 @@ namespace Common
         protected void LoadUniform2i(int location, int x, int y)
         {
             if (location < 0) return;
-            Gl.Uniform2i(location, x, y);
+            // Gl.Uniform2i 의 두 번째 인자는 x 가 아니라 개수(count)다. 정수 두 개는 Gl.Uniform2 로 올린다
+            Gl.Uniform2(location, x, y);
         }
 
         /// <summary>
@@ -160,7 +161,7 @@ namespace Common
         {
             if (location < 0) return;  // 유니폼이 없으면 스킵
 
-            Gl.Uniform2i(location, value.x, value.y);
+            Gl.Uniform2(location, value.x, value.y);
 
             // ✅ 에러 체크
             ErrorCode error = Gl.GetError();
