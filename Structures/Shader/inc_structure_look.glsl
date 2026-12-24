@@ -11,32 +11,28 @@
 #define INC_STRUCTURE_LOOK_GLSL
 
 // layer = 재질 번호 (PieceMeshBuilder.MATERIALS 의 순서), look = 겉모습 번호. 0 이면 바꾸지 않는다
+// > switch 와 비트 연산(&, >>)을 쓰지 않는다. 편집기는 #version 이 없는 include 파일을 옛 GLSL 로 검사하므로 오류로 보인다
 vec3 GetLookTint(float layer, int look)
 {
     if (look == 0) return vec3(1.0);
 
-    float age  = float(look & 15) / 15.0;           // 0 = 새것, 1 = 오래된 것
-    float soil = float((look >> 4) & 15) / 15.0;    // 0 = 붉은 흙, 1 = 잿빛 흙
-    float roof = float((look >> 8) & 15) / 15.0;    // 0 = 새로 이은 것, 1 = 오래된 것
+    float code = float(look);
+    float age  = mod(code, 16.0) / 15.0;                    // 0 = 새것, 1 = 오래된 것
+    float soil = mod(floor(code / 16.0), 16.0) / 15.0;      // 0 = 붉은 흙, 1 = 잿빛 흙
+    float roof = mod(floor(code / 256.0), 16.0) / 15.0;     // 0 = 새로 이은 것, 1 = 오래된 것
+    int id = int(layer + 0.5);
 
-    switch (int(layer + 0.5))
-    {
-        case 0:  return mix(vec3(1.10, 1.00, 0.88), vec3(0.92, 0.96, 1.00), soil);     // 토석담, 토방의 돌
-        case 1:
-        case 2:  return vec3(mix(1.08, 0.88, age));                                    // 박석, 장대석
-        case 3:  return mix(vec3(1.05, 1.04, 1.02), vec3(0.88, 0.83, 0.74), age);      // 회벽
-        case 4:
-        case 5:
-        case 6:  return mix(vec3(1.16, 1.03, 0.92), vec3(0.82, 0.88, 0.95), age);      // 나무, 마루, 널
-        case 7:  return mix(vec3(1.05, 1.04, 1.02), vec3(0.88, 0.82, 0.70), age);      // 한지
-        case 8:
-        case 9:  return mix(vec3(0.88, 0.90, 0.96), vec3(1.32, 1.30, 1.20), roof);     // 기와, 적새
-        case 10: return mix(vec3(1.22, 1.14, 0.94), vec3(0.62, 0.64, 0.70), roof);     // 볏짚
-        case 11: return mix(vec3(1.08, 0.98, 0.87), vec3(0.94, 1.00, 1.11), soil) * mix(1.04, 0.90, age);    // 황토
-        case 12: return mix(vec3(1.12, 1.04, 0.95), vec3(0.88, 0.93, 1.00), age);      // 싸리
-        case 13: return mix(vec3(1.06, 1.02, 0.96), vec3(0.92, 0.95, 0.98), soil);     // 막돌
-        case 14: return mix(vec3(1.12, 1.03, 0.94), vec3(0.82, 0.86, 0.92), age);      // 장작
-    }
+    if (id == 0)  return mix(vec3(1.10, 1.00, 0.88), vec3(0.92, 0.96, 1.00), soil);     // 토석담, 토방의 돌
+    if (id <= 2)  return vec3(mix(1.08, 0.88, age));                                    // 박석, 장대석
+    if (id == 3)  return mix(vec3(1.05, 1.04, 1.02), vec3(0.88, 0.83, 0.74), age);      // 회벽
+    if (id <= 6)  return mix(vec3(1.16, 1.03, 0.92), vec3(0.82, 0.88, 0.95), age);      // 나무, 마루, 널
+    if (id == 7)  return mix(vec3(1.05, 1.04, 1.02), vec3(0.88, 0.82, 0.70), age);      // 한지
+    if (id <= 9)  return mix(vec3(0.88, 0.90, 0.96), vec3(1.32, 1.30, 1.20), roof);     // 기와, 적새
+    if (id == 10) return mix(vec3(1.22, 1.14, 0.94), vec3(0.62, 0.64, 0.70), roof);     // 볏짚
+    if (id == 11) return mix(vec3(1.08, 0.98, 0.87), vec3(0.94, 1.00, 1.11), soil) * mix(1.04, 0.90, age);    // 황토
+    if (id == 12) return mix(vec3(1.12, 1.04, 0.95), vec3(0.88, 0.93, 1.00), age);      // 싸리
+    if (id == 13) return mix(vec3(1.06, 1.02, 0.96), vec3(0.92, 0.95, 0.98), soil);     // 막돌
+    if (id == 14) return mix(vec3(1.12, 1.03, 0.94), vec3(0.82, 0.86, 0.92), age);      // 장작
     return vec3(1.0);
 }
 
