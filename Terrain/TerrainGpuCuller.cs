@@ -399,23 +399,16 @@ namespace Terrain
         // ────────────────────────────────────────────────────────────────────
 
         /// <summary>
-        /// 윈도우 최소 타일의 AABB에서 그리드 원점과 셀 크기를 얻는다.
-        /// VS → TCS 로 넘기는 wMin과 비트 단위로 동일한 값이다.
+        /// 윈도우 최소 타일의 번호로 그리드 원점과 셀 크기를 구한다.
+        /// - 타일 AABB 의 최솟값과 비트 단위로 같은 값이다 (`SyncTerrainStreamer.LoadAABB` 와 같은 식)
+        /// ! AABB 에서 읽지 않는다. 맵 가장자리처럼 최소 타일이 없으면 (0,0,0)~(1,1,1) 이 나와 모든 거리가 틀어진다
         /// </summary>
         private void UpdateGridOrigin()
         {
-            _hasGridOrigin = false;
-            for (int i = 0; i < _activeCount; i++)
-            {
-                ref AABB a = ref _data[i];
-                if (a.TileX != _minTileX || a.TileY != _minTileY) continue;
-
-                _gridOriginX = a.Min.x;
-                _gridOriginY = a.Min.y;
-                _cellSize = (a.Max.x - a.Min.x) / 16f;
-                _hasGridOrigin = true;
-                return;
-            }
+            _gridOriginX = _minTileX * Constants.TERRAIN_TILE_SIZE_LOW;
+            _gridOriginY = _minTileY * Constants.TERRAIN_TILE_SIZE_LOW;
+            _cellSize = Constants.TERRAIN_TILE_SIZE_LOW / 16f;
+            _hasGridOrigin = true;
         }
 
         private void ReallocateCapacity(int newCapacity)

@@ -343,10 +343,12 @@ namespace Terrain
 
                 ApplyMidPassClip(camera);
                 cameraUBO.UpdateCameraUbo(camera);
-                _midRenderer.Render(cameraUBO);
+                if (_midReportCallback != null) RenderMidWithReport(cameraUBO);
+                else _midRenderer.Render(cameraUBO);
 
                 _streamingManager.UnbindCurvatureSSBO(8);
             }
+            if (_midReportCallback != null) FinishMidReport();   // 진단 (TerrainRenderer3.Debug.cs)
 
             // ── 정리 ─────────────────────────────────────────────────
             Gl.StencilMask(0xFF);

@@ -68,8 +68,6 @@ namespace Terrain
         // ===================================================================
         // 캐시 추적
         // ===================================================================
-        private int _trackedZoneX = int.MinValue;
-        private int _trackedZoneY = int.MinValue;
         private int _trackedTileX = int.MinValue;
         private int _trackedTileY = int.MinValue;
 
@@ -77,10 +75,6 @@ namespace Terrain
         private readonly RenderLayer _highLayer;  // 고해상도 3×3 Zone
 
         private bool _isCacheReady;
-
-        private bool IsZoneChanged =>
-            _streamingManager.CurrentZoneX != _trackedZoneX ||
-            _streamingManager.CurrentZoneY != _trackedZoneY;
 
         private bool IsTileChanged =>
             _streamingManager.CurrentTileX != _trackedTileX ||
@@ -104,7 +98,7 @@ namespace Terrain
         }
 
         // ===================================================================
-        // Update — 카메라 이동 시 각 레이어를 독립적으로 갱신
+        // Update — 저해상도는 타일이 바뀔 때, 고해상도는 매 프레임 갱신
         // ===================================================================
         public void Update(Camera camera)
         {
@@ -116,12 +110,9 @@ namespace Terrain
                 _isCacheReady = true;
             }
 
-            if (IsZoneChanged)
-            {
-                _trackedZoneX = _streamingManager.CurrentZoneX;
-                _trackedZoneY = _streamingManager.CurrentZoneY;
-                RefreshHighCache();
-            }
+            // 존은 비동기로 올라오고 텍스처를 돌려 쓰므로 매 프레임 다시 읽는다 (조회 9번).
+            // 존이 바뀔 때만 읽으면, 그 순간 아직 안 올라온 존이 다음 존으로 넘어갈 때까지 HiZ 에서 빠진다
+            RefreshHighCache();
         }
 
         // ===================================================================

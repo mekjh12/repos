@@ -64,6 +64,7 @@ namespace Terrain
         // ── 공개 접근자 ──────────────────────────────────────────────
         public TerrainGPUCuller GPUCuller => _gpuCuller;
         public TerrainCullComputeShader ComputeShader => _terrainCullComputeShader;
+        public TerrainRenderShader RenderShader => _terrainRenderShader;
 
         // ── 생성자 ───────────────────────────────────────────────────
         public MidTerrainRenderer(

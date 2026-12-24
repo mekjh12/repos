@@ -1,6 +1,9 @@
-﻿using Common;
+﻿using Camera3d;
+using Common;
 using OpenGL;
 using System;
+using System.IO;
+using System.Text;
 using Terrain.Loader2;
 using Terrain.Streamer;
 using UiText2;
@@ -36,7 +39,16 @@ namespace Terrain
         private bool _debugOverlayEnabled = false;    // B: 디버그 패널(존·타일·피처·물 그리드 + 진행바) 전체 표시 여부
         private bool _debugReadbackEnabled = false;   // V: 중거리 가시 인덱스 GPU→CPU 동기 리드백 여부
 
+        // ── 중거리 진단 (PageUp) ──────────────────────────────────────────
+        private Action<string> _midReportCallback;    // 결론을 받을 곳. null 이 아니면 이번 프레임에 진단한다
+        private bool _isMidReportDrawn;               // 이번 진단에서 중거리를 그렸는가
+        private MidDrawStat _midFreeStat;             // 깊이와 스텐실 검사 없이 그린 결과
+        private MidDrawStat _midDepthStat;            // 깊이 검사만 하고 그린 결과
+        private MidDrawStat _midStencilStat;          // 스텐실 검사만 하고 그린 결과
+        private MidDrawStat _midFinalStat;            // 실제로 그린 결과
+
         // ── 상수 ─────────────────────────────────────────────────────
+        private const string MID_REPORT_FILE = "mid_terrain_report.txt";   // 진단 결과 파일 (실행 폴더)
         private const int FEATURE_GRID_DIVISION = 11;
         private const int FEATURE_GRID_HALF = FEATURE_GRID_DIVISION / 2;
 
@@ -92,6 +104,177 @@ namespace Terrain
         public void SetDebugMode(TerrainRenderShader.DebugMode mode)
         {
             _midRenderer.SetDebugMode(mode);
+        }
+
+        // ── 중거리 진단 ──────────────────────────────────────────────
+
+        /// <summary>중거리를 한 번 그린 결과.</summary>
+        private struct MidDrawStat
+        {
+            public ulong Primitives;    // 테셀레이션이 만든 삼각형 수
+            public ulong Samples;       // 화면에 닿은 픽셀 수
+            public ErrorCode Error;     // 그리는 동안 난 첫 GL 오류
+        }
+
+        /// <summary>
+        /// 다음 프레임에 중거리 지형을 단계마다 재서 콘솔과 `mid_terrain_report.txt` 에 쓴다.
+        /// ! GPU 를 기다리므로 그 프레임은 한 번 멈칫한다
+        /// </summary>
+        /// <param name="callback">한 줄 결론을 받을 함수</param>
+        public void RequestMidReport(Action<string> callback)
+        {
+            _midReportCallback = callback;
+            _isMidReportDrawn = false;
+        }
+
+        /// <summary>검사를 하나씩 바꿔 가며 중거리를 그려 어디에서 사라지는지 잰다. 마지막에 원래대로 그린다.</summary>
+        private void RenderMidWithReport(CameraUBO cameraUBO)
+        {
+            bool isCullFace = Gl.IsEnabled(EnableCap.CullFace);
+
+            // 재기만 하고 화면에는 남기지 않는다
+            Gl.ColorMask(false, false, false, false);
+            Gl.DepthMask(false);
+            Gl.StencilMask(0x00);
+
+            Gl.Disable(EnableCap.CullFace);
+            Gl.Disable(EnableCap.DepthTest);
+            Gl.Disable(EnableCap.StencilTest);
+            _midFreeStat = MeasureMidDraw(cameraUBO);
+
+            if (isCullFace) Gl.Enable(EnableCap.CullFace);
+            Gl.Enable(EnableCap.DepthTest);
+            _midDepthStat = MeasureMidDraw(cameraUBO);
+
+            Gl.Disable(EnableCap.DepthTest);
+            Gl.Enable(EnableCap.StencilTest);
+            _midStencilStat = MeasureMidDraw(cameraUBO);
+
+            Gl.Enable(EnableCap.DepthTest);
+            Gl.ColorMask(true, true, true, true);
+            Gl.DepthMask(true);
+            Gl.StencilMask(STENCIL_LOW);
+            _midFinalStat = MeasureMidDraw(cameraUBO);
+            _isMidReportDrawn = true;
+        }
+
+        /// <summary>지금 상태 그대로 중거리를 한 번 그리고 삼각형 수, 픽셀 수, GL 오류를 잰다.</summary>
+        private MidDrawStat MeasureMidDraw(CameraUBO cameraUBO)
+        {
+            for (int i = 0; i < 16 && Gl.GetError() != ErrorCode.NoError; i++) { }   // 앞에서 남은 오류를 비운다
+
+            uint[] queries = new uint[2];
+            Gl.GenQueries(queries);
+            Gl.BeginQuery(QueryTarget.PrimitivesGenerated, queries[0]);
+            Gl.BeginQuery(QueryTarget.SamplesPassed, queries[1]);
+            _midRenderer.Render(cameraUBO);
+            Gl.EndQuery(QueryTarget.SamplesPassed);
+            Gl.EndQuery(QueryTarget.PrimitivesGenerated);
+
+            MidDrawStat stat = new MidDrawStat { Error = Gl.GetError() };
+            Gl.GetQueryObject(queries[0], QueryObjectParameterName.QueryResult, out stat.Primitives);
+            Gl.GetQueryObject(queries[1], QueryObjectParameterName.QueryResult, out stat.Samples);
+            Gl.DeleteQueries(queries);
+            return stat;
+        }
+
+        /// <summary>진단 글을 만들어 콘솔과 파일에 쓰고 결론을 넘긴다.</summary>
+        private void FinishMidReport()
+        {
+            Action<string> callback = _midReportCallback;
+            _midReportCallback = null;
+
+            StringBuilder report = new StringBuilder();
+            report.AppendLine("[중거리 지형 진단]");
+            report.AppendLine($"GPU: {Gl.GetString(StringName.Renderer)}, {Gl.GetString(StringName.Version)}");
+            report.AppendLine($"켜짐: 근거리 {IsRenderNearTerrain}, 중거리 {IsRenderMidTerrain}, 원거리 {IsRenderFarTerrain}, 타일 올림 {_aabbUploaded}");
+
+            int elevCount = CountMidTiles(out int normalCount, out int sdfCount, out string elevMap);
+            AABB3f center = _streamingManager.GetTileAABB(CurrentTileX, CurrentTileY);
+            report.AppendLine($"가운데 타일 ({CurrentTileX}, {CurrentTileY}), 높이 {center.Min.z:F1} ~ {center.Max.z:F1} m");
+            report.AppendLine($"읽은 타일 (49개 중): 높이 {elevCount}, 법선 {normalCount}, 피처 {sdfCount}");
+            report.Append(elevMap);
+
+            bool isRenderLinked = IsProgramLinked(_midRenderer.RenderShader.ProgramID, "그리기 셰이더", report);
+            bool isCullLinked = IsProgramLinked(_midRenderer.ComputeShader.ProgramID, "컬링 셰이더", report);
+            uint visibleCount = _gpuCuller.AppendReport(report);
+
+            if (_isMidReportDrawn)
+            {
+                AppendMidStat(report, "검사 없이", _midFreeStat);
+                AppendMidStat(report, "깊이 검사만", _midDepthStat);
+                AppendMidStat(report, "스텐실 검사만", _midStencilStat);
+                AppendMidStat(report, "실제", _midFinalStat);
+            }
+
+            string verdict = JudgeMidReport(elevCount, isRenderLinked, isCullLinked, visibleCount);
+            report.AppendLine("결론: " + verdict);
+
+            Console.WriteLine(report);
+            try { File.WriteAllText(MID_REPORT_FILE, report.ToString(), Encoding.UTF8); }
+            catch (Exception ex) { Console.WriteLine($"[중거리 진단] 파일에 쓰지 못함: {ex.Message}"); }
+
+            callback("중거리: " + verdict);
+        }
+
+        /// <summary>앞 단계부터 살펴 처음으로 끊긴 곳을 말한다.</summary>
+        private string JudgeMidReport(int elevCount, bool isRenderLinked, bool isCullLinked, uint visibleCount)
+        {
+            if (!IsRenderMidTerrain) return "꺼져 있다 (F10)";
+            if (elevCount == 0) return "높이 타일이 없다 (mid_elev_low.pack)";
+            if (!isRenderLinked) return "그리기 셰이더가 만들어지지 않았다";
+            if (!isCullLinked) return "컬링 셰이더가 만들어지지 않았다";
+            if (!_isMidReportDrawn) return "타일을 아직 올리지 않았다";
+            if (visibleCount == 0) return "컬링이 모든 타일을 버린다";
+            if (_midFreeStat.Error != ErrorCode.NoError) return $"그릴 때 GL 오류 {_midFreeStat.Error}";
+            if (_midFreeStat.Primitives == 0) return "테셀레이션이 삼각형을 만들지 않는다";
+            if (_midFreeStat.Samples == 0) return "삼각형이 화면 밖에 있다";
+            if (_midStencilStat.Samples == 0) return "스텐실에 모두 막힌다 (근거리가 덮음)";
+            if (_midDepthStat.Samples == 0) return "깊이 검사에 모두 막힌다";
+            if (_midFinalStat.Samples == 0) return "깊이와 스텐실에 나뉘어 막힌다";
+            return $"그려지고 있다 (픽셀 {_midFinalStat.Samples:N0}개)";
+        }
+
+        /// <summary>7×7 창에서 읽어 온 타일을 세고, 높이 타일의 배치를 글로 만든다 (위가 북쪽).</summary>
+        private int CountMidTiles(out int normalCount, out int sdfCount, out string elevMap)
+        {
+            int elevCount = 0;
+            normalCount = 0;
+            sdfCount = 0;
+
+            StringBuilder map = new StringBuilder();
+            for (int dy = MID_GRID_HALF; dy >= -MID_GRID_HALF; dy--)
+            {
+                map.Append("   ");
+                for (int dx = -MID_GRID_HALF; dx <= MID_GRID_HALF; dx++)
+                {
+                    int tx = CurrentTileX + dx;
+                    int ty = CurrentTileY + dy;
+                    bool hasElev = _streamingManager.GetElevHandle(tx, ty) != 0;
+                    if (hasElev) elevCount++;
+                    if (_streamingManager.GetNormalHandle(tx, ty) != 0) normalCount++;
+                    if (_streamingManager.GetSdfHandle(tx, ty) != 0) sdfCount++;
+                    map.Append(hasElev ? " O" : " .");
+                }
+                map.AppendLine();
+            }
+
+            elevMap = map.ToString();
+            return elevCount;
+        }
+
+        private static void AppendMidStat(StringBuilder report, string name, MidDrawStat stat)
+            => report.AppendLine($"그리기 ({name}): 삼각형 {stat.Primitives:N0}, 픽셀 {stat.Samples:N0}, 오류 {stat.Error}");
+
+        private static bool IsProgramLinked(uint program, string name, StringBuilder report)
+        {
+            int status = 0;
+            if (program != 0) Gl.GetProgram(program, ProgramProperty.LinkStatus, out status);
+
+            StringBuilder log = new StringBuilder(1024);
+            if (program != 0 && status == 0) Gl.GetProgramInfoLog(program, 1024, out _, log);
+            report.AppendLine($"{name}: 번호 {program}, 링크 {(status != 0 ? "성공" : "실패")} {log}");
+            return status != 0;
         }
 
         // ─────────────────────────────────────────────────────────────

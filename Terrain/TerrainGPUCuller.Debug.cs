@@ -1,10 +1,45 @@
 ﻿using OpenGL;
 using System;
+using System.Text;
 
 namespace Terrain
 {
     public partial class TerrainGPUCuller
     {
+        /// <summary>
+        /// 컬링 결과와 정점 LOD 를 GPU 에서 읽어 진단 글에 덧붙이고, 컬링을 통과한 타일 수를 돌려준다.
+        /// ! GPU 를 기다리므로 진단할 때만 부른다
+        /// </summary>
+        public unsafe uint AppendReport(StringBuilder report)
+        {
+            Gl.MemoryBarrier(MemoryBarrierMask.BufferUpdateBarrierBit);
+
+            uint[] cmd = new uint[5];
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _drawCmdBuffer);
+            fixed (uint* p = cmd)
+                Gl.GetBufferSubData(BufferTarget.DrawIndirectBuffer, IntPtr.Zero, (uint)(cmd.Length * sizeof(uint)), (IntPtr)p);
+            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
+
+            float[] lod = new float[GRID * GRID];
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _vertexLodSsbo);
+            fixed (float* p = lod)
+                Gl.GetBufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, (uint)(lod.Length * sizeof(float)), (IntPtr)p);
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+
+            float min = float.MaxValue, max = float.MinValue;
+            int bad = 0;   // 1 보다 작거나 숫자가 아닌 LOD. 그 칸은 그려지지 않는다
+            foreach (float v in lod)
+            {
+                if (!(v >= 1f)) bad++;
+                if (v < min) min = v;
+                if (v > max) max = v;
+            }
+
+            report.AppendLine($"컬링 셰이더: 타일 {_activeCount}개 중 {cmd[1]}개 통과, 타일당 인덱스 {cmd[0]}, HiZ {(_enableHiZCulling ? "켜짐" : "꺼짐")}");
+            report.AppendLine($"정점 LOD: 최소 {min}, 최대 {max}, 잘못된 값 {bad}개, 격자 원점 ({_gridOriginX}, {_gridOriginY}), 칸 {_cellSize} m");
+            return cmd[1];
+        }
+
         public void _zDEBUG_Draw_AABB(uint cameraUbo, uint quadVao)
         {
             // 디버그 오버레이 Draw

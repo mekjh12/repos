@@ -150,6 +150,10 @@ namespace csgl3d
                         Console.WriteLine($"[Shadow] 디버그 {_shadowDebugMode}, CPU 계산 상태: {state}, 태양 고도 {_sunLight.Elevation:F1}도");
                     }
                     break;
+                case Keys.PageUp:   // 중거리 지형 진단 (콘솔과 mid_terrain_report.txt)
+                    _hudGroup.SetText("culled", "중거리 지형을 진단하는 중...");
+                    _terrainRenderer.RequestMidReport(verdict => _hudGroup.SetText("culled", verdict));
+                    break;
                 case Keys.F12:
                     int cx = _terrainStreamer.FeatureSdfStreamer.CurrentTileX;
                     int cy = _terrainStreamer.FeatureSdfStreamer.CurrentTileY;
