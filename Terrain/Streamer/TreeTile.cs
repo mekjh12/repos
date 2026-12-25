@@ -43,6 +43,10 @@ namespace Terrain.Streamer
         public const int SLOT_CAPACITY = 3072;
         /// <summary>기록의 마지막 바이트(reserved)가 이 값이면 사용자가 심은 나무이다. 원본은 0 이다.</summary>
         public const byte PLANTED = 0xA5;
+        /// <summary>기록의 마지막 바이트의 위 4비트가 이 값이면 마을 만들기가 심은 나무이다. 아래 4비트는 둘레에서 숲의 나무를 숨길 거리 (m) 이다.</summary>
+        public const byte GENERATED = 0xB0;
+        /// <summary>마을 나무가 둘레의 숲 나무를 숨길 수 있는 가장 먼 거리 (m).</summary>
+        public const int MAX_CLEARING = 15;
 
         private const float TWO_PI = (float)(Math.PI * 2.0);
 
@@ -135,7 +139,8 @@ namespace Terrain.Streamer
         // ── 합치기 ───────────────────────────────────────────────────
 
         /// <summary>
-        /// 원본에서 벤 나무를 빼고 심은 나무를 뒤에 더한 새 타일을 만든다. 상한을 넘으면 나중에 심은 것부터 뺀다.
+        /// 원본에서 벤 나무를 빼고 심은 나무를 뒤에 더한 새 타일을 만든다. 상한을 넘으면 원본의 뒤쪽 나무부터 뺀다.
+        /// 마을이 심은 나무 둘레의 숲 나무도 뺀다 (GENERATED 의 거리). 같은 타일 안의 것만 본다.
         /// </summary>
         /// <param name="original">원본 타일. 원본에 나무가 없는 존이면 null</param>
         /// <param name="edit">심은 것과 벤 것</param>
@@ -143,12 +148,15 @@ namespace Terrain.Streamer
         {
             int originalCount = original?.Count ?? 0;
             byte[] records = new byte[Math.Min(SLOT_CAPACITY, originalCount + edit.Planted.Count) * RECORD_BYTES];
+            int originalEnd = records.Length - Math.Min(SLOT_CAPACITY, edit.Planted.Count) * RECORD_BYTES;     // 심은 나무의 자리를 남긴다
+            float metersToRecord = 65536f / worldTileSize;
             int length = 0;
-            for (int i = 0; i < originalCount; i++)
+            for (int i = 0; i < originalCount && length < originalEnd; i++)
             {
                 int o = i * RECORD_BYTES;
                 byte[] r = original.Records;
-                if (edit.IsFelled(r[o] | (r[o + 1] << 8), r[o + 2] | (r[o + 3] << 8))) continue;
+                int qx = r[o] | (r[o + 1] << 8), qy = r[o + 2] | (r[o + 3] << 8);
+                if (edit.IsFelled(qx, qy) || edit.IsInClearing(qx, qy, metersToRecord)) continue;
                 Buffer.BlockCopy(r, o, records, length, RECORD_BYTES);
                 length += RECORD_BYTES;
             }
@@ -161,6 +169,9 @@ namespace Terrain.Streamer
             Array.Resize(ref records, length);
             return new TreeTile(tx, ty, length / RECORD_BYTES, original?.Flags ?? 0, records, worldTileSize) { Original = original, IsMerged = true };
         }
+
+        /// <summary>기록의 마지막 바이트를 보고, 마을 만들기가 심은 나무인가</summary>
+        public static bool IsGenerated(byte reserved) => (reserved & 0xF0) == GENERATED;
 
         // ── 디코드 ───────────────────────────────────────────────────
 

@@ -110,7 +110,10 @@
     <Compile Include="Village\VillageGround.cs" />
     <Compile Include="Village\VillageLot.cs" />
     <Compile Include="Village\VillageMaker.cs" />
+    <Compile Include="Village\VillagePlace.cs" />
     <Compile Include="Village\VillageSiteFinder.cs" />
+    <Compile Include="Village\VillageTreePlanner.cs" />
+    <Compile Include="Village\VillageTreeRule.cs" />
     <Compile Include="Village\WorldVillageMaker.cs" />
   </ItemGroup>
   <ItemGroup>

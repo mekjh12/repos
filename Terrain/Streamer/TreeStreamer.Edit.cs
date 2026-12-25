@@ -1,5 +1,6 @@
 ﻿using OpenGL;
 using System;
+using System.Collections.Generic;
 using Terrain.Edit;
 
 namespace Terrain.Streamer
@@ -28,6 +29,11 @@ namespace Terrain.Streamer
     /// - 고친 내용은 `TreeEditStore` 가 존마다 저장하고, 타일을 읽을 때마다 다시 합친다
     /// - 원본 pack 에 나무가 없는 존에도 심을 수 있다. 빈 타일을 만들어 심는다
     ///
+    /// ## 마을 나무
+    /// 마을 만들기가 한꺼번에 심고(`PlantGenerated`) 한꺼번에 지운다(`RemoveGenerated`). 올라오지 않은 먼 존에도 된다
+    /// - 올라와 있는 타일은 프레임마다 `REFRESH_PER_FRAME` 개씩 바꾼다. 한꺼번에 바꾸면 숲이 깜빡인다
+    /// - 지우기는 프레임마다 존 `REMOVE_PER_FRAME` 개의 파일을 본다
+    ///
     /// > `OpenEdits` 를 부르기 전에는 고칠 수 없다
     /// ! 메인 스레드 전용이다
     /// </summary>
@@ -35,9 +41,15 @@ namespace Terrain.Streamer
     {
         // ── 상수 ─────────────────────────────────────────────────────
         private const float PICK_MIN_RADIUS = 0.35f;    // 겨눌 때 줄기를 이보다 가늘게 보지 않는다 (m). 가는 나무도 쉽게 겨누게 한다
+        private const float GENERATED_GAP = 2.5f;       // 마을 나무가 먼저 심은 나무와 띄우는 거리 (m). 이보다 가까우면 심지 않는다
+        private const int REFRESH_PER_FRAME = 2;        // 마을 나무가 바뀐 타일을 프레임마다 바꾸는 수. 숲이 한 프레임에 굽는 수와 같다
+        private const int REMOVE_PER_FRAME = 16;        // 마을 나무를 지울 때 프레임마다 보는 존의 수
 
         // ── 멤버변수 ─────────────────────────────────────────────────
         private TreeEditStore _edits;                   // 심은 것과 벤 것 (null = 고칠 수 없음)
+        private readonly Queue<(int, int)> _refreshes = new Queue<(int, int)>();        // 편집이 바뀌어 다시 만들 타일
+        private readonly HashSet<(int, int)> _removals = new HashSet<(int, int)>();     // 마을 나무를 지울 존
+        private readonly List<(int, int)> _zones = new List<(int, int)>();              // 존을 모을 때 쓰는 목록 (재사용)
 
         // ── 공개함수 ─────────────────────────────────────────────────
 
@@ -51,8 +63,14 @@ namespace Terrain.Streamer
             for (int i = 0; i < _tmpKeys.Count; i++) _cache[_tmpKeys[i]] = ApplyEdits(_cache[_tmpKeys[i]]);
         }
 
-        /// <summary>바뀐 것을 기다리지 않고 저장한다. 창을 닫을 때 부른다.</summary>
-        public void SaveEdits() => _edits?.SaveChanged(true);
+        /// <summary>바뀐 것을 기다리지 않고 저장한다. 지우던 마을 나무도 마저 지운다. 창을 닫을 때 부른다.</summary>
+        public void SaveEdits()
+        {
+            if (_edits == null) return;
+
+            RemovePending(int.MaxValue);
+            _edits.SaveChanged(true);
+        }
 
         /// <summary>나무를 심는다. 심을 수 없으면 false 이고 problem 에 까닭을 담는다.</summary>
         /// <param name="worldX">월드 X</param>
@@ -82,6 +100,48 @@ namespace Terrain.Streamer
             if (_cache.TryGetValue((tx, ty), out TreeTile tile)) return tile.Count >= TreeTile.SLOT_CAPACITY ? "이 존에는 나무가 가득 참" : null;
             if (!IsInRange((tx, ty)) || _pendingLoads.Contains((tx, ty))) return "나무를 읽는 중";
             return _failedKeys.Contains((tx, ty)) ? "이 존의 나무를 읽지 못함" : null;
+        }
+
+        /// <summary>마을이 심을 나무를 모두 심고 심은 수를 돌려준다. 먼저 심은 나무와 가까운 것은 뺀다.</summary>
+        /// <param name="trees">심을 나무. 올라오지 않은 존에 있어도 된다</param>
+        public int PlantGenerated(IReadOnlyList<GeneratedTree> trees)
+        {
+            if (_edits == null) return 0;
+
+            int planted = 0;
+            Dictionary<(int, int), int> before = new Dictionary<(int, int), int>();     // 존마다 이번에 심기 전의 나무 수
+            for (int i = 0; i < trees.Count; i++)
+            {
+                GeneratedTree tree = trees[i];
+                (int x, int y) key = ((int)Math.Floor(tree.X / _worldTileSizeF), (int)Math.Floor(tree.Y / _worldTileSizeF));
+                TreeZoneEdit edit = _edits.GetOrAdd(key.x, key.y);
+                if (!before.TryGetValue(key, out int count))
+                {
+                    if (_removals.Remove(key)) edit.RemoveGenerated();      // 지우려던 옛 마을의 나무. 새로 심은 것까지 지우지 않게 먼저 지운다
+                    before.Add(key, count = edit.Planted.Count);
+                }
+
+                int qx = ToRecord((float)(tree.X - key.x * (double)_worldTileSizeF)), qy = ToRecord((float)(tree.Y - key.y * (double)_worldTileSizeF));
+                if (edit.Planted.Count >= TreeTile.SLOT_CAPACITY || edit.HasPlantedNear(qx, qy, GENERATED_GAP / _worldTileSizeF * 65536f, count)) continue;
+
+                byte mark = (byte)(TreeTile.GENERATED + Math.Min(tree.Clearing, (byte)TreeTile.MAX_CLEARING));
+                edit.Plant(qx, qy, tree.Yaw, tree.Scale, (byte)tree.Species, mark);
+                planted++;
+            }
+            foreach ((int x, int y) key in before.Keys) RequestRefresh(key);
+            return planted;
+        }
+
+        /// <summary>마을이 심은 나무를 지우기 시작한다. 여러 프레임에 나눠 지운다. 손으로 심은 나무는 남는다.</summary>
+        /// <param name="isTarget">그 존의 것을 지울 것인가. null 이면 월드의 모든 존</param>
+        public void RemoveGenerated(Func<int, int, bool> isTarget)
+        {
+            if (_edits == null) return;
+
+            _zones.Clear();
+            _edits.CollectZones(_zones);
+            for (int i = 0; i < _zones.Count; i++)
+                if (isTarget == null || isTarget(_zones[i].Item1, _zones[i].Item2)) _removals.Add(_zones[i]);
         }
 
         /// <summary>겨눈 나무를 벤다. 심은 나무면 true, 원래 있던 나무면 false.</summary>
@@ -172,6 +232,50 @@ namespace Terrain.Streamer
         }
 
         // ── 비공개함수 ───────────────────────────────────────────────
+
+        /// <summary>마을 나무를 조금 지우고, 바뀐 타일을 조금 바꾼다. 프레임에 한 번 부른다.</summary>
+        private void UpdateGenerated()
+        {
+            RemovePending(REMOVE_PER_FRAME);
+            for (int i = 0; i < REFRESH_PER_FRAME && _refreshes.Count > 0;)
+            {
+                (int x, int y) key = _refreshes.Dequeue();
+                if (_cache.ContainsKey(key))
+                {
+                    ReplaceTile(key.x, key.y);
+                    i++;
+                }
+                else if (IsInRange(key) && !_pendingLoads.Contains(key) && !_failedKeys.Contains(key)
+                    && (_packReader == null || !_packReader.HasTile(key.x, key.y))) TryAddPlantedTile(key.x, key.y);
+            }
+        }
+
+        /// <summary>마을 나무를 지울 존을 많아야 count 개 처리한다.</summary>
+        private void RemovePending(int count)
+        {
+            if (_removals.Count == 0) return;
+
+            _zones.Clear();
+            foreach ((int, int) key in _removals)
+            {
+                if (_zones.Count >= count) break;
+                _zones.Add(key);
+            }
+            foreach ((int x, int y) key in _zones)
+            {
+                _removals.Remove(key);
+                TreeZoneEdit edit = _edits.Find(key.x, key.y);
+                if (edit != null && edit.RemoveGenerated() > 0) RequestRefresh(key);
+            }
+        }
+
+        /// <summary>편집이 바뀐 존을 저장하고, 그 타일을 다시 만들게 한다.</summary>
+        private void RequestRefresh((int x, int y) key)
+        {
+            _edits.MarkChanged(key.x, key.y);
+            _retiring.Remove(key);      // 곧 버릴 옛 타일이 되살아나지 않게 한다. 다시 오면 파일에서 새로 읽어 합친다
+            if (!_refreshes.Contains(key)) _refreshes.Enqueue(key);
+        }
 
         /// <summary>고친 존의 타일을 새로 만들어 바꾸고, 저장을 예약한다.</summary>
         private void ReplaceTile(int tx, int ty)

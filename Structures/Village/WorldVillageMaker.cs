@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Terrain.Edit;
 using Terrain.Streamer;
 
 namespace Structures
@@ -14,7 +15,7 @@ namespace Structures
     /// 1. 메인 스레드: 바뀐 존의 저장을 먼저 맡긴다. 그래야 백그라운드가 방금 지은 집도 본다
     /// 2. 백그라운드: 칸 안의 존을 읽는다. 자동으로 놓은 집이 이미 있으면 건너뛴다
     /// 3. 백그라운드: 자리(`VillageSiteFinder`)를 찾아 따로 둔 저장소에 마을(`VillageMaker`)을 만든다
-    /// 4. 메인 스레드: 바뀐 존을 합친다. 올라와 있는 존에는 새것만 더하고, 나머지는 존을 통째로 저장한다
+    /// 4. 메인 스레드: 바뀐 존을 합친다. 올라와 있는 존에는 새것만 더하고, 나머지는 존을 통째로 저장한다. 마을 나무도 심는다
     ///
     /// ## 다시 하기
     /// - 멈췄다가 다시 시작하면 마을이 있는 칸을 건너뛰므로 하던 곳부터 이어진다
@@ -44,12 +45,14 @@ namespace Structures
         private sealed class Result
         {
             public readonly List<ChangedZone> Zones = new List<ChangedZone>();     // 바뀐 존
+            public readonly List<GeneratedTree> Trees = new List<GeneratedTree>(); // 심을 나무
             public int Households;          // 놓은 살림집의 수. 0 이면 마을을 놓지 않았다
             public int Removed;             // 지운 집의 수
         }
 
         private readonly StructureStore _store;                 // 캐릭터 둘레의 구조물
         private readonly StructureStreamer _streamer;           // 존 파일
+        private readonly TreeStreamer _treeStreamer;            // 마을 나무를 심고 지우는 곳 (null = 나무 없음)
         private readonly TilePackReader _nearElevation;         // 정밀한 높이 (null = 파일 없음)
         private readonly PackVillageGround _ground;             // 땅. 백그라운드에서만 쓴다
         private readonly VillageSiteFinder _finder;             // 자리 찾기. 백그라운드에서만 쓴다
@@ -79,6 +82,9 @@ namespace Structures
         /// <summary>이번에 놓거나 지운 집의 수. 놓을 때는 살림집만 센다</summary>
         public int HouseCount { get; private set; }
 
+        /// <summary>이번에 심은 나무의 수</summary>
+        public int TreeCount { get; private set; }
+
         /// <summary>
         /// 생성자
         /// </summary>
@@ -91,6 +97,7 @@ namespace Structures
 
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _streamer = streamer ?? throw new ArgumentNullException(nameof(streamer));
+            _treeStreamer = terrain.NearTreeStreamer;
             _nearElevation = terrain.NearElevationPack;
             if (_nearElevation != null)
             {
@@ -159,6 +166,7 @@ namespace Structures
             }
             if (DoneCount >= _targets.Count)
             {
+                if (IsRemoving) _treeStreamer?.RemoveGenerated(null);
                 IsRunning = false;
                 return;
             }
@@ -183,6 +191,7 @@ namespace Structures
             DoneCount = 0;
             VillageCount = 0;
             HouseCount = 0;
+            TreeCount = 0;
             IsRunning = true;
         }
 
@@ -213,6 +222,7 @@ namespace Structures
                 else if (IsRemoving) RemoveLoaded(changed.Zone.ZoneX, changed.Zone.ZoneY);
                 else AddLoaded(changed);
             }
+            if (_treeStreamer != null) TreeCount += _treeStreamer.PlantGenerated(result.Trees);
             DoneCount += count;
             HouseCount += result.Households + result.Removed;
             if (result.Households > 0) VillageCount++;
@@ -279,6 +289,7 @@ namespace Structures
                     if (maker.IsRunning || maker.PlacedCount < MIN_HOUSEHOLDS) continue;
 
                     CollectChanged(store, before, result.Zones);
+                    result.Trees.AddRange(maker.Trees);
                     result.Households = maker.PlacedCount;
                     break;
                 }

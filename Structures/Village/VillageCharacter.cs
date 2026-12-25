@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using Terrain.Streamer;
 
 namespace Structures
 {
@@ -13,6 +14,15 @@ namespace Structures
     /// | 농촌 | 초가가 대부분, 기와집 한두 채 | 장승, 솟대, 돌탑, 정자 |
     /// | 주막거리 | 길가에 한 줄로 늘어선다 | 주막 세 채, 장승 |
     /// | 산골 | 초가 몇 채가 띄엄띄엄 | 돌탑, 솟대 |
+    ///
+    /// | 성격 | 나무 |
+    /// |---|---|
+    /// | 반촌 | 어귀에 느티나무, 대문 앞에 회화나무, 사당 둘레에 은행나무와 배롱나무와 소나무, 마당에 매화, 집 뒤에 대숲 |
+    /// | 농촌 | 어귀에 느티나무, 우물가와 물가에 수양버들, 마당과 뒤꼍에 감나무, 울타리 옆에 뽕나무, 집 뒤에 대숲 |
+    /// | 주막거리 | 어귀에 느티나무, 길가에 수양버들, 뒤꼍에 감나무 |
+    /// | 산골 | 마을 둘레에 소나무와 참나무, 낮은 곳에 단풍나무, 뒤꼍에 감나무 |
+    ///
+    /// > 나무를 더하거나 줄일 때는 성격마다의 `Trees` 만 고친다. 위에 적은 것이 먼저 자리를 잡는다
     /// </summary>
     public sealed class VillageCharacter
     {
@@ -27,7 +37,23 @@ namespace Structures
             FenceShare = 1.0,
             HasShrine = true,
             HasPavilion = true,
-            HasRedGate = true
+            HasRedGate = true,
+            Trees = new[]
+            {
+                new VillageTreeRule(VillagePlaceKind.Entrance, TreeSpot.Around, TreeSpecies.Zelkova, 1.0, 1, 1),
+                new VillageTreeRule(VillagePlaceKind.Shrine, TreeSpot.Side, TreeSpecies.Ginkgo, 1.0, 1, 1),
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.Gate, TreeSpecies.Sophora, 0.35, 1, 1, HouseRole.Manor),
+                new VillageTreeRule(VillagePlaceKind.Shrine, TreeSpot.Front, TreeSpecies.CrapeMyrtle, 1.0, 2, 2),
+                new VillageTreeRule(VillagePlaceKind.Shrine, TreeSpot.Behind, TreeSpecies.RedPine, 1.0, 3, 5),
+                new VillageTreeRule(VillagePlaceKind.Shrine, TreeSpot.Behind, TreeSpecies.Maple, 1.0, 1, 2),
+                new VillageTreeRule(VillagePlaceKind.Pavilion, TreeSpot.Around, TreeSpecies.RedPine, 1.0, 1, 2),
+                new VillageTreeRule(VillagePlaceKind.Pavilion, TreeSpot.Around, TreeSpecies.Maple, 1.0, 1, 2),
+                new VillageTreeRule(VillagePlaceKind.Pavilion, TreeSpot.Around, TreeSpecies.CrapeMyrtle, 0.5, 1, 1),
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.Behind, TreeSpecies.Bamboo, 0.25, 4, 9),
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.Yard, TreeSpecies.Maehwa, 0.7, 1, 1, HouseRole.Manor),
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.BackYard, TreeSpecies.Persimmon, 0.3, 1, 1),
+                new VillageTreeRule(VillagePlaceKind.Village, TreeSpot.Outskirts, TreeSpecies.RedPine, 1.0, 6, 12)
+            }
         };
 
         public static readonly VillageCharacter Farming = new VillageCharacter("농촌")
@@ -41,7 +67,20 @@ namespace Structures
             FenceShare = 0.9,
             HasPavilion = true,
             HasGuardians = true,
-            HasStoneTower = true
+            HasStoneTower = true,
+            Trees = new[]
+            {
+                new VillageTreeRule(VillagePlaceKind.Entrance, TreeSpot.Around, TreeSpecies.Zelkova, 1.0, 1, 1),
+                new VillageTreeRule(VillagePlaceKind.Well, TreeSpot.Around, TreeSpecies.Willow, 1.0, 1, 1),
+                new VillageTreeRule(VillagePlaceKind.Village, TreeSpot.Waterside, TreeSpecies.Willow, 1.0, 3, 8),
+                new VillageTreeRule(VillagePlaceKind.Pavilion, TreeSpot.Around, TreeSpecies.RedPine, 1.0, 1, 2),
+                new VillageTreeRule(VillagePlaceKind.Pavilion, TreeSpot.Around, TreeSpecies.Maple, 0.5, 1, 1),
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.Behind, TreeSpecies.Bamboo, 0.15, 4, 9),
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.Yard, TreeSpecies.Persimmon, 0.3, 1, 1, HouseRole.Cottage),
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.BackYard, TreeSpecies.Persimmon, 0.45, 1, 1),
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.Side, TreeSpecies.Mulberry, 0.35, 1, 3),
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.Yard, TreeSpecies.Maehwa, 0.6, 1, 1, HouseRole.Manor)
+            }
         };
 
         public static readonly VillageCharacter Roadside = new VillageCharacter("주막거리")
@@ -54,7 +93,14 @@ namespace Structures
             Gap = 3.0f,
             FenceShare = 0.6,
             Inns = 3,
-            HasGuardians = true
+            HasGuardians = true,
+            Trees = new[]
+            {
+                new VillageTreeRule(VillagePlaceKind.Entrance, TreeSpot.Around, TreeSpecies.Zelkova, 1.0, 1, 1),
+                new VillageTreeRule(VillagePlaceKind.Village, TreeSpot.Wayside, TreeSpecies.Willow, 1.0, 8, 14),
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.BackYard, TreeSpecies.Persimmon, 0.5, 1, 1),
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.Behind, TreeSpecies.Bamboo, 0.1, 4, 7)
+            }
         };
 
         public static readonly VillageCharacter Mountain = new VillageCharacter("산골")
@@ -67,7 +113,16 @@ namespace Structures
             Gap = 12.0f,
             FenceShare = 0.45,
             HasStoneTower = true,
-            HasGuardians = true
+            HasGuardians = true,
+            Trees = new[]
+            {
+                new VillageTreeRule(VillagePlaceKind.Entrance, TreeSpot.Around, TreeSpecies.Zelkova, 0.5, 1, 1),
+                new VillageTreeRule(VillagePlaceKind.Village, TreeSpot.Valley, TreeSpecies.Maple, 1.0, 5, 9),
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.BackYard, TreeSpecies.Persimmon, 0.5, 1, 1),
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.Behind, TreeSpecies.RedPine, 0.5, 1, 3),
+                new VillageTreeRule(VillagePlaceKind.Village, TreeSpot.Outskirts, TreeSpecies.RedPine, 1.0, 12, 20),
+                new VillageTreeRule(VillagePlaceKind.Village, TreeSpot.Outskirts, TreeSpecies.Oak, 1.0, 8, 14)
+            }
         };
 
         /// <summary>모든 성격</summary>
@@ -114,6 +169,9 @@ namespace Structures
 
         /// <summary>어귀에 돌탑을 쌓는가</summary>
         public bool HasStoneTower { get; private set; }
+
+        /// <summary>심을 나무의 규칙. 앞의 것부터 자리를 잡는다</summary>
+        internal IReadOnlyList<VillageTreeRule> Trees { get; private set; }
 
         private VillageCharacter(string name)
         {

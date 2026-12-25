@@ -321,6 +321,7 @@ namespace Terrain.Streamer
         protected override void DrainUploadQueue()
         {
             _edits?.SaveChanged(false);     // 고친 지 조금 지난 존을 저장한다
+            UpdateGenerated();              // 마을 나무를 지우고, 바뀐 타일을 몇 개씩 바꾼다 (TreeStreamer.Edit.cs)
             while (_resultQueue.TryDequeue(out LoadResult res))
             {
                 var key = (res.Tx, res.Ty);

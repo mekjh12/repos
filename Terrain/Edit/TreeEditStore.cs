@@ -78,6 +78,13 @@ namespace Terrain.Edit
             return edit;
         }
 
+        /// <summary>편집이 있는 존을 모두 모은다. 아직 읽지 않은 파일의 존도 들어간다.</summary>
+        public void CollectZones(List<(int x, int y)> output)
+        {
+            output.AddRange(_files);
+            output.AddRange(_edits.Keys);
+        }
+
         /// <summary>존을 고쳤다고 알린다. 조금 뒤에 저장한다.</summary>
         public void MarkChanged(int zoneX, int zoneY)
         {

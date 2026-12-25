@@ -95,6 +95,7 @@
     <Compile Include="Streamer\BaseStreamer.cs" />
     <Compile Include="Streamer\FeatureSdfStreamer.cs" />
     <Compile Include="Streamer\FeatureStreamer.cs" />
+    <Compile Include="Streamer\GeneratedTree.cs" />
     <Compile Include="Streamer\MidTerrainStreamer.cs" />
     <Compile Include="Streamer\RegionFeatureStreamer.cs" />
     <Compile Include="Streamer\SyncTerrainStreamer.cs" />
@@ -109,6 +110,7 @@
     <Compile Include="Streamer\TreeCellGrid.cs" />
     <Compile Include="Streamer\TreeCollisionSpecies.cs" />
     <Compile Include="Edit\TreeEditStore.cs" />
+    <Compile Include="Streamer\TreeSpecies.cs" />
     <Compile Include="Streamer\TreeStreamer.cs" />
     <Compile Include="Streamer\TreeStreamer.Edit.cs" />
     <Compile Include="Streamer\TreeTile.cs" />

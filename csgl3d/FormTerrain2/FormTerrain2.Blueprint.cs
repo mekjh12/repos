@@ -38,6 +38,7 @@ namespace csgl3d
         private WorldVillageMaker _worldVillages;                // 월드 곳곳에 마을 놓기
         private bool _worldVillageToggleRequested;               // 월드에 마을 놓기나 멈추기 요청 (캐릭터 자리가 필요하므로 Update 에서 처리)
         private bool _villageToggleRequested;                    // 마을 만들기나 멈추기 요청 (캐릭터 자리가 필요하므로 Update 에서 처리)
+        private int _villageTreeCount;                           // 이번에 만든 마을에 심은 나무의 수
 
         /// <summary>도면을 읽는다. InitStructures 에서 저장소를 만든 뒤, 스트리머를 만들기 전에 부른다.</summary>
         private void InitBlueprints()
@@ -75,7 +76,8 @@ namespace csgl3d
             else
             {
                 StopWorldVillages();
-                _hudGroup.SetText("culled", $"마을: 자동으로 놓은 집 {_villageMaker.RemoveAll()}채와 울타리, 살림을 지움 (둘레에 건물 {_structures.BuildingCount}채). 멀리 남은 집은 Ctrl + N 으로 지운다");
+                _terrainStreamer.NearTreeStreamer?.RemoveGenerated(_structureStreamer.IsLoaded);    // 집을 지우는 존의 마을 나무만 지운다
+                _hudGroup.SetText("culled", $"마을: 자동으로 놓은 집 {_villageMaker.RemoveAll()}채와 울타리, 살림, 나무를 지움 (둘레에 건물 {_structures.BuildingCount}채). 멀리 남은 집은 Ctrl + N 으로 지운다");
             }
             return true;
         }
@@ -165,6 +167,7 @@ namespace csgl3d
             if (_villageToggleRequested)
             {
                 _villageToggleRequested = false;
+                _villageTreeCount = 0;
                 if (_villageMaker.IsRunning)
                 {
                     _villageMaker.Stop();
@@ -183,7 +186,11 @@ namespace csgl3d
             _villageMaker.Step(VILLAGE_STEP_MS);
             if (_villageMaker.IsRunning) _hudGroup.SetText("culled", _villageMaker.Character == null ? "마을: 길과 물을 읽는 중"
                 : $"{_villageMaker.Character.Name} 만드는 중 {_villageMaker.PlacedCount} / {_villageMaker.TargetCount}");
-            else ShowVillageResult(_villageMaker.PlacedCount < _villageMaker.TargetCount ? "놓을 자리가 모자람" : "다 놓음");
+            else
+            {
+                _villageTreeCount = _terrainStreamer.NearTreeStreamer?.PlantGenerated(_villageMaker.Trees) ?? 0;     // 나무는 집을 다 놓은 뒤에 심는다
+                ShowVillageResult(_villageMaker.PlacedCount < _villageMaker.TargetCount ? "놓을 자리가 모자람" : "다 놓음");
+            }
         }
 
         /// <summary>월드에 마을 놓기 요청을 처리하고, 하는 중이면 이어서 한다. 진행은 HUD 의 "village" 줄에 보인다.</summary>
@@ -206,7 +213,7 @@ namespace csgl3d
 
             _worldVillages.Update(pivot.x, pivot.y);
             string state = $"{_worldVillages.DoneCount} / {_worldVillages.TotalCount}, "
-                + (_worldVillages.IsRemoving ? $"지운 집 {_worldVillages.HouseCount}채" : $"마을 {_worldVillages.VillageCount}곳, 집 {_worldVillages.HouseCount}채");
+                + (_worldVillages.IsRemoving ? $"지운 집 {_worldVillages.HouseCount}채" : $"마을 {_worldVillages.VillageCount}곳, 집 {_worldVillages.HouseCount}채, 나무 {_worldVillages.TreeCount}그루");
             string title = _worldVillages.IsRemoving ? "월드 마을 지우기" : "월드 마을 놓기";
             if (_worldVillages.IsRunning)
             {
@@ -233,7 +240,7 @@ namespace csgl3d
 
         private void ShowVillageResult(string state)
         {
-            _hudGroup.SetText("culled", $"{_villageMaker.Character?.Name ?? "마을"}: {state}. 살림집 {_villageMaker.PlacedCount} / {_villageMaker.TargetCount}채 (둘레에 건물 {_structures.BuildingCount}채). Ctrl + V = 지우기");
+            _hudGroup.SetText("culled", $"{_villageMaker.Character?.Name ?? "마을"}: {state}. 살림집 {_villageMaker.PlacedCount} / {_villageMaker.TargetCount}채, 나무 {_villageTreeCount}그루 (둘레에 건물 {_structures.BuildingCount}채). Ctrl + V = 지우기");
         }
 
         private void DisposeBlueprints()

@@ -12,7 +12,7 @@ namespace Foliage
     /// | 나무 | 치우는 곳 |
     /// |---|---|
     /// | 숲의 나무 | 집에서 2.5 m, 담장과 살림에서 0.6 m 안, 그리고 흙바닥(마당, 고샅) |
-    /// | 손으로 심은 나무 | 구조물이 덮은 자리만. 마당에 심은 나무는 남는다 |
+    /// | 손으로 심은 나무, 마을이 심은 나무 | 구조물이 덮은 자리만. 마당에 심은 나무는 남는다 |
     ///
     /// - 흙바닥은 지형이 그리는 것과 같은 그림(`IGroundCover.FillYards`)을 읽는다. 그래서 화면에 흙으로 보이는 곳에서 나무가 없어진다
     ///
@@ -52,7 +52,7 @@ namespace Foliage
         /// <summary>이 나무를 치워야 하는가</summary>
         public bool IsCleared(TreeInstance tree)
         {
-            if (tree.Reserved == TreeTile.PLANTED) return IsInside(_bases, tree.WorldX, tree.WorldY);
+            if (tree.Reserved == TreeTile.PLANTED || TreeTile.IsGenerated(tree.Reserved)) return IsInside(_bases, tree.WorldX, tree.WorldY);
             return IsInside(_treeless, tree.WorldX, tree.WorldY) || IsOnSoil(tree.WorldX, tree.WorldY);
         }
 

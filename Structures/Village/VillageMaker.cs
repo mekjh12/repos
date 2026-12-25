@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using Terrain.Edit;
 
 namespace Structures
 {
@@ -14,6 +15,7 @@ namespace Structures
     /// 3. 어귀(길이 마을을 벗어나는 곳)에 장승과 솟대, 돌탑, 홍살문
     /// 4. 사당은 뒤쪽 높은 곳, 정자는 물가나 높은 곳
     /// 5. 집터(`HouseholdBuilder`): 큰 집부터
+    /// 6. 나무(`VillageTreePlanner`): 성격에 맞는 자리를 고르기만 한다. 다 만든 뒤 부른 쪽이 `Trees` 를 심는다
     ///
     /// ## 집터의 자리
     /// - 길이 있으면: 길가에 앞을 길 쪽으로 두고 놓는다. 그 뒤로 몇 줄을 더 놓는다
@@ -38,14 +40,17 @@ namespace Structures
         private readonly StructureStore _store;                         // 구조물 저장소
         private readonly IVillageGround _ground;                        // 땅
         private readonly HouseholdBuilder _builder;                     // 집터 하나 짓기
+        private readonly VillageTreePlanner _treePlanner;               // 나무의 자리 고르기
         private readonly Stopwatch _clock = new Stopwatch();            // 이번 프레임에 쓴 시간
         private readonly List<VillageLot> _lots = new List<VillageLot>();           // 쓴 땅 (집터와 시설)
         private readonly List<VillageLot> _households = new List<VillageLot>();     // 살림집의 집터
+        private readonly List<VillagePlace> _places = new List<VillagePlace>();     // 나무를 심을 기준이 되는 곳
         private readonly Queue<HouseRole> _roles = new Queue<HouseRole>();          // 앞으로 놓을 집
         private readonly Queue<Func<bool>> _tasks = new Queue<Func<bool>>();        // 할 일. true 를 돌려주면 끝난 것이다
         private VillageBlueprints _blueprints;                          // 쓸 도면
         private VillageCharacter _wanted;                               // 부탁받은 성격 (null = 땅을 보고 정한다)
         private Random _random;                                         // 난수
+        private int _seed;                                              // 난수의 씨앗
         private double _centerX;                                        // 마을의 가운데 X (월드)
         private double _centerY;                                        // 마을의 가운데 Y (월드)
         private int _tries;                                             // 지금 하는 일에서 살펴본 자리 수
@@ -64,6 +69,9 @@ namespace Structures
         /// <summary>이번에 놓은 집터의 수</summary>
         public int PlacedCount => _households.Count;
 
+        /// <summary>마을에 심을 나무. 다 만든 뒤에 읽어 `TreeStreamer.PlantGenerated` 에 넘긴다</summary>
+        public IReadOnlyList<GeneratedTree> Trees => _treePlanner.Trees;
+
         /// <summary>
         /// 생성자
         /// </summary>
@@ -79,6 +87,7 @@ namespace Structures
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _ground = ground ?? throw new ArgumentNullException(nameof(ground));
             _builder = new HouseholdBuilder(store, buildingPlacer, piecePlacer, ground);
+            _treePlanner = new VillageTreePlanner(store, ground);
         }
 
         /// <summary>마을 만들기를 시작한다. 살림집 도면이 하나도 없으면 false.</summary>
@@ -93,6 +102,7 @@ namespace Structures
             _blueprints = new VillageBlueprints(blueprints);
             if (!_blueprints.HasHouse) return false;
 
+            _seed = seed;
             _random = new Random(seed);
             _centerX = centerX;
             _centerY = centerY;
@@ -101,7 +111,9 @@ namespace Structures
             TargetCount = 0;
             _lots.Clear();
             _households.Clear();
+            _places.Clear();
             _roles.Clear();
+            _treePlanner.Clear();
             BeginTask(PrepareGround);
             return true;
         }
@@ -178,6 +190,8 @@ namespace Structures
             AddRoles(HouseRole.Cottage, Character.Households - Character.Inns - manors - rowHouses);
             TargetCount = _roles.Count;
             BeginTask(PlaceHouseholds);
+            BeginTask(BeginTrees);
+            BeginTask(_treePlanner.PlanNext);
             return true;
         }
 
@@ -226,6 +240,7 @@ namespace Structures
                 if (IsFree(lot, 1.0f) && _builder.IsGroundGood(lot, 1.0f) && _builder.TryAddPiece(PieceKind.Well, x, y, lot.Yaw, 0.6f, out _))
                 {
                     _lots.Add(lot);
+                    _places.Add(new VillagePlace(VillagePlaceKind.Well, lot));
                     return true;
                 }
             return ++_tries >= SPOT_TRIES;
@@ -279,7 +294,11 @@ namespace Structures
                     midX = nextX;
                     midY = nextY;
                 }
-                if (_ground.GetWayDistance(midX, midY) > -MAX_GATE_WAY && _builder.TryAddPiece(PieceKind.RedGate, midX, midY, (float)Math.Atan2(awayY, awayX), 1.0f, out _)) return true;
+                if (_ground.GetWayDistance(midX, midY) > -MAX_GATE_WAY && _builder.TryAddPiece(PieceKind.RedGate, midX, midY, (float)Math.Atan2(awayY, awayX), 1.0f, out _))
+                {
+                    _places.Add(new VillagePlace(VillagePlaceKind.Entrance, new VillageLot(midX, midY, 4.0f, 4.0f, (float)Math.Atan2(outX, -outY))));
+                    return true;
+                }
             }
 
             // 길 가장자리에서 조금 밖
@@ -299,7 +318,9 @@ namespace Structures
                 _builder.TryAddPiece(PieceKind.SpiritPole, x - outX * 1.8 + sideX, y - outY * 1.8 + sideY, yaw, 0.6f, out _);
             }
             if (Character.HasStoneTower) _builder.TryAddPiece(PieceKind.StoneTower, x - outX * 4.5 + sideX, y - outY * 4.5 + sideY, yaw, 0.7f, out _);
-            _lots.Add(new VillageLot(x - outX * 2.0, y - outY * 2.0, 9.0f, 9.0f, yaw));
+            VillageLot lot = new VillageLot(x - outX * 2.0, y - outY * 2.0, 9.0f, 9.0f, yaw);
+            _lots.Add(lot);
+            _places.Add(new VillagePlace(VillagePlaceKind.Entrance, lot));
         }
 
         /// <summary>사당이나 정자의 자리를 찾는다. 여러 곳을 살펴보고 가장 좋은 곳에 놓는다.</summary>
@@ -329,6 +350,7 @@ namespace Structures
                 if (_builder.IsOccupied(_bestLot.Area, 1.0f) || !_builder.TryAddBuilding(blueprint, _bestLot, 0.0f, 0.0f, 0.0f, out _)) continue;
 
                 _lots.Add(_bestLot);
+                _places.Add(new VillagePlace(role == HouseRole.Shrine ? VillagePlaceKind.Shrine : VillagePlaceKind.Pavilion, _bestLot));
                 break;
             }
             return true;
@@ -359,6 +381,7 @@ namespace Structures
                 {
                     _lots.Add(lot);
                     _households.Add(lot);
+                    _places.Add(new VillagePlace(VillagePlaceKind.Household, lot, plan));
                     _roles.Dequeue();
                     _tries = 0;
                     return false;
@@ -371,6 +394,13 @@ namespace Structures
             _roles.Dequeue();
             if (role == HouseRole.Manor && _blueprints.Has(HouseRole.Cottage)) _roles.Enqueue(HouseRole.Cottage);
             return false;
+        }
+
+        /// <summary>집을 다 놓았으므로 나무의 자리를 고르기 시작한다.</summary>
+        private bool BeginTrees()
+        {
+            _treePlanner.Begin(Character, _places, _lots, _centerX, _centerY, _seed);
+            return true;
         }
 
         /// <summary>집터의 자리와 방향을 고른다.</summary>

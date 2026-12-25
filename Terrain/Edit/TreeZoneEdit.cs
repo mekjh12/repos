@@ -9,6 +9,8 @@ namespace Terrain.Edit
     /// # 존 하나의 나무 편집 (TreeZoneEdit)
     /// 심은 나무와, 벤 원본 나무의 자리를 담는다. 원본 pack 은 고치지 않는다
     ///
+    /// - 심은 나무는 손으로 심은 것(`TreeTile.PLANTED`)과 마을이 심은 것(`TreeTile.GENERATED`)이 있다. `RemoveGenerated` 는 마을이 심은 것만 지운다
+    ///
     /// ## 파일 (little-endian)
     /// | 순서 | 내용 |
     /// |---|---|
@@ -37,10 +39,46 @@ namespace Terrain.Edit
         public bool IsEmpty => _planted.Count == 0 && _felled.Count == 0;
 
         /// <summary>나무를 심는다.</summary>
-        public void Plant(int qx, int qy, byte yaw, byte scale, byte species)
+        /// <param name="mark">누가 심었는가. 손으로 심었으면 `TreeTile.PLANTED`, 마을이 심었으면 `TreeTile.GENERATED` + 숲을 비울 거리</param>
+        public void Plant(int qx, int qy, byte yaw, byte scale, byte species, byte mark = TreeTile.PLANTED)
         {
             _planted.Add((uint)(qx & 0xFFFF) | ((ulong)(uint)(qy & 0xFFFF) << 16) | ((ulong)yaw << 32) | ((ulong)scale << 40)
-                | ((ulong)species << 48) | ((ulong)TreeTile.PLANTED << 56));
+                | ((ulong)species << 48) | ((ulong)mark << 56));
+        }
+
+        /// <summary>마을이 심은 나무를 모두 지우고 그 수를 돌려준다.</summary>
+        public int RemoveGenerated()
+        {
+            return _planted.RemoveAll(record => TreeTile.IsGenerated((byte)(record >> 56)));
+        }
+
+        /// <summary>먼저 심은 나무 가운데 하나가 distance 안에 있는가</summary>
+        /// <param name="qx">기록의 x</param>
+        /// <param name="qy">기록의 y</param>
+        /// <param name="distance">거리 (기록의 단위)</param>
+        /// <param name="count">앞에서부터 살펴볼 나무의 수</param>
+        public bool HasPlantedNear(int qx, int qy, float distance, int count)
+        {
+            for (int i = 0; i < count; i++)
+                if (GetDistanceSquared(_planted[i], qx, qy) < (double)distance * distance) return true;
+            return false;
+        }
+
+        /// <summary>마을이 심은 나무의 둘레라 숲의 나무를 숨겨야 하는 자리인가</summary>
+        /// <param name="qx">기록의 x</param>
+        /// <param name="qy">기록의 y</param>
+        /// <param name="metersToRecord">1 m 의 기록 단위</param>
+        public bool IsInClearing(int qx, int qy, float metersToRecord)
+        {
+            for (int i = 0; i < _planted.Count; i++)
+            {
+                byte mark = (byte)(_planted[i] >> 56);
+                if (!TreeTile.IsGenerated(mark)) continue;
+
+                double reach = (mark & 0x0F) * metersToRecord;
+                if (GetDistanceSquared(_planted[i], qx, qy) < reach * reach) return true;
+            }
+            return false;
         }
 
         /// <summary>그 자리의 나무를 벤다. 심은 나무면 심은 기록을 없애고 true, 원본 나무면 벤 것으로 적고 false.</summary>
@@ -103,6 +141,12 @@ namespace Terrain.Edit
             for (int i = 0; i < planted; i++) edit._planted.Add(BitConverter.ToUInt64(bytes, HEADER_BYTES + i * 8));
             for (int i = 0; i < felled; i++) edit._felled.Add(BitConverter.ToUInt32(bytes, HEADER_BYTES + planted * 8 + i * 4));
             return edit;
+        }
+
+        private static double GetDistanceSquared(ulong record, int qx, int qy)
+        {
+            double dx = (int)(record & 0xFFFF) - qx, dy = (int)((record >> 16) & 0xFFFF) - qy;
+            return dx * dx + dy * dy;
         }
 
         private static uint PackPlace(int qx, int qy)

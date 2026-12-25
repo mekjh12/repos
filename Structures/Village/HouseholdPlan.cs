@@ -18,6 +18,8 @@ namespace Structures
         private const float FENCE_GAP = 1.5f;               // 부속채와 울타리 사이 (m)
         private const float MIN_YARD = 6.0f;                // 앞마당의 최소 깊이 (m)
         private const float MAX_OUTBUILDING = 8.0f;         // 부속채의 최대 가로 (m)
+        internal const float PATH_WIDTH = 2.0f;             // 대문에서 집까지 비워 두는 폭 (m)
+        internal const float FRONT_GAP = 1.6f;              // 집 앞에 비워 두는 깊이 (m)
 
         /// <summary>맡은 일</summary>
         public HouseRole Role { get; }
@@ -51,6 +53,12 @@ namespace Structures
 
         /// <summary>본채의 자리</summary>
         public float HouseV { get; }
+
+        /// <summary>본채 앞면의 v</summary>
+        public float FrontV => HouseV - House.Depth * 0.5f;
+
+        /// <summary>본채 뒷면의 v</summary>
+        public float BackV => HouseV + House.Depth * 0.5f;
 
         /// <summary>부속채가 있는 쪽. 왼쪽 -1, 오른쪽 1. 부속채가 없어도 살림을 어느 쪽에 둘지 정하는 데 쓴다</summary>
         public int Side { get; }
@@ -100,6 +108,19 @@ namespace Structures
             // 대문은 가운데에서 부속채의 반대쪽까지의 칸 가운데 하나
             int reach = random.Next(Math.Max(1, Columns / 2 - 1)) + (outbuilding != null ? 1 : 0);
             GateColumn = Math.Max(1, Math.Min(Columns - 2, Side < 0 ? Columns / 2 + reach : (Columns - 1) / 2 - reach));
+        }
+
+        /// <summary>대문에서 집까지의 비워 둘 자리 (월드)</summary>
+        public Footprint GetPathArea(VillageLot lot)
+        {
+            float start = -lot.Depth * 0.5f;
+            return lot.GetArea(GateU, (start + FrontV) * 0.5f, PATH_WIDTH, FrontV - start, 0.0f);
+        }
+
+        /// <summary>집 앞의 비워 둘 자리 (월드)</summary>
+        public Footprint GetFrontArea(VillageLot lot)
+        {
+            return lot.GetArea(HouseU, FrontV - FRONT_GAP * 0.5f, House.Width, FRONT_GAP, 0.0f);
         }
 
         /// <summary>계획을 만든다. 맞는 도면이 없으면 null.</summary>

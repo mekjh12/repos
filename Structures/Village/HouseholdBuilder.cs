@@ -26,8 +26,7 @@ namespace Structures
         private const float MAX_DROP = 5.0f;                // 집터 안의 땅 높이 차이의 최대 (m)
         private const float MAX_FOUNDATION = 2.2f;          // 집 기초의 최대 높이 (m). 손으로 놓을 때(3 m)보다 낮게 잡는다
         private const float MAX_PROP_FOUNDATION = 0.7f;     // 살림 받침의 최대 높이 (m)
-        private const float PATH_WIDTH = 2.0f;              // 대문에서 집까지 비워 두는 폭 (m)
-        private const float FRONT_GAP = 1.6f;               // 집 앞에 비워 두는 깊이 (m)
+        private const float FRONT_GAP = HouseholdPlan.FRONT_GAP;    // 집 앞에 비워 두는 깊이 (m)
         private const float STEP_HEIGHT = 0.4f;             // 계단 없이 오를 수 있는 높이 (m)
         private const int GROUND_SAMPLES = 6;               // 집터의 땅을 살피는 간격의 수 (한 변)
         private const int MAX_FLIGHTS = 3;                  // 이어 붙이는 돌계단의 최대 수
@@ -66,7 +65,8 @@ namespace Structures
                 _used.Add(Footprint.Of(outbuilding, _store.ZoneSize));
 
             if (plan.IsFenced) AddFences(plan, lot);
-            KeepPathClear(plan, lot);
+            _used.Add(plan.GetPathArea(lot));       // 대문에서 집까지, 그리고 집 앞을 비워 둔다
+            _used.Add(plan.GetFrontArea(lot));
             lot.ToWorld(plan.GateU, -lot.Depth * 0.5f, out double gateX, out double gateY);
             AddStairs(house, gateX, gateY);
             if (outbuilding != null) AddStairs(outbuilding, lot.X, lot.Y);
@@ -159,15 +159,6 @@ namespace Structures
         {
             lot.ToWorld(u, v, out double x, out double y);
             TryAddPiece(kind, x, y, lot.Yaw + yaw, float.MaxValue, out _);
-        }
-
-        /// <summary>대문에서 집까지, 그리고 집 앞을 비워 둘 자리로 적는다.</summary>
-        private void KeepPathClear(HouseholdPlan plan, VillageLot lot)
-        {
-            float front = plan.HouseV - plan.House.Depth * 0.5f;        // 집 앞면의 v
-            float start = -lot.Depth * 0.5f;
-            _used.Add(lot.GetArea(plan.GateU, (start + front) * 0.5f, PATH_WIDTH, front - start, 0.0f));
-            _used.Add(lot.GetArea(plan.HouseU, front - FRONT_GAP * 0.5f, plan.House.Width, FRONT_GAP, 0.0f));
         }
 
         /// <summary>
@@ -299,8 +290,7 @@ namespace Structures
         {
             float halfW = lot.Width * 0.5f, halfD = lot.Depth * 0.5f;
             float houseHalf = plan.House.Width * 0.5f;
-            float back = plan.HouseV + plan.House.Depth * 0.5f;         // 집 뒷면의 v
-            float front = plan.HouseV - plan.House.Depth * 0.5f;        // 집 앞면의 v
+            float back = plan.BackV, front = plan.FrontV;
             int side = plan.Side;
             bool isInn = plan.Role == HouseRole.Inn;
 
