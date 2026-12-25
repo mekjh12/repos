@@ -534,7 +534,9 @@ namespace csgl3d
                     Gl.StencilFunc(StencilFunction.Always, (int)TerrainRenderer3.STENCIL_OCCLUDES_FAR, 0xFF);
                     Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Replace);
 
+                    _forestPass.SetHiZ(_hiZ.Buffer.MipChain, _hiZ.Buffer.Levels);   // 이번 프레임에 만든 것 (UpdateFrame)
                     _forestPass.Render(camera, _sunLight.Direction, _glControl3.Height);
+                    ShowTreeCount();   // 요청이 있을 때만 (FormTerrain2.Debug.cs)
 
                     Gl.StencilMask(0xFF);
                     Gl.Disable(EnableCap.StencilTest);

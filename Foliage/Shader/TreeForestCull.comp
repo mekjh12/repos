@@ -9,7 +9,8 @@
 //       uForcedLod >= 0 이면 그 LOD로 고정
 //       섀도 패스 필터(uShadowFilter): 바람을 받는 LOD(동적) / 안 받는 LOD(정적) 만 고른다.
 //       동적만일 때는 인스턴스 번호 % 묶음 수 == 이번 묶음 인 것만 처리 (여러 프레임에 나눠 그리기)
-//    2) 바운딩 구 vs 프러스텀 6면
+//    2) 바운딩 구 vs 프러스텀 6면. 화면 패스에서는 지형과 건물에 가려진 나무도 HiZ 로 버린다
+//       나무는 HiZ 를 읽기만 한다. 잎 사이가 뚫려 있고 흔들리므로 HiZ 에 그려 넣지 않는다
 //    3) 보이면 (수종, LOD) 그룹 구간에 기록
 //       값 = 인스턴스 번호 (하위 28비트) | LOD 번호 (상위 4비트) → 디버그 색에 사용
 //       → 그 그룹의 줄기·잎 간접 명령 instanceCount 를 1씩 증가
@@ -19,6 +20,8 @@
 // =====================================================================
 
 layout(local_size_x = 64) in;
+
+#include "./../../Shader/HzmShader/inc_hiz_test.glsl"
 
 // ── 구조체 (C# GpuInstance / GpuSpecies / GpuGroup 와 1:1, std430) ──
 struct TreeInstance
@@ -41,6 +44,7 @@ struct TreeDrawGroup
 {
     vec4  sphere;       // 로컬 바운딩 구: xyz = 중심, w = 반지름
     uvec4 info;         // x = 줄기 명령 번호, y = 잎 명령 번호, z = visible 구간 시작, w = 구간 크기
+    vec4  column;       // 로컬 원기둥 (축 = 줄기): x = 반지름, y = 가장 낮은 높이, z = 가장 높은 높이
 };
 
 layout(std430, binding = 0) readonly  buffer Instances { TreeInstance  instances[]; };
@@ -57,6 +61,7 @@ uniform vec4  uPlane2;
 uniform vec4  uPlane3;
 uniform vec4  uPlane4;
 uniform vec4  uPlane5;
+uniform mat4  uViewProj;        // 투영 × 뷰 (HiZ 컬링용)
 uniform vec3  uCamPos;
 uniform int   uInstanceCount;
 uniform float uBoundScale;      // 바람 흔들림 여유 (반지름 배수)
@@ -70,6 +75,7 @@ uniform int   uGroup        = 0;  // 동적만 모드: 이번에 처리할 묶�
 uniform int   uCollectStats = 1;  // 1 = 통계(stats) 원자 연산 수행, 0 = 건너뜀 (섀도 패스 · 통계 끔)
 uniform int   uShadowLodBias = 0; // 섀도 패스 전용: 거리로 고른 메시 LOD 에 더할 값. 마지막 메시 LOD 에서 멈춘다 (임포스터 구간으로 밀지 않음). 0 = 추가 없음
 
+const float MIN_HIZ_DISTANCE  = 0.1;  // 원기둥이 카메라에 이보다 가까이 걸치면 HiZ 로 거르지 않는다 (m)
 const uint CMD_STRIDE         = 5u;   // count, instanceCount, firstIndex, baseVertex, baseInstance
 const uint CMD_INSTANCE_COUNT = 1u;
 
@@ -86,6 +92,37 @@ bool SphereInFrustum(vec3 c, float r)
         && dot(uPlane3.xyz, c) + uPlane3.w >= -r
         && dot(uPlane4.xyz, c) + uPlane4.w >= -r
         && dot(uPlane5.xyz, c) + uPlane5.w >= -r;
+}
+
+// 나무를 감싸는 원기둥이 HiZ 에 통째로 가려졌는가. margin = 바람에 흔들리는 만큼의 여유 (m)
+// 카메라 쪽으로 돌려 세운 상자로 원기둥을 감싼다. 구는 키만큼 옆으로도 넓어서 거의 거르지 못한다
+bool IsTreeHidden(vec3 root, vec3 column, float scale, float margin)
+{
+    if (uHiZLevels <= 0) return false;
+
+    float radius = column.x * scale + margin;
+    float low    = root.z + column.y * scale - margin;
+    float high   = root.z + column.z * scale + margin;
+    vec2  away   = root.xy - uCamPos.xy;
+    float d      = length(away);
+    if (d <= radius) return false;          // 나무 밑에 있다
+    vec2 depthAxis = away / d * radius;
+    vec2 sideAxis  = vec2(-depthAxis.y, depthAxis.x);
+
+    vec2  ndcMin  = vec2(1.0e9);
+    vec2  ndcMax  = vec2(-1.0e9);
+    float nearest = 1.0e9;
+    for (int k = 0; k < 8; k++)
+    {
+        vec2 p = root.xy + ((k & 1) != 0 ? depthAxis : -depthAxis) + ((k & 2) != 0 ? sideAxis : -sideAxis);
+        vec4 clip = uViewProj * vec4(p, (k & 4) != 0 ? high : low, 1.0);
+        if (clip.w < MIN_HIZ_DISTANCE) return false;
+
+        ndcMin  = min(ndcMin, clip.xy / clip.w);
+        ndcMax  = max(ndcMax, clip.xy / clip.w);
+        nearest = min(nearest, clip.w);     // 뷰 깊이 (m)
+    }
+    return IsHiddenByHiZ(ndcMin, ndcMax, nearest);
 }
 
 void main()
@@ -172,6 +209,11 @@ void main()
     float wr = sphere.w * s * uBoundScale;
 
     if (!SphereInFrustum(wc, wr)) return;
+
+    // ── ③-2 HiZ 컬링 (화면 패스만. 섀도 패스에서는 uHiZLevels 가 0) ──
+    //   임포스터는 LOD0 을 구운 것이므로 LOD0 의 원기둥을 쓴다
+    vec3 column = groups[sp.layers.z + (lod == 3 ? 0 : lod)].column.xyz;
+    if (IsTreeHidden(inst.posScale.xyz, column, s, sphere.w * s * (uBoundScale - 1.0))) return;
 
     // ── ④ 압축 기록 + 간접 명령 갱신 ─────────────────────────
     uint packed0 = (i & INDEX_MASK) | (uint(lod) << LOD_SHIFT);

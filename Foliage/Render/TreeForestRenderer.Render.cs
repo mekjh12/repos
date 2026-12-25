@@ -221,6 +221,41 @@ namespace Foliage
             _frame++;
         }
 
+        /// <summary>
+        /// 이번 프레임의 HiZ 를 넘긴다. Render 와 같은 카메라로 만든 것이어야 한다. 창 크기가 바뀌면 텍스처도 바뀌므로 매 프레임 부른다.
+        /// ! HiZ 에는 지형과 건물만 넣는다. 나무는 잎 사이가 뚫려 있고 바람에 흔들려서 가리개로 쓸 수 없다
+        /// </summary>
+        /// <param name="texture">밉마다 가장 먼 깊이를 담은 텍스처 하나 (HierarchyZBuffer.MipChain)</param>
+        /// <param name="levels">밉의 수</param>
+        public void SetHiZ(uint texture, int levels)
+        {
+            _hiZTexture = texture;
+            _hiZLevels = texture != 0 ? levels : 0;
+        }
+
+        /// <summary>
+        /// 마지막 Render 가 그린 나무와 삼각형의 수를 GPU 에서 읽는다 (확인용).
+        /// ! GPU 가 끝나기를 기다린다. 매 프레임 부르지 않는다
+        /// </summary>
+        public void ReadDrawnCounts(out int trees, out long triangles)
+        {
+            trees = 0;
+            triangles = 0;
+            if (!_isReady) return;
+
+            var commands = new DrawElementsIndirectCommand[_commandTemplate.Length];
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _commandBuffer);
+            GlBuffers.Read(BufferTarget.ShaderStorageBuffer, commands, commands.Length);
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+
+            for (int c = 0; c < commands.Length; c++)
+            {
+                bool isLeaf = c >= _groupCount && c < _groupCount * 2;     // 잎 명령은 줄기 명령과 같은 나무이다
+                if (!isLeaf) trees += (int)commands[c].InstanceCount;
+                triangles += (long)commands[c].Count / 3 * commands[c].InstanceCount;
+            }
+        }
+
         // =================================================================
         //  비공개함수
         // =================================================================
@@ -260,6 +295,8 @@ namespace Foliage
 
             _cullShader.Bind();
             _cullShader.UploadFrustum(vp);   // 평면 6개를 CPU 에서 한 번만 계산 (스레드마다 하지 않는다)
+            _cullShader.UploadViewProj(vp);
+            _cullShader.UploadHiZ(_hiZTexture, IsHiZCulled && !shadow ? _hiZLevels : 0);   // 벽 뒤의 나무도 앞마당에 그림자를 드리우므로 섀도 패스에서는 거르지 않는다
             _cullShader.UploadCamPos(camPos);
             _cullShader.UploadInstanceCount(_instances.Length);
             _cullShader.UploadBoundScale(BOUND_SCALE);

@@ -34,7 +34,12 @@ namespace Foliage
         public const uint BINDING_COMMANDS = 4;
         public const uint BINDING_STATS = 5;
 
+        private const int HIZ_TEXTURE_UNIT = 4;          // HiZ 의 텍스처 유닛. 0 ~ 3 은 줄기, 잎, 임포스터가 쓴다
+
         private readonly int[] _locPlane = new int[6];   // uPlane0..5 (정규화된 프러스텀 평면)
+        private int _locViewProj;
+        private int _locHiZ;
+        private int _locHiZLevels;
         private int _locCamPos;
         private int _locInstanceCount;
         private int _locBoundScale;
@@ -61,6 +66,9 @@ namespace Foliage
         protected override void GetAllUniformLocations()
         {
             for (int i = 0; i < 6; i++) _locPlane[i] = GetUniformLocation("uPlane" + i);
+            _locViewProj = GetUniformLocation("uViewProj");
+            _locHiZ = GetUniformLocation("uHiZ");
+            _locHiZLevels = GetUniformLocation("uHiZLevels");
             _locCamPos = GetUniformLocation("uCamPos");
             _locInstanceCount = GetUniformLocation("uInstanceCount");
             _locBoundScale = GetUniformLocation("uBoundScale");
@@ -101,6 +109,21 @@ namespace Foliage
                 Gl.Uniform4(_locPlane[i], x * inv, y * inv, z * inv, w * inv);
             }
         }
+        /// <summary>투영 × 뷰 행렬 (나무를 감싸는 원기둥을 화면에 놓는 데 쓴다).</summary>
+        public void UploadViewProj(Matrix4x4f vp) => LoadUniformMatrix4(_locViewProj, vp);
+
+        /// <summary>가려진 나무를 거를 HiZ (inc_hiz_test.glsl). levels 가 0 이면 거르지 않는다.</summary>
+        public void UploadHiZ(uint texture, int levels)
+        {
+            LoadUniform1i(_locHiZ, HIZ_TEXTURE_UNIT);
+            LoadUniform1i(_locHiZLevels, levels);
+            if (levels == 0) return;
+
+            Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_TEXTURE_UNIT);
+            Gl.BindTexture(TextureTarget.Texture2d, texture);
+            Gl.ActiveTexture(TextureUnit.Texture0);
+        }
+
         public void UploadCamPos(Vertex3f pos) => LoadUniform3f(_locCamPos, pos);
         public void UploadInstanceCount(int count) => LoadUniform1i(_locInstanceCount, count);
         public void UploadBoundScale(float scale) => LoadUniform1f(_locBoundScale, scale);

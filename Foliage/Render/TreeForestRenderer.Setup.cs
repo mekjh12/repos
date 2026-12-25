@@ -278,6 +278,9 @@ namespace Foliage
                         Cy = e.BoundSphere.y,
                         Cz = e.BoundSphere.z,
                         Radius = e.BoundSphere.w,
+                        ColumnRadius = e.XYRadius,
+                        ColumnMinZ = e.MinZ,
+                        ColumnMaxZ = e.MaxZ,
                     });
                 }
             }

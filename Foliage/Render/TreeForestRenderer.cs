@@ -135,6 +135,8 @@ namespace Foliage
         private bool _isReady;                                         // 그릴 준비가 되었는가
         private bool _msaaChecked;                                     // MSAA 여부를 이미 판단했는가 (첫 Render 에서 한 번)
         private int _culledFrame = -1;                                 // Cull() 을 부른 프레임 (Render 에서 다시 하지 않게)
+        private uint _hiZTexture;                                      // 이번 프레임의 HiZ (SetHiZ)
+        private int _hiZLevels;                                        // HiZ 의 밉 수. 0 이면 HiZ 가 없다
 
         // ── 스트리밍 슬롯 (타일 하나 = 슬롯 하나, 고정 용량) ──────────
         private int _slotCount;                                        // 슬롯 수. 0 이면 스트리밍 모드 아님
@@ -160,6 +162,9 @@ namespace Foliage
 
         /// <summary>그릴 준비가 되었는가</summary>
         public bool IsReady => _isReady;
+
+        /// <summary>지형과 건물에 가려진 나무를 HiZ 로 거르는가. SetHiZ 로 HiZ 를 넘겨야 거른다. 그림자는 거르지 않는다</summary>
+        public bool IsHiZCulled { get; set; } = true;
 
         /// <summary>스트리밍 슬롯 수 (0 이면 스트리밍 모드 아님)</summary>
         public int SlotCount => _slotCount;
@@ -375,12 +380,13 @@ namespace Foliage
         public float CrownCx, CrownCy, CrownCz, CrownRadius;          // crownSphere (모델 공간, 잎 노말 블렌딩용)
     }
 
-    /// <summary>32 B — TreeDrawGroup</summary>
+    /// <summary>48 B — TreeDrawGroup (TreeForestCull.comp 와 같게)</summary>
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     internal struct GpuGroup
     {
         public float Cx, Cy, Cz, Radius;                              // sphere
         public uint BarkCmd, LeafCmd, VisibleOffset, Capacity;        // info
+        public float ColumnRadius, ColumnMinZ, ColumnMaxZ, Unused;    // column (나무를 감싸는 원기둥)
     }
 
     /// <summary>20 B — GL 표준 DrawElementsIndirectCommand</summary>

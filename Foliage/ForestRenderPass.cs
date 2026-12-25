@@ -131,6 +131,13 @@ namespace Foliage
             _stats.Update(deltaSeconds, treesVisible);
         }
 
+        /// <summary>
+        /// 이번 프레임의 HiZ 를 넘긴다. Render 앞에서 매 프레임 부른다. 가려진 나무를 그리지 않는 데 쓴다 (그림자는 그대로).
+        /// </summary>
+        /// <param name="texture">밉마다 가장 먼 깊이를 담은 텍스처 하나 (HierarchyZBuffer.MipChain)</param>
+        /// <param name="levels">밉의 수</param>
+        public void SetHiZ(uint texture, int levels) => _forest.SetHiZ(texture, levels);
+
         /// <param name="fallbackViewportHeight">camera.Height 가 0 이하일 때 쓸 높이 (컨트롤 높이)</param>
         public void Render(Camera camera, Vertex3f sunDirection, int fallbackViewportHeight)
         {
@@ -192,6 +199,16 @@ namespace Foliage
         {
             _forest.DebugLodColor = !_forest.DebugLodColor;
             return $"나무 LOD 색 {(_forest.DebugLodColor ? "ON" : "OFF")}";
+        }
+
+        /// <summary>가려진 나무를 HiZ 로 거르기 토글. 그린 수는 다음 Render 뒤에 DescribeDrawn 으로 읽는다.</summary>
+        public void ToggleHiZ() => _forest.IsHiZCulled = !_forest.IsHiZCulled;
+
+        /// <summary>마지막 Render 가 그린 나무와 삼각형의 수 (확인용). GPU 를 기다리므로 매 프레임 부르지 않는다.</summary>
+        public string DescribeDrawn()
+        {
+            _forest.ReadDrawnCounts(out int trees, out long triangles);
+            return $"나무 HiZ 거르기 {(_forest.IsHiZCulled ? "ON" : "OFF")}: 나무 {trees:N0}그루, 삼각형 {triangles:N0}개";
         }
 
         /// <summary>나무 통계 수집 토글 (보이는 나무 수 · LOD별 개수).</summary>

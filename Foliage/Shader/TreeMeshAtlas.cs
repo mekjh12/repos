@@ -21,6 +21,8 @@ namespace Foliage
         public Vertex4f CrownSphere;
         /// <summary>줄기 축(Z)에서 가장 먼 정점까지의 수평 거리 → 배치 간격 기준</summary>
         public float XYRadius;
+        /// <summary>가장 낮은 정점과 가장 높은 정점의 높이. XYRadius 와 함께 나무를 감싸는 원기둥이 된다 (HiZ 컬링)</summary>
+        public float MinZ, MaxZ;
         public float TreeHeight;
     }
 
@@ -78,7 +80,7 @@ namespace Foliage
                 Array.Copy(m.Indices, 0, indices, iOff, m.Indices.Length);
 
                 int stem = Math.Max(0, Math.Min(m.StemIndexCount, m.Indices.Length));
-                ComputeBounds(m, out Vertex4f sphere, out float xyRadius);
+                ComputeBounds(m, out Vertex4f sphere, out float xyRadius, out float lowest, out float highest);
                 Vertex4f crown = ComputeCrownSphere(m, stem, sphere);
 
                 _entries.Add(new TreeMeshEntry
@@ -91,6 +93,8 @@ namespace Foliage
                     BoundSphere = sphere,
                     CrownSphere = crown,
                     XYRadius = xyRadius,
+                    MinZ = lowest,
+                    MaxZ = highest,
                     TreeHeight = m.TreeHeight > 1e-3f ? m.TreeHeight : 1f,
                 });
 
@@ -151,11 +155,11 @@ namespace Foliage
                     "정점 레이아웃이 TreeLoader 기본값(3,3,4,3,3,4,4,2)과 다릅니다.");
         }
 
-        private static void ComputeBounds(TreeMeshData m, out Vertex4f sphere, out float xyRadius)
+        private static void ComputeBounds(TreeMeshData m, out Vertex4f sphere, out float xyRadius, out float lowest, out float highest)
         {
             float[] v = m.Vertices;
             int n = m.VertexCount;
-            if (n == 0) { sphere = new Vertex4f(0, 0, 0, 1); xyRadius = 1f; return; }
+            if (n == 0) { sphere = new Vertex4f(0, 0, 0, 1); xyRadius = 1f; lowest = 0f; highest = 1f; return; }
 
             float minX = float.MaxValue, minY = float.MaxValue, minZ = float.MaxValue;
             float maxX = float.MinValue, maxY = float.MinValue, maxZ = float.MinValue;
@@ -184,6 +188,8 @@ namespace Foliage
 
             sphere = new Vertex4f(cx, cy, cz, Math.Max((float)Math.Sqrt(r2), 1e-3f));
             xyRadius = Math.Max((float)Math.Sqrt(maxXY2), 1e-3f);
+            lowest = minZ;
+            highest = maxZ;
         }
 
         /// <summary>
