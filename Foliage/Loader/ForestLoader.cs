@@ -85,7 +85,7 @@ namespace Foliage
                 binder = new ForestTileBinder(forest, terrain,
                     dataToRenderer, scaleMin.ToArray(), scaleMax.ToArray());
                 terrain.NearTreeStreamer?.SetCollisionSpecies(collision);   // 나무 스트리머에 충돌용 수종 표를 넘긴다
-                return new ForestLoadResult(forest, binder, baker);
+                return new ForestLoadResult(forest, binder, baker, FindMissingFiles(dataSpeciesToCatalog, catalogToRenderer, catalog));
             }
             catch (Exception ex)
             {
@@ -206,6 +206,20 @@ namespace Foliage
                 dataToRenderer[id] = r;
             }
             return dataToRenderer;
+        }
+
+        /// <summary>
+        /// 데이터 수종마다 불러오지 못한 `.ftree` 의 이름을 적는다. 제대로 불러온 수종은 null.
+        /// </summary>
+        private static string[] FindMissingFiles(int[] dataSpeciesToCatalog, int[] catalogToRenderer, ForestSpeciesEntry[] catalog)
+        {
+            var missing = new string[dataSpeciesToCatalog.Length];
+            for (int id = 0; id < missing.Length; id++)
+            {
+                int c = dataSpeciesToCatalog[id];
+                if (c >= 0 && c < catalog.Length && catalogToRenderer[c] < 0) missing[id] = Path.GetFileName(catalog[c].FtreeFile);
+            }
+            return missing;
         }
 
         /// <summary>

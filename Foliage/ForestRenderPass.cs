@@ -1,6 +1,7 @@
 ﻿using Common.Abstractions;
 using OpenGL;
 using System;
+using System.Collections.Generic;
 using Terrain.Streamer;
 
 namespace Foliage
@@ -73,6 +74,9 @@ namespace Foliage
             get => _binder.GroundCover;
             set => _binder.GroundCover = value;
         }
+
+        /// <summary>[데이터 수종 번호] = 불러오지 못해 다른 나무로 대신 그리는 `.ftree` 의 이름. 제대로 불러왔으면 null</summary>
+        public IReadOnlyList<string> MissingFiles => _loaded.MissingFiles;
 
         private readonly ForestLoadResult _loaded;
         private readonly TreeForestRenderer _forest;

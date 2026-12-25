@@ -196,7 +196,9 @@ namespace csgl3d
             _hudGroup.AddText("culled",
                 initialText: $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도",
                 x: 0.7f, y: 0.92f, fontSize: 0.8f);
-            _hudGroup.AddText("village", x: 0.01f, y: 0.05f, fontSize: 0.8f, maxChars: 100);   // 월드 마을의 진행 (FormTerrain2.Blueprint.cs)
+            _hudGroup.AddText("village", x: 0.01f, y: 0.05f, fontSize: 0.8f, maxChars: 100, initialText: " ");   // 월드 마을의 진행 (FormTerrain2.Blueprint.cs)
+            _hudGroup.AddText("missingTrees", x: 0.01f, y: 0.08f, fontSize: 0.8f, maxChars: 200);     // 불러오지 못한 나무 파일 (FormTerrain2.Tree.cs)
+            ShowMissingTreeFiles();   // 숲은 앞서 Init3d 에서 불러왔다
             _hudGroup.AddText("camPos", x: 0.6f, y: 0.95f, fontSize: 0.8f, maxChars: 100);
             _hudGroup.AddText("trees", x: 0.26f, y: 0.92f, fontSize: 0.7f, maxChars: 100, color: new Vertex4f(1, 0, 1, 1),
                 initialText: "나무 통계 OFF (T 로 켜기)");   // StatsEnabled 기본값이 꺼짐이라 초기 문구로 바로 보여준다

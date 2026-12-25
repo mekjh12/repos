@@ -5,6 +5,7 @@ using Structures;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Terrain.Streamer;
 
 namespace csgl3d
@@ -41,6 +42,25 @@ namespace csgl3d
             _terrainStreamer.NearTreeStreamer?.OpenEdits(Path.Combine(StrRes.PROJECT_PATH, STRUCTURE_SAVE_FOLDER, TERRAIN_NAME, TREE_SAVE_FOLDER));
         }
 
+        /// <summary>불러오지 못한 나무 파일을 화면 왼쪽 위에 알린다. Init2d 에서 안내 칸을 만든 뒤에 한 번 부른다 (Init3d 가 먼저 불린다).</summary>
+        private void ShowMissingTreeFiles()
+        {
+            string text = string.Empty;     // 빠진 것이 없으면 비운다. 그대로 두면 칸의 이름이 화면에 보인다
+            if (_forestPass == null) text = "숲을 불러오지 못함. 출력 창의 [Forest] 줄을 볼 것";
+            else
+            {
+                string[] files = _forestPass.MissingFiles.Where(file => file != null).Distinct().ToArray();
+                if (files.Length > 0) text = $"나무 파일 {files.Length}개 없음 (다른 나무로 대신 그림). 실행 폴더의 Res/Foliage 에 넣을 것: {string.Join(", ", files)}";
+            }
+            _hudGroup.SetText("missingTrees", text);
+        }
+
+        /// <summary>그 수종의 파일을 불러오지 못했으면 파일 이름, 아니면 null.</summary>
+        private string GetMissingTreeFile(int species)
+        {
+            return _forestPass != null && species < _forestPass.MissingFiles.Count ? _forestPass.MissingFiles[species] : null;
+        }
+
         /// <summary>핫바에서 고른 칸이 나무이면 수종 번호, 아니면 -1.</summary>
         private int GetSelectedTreeSpecies()
         {
@@ -64,7 +84,8 @@ namespace csgl3d
             GetHorizontalForward(camera, out float dirX, out float dirY);
             float x = camera.PivotPosition.x + dirX * TREE_PLACE_DISTANCE, y = camera.PivotPosition.y + dirY * TREE_PLACE_DISTANCE;
             float? ground = _terrainStreamer.SampleZoneHeight(x, y);
-            string problem = ground.HasValue ? GetTreeProblem(trees, x, y) : "지형 높이가 없음";
+            string missing = GetMissingTreeFile(species);
+            string problem = missing != null ? $"{missing} 파일이 없음" : ground.HasValue ? GetTreeProblem(trees, x, y) : "지형 높이가 없음";
             byte scale = (byte)(Math.Max(0, Math.Min(100, _treeScalePercent + _nextTreeJitter)) * 255 / 100);
 
             if (ground.HasValue && trees.TryGetSize((byte)species, scale, out float radius, out float height))

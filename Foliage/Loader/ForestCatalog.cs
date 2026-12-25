@@ -11,7 +11,7 @@ namespace Foliage
         /// <summary>수종 카탈로그. 순서 = 카탈로그 번호.</summary>
         public static readonly ForestSpeciesEntry[] Species =
         {
-            new ForestSpeciesEntry("Ginkgo_g2_s33740.ftree",
+            new ForestSpeciesEntry("GoldGinkgo_g4_s2.ftree",
                 optionsScale: 0.05f,
                 scaleMin: 1.8f,
                 scaleMax: 3.2f),
