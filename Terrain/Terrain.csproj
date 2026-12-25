@@ -268,10 +268,6 @@
       <Project>{9d6c6623-1355-4293-8f30-0f45490cbe5b}</Project>
       <Name>Shader</Name>
     </ProjectReference>
-    <ProjectReference Include="..\Structures\Structures.csproj">
-      <Project>{d1d9c5c9-8b09-43d2-87f5-8e87f18e7884}</Project>
-      <Name>Structures</Name>
-    </ProjectReference>
     <ProjectReference Include="..\UiText2\UiText2.csproj">
       <Project>{a4b036b0-3511-4a6c-a9ad-df2ed57b7044}</Project>
       <Name>UiText2</Name>

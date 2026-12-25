@@ -6,7 +6,7 @@ using Terrain.Edit;
 using Terrain.Streamer;
 using ZetaExt;
 
-namespace Terrain
+namespace Terrain.Streamer
 {
     public class TerrainStreamingManager2 : IDisposable
     {
@@ -66,7 +66,7 @@ namespace Terrain
         public ZoneStreamer NearZoneStreamer => _nearZoneStreamer;
         public TreeStreamer NearTreeStreamer => _nearTreeStreamer;   // 변경: 숲 렌더러가 활성 타일을 읽기 위해 노출
         public FeatureSdfStreamer FeatureSdfStreamer => _midFeatureStreamer;
-        public FeatureField FeatureField { get; }                       // 길과 물까지의 거리 (CPU). 마을 자리를 고를 때만 읽는다
+        public TilePackReader MidFeaturePack => _midFeaturePack;      // 길과 물의 거리 그림 (null = 파일 없음). 마을 자리를 고를 때 CPU 로 읽는다
         public WaterTileStreamer MidWaterTileStreamer => _midWaterTileStreamer;
 
         public void BindCurvatureSSBO(int slot) => _midCurvatureStreamer.BindSSBO(slot);
@@ -145,7 +145,6 @@ namespace Terrain
             _midFeatureStreamer = new FeatureSdfStreamer(
                 basePath: _terrainFolder,
                 packReader: _midFeaturePack);
-            FeatureField = new FeatureField(_midFeaturePack);
 
             _nearTreeStreamer = new TreeStreamer(_terrainFolder, Constants.TERRAIN_ZONE_SIZE, _nearTreesPack);
 

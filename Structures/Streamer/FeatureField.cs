@@ -2,8 +2,9 @@
 using System.Buffers;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Terrain.Streamer;
 
-namespace Terrain
+namespace Structures
 {
     /// <summary>한 자리에서 물과 길까지의 거리 (m). 160 m 보다 먼 것은 160 이다</summary>
     public struct FeatureDistances
