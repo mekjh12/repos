@@ -4,8 +4,10 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using GdiPixelFormat = System.Drawing.Imaging.PixelFormat;
 using GlPixelFormat = OpenGL.PixelFormat;
 
@@ -18,18 +20,19 @@ namespace Structures
     /// | 배열 | RGB | A |
     /// |---|---|---|
     /// | `ColorTexture` | 색 | 높이 (1 = 가장 나온 곳) |
-    /// | `NormalTexture` | 법선 (R = 오른쪽, G = 위쪽, B = 바깥쪽) | 쓰지 않음 |
+    /// | `NormalTexture` | 법선 (R = 오른쪽, G = 위쪽, B = 바깥쪽) | 시차로 파이는 깊이 (mm, 0 = 시차 없음) |
     ///
     /// ---
     /// > 파일은 `{폴더}\{재질}_color.png`, `_normal.png`, `_height.png` 이다
     /// > 그림의 첫 줄이 v = 0 이고 벽의 위쪽이다
     /// ! 색 파일이 없으면 그 레이어를 회색으로 채우고 계속 진행한다 (콘솔에 경고)
-    /// TODO: 높이로 시차 효과 내기 (재질별 요철 깊이는 {재질}.json 의 reliefM)
+    /// > 깊이는 `{재질}.json` 의 `reliefM` (높이 0 과 1 의 실제 차이) 이다
     /// </summary>
     public sealed class StructureTextureArray : IDisposable
     {
         public const int LAYER_SIZE = 1024;                 // 레이어 한 변 (px). 크기가 다른 그림은 이 크기로 맞춘다
 
+        private const float RELIEF_UNIT = 0.001f;           // 법선 배열의 A 한 눈금의 깊이 (m). Structure.frag 의 PARALLAX_MM 과 같아야 한다
         private const float MAX_ANISOTROPY = 8.0f;          // 이방성 필터 배율. 비스듬한 벽이 흐려지지 않게 한다
         private const int GL_TEXTURE_MAX_ANISOTROPY = 0x84FE;   // OpenGL.Net 의 열거형에 없는 값
 
@@ -47,7 +50,8 @@ namespace Structures
         /// </summary>
         /// <param name="folder">재질 폴더</param>
         /// <param name="materials">재질 이름. 순서가 레이어 번호가 된다</param>
-        public StructureTextureArray(string folder, IReadOnlyList<string> materials)
+        /// <param name="parallaxMaterials">시차를 쓰는 재질 이름과, 실제 깊이에 곱하는 값</param>
+        public StructureTextureArray(string folder, IReadOnlyList<string> materials, IReadOnlyDictionary<string, float> parallaxMaterials)
         {
             List<byte[]> colors = new List<byte[]>();
             List<byte[]> normals = new List<byte[]>();
@@ -61,6 +65,12 @@ namespace Structures
 
                 // 픽셀은 B, G, R, A 순서이다. 높이를 색의 A 에 넣는다 (높이가 없으면 평평하게)
                 for (int k = 0; k < color.Length; k += 4) color[k + 3] = height != null ? height[k + 2] : (byte)255;
+
+                // 요철의 깊이를 법선의 A 에 넣는다. 한 재질 안에서는 모두 같은 값이라 밉맵에서도 바뀌지 않는다
+                byte relief = 0;
+                if (height != null && parallaxMaterials.TryGetValue(materials[i], out float strength))
+                    relief = (byte)Math.Min(255.0f, ReadRelief(path + ".json") * strength / RELIEF_UNIT + 0.5f);
+                for (int k = 3; k < normal.Length; k += 4) normal[k] = relief;
 
                 colors.Add(color);
                 normals.Add(normal);
@@ -161,6 +171,22 @@ namespace Structures
                 Console.WriteLine($"[Structure] 재질 텍스처를 읽지 못함 ({Path.GetFileName(path)}): {ex.Message}");
                 return null;
             }
+        }
+
+        /// <summary>재질 설명 파일에서 요철의 깊이(m)를 읽는다. 읽지 못하면 0 (시차 없음).</summary>
+        private static float ReadRelief(string path)
+        {
+            try
+            {
+                Match match = Regex.Match(File.ReadAllText(path), "\"reliefM\"\\s*:\\s*([0-9.]+)");
+                if (match.Success && float.TryParse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float relief)) return relief;
+                Console.WriteLine($"[Structure] reliefM 이 없음: {path}");
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"[Structure] 재질 설명을 읽지 못함: {ex.Message}");
+            }
+            return 0.0f;
         }
 
         private static byte[] CopyPixels(Bitmap bitmap)

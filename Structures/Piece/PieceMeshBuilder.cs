@@ -97,6 +97,18 @@ namespace Structures
             "thatch", "mudwall", "brush", "fieldstone", "logend", "onggi"
         };
 
+        /// <summary>
+        /// 시차로 파이는 깊이. 재질의 실제 깊이(`reliefM`)에 곱하는 값이고, 여기에 다시 `StructureRenderer.Parallax` 를 곱한다. 없는 재질은 시차가 없다
+        /// > 이음줄이 가는 것, 골이 이미 메시로 있는 것(기와), 둥근 메시에 입히는 것(막돌, 옹기)은 얕게 한다
+        /// </summary>
+        public static readonly IReadOnlyDictionary<string, float> PARALLAX_MATERIALS = new Dictionary<string, float>
+        {
+            { "yardwall", 1.0f }, { "paving", 0.45f }, { "stonebase", 0.6f }, { "plaster", 1.0f },
+            { "wood", 1.0f }, { "deck", 0.45f }, { "gateplank", 0.5f }, { "changho", 0.8f },
+            { "rooftile", 0.5f }, { "ridgetile", 0.8f }, { "thatch", 1.0f }, { "mudwall", 0.6f },
+            { "brush", 0.5f }, { "fieldstone", 0.18f }, { "logend", 0.8f }, { "onggi", 0.4f }
+        };
+
         private static readonly Vertex3f WHITE = new Vertex3f(1.0f, 1.0f, 1.0f);           // 텍스처 색 그대로
         private static readonly Vertex3f WOOD = new Vertex3f(0.70f, 0.65f, 0.62f);         // 기둥, 보 (어두운 나무)
         private static readonly Vertex3f WOOD_LIGHT = new Vertex3f(0.95f, 0.92f, 0.88f);   // 머름, 서까래 (밝은 나무)

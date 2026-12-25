@@ -91,7 +91,12 @@ namespace csgl3d
                 case Keys.H:
                     _hudGroup.SetText("culled", $"HiZ 컬링 {_terrainRenderer.ToggleHiZCulling()}");
                     break;
-                case Keys.J:
+                case Keys.J:   // 셀 컬링, Shift + J = 구조물 시차의 세기
+                    if (e.Shift && _structureRenderer != null)
+                    {
+                        _hudGroup.SetText("culled", CycleStructureParallax());
+                        break;
+                    }
                     _hudGroup.SetText("culled", $"CellCulling 컬링 {_terrainRenderer.ToggleCellCulling()}");
                     break;
 

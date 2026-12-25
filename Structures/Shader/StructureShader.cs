@@ -19,7 +19,7 @@ namespace Structures
     ///
     /// ---
     /// > 텍스처 유닛은 셰이더에 고정되어 있다 (색 0, 법선 1)
-    /// TODO: 시차 (색 배열의 A 에 높이가 들어 있다)
+    /// > 가까운 면에는 시차가 있다 (`Structure.frag`)
     /// </summary>
     public sealed class StructureShader : ShaderProgramBase
     {
@@ -30,6 +30,8 @@ namespace Structures
 
         private int _locViewProj;           // uViewProj 위치
         private int _locModel;              // uModel 위치
+        private int _locEye;                // uEye 위치
+        private int _locParallax;           // uParallax 위치
         private int _locTint;               // uTint 위치
         private int _locTextureSpace;       // uTextureSpace 위치
         private int _locLayerOverride;      // uLayerOverride 위치
@@ -60,6 +62,8 @@ namespace Structures
         {
             _locViewProj = GetUniformLocation("uViewProj");
             _locModel = GetUniformLocation("uModel");
+            _locEye = GetUniformLocation("uEye");
+            _locParallax = GetUniformLocation("uParallax");
             _locTint = GetUniformLocation("uTint");
             _locTextureSpace = GetUniformLocation("uTextureSpace");
             _locLayerOverride = GetUniformLocation("uLayerOverride");
@@ -67,6 +71,12 @@ namespace Structures
 
         /// <summary>투영 x 뷰 x 존 원점 이동 행렬</summary>
         public void LoadViewProj(in Matrix4x4f matrix) => LoadUniformMatrix4(_locViewProj, matrix);
+
+        /// <summary>존 원점 기준 카메라 자리. 시차에 쓴다</summary>
+        public void LoadEye(Vertex3f eye) => LoadUniform3f(_locEye, eye);
+
+        /// <summary>시차의 세기. 0 이면 끈다</summary>
+        public void LoadParallax(float strength) => LoadUniform1f(_locParallax, strength);
 
         /// <summary>메시 좌표를 존 원점 기준 좌표로 바꾸는 행렬</summary>
         public void LoadModel(in Matrix4x4f matrix) => LoadUniformMatrix4(_locModel, matrix);

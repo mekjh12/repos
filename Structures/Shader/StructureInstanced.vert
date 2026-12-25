@@ -67,6 +67,7 @@ out vec3 vColor;
 out vec3 vNormal;
 out vec3 vTangent;
 out vec2 vTexCoord;
+out vec3 vToEye;                            // 표면에서 눈까지 (m)
 out float vViewZ;                           // 뷰 공간 깊이
 flat out float vLayer;                      // 재질 번호
 flat out vec4 vTint;
@@ -136,6 +137,7 @@ void main()
     }
 
     vWorldPos = turn * meters + vec3(piece.place.xy, z);
+    vToEye = zone.eye.xyz - vWorldPos;
     gl_Position = zone.viewProj * vec4(vWorldPos, 1.0);
     vViewZ = gl_Position.w;
     gl_Position.z -= GetDepthOrder(aMaterial.x, model.lod.zw) * DEPTH_STEP * gl_Position.w;

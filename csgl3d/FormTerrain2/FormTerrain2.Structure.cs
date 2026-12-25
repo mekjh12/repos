@@ -317,6 +317,13 @@ namespace csgl3d
             return $"구조물 LOD 색 {(_structureRenderer.IsLodColorShown ? "ON (0 초록, 1 노랑, 2 빨강, 3 보라, 기초 파랑)" : "OFF")}";
         }
 
+        /// <summary>구조물 시차의 세기를 바꾼다 (2배 -> 끔 -> 1배 -> 2배). 상태를 돌려준다. (디버그 키)</summary>
+        private string CycleStructureParallax()
+        {
+            _structureRenderer.Parallax = _structureRenderer.Parallax >= 2.0f ? 0.0f : _structureRenderer.Parallax + 1.0f;
+            return $"구조물 시차 {(_structureRenderer.Parallax > 0.0f ? $"{_structureRenderer.Parallax:F0}배" : "끔")}";
+        }
+
         /// <summary>구조물 LOD 를 강제한다 (자동 -> 0 -> 1 -> 2 -> 3 -> 자동). 상태를 돌려준다. (디버그 키)</summary>
         private string CycleStructureForcedLod()
         {

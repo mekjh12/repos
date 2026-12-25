@@ -93,6 +93,9 @@ namespace Structures
         /// <summary>모든 조각을 이 LOD 로 그린다 (확인용). -1 이면 거리로 고른다</summary>
         public int ForcedLod { get; set; } = -1;
 
+        /// <summary>가까운 면에 시차를 쓰는 세기. 0 이면 끈다. 기본 2 (1 = `PieceMeshBuilder.PARALLAX_MATERIALS` 의 깊이)</summary>
+        public float Parallax { get; set; } = 2.0f;
+
         /// <summary>
         /// 생성자 (GL 4.3 컨텍스트 필요). 재질 텍스처를 읽고 모든 종류의 메시를 만든다.
         /// </summary>
@@ -102,7 +105,7 @@ namespace Structures
             _shader = new StructureShader(projectPath);
             _instancedShader = new StructureInstancedShader(projectPath);
             _cullShader = new StructureCullShader(projectPath);
-            _textures = new StructureTextureArray(Path.Combine(projectPath, TEXTURE_FOLDER), PieceMeshBuilder.MATERIALS);
+            _textures = new StructureTextureArray(Path.Combine(projectPath, TEXTURE_FOLDER), PieceMeshBuilder.MATERIALS, PieceMeshBuilder.PARALLAX_MATERIALS);
             _instances = new StructureInstanceBuffer();
 
             // 메시: 모델마다 LOD 순서로, 마지막에 상자
@@ -197,16 +200,17 @@ namespace Structures
             if (preview != null || previewBuilding != null || marked != null)
             {
                 _shader.Bind();
+                _shader.LoadParallax(Parallax);
                 Gl.BindVertexArray(_vao);
                 if (preview != null)
                 {
-                    _shader.LoadViewProj(GetZoneMatrix(viewProj, preview.ZoneX * store.ZoneSize, preview.ZoneY * store.ZoneSize));
+                    LoadZone(viewProj, eye, preview.ZoneX * store.ZoneSize, preview.ZoneY * store.ZoneSize);
                     DrawPiece(preview, PieceModel.Of(preview.Kind), previewColor);
                     DrawEdges(preview, previewColor);
                 }
                 if (previewBuilding != null)
                 {
-                    _shader.LoadViewProj(GetZoneMatrix(viewProj, previewBuilding.ZoneX * store.ZoneSize, previewBuilding.ZoneY * store.ZoneSize));
+                    LoadZone(viewProj, eye, previewBuilding.ZoneX * store.ZoneSize, previewBuilding.ZoneY * store.ZoneSize);
                     for (int i = 0; i < previewBuilding.Blueprint.Pieces.Count; i++)
                     {
                         int model = previewBuilding.Blueprint.GetModel(i, out bool isTurned);
@@ -215,7 +219,7 @@ namespace Structures
                 }
                 if (marked != null)
                 {
-                    _shader.LoadViewProj(GetZoneMatrix(viewProj, marked.ZoneX * store.ZoneSize, marked.ZoneY * store.ZoneSize));
+                    LoadZone(viewProj, eye, marked.ZoneX * store.ZoneSize, marked.ZoneY * store.ZoneSize);
                     DrawEdges(marked, markColor);
                 }
                 Gl.BindVertexArray(0);
@@ -356,6 +360,7 @@ namespace Structures
         {
             _instancedShader.Bind();
             _instancedShader.LoadShowLod(IsLodColorShown);
+            _instancedShader.LoadParallax(Parallax);
             _instancedShader.LoadGround(Ground, eye);
             if (markedBuilding != null) _instancedShader.LoadMarked(_instances.FindIndex(markedBuilding), markedBuilding.Blueprint.Pieces.Count, markColor, PREVIEW_TINT);
             else _instancedShader.LoadMarked(_instances.FindIndex(marked), 1, markColor, PREVIEW_TINT);
@@ -376,6 +381,13 @@ namespace Structures
             float dx = Math.Max(0.0f, Math.Max(-x, x - zoneSize) - MARGIN);
             float dy = Math.Max(0.0f, Math.Max(-y, y - zoneSize) - MARGIN);
             return dx * dx + dy * dy > RenderDistance * RenderDistance;
+        }
+
+        /// <summary>미리보기 셰이더에 존 원점 기준의 행렬과 카메라 자리를 올린다.</summary>
+        private void LoadZone(Matrix4x4f viewProj, Vertex3f eye, float originX, float originY)
+        {
+            _shader.LoadViewProj(GetZoneMatrix(viewProj, originX, originY));
+            _shader.LoadEye(new Vertex3f(eye.x - originX, eye.y - originY, eye.z));
         }
 
         /// <summary>미리보기 조각의 메시와, 있으면 기초를 그린다.</summary>

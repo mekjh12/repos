@@ -26,6 +26,7 @@ namespace Structures
         private int _locMarkedCount;        // uMarkedCount 위치
         private int _locMarkTint;           // uMarkTint 위치
         private int _locShowLod;            // uShowLod 위치
+        private int _locParallax;           // uParallax 위치
         private int _locGroundWindow;       // uGroundWindow 위치
         private int _locGroundPreviousWindow;// uGroundPreviousWindow 위치
         private int _locGroundBlend;        // uGroundBlend 위치
@@ -59,6 +60,7 @@ namespace Structures
             _locMarkedCount = GetUniformLocation("uMarkedCount");
             _locMarkTint = GetUniformLocation("uMarkTint");
             _locShowLod = GetUniformLocation("uShowLod");
+            _locParallax = GetUniformLocation("uParallax");
             _locGroundWindow = GetUniformLocation("uGroundWindow");
             _locGroundPreviousWindow = GetUniformLocation("uGroundPreviousWindow");
             _locGroundBlend = GetUniformLocation("uGroundBlend");
@@ -79,6 +81,9 @@ namespace Structures
 
         /// <summary>LOD 마다 색을 입혀 보여 주는가 (확인용)</summary>
         public void LoadShowLod(bool isOn) => LoadUniform1i(_locShowLod, isOn ? 1 : 0);
+
+        /// <summary>시차의 세기. 0 이면 끈다</summary>
+        public void LoadParallax(float strength) => LoadUniform1f(_locParallax, strength);
 
         /// <summary>색을 입혀 보여 줄 조각의 첫 번호, 이어진 수, 색. 번호가 -1 이면 없다.</summary>
         public void LoadMarked(int index, int count, Vertex3f color, float amount)
