@@ -9,12 +9,12 @@ namespace BillBoard
     /// <summary>
     /// 구운 임포스터를 파일로 저장·불러오기. 같은 키·같은 설정이면 다시 굽지 않는다.
     ///
-    ///   {key}.imp           본 캐시 — 설정·바운딩 구 + 픽셀 원본 (PNG 디코딩 없이 바로 읽음)
+    ///   {key}.imp           본 캐시 — 설정·바운딩 구 + 압축한 그림 (읽어서 그대로 GPU 에 올림)
     ///   {key}.json          사람이 보는 메타데이터 (읽기에는 쓰지 않음)
     ///   {key}_albedo.png / {key}_normal.png               확인용 (SaveDebugImages 일 때)
     ///   {key}_albedo_grid.png / {key}_normal_grid.png     확인용 (불투명 + 칸 테두리)
     ///
-    /// 예전 형식 (json + png 두 장) 만 있으면 그것을 읽고 .imp 를 만들어 둔다 → 다음부터 빠르게.
+    /// 예전 형식 (json + png 두 장, 또는 압축하지 않은 버전 1 의 .imp) 이면 그것을 읽고 압축한 .imp 로 바꿔 둔다 → 다시 굽지 않는다.
     ///
     /// .imp 형식 (little-endian)
     ///   char[4] "IMPC", u16 버전, u16 예약
@@ -22,13 +22,16 @@ namespace BillBoard
     ///   i32 Supersample                       f32 Padding
     ///   f32 CenterX, CenterY, CenterZ, Radius i32 Width, Height
     ///   string Key, SourceName  (BinaryWriter 형식)
-    ///   i32 길이 + Albedo 바이트, i32 길이 + NormalDepth 바이트
+    ///   버전 2: i32 길이 + AlbedoBlocks 바이트, i32 길이 + NormalBlocks 바이트 (모든 밉)
+    ///   버전 1: i32 길이 + Albedo 바이트, i32 길이 + NormalDepth 바이트 (읽기만)
     /// </summary>
     public sealed class ImpostorCache
     {
         private const string MAGIC = "IMPC";
-        /// <summary>.imp 형식이 바뀌면 올린다. 다르면 버리고 다시 굽는다.</summary>
-        public const ushort BINARY_VERSION = 1;
+        /// <summary>.imp 형식이 바뀌면 올린다. RAW_VERSION 도 아니면 버리고 다시 굽는다. (2 = 압축)</summary>
+        public const ushort BINARY_VERSION = 2;
+        /// <summary>압축하지 않은 예전 .imp. 읽어서 압축한다.</summary>
+        private const ushort RAW_VERSION = 1;
         private const int IO_BUFFER = 1 << 20;
 
         public string Directory { get; }
@@ -56,15 +59,17 @@ namespace BillBoard
         /// </summary>
         public bool TryLoad(string key, ImpostorSettings expected, out ImpostorData data)
         {
-            if (TryLoadBinary(key, expected, out data)) return true;
-            if (!TryLoadPng(key, expected, out data)) return false;
+            if (!TryLoadBinary(key, expected, out data) && !TryLoadPng(key, expected, out data)) return false;
+            if (data.IsCompressed) return true;
 
-            // 예전 형식에서 읽었다 → 다음부터 빠르게 읽도록 .imp 를 만들어 둔다
+            // 예전 형식에서 읽었다 → 압축하고, 다음부터 빠르게 읽도록 .imp 를 바꿔 둔다
+            data.Compress();
             try { WriteBinary(data, BinaryPath(key)); }
             catch (Exception ex) { Console.WriteLine($"[Impostor] .imp 변환 저장 실패 '{key}': {ex.Message}"); }
             return true;
         }
 
+        /// <summary>파일로 저장한다. 아직 압축하지 않았으면 압축한다 (data 의 압축 전 픽셀은 없어진다).</summary>
         public void Save(ImpostorData data)
         {
             if (data == null) throw new ArgumentNullException(nameof(data));
@@ -72,11 +77,10 @@ namespace BillBoard
             string key = data.Key;
 
             System.IO.Directory.CreateDirectory(Directory);   // 실행 중에 폴더를 지웠어도 다시 만든다
-            WriteBinary(data, BinaryPath(key));
             File.WriteAllText(MetadataPath(key),
                 JsonConvert.SerializeObject(ImpostorMetadata.From(data), Formatting.Indented), Encoding.UTF8);
 
-            if (SaveDebugImages)
+            if (SaveDebugImages && !data.IsCompressed)      // 압축하기 전의 픽셀로 그린다
             {
                 int frame = data.Settings.FrameSize;
                 ImpostorImageIO.SavePng(data.Albedo, data.Width, data.Height, AlbedoPath(key));
@@ -84,6 +88,9 @@ namespace BillBoard
                 ImpostorImageIO.SaveDebugPng(data.Albedo, data.Width, data.Height, AlbedoDebugPath(key), frame, Color.Red);
                 ImpostorImageIO.SaveDebugPng(data.NormalDepth, data.Width, data.Height, NormalDebugPath(key), frame, Color.Lime);
             }
+
+            data.Compress();
+            WriteBinary(data, BinaryPath(key));
         }
 
         // =================================================================
@@ -102,7 +109,8 @@ namespace BillBoard
                 using (var r = new BinaryReader(fs, Encoding.UTF8))
                 {
                     if (Encoding.ASCII.GetString(r.ReadBytes(4)) != MAGIC) return false;
-                    if (r.ReadUInt16() != BINARY_VERSION) return false;
+                    ushort version = r.ReadUInt16();
+                    if (version != BINARY_VERSION && version != RAW_VERSION) return false;
                     r.ReadUInt16();
 
                     var settings = new ImpostorSettings
@@ -131,10 +139,20 @@ namespace BillBoard
                     d.SourceName = r.ReadString();
                     if (string.IsNullOrEmpty(d.Key)) d.Key = key;
 
-                    int expectedBytes = d.Width * d.Height * 4;
-                    d.Albedo = ReadBlock(r, expectedBytes);
-                    d.NormalDepth = ReadBlock(r, expectedBytes);
-                    if (d.Albedo == null || d.NormalDepth == null) return false;
+                    if (version == RAW_VERSION)
+                    {
+                        int expectedBytes = d.Width * d.Height * 4;
+                        d.Albedo = ReadBlock(r, expectedBytes);
+                        d.NormalDepth = ReadBlock(r, expectedBytes);
+                        if (d.Albedo == null || d.NormalDepth == null) return false;
+                    }
+                    else
+                    {
+                        int levels = settings.MipLevels;
+                        d.AlbedoBlocks = ReadBlock(r, ImpostorBlockCompressor.GetTotalBytes(d.Width, d.Height, levels, ImpostorBlockCompressor.COLOR_ALPHA_BLOCK));
+                        d.NormalBlocks = ReadBlock(r, ImpostorBlockCompressor.GetTotalBytes(d.Width, d.Height, levels, ImpostorBlockCompressor.COLOR_BLOCK));
+                        if (!d.IsCompressed) return false;
+                    }
 
                     d.Validate();
                     data = d;
@@ -158,7 +176,7 @@ namespace BillBoard
             return bytes.Length == len ? bytes : null;
         }
 
-        /// <summary>임시 파일에 다 쓴 뒤 바꿔 넣는다 → 쓰다 멈춰도 깨진 .imp 가 남지 않는다.</summary>
+        /// <summary>압축한 임포스터를 쓴다. 임시 파일에 다 쓴 뒤 바꿔 넣는다 → 쓰다 멈춰도 깨진 .imp 가 남지 않는다.</summary>
         private static void WriteBinary(ImpostorData d, string path)
         {
             d.Validate();
@@ -188,10 +206,10 @@ namespace BillBoard
                 w.Write(d.Key ?? "");
                 w.Write(d.SourceName ?? "");
 
-                w.Write(d.Albedo.Length);
-                w.Write(d.Albedo);
-                w.Write(d.NormalDepth.Length);
-                w.Write(d.NormalDepth);
+                w.Write(d.AlbedoBlocks.Length);
+                w.Write(d.AlbedoBlocks);
+                w.Write(d.NormalBlocks.Length);
+                w.Write(d.NormalBlocks);
             }
 
             if (File.Exists(path)) File.Delete(path);

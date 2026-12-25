@@ -25,8 +25,8 @@ flat in float vAlphaCutoff;
 flat in vec4  vTint;
 in vec3       vWorldPos;
 
-layout(binding = 2) uniform sampler2DArray uImpAlbedo;        // 텍스처 유닛 2: 기본색 + 덮임
-layout(binding = 3) uniform sampler2DArray uImpNormalDepth;   // 텍스처 유닛 3: 법선 + 깊이
+layout(binding = 2) uniform sampler2DArray uImpAlbedo;        // 텍스처 유닛 2: 기본색 + 덮임 (BC3)
+layout(binding = 3) uniform sampler2DArray uImpNormal;        // 텍스처 유닛 3: 법선 (BC1)
 
 uniform int   uYawCount;
 uniform int   uPitchCount;
@@ -82,7 +82,7 @@ void Accumulate(ivec2 frame, vec2 localUV, float w,
 
     vec3  uvw = vec3(AtlasUV(frame, localUV), float(vLayer));
     vec4  c   = texture(uImpAlbedo, uvw);
-    vec3  n   = texture(uImpNormalDepth, uvw).rgb * 2.0 - 1.0;
+    vec3  n   = texture(uImpNormal, uvw).rgb * 2.0 - 1.0;
     float a   = c.a * w;
 
     colorSum  += c.rgb * a;

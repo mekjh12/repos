@@ -339,7 +339,7 @@ namespace Foliage
             Gl.ActiveTexture(TextureUnit.Texture0 + TreeImpostorShader.ALBEDO_TEXTURE_UNIT);
             Gl.BindTexture(TextureTarget.Texture2dArray, _impostorArray.AlbedoTexture);
             Gl.ActiveTexture(TextureUnit.Texture0 + TreeImpostorShader.NORMAL_TEXTURE_UNIT);
-            Gl.BindTexture(TextureTarget.Texture2dArray, _impostorArray.NormalDepthTexture);
+            Gl.BindTexture(TextureTarget.Texture2dArray, _impostorArray.NormalTexture);
 
             _impostorShader.Bind();
             _impostorShader.UploadVP(vp);

@@ -66,6 +66,7 @@
     <Compile Include="IImpostorBakeSource.cs" />
     <Compile Include="ImpostorAtlasArray.cs" />
     <Compile Include="ImpostorBaker.cs" />
+    <Compile Include="ImpostorBlockCompressor.cs" />
     <Compile Include="ImpostorCache.cs" />
     <Compile Include="ImpostorData.cs" />
     <Compile Include="ImpostorImageIO.cs" />
