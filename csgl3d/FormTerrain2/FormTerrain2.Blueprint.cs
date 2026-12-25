@@ -13,6 +13,7 @@ namespace csgl3d
     // 고르기: 핫바의 "집" 칸 (0 키). 위에 펼쳐지는 세부 칸에서 숫자로 고른다 (- = 다음 쪽)
     // 놓기: 왼쪽 클릭. Ctrl + 휠 = 방향 돌리기. 하늘색 = 놓을 수 있음, 빨강 = 놓을 수 없음 (비탈이 심하거나 겹침)
     // 마을: Shift + V = 캐릭터 둘레에 마을 하나 만들기 (만드는 중에 누르면 멈춤), Ctrl + V = 자동으로 놓은 것만 지우기, Ctrl + Shift + V = 만들 마을의 성격 바꾸기
+    // 월드 마을: Shift + N = 월드 곳곳에 마을 놓기 (놓는 중에 누르면 멈춤, 다시 누르면 이어서), Ctrl + N = 월드에서 자동으로 놓은 것 모두 지우기
     // 건물의 저장, 지우기, 풀기는 낱개 조각과 함께 FormTerrain2.Structure.cs 가 맡는다
     public partial class FormTerrain2
     {
@@ -22,6 +23,7 @@ namespace csgl3d
         private const float BUILDING_PLACE_GAP = 2.0f;           // 캐릭터와 놓을 건물 사이의 거리 (m)
 
         private const Keys VILLAGE_KEY = Keys.V;                 // 마을 키 (Shift = 만들기, Ctrl = 지우기, Ctrl + Shift = 성격 바꾸기). 그냥 V 는 지형 디버그가 쓴다
+        private const Keys WORLD_VILLAGE_KEY = Keys.N;           // 월드 마을 키 (Shift = 놓기와 멈추기, Ctrl = 모두 지우기). 그냥 N 은 섀도맵 보기가 쓴다
         private const double VILLAGE_STEP_MS = 4.0;              // 마을을 만드는 데 프레임마다 쓰는 시간 (ms)
 
         private BlueprintCatalog _blueprints;                    // 저장한 도면
@@ -33,6 +35,8 @@ namespace csgl3d
         private bool _canPlaceBuilding;                          // 미리보기 자리에 놓을 수 있는가
         private VillageMaker _villageMaker;                      // 마을 만들기
         private int _villageCharacterIndex = -1;                 // 만들 마을의 성격 (VillageCharacter.All 의 번호. -1 = 땅을 보고 정한다)
+        private WorldVillageMaker _worldVillages;                // 월드 곳곳에 마을 놓기
+        private bool _worldVillageToggleRequested;               // 월드에 마을 놓기나 멈추기 요청 (캐릭터 자리가 필요하므로 Update 에서 처리)
         private bool _villageToggleRequested;                    // 마을 만들기나 멈추기 요청 (캐릭터 자리가 필요하므로 Update 에서 처리)
 
         /// <summary>도면을 읽는다. InitStructures 에서 저장소를 만든 뒤, 스트리머를 만들기 전에 부른다.</summary>
@@ -51,9 +55,15 @@ namespace csgl3d
             return true;
         }
 
-        /// <summary>마을 키를 떼면 만들기(Shift), 지우기(Ctrl), 성격 바꾸기(Ctrl + Shift)를 하고 true. 폼의 KeyUp 에서 부른다.</summary>
+        /// <summary>마을 키를 떼면 만들기(Shift), 지우기(Ctrl), 성격 바꾸기(Ctrl + Shift)를 하고 true. 월드 마을 키도 여기서 본다. 폼의 KeyUp 에서 부른다.</summary>
         private bool HandleVillageKeyUp(KeyEventArgs e)
         {
+            if (e.KeyCode == WORLD_VILLAGE_KEY && _worldVillages != null && (e.Shift || e.Control))
+            {
+                if (e.Shift) _worldVillageToggleRequested = true;
+                else StartWorldVillageRemoval();
+                return true;
+            }
             if (e.KeyCode != VILLAGE_KEY || _villageMaker == null || (!e.Shift && !e.Control)) return false;
 
             if (e.Shift && e.Control)
@@ -62,7 +72,11 @@ namespace csgl3d
                 _hudGroup.SetText("culled", $"만들 마을: {(_villageCharacterIndex < 0 ? "땅을 보고 정함" : VillageCharacter.All[_villageCharacterIndex].Name)} (Shift + V = 만들기)");
             }
             else if (e.Shift) _villageToggleRequested = true;
-            else _hudGroup.SetText("culled", $"마을: 자동으로 놓은 집 {_villageMaker.RemoveAll()}채와 울타리, 살림을 지움 (둘레에 건물 {_structures.BuildingCount}채). 멀리 남은 집은 그 근처에서 다시 지운다");
+            else
+            {
+                StopWorldVillages();
+                _hudGroup.SetText("culled", $"마을: 자동으로 놓은 집 {_villageMaker.RemoveAll()}채와 울타리, 살림을 지움 (둘레에 건물 {_structures.BuildingCount}채). 멀리 남은 집은 Ctrl + N 으로 지운다");
+            }
             return true;
         }
 
@@ -158,6 +172,7 @@ namespace csgl3d
                     return;
                 }
 
+                StopWorldVillages();   // 두 가지를 함께 하면 같은 자리에 겹쳐 놓을 수 있다
                 Vertex3f pivot = camera.PivotPosition;
                 VillageCharacter character = _villageCharacterIndex < 0 ? null : VillageCharacter.All[_villageCharacterIndex];
                 if (!_villageMaker.Start(_blueprints.All, pivot.x, pivot.y, character, Environment.TickCount))
@@ -169,6 +184,51 @@ namespace csgl3d
             if (_villageMaker.IsRunning) _hudGroup.SetText("culled", _villageMaker.Character == null ? "마을: 길과 물을 읽는 중"
                 : $"{_villageMaker.Character.Name} 만드는 중 {_villageMaker.PlacedCount} / {_villageMaker.TargetCount}");
             else ShowVillageResult(_villageMaker.PlacedCount < _villageMaker.TargetCount ? "놓을 자리가 모자람" : "다 놓음");
+        }
+
+        /// <summary>월드에 마을 놓기 요청을 처리하고, 하는 중이면 이어서 한다. 진행은 HUD 의 "village" 줄에 보인다.</summary>
+        private void UpdateWorldVillages(Camera camera)
+        {
+            Vertex3f pivot = camera.PivotPosition;
+            bool wasRunning = _worldVillages.IsRunning;
+            if (_worldVillageToggleRequested)
+            {
+                _worldVillageToggleRequested = false;
+                _villageMaker.Stop();
+                if (wasRunning) _worldVillages.Stop();
+                else if (!_worldVillages.Start(_blueprints.All, pivot.x, pivot.y))
+                {
+                    _hudGroup.SetText("culled", "월드 마을: near_elev.pack 이나 살림집 도면이 없음");
+                    return;
+                }
+            }
+            else if (!wasRunning) return;
+
+            _worldVillages.Update(pivot.x, pivot.y);
+            string state = $"{_worldVillages.DoneCount} / {_worldVillages.TotalCount}, "
+                + (_worldVillages.IsRemoving ? $"지운 집 {_worldVillages.HouseCount}채" : $"마을 {_worldVillages.VillageCount}곳, 집 {_worldVillages.HouseCount}채");
+            string title = _worldVillages.IsRemoving ? "월드 마을 지우기" : "월드 마을 놓기";
+            if (_worldVillages.IsRunning)
+            {
+                _hudGroup.SetText("village", $"{title} {state}  (Shift + N = 멈추기)");
+                return;
+            }
+            _hudGroup.SetText("village", "");
+            _hudGroup.SetText("culled", $"{title}: {(_worldVillages.DoneCount < _worldVillages.TotalCount ? "멈춤" : "다 함")}. {state}");
+        }
+
+        /// <summary>월드 마을을 멈추고 진행 줄을 지운다.</summary>
+        private void StopWorldVillages()
+        {
+            _worldVillages.Stop();
+            _hudGroup.SetText("village", "");
+        }
+
+        /// <summary>월드에서 자동으로 놓은 것을 모두 지우기 시작한다.</summary>
+        private void StartWorldVillageRemoval()
+        {
+            _villageMaker.Stop();
+            _worldVillages.StartRemoval();
         }
 
         private void ShowVillageResult(string state)

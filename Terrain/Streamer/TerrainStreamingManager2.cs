@@ -66,6 +66,8 @@ namespace Terrain.Streamer
         public ZoneStreamer NearZoneStreamer => _nearZoneStreamer;
         public TreeStreamer NearTreeStreamer => _nearTreeStreamer;   // 변경: 숲 렌더러가 활성 타일을 읽기 위해 노출
         public FeatureSdfStreamer FeatureSdfStreamer => _midFeatureStreamer;
+        public TilePackReader NearElevationPack => _nearElevPack;     // 1 m 간격의 고도 (null = 파일 없음). 먼 곳에 마을을 놓을 때 CPU 로 읽는다
+        public TilePackReader MidElevationPack => _midElevLowPack;    // 32 m 간격의 고도 (null = 파일 없음). 마을 자리를 고를 때 CPU 로 읽는다
         public TilePackReader MidFeaturePack => _midFeaturePack;      // 길과 물의 거리 그림 (null = 파일 없음). 마을 자리를 고를 때 CPU 로 읽는다
         public WaterTileStreamer MidWaterTileStreamer => _midWaterTileStreamer;
 

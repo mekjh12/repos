@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Terrain.Streamer;
@@ -27,7 +28,7 @@ namespace Structures
     /// ---
     /// > 그림이 없는 타일은 길도 물도 없는 곳으로 본다
     /// > 화면에 그리는 `FeatureSdfStreamer` 와 같은 파일을 따로 읽는다 (그쪽은 GPU 에만 둔다)
-    /// ! 메인 스레드에서 부른다
+    /// ! 한 번에 한 스레드에서만 부른다
     /// </summary>
     public sealed class FeatureField
     {
@@ -39,14 +40,17 @@ namespace Structures
         private readonly TilePackReader _pack;                              // 거리 그림 (null = 파일 없음)
         private readonly Dictionary<(int, int), Task<ushort[]>> _tiles
             = new Dictionary<(int, int), Task<ushort[]>>();                 // 읽었거나 읽는 중인 타일. 결과가 null 이면 그림이 없다
+        private readonly ConcurrentBag<ushort[]> _free;                     // 다시 쓸 배열 (null = 남겨 두지 않는다)
 
         /// <summary>
         /// 생성자
         /// </summary>
         /// <param name="pack">`mid_feature.pack`. 없으면 null (길도 물도 없는 것으로 본다)</param>
-        public FeatureField(TilePackReader pack)
+        /// <param name="isReusing">버린 배열을 남겨 두었다가 다시 쓰는가. 여러 곳을 이어서 읽을 때 메모리 정리가 가벼워진다</param>
+        public FeatureField(TilePackReader pack, bool isReusing = false)
         {
             _pack = pack;
+            if (isReusing) _free = new ConcurrentBag<ushort[]>();
         }
 
         /// <summary>둘레를 읽어 둔다. 다 읽었으면 true.</summary>
@@ -96,6 +100,9 @@ namespace Structures
         /// <summary>읽어 둔 것을 모두 버린다.</summary>
         public void Clear()
         {
+            if (_free != null)
+                foreach (Task<ushort[]> task in _tiles.Values)
+                    if (task.IsCompleted && task.Result != null) _free.Add(task.Result);
             _tiles.Clear();
         }
 
@@ -107,7 +114,7 @@ namespace Structures
                 bytes = _pack?.RentAndRead(tileX, tileY);
                 if (bytes == null || _pack.TileBytes < FeatureSdfStreamer.RAW_FILE_BYTES) return null;
 
-                ushort[] data = new ushort[PIXELS * PIXELS * CHANNELS];
+                if (_free == null || !_free.TryTake(out ushort[] data)) data = new ushort[PIXELS * PIXELS * CHANNELS];
                 Buffer.BlockCopy(bytes, 0, data, 0, FeatureSdfStreamer.RAW_FILE_BYTES);
                 return data;
             }

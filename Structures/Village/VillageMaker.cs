@@ -106,6 +106,13 @@ namespace Structures
             return true;
         }
 
+        /// <summary>한 자리를 비워 둔다. `Start` 바로 뒤에 부른다. (캐릭터가 서 있는 곳)</summary>
+        public void KeepClear(double worldX, double worldY)
+        {
+            const float SIZE = 4.0f;        // 비워 두는 한 변 (m)
+            _lots.Add(new VillageLot(worldX, worldY, SIZE, SIZE, 0.0f));
+        }
+
         /// <summary>정한 시간만큼 일한다. 만드는 동안 매 프레임 부른다.</summary>
         /// <param name="milliseconds">쓸 시간 (ms). 집터 하나를 짓는 동안은 조금 넘을 수 있다</param>
         public void Step(double milliseconds)

@@ -64,7 +64,7 @@
     <Compile Include="Blueprint\Building.cs" />
     <Compile Include="Blueprint\BuildingPlacer.cs" />
     <Compile Include="Blueprint\Footprint.cs" />
-    <Compile Include="IStructureContent.cs" />
+    <Compile Include="Gpu\IStructureContent.cs" />
     <Compile Include="Piece\Piece.cs" />
     <Compile Include="Piece\PieceKind.cs" />
     <Compile Include="Piece\PieceMeshBuilder.cs" />
@@ -86,7 +86,7 @@
     <Compile Include="Streamer\StructureFarStreamer.cs" />
     <Compile Include="Collision\StructureCollision.cs" />
     <Compile Include="Streamer\StructureFileWorker.cs" />
-    <Compile Include="StructureFarZone.cs" />
+    <Compile Include="Gpu\StructureFarZone.cs" />
     <Compile Include="StructureGround.cs" />
     <Compile Include="StructureGroundCover.cs" />
     <Compile Include="Buffer\StructureInstanceBuffer.cs" />
@@ -95,16 +95,20 @@
     <Compile Include="Buffer\StructureStore.cs" />
     <Compile Include="Streamer\StructureStreamer.cs" />
     <Compile Include="Buffer\StructureTextureArray.cs" />
-    <Compile Include="StructureZone.cs" />
+    <Compile Include="Gpu\StructureZone.cs" />
     <Compile Include="Streamer\StructureZoneFile.cs" />
     <Compile Include="Village\HouseholdBuilder.cs" />
     <Compile Include="Village\HouseholdPlan.cs" />
     <Compile Include="Village\IVillageGround.cs" />
+    <Compile Include="Village\PackHeightField.cs" />
+    <Compile Include="Village\PackVillageGround.cs" />
     <Compile Include="Village\VillageBlueprints.cs" />
     <Compile Include="Village\VillageCharacter.cs" />
     <Compile Include="Village\VillageGround.cs" />
     <Compile Include="Village\VillageLot.cs" />
     <Compile Include="Village\VillageMaker.cs" />
+    <Compile Include="Village\VillageSiteFinder.cs" />
+    <Compile Include="Village\WorldVillageMaker.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />

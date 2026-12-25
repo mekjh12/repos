@@ -76,6 +76,7 @@ namespace csgl3d
             _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
             _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
             _villageMaker = new VillageMaker(_structures, _buildingPlacer, _piecePlacer, new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded));
+            _worldVillages = new WorldVillageMaker(_structures, _structureStreamer, _terrainStreamer);
             _structureGroundCover = new StructureGroundCover(_structures);
             _terrainRenderer.Grass.GroundCover = _structureGroundCover;   // 나무는 숲을 만든 뒤에 잇는다 (Start)
             _structureGround = new StructureGround(zoneHeight, (x, y) => _terrainStreamer.SampleTileHeight(x, y),
@@ -149,6 +150,7 @@ namespace csgl3d
 
             UpdateBlueprintSaving(camera);
             UpdateVillage(camera);
+            UpdateWorldVillages(camera);
             if (UpdateErasing(camera)) return;   // 지우는 동안에는 놓지 않는다
 
             if (IsBlueprintSelected())
@@ -326,6 +328,8 @@ namespace csgl3d
         /// <summary>창을 닫을 때 부른다. 저장이 끝날 때까지 기다린다.</summary>
         private void DisposeStructures()
         {
+            _worldVillages?.Dispose();   // 백그라운드에서 존 파일과 지형 파일을 읽으므로 가장 먼저 멈춘다
+            _worldVillages = null;
             _structureStreamer?.Dispose();
             _structureStreamer = null;
             _structureRenderer?.Dispose();

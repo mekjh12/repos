@@ -176,6 +176,18 @@ namespace Structures
             return zone;
         }
 
+        /// <summary>저장된 존의 번호를 모두 모은다. 아직 쓰지 못한 것도 넣는다.</summary>
+        public List<(int x, int y)> CollectSavedZones()
+        {
+            HashSet<(int x, int y)> zones = new HashSet<(int x, int y)>();
+            lock (_lock)
+            {
+                foreach ((int, int) key in _unsaved.Keys) zones.Add(key);
+            }
+            StructureZoneFile.CollectZones(_folder, zones);
+            return new List<(int x, int y)>(zones);
+        }
+
         /// <summary>남은 저장을 모두 쓰고 스레드를 끝낸다.</summary>
         public void Dispose()
         {

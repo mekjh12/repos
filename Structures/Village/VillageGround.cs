@@ -58,7 +58,12 @@ namespace Structures
 
         public float GetWayDistance(double worldX, double worldY)
         {
-            FeatureDistances distances = _features.Sample(worldX, worldY);
+            return GetWayDistance(_features.Sample(worldX, worldY));
+        }
+
+        /// <summary>가장 가까운 길의 가장자리까지의 거리 (m). 길 위는 음수</summary>
+        internal static float GetWayDistance(FeatureDistances distances)
+        {
             return Math.Min(distances.Motorway - MOTORWAY_HALF, Math.Min(distances.Road - ROAD_HALF, distances.Path - PATH_HALF));
         }
     }

@@ -1,5 +1,6 @@
 ﻿using Common;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 
@@ -65,6 +66,25 @@ namespace Structures
             return Path.Combine(folder,
                 string.Format(CultureInfo.InvariantCulture, "r_{0}_{1}", regionX, regionY),
                 string.Format(CultureInfo.InvariantCulture, "zone_{0}_{1}{2}", zoneX, zoneY, EXTENSION));
+        }
+
+        /// <summary>폴더에 있는 존 파일의 번호를 모두 모은다.</summary>
+        public static void CollectZones(string folder, ICollection<(int x, int y)> output)
+        {
+            try
+            {
+                if (!Directory.Exists(folder)) return;
+                foreach (string path in Directory.EnumerateFiles(folder, "zone_*" + EXTENSION, SearchOption.AllDirectories))
+                {
+                    string[] parts = Path.GetFileNameWithoutExtension(path).Split('_');
+                    if (parts.Length == 3 && int.TryParse(parts[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int zoneX)
+                        && int.TryParse(parts[2], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int zoneY)) output.Add((zoneX, zoneY));
+                }
+            }
+            catch (Exception ex) when (IsFileError(ex))
+            {
+                Console.WriteLine($"[Structure] 저장 폴더를 읽지 못함: {folder}  {ex.Message}");
+            }
         }
 
         /// <summary>고도 pack 의 서명을 만든다. 파일이 없거나 읽을 수 없으면 0 이다.</summary>

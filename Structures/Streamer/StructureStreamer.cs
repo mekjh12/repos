@@ -114,6 +114,31 @@ namespace Structures
         /// <summary>저장소에 없는, 지금 그릴 먼 존을 모은다.</summary>
         internal void CollectFarZones(List<StructureFarZone> output) => _far.CollectVisible(_isLoaded, output);
 
+        /// <summary>바뀐 존을 기다리지 않고 저장한다. 그 뒤에 `ReadSavedZone` 으로 읽으면 방금 바꾼 것도 들어 있다.</summary>
+        internal void SaveNow() => SaveChanged(true);
+
+        /// <summary>저장된 존을 새로 읽는다. 저장소에는 올리지 않는다. (어느 스레드에서나) 없으면 null.</summary>
+        internal StructureZone ReadSavedZone(int zoneX, int zoneY) => _worker.Load(zoneX, zoneY);
+
+        /// <summary>저장된 존의 번호를 모두 모은다.</summary>
+        internal List<(int x, int y)> CollectSavedZones() => _worker.CollectSavedZones();
+
+        /// <summary>
+        /// 저장소에 올라오지 않은 존의 내용을 통째로 바꾼다. 먼 존의 그림도 바뀐다.
+        /// ! 올라와 있는 존(`IsLoaded`)에는 쓰지 않는다. 저장소의 내용이 다시 덮어쓴다
+        /// </summary>
+        internal void ReplaceZone(StructureZone zone)
+        {
+            (int, int) key = (zone.ZoneX, zone.ZoneY);
+            _worker.RequestSave(zone.ZoneX, zone.ZoneY, zone);
+            _far.HandOver(zone.ZoneX, zone.ZoneY, zone);
+            if (!_states.ContainsKey(key)) return;
+
+            // 읽는 중이던 존이다. 옛 내용이 올라오지 않게 새 번호로 다시 읽는다
+            _states[key] = ++_serial;
+            _worker.RequestLoad(zone.ZoneX, zone.ZoneY, _serial);
+        }
+
         /// <summary>바뀐 존을 모두 저장하고 끝낸다.</summary>
         public void Dispose()
         {
