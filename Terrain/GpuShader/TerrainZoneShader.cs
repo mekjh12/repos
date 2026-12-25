@@ -62,6 +62,7 @@ namespace Terrain
         private int _locNormalHandle;
         private int _locSdfHandle;          // 존이 속한 mid 타일 SDF
         private int _locZoneFeatureHandle;  // 존 피처맵 (R8ui 비트플래그)
+        private int _locYardMaskHandle;     // 존 마당 마스크 (R8, 마당과 고샅 = 다져진 흙)
         private int _locEditMaskHandle;     // 존 편집 마스크 (R8, 파거나 올린 곳 = 흙색)
 
         // ── FRAG : 근거리 피처 파라미터 (셰이더 //= 기본값 있음, 튜닝용) ──
@@ -124,6 +125,7 @@ namespace Terrain
             _locNormalHandle = GetUniformLocation("uNormalHandle");
             _locSdfHandle = GetUniformLocation("uSdfHandle");
             _locZoneFeatureHandle = GetUniformLocation("uZoneFeatureHandle");
+            _locYardMaskHandle = GetUniformLocation("uYardMaskHandle");
             _locEditMaskHandle = GetUniformLocation("uEditMaskHandle");
 
             // FRAG 피처 파라미터
@@ -154,6 +156,10 @@ namespace Terrain
         /// <summary>존 편집 마스크 핸들 (없으면 0 → 흙색 없음).</summary>
         public void LoadEditMaskHandle(ulong handle)
             => LoadUniformHandle(_locEditMaskHandle, handle);
+
+        /// <summary>존 마당 마스크 핸들. 0 이면 흙바닥 없음.</summary>
+        public void LoadYardMaskHandle(ulong handle)
+            => LoadUniformHandle(_locYardMaskHandle, handle);
 
         /// <summary>셀 단위 프러스텀 컬링 on/off. 구멍이 보이면 끈다.</summary>
         public void LoadCellCulling(bool enable)

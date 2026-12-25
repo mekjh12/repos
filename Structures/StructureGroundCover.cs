@@ -12,6 +12,7 @@ namespace Structures
     /// |---|---|---|
     /// | 풀 | 땅에 닿는 부재마다. 건물은 이어 붙인 기단이라 몇 개뿐이다 | `GRASS_GAP` |
     /// | 나무 | 건물은 전체를 감싸는 사각형, 낱개는 땅에 닿는 부재마다 | `TREE_GAP`, 담장은 `FENCE_TREE_GAP` |
+    /// | 흙바닥 | 마당과 고샅 | `StructureYardGround` |
     ///
     /// > 나무와 풀의 원본은 바꾸지 않는다. 구조물을 지우면 다시 나온다
     /// </summary>
@@ -22,6 +23,7 @@ namespace Structures
         private const float FENCE_TREE_GAP = 0.6f;      // 담장과 마당 살림에서 이만큼 더 나무를 비운다 (m)
 
         private readonly StructureStore _store;                                 // 구조물 저장소
+        private readonly StructureYardGround _yards;                            // 마당과 고샅
         private readonly List<Piece> _pieces = new List<Piece>();               // 둘레의 조각 (재사용)
         private readonly List<Building> _buildings = new List<Building>();      // 둘레의 건물 (재사용)
 
@@ -32,6 +34,7 @@ namespace Structures
         public StructureGroundCover(StructureStore store)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
+            _yards = new StructureYardGround(store);
         }
 
         /// <summary>땅에 닿는 부재의 자리를 덧붙인다. (풀)</summary>
@@ -65,6 +68,9 @@ namespace Structures
             _store.CollectBuildingsNear(centerX, centerY, reach, reach, _buildings);
             for (int i = 0; i < _buildings.Count; i++) output.Add(ToRect(Footprint.Of(_buildings[i], _store.ZoneSize), TREE_GAP));
         }
+
+        /// <summary>존의 마당과 고샅을 그림으로 채운다. 흙이 없으면 false.</summary>
+        public bool FillYards(int zoneX, int zoneY, byte[] mask, int pixels) => _yards.Fill(zoneX, zoneY, mask, pixels);
 
         /// <summary>존과 이웃 여덟 존의 내용이 바뀔 때마다 달라지는 값</summary>
         public int GetVersion(int zoneX, int zoneY)

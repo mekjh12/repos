@@ -78,6 +78,7 @@ namespace csgl3d
             _villageMaker = new VillageMaker(_structures, _buildingPlacer, _piecePlacer, new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded));
             _worldVillages = new WorldVillageMaker(_structures, _structureStreamer, _terrainStreamer);
             _structureGroundCover = new StructureGroundCover(_structures);
+            _terrainStreamer.NearZoneStreamer.GroundCover = _structureGroundCover;   // 마당과 고샅의 흙바닥
             _terrainRenderer.Grass.GroundCover = _structureGroundCover;   // 나무는 숲을 만든 뒤에 잇는다 (Start)
             _structureGround = new StructureGround(zoneHeight, (x, y) => _terrainStreamer.SampleTileHeight(x, y),
                 (zoneX, zoneY) => _terrainStreamer.GetZoneBlendFactor(zoneX, zoneY), NearTerrainRenderer.OUTER_BLEND_WIDTH);

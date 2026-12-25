@@ -54,6 +54,7 @@ namespace Terrain.Grass
         // P3 밀도 마스크 : 존별 핸들만 유니폼. 마스크 파라미터는 GrassMaskBlock UBO (지형 셰이더와 공유)
         private int _locNormalHandle;
         private int _locZoneFeatureHandle;
+        private int _locYardMaskHandle;     // 마당 마스크 (존마다)
         private int _locEditMaskHandle;     // 지형 편집 마스크 (존마다)
 
         // 거리 버킷 (앞 → 뒤 그리기 + LOD)
@@ -122,6 +123,7 @@ namespace Terrain.Grass
             // P3
             _locNormalHandle = GetUniformLocation("uNormalHandle");
             _locZoneFeatureHandle = GetUniformLocation("uZoneFeatureHandle");
+            _locYardMaskHandle = GetUniformLocation("uYardMaskHandle");
             _locEditMaskHandle = GetUniformLocation("uEditMaskHandle");
 
             // 거리 버킷 — OpenGL.Net 의 Uniform1f<T> / Uniform1ui<T> 는 배열을 받지 못하므로
@@ -235,6 +237,10 @@ namespace Terrain.Grass
         /// <summary>지형 편집 마스크 핸들 (존마다). 0 이면 편집 없음.</summary>
         public void LoadEditMaskHandle(ulong handle)
             => LoadUniformHandle(_locEditMaskHandle, handle);
+
+        /// <summary>마당 마스크 핸들 (존마다). 0 이면 흙바닥 없음.</summary>
+        public void LoadYardMaskHandle(ulong handle)
+            => LoadUniformHandle(_locYardMaskHandle, handle);
 
         // ── 프레임당 1회 ─────────────────────────────────────────
 

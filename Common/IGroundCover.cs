@@ -27,8 +27,8 @@ namespace Common.Abstractions
 
     /// <summary>
     /// # 땅을 차지한 것 (IGroundCover)
-    /// 풀과 나무가 나지 않아야 할 자리를 알려 준다. 구조물이 구현하고(`StructureGroundCover`), 풀과 나무가 읽는다
-    /// > 풀과 나무는 구조물을 모른다. 그래서 둘이 함께 참조하는 `Common` 에 둔다
+    /// 풀과 나무가 나지 않아야 할 자리와, 밟혀서 흙이 드러난 땅을 알려 준다. 구조물이 구현하고(`StructureGroundCover`), 풀과 나무가 읽는다. 흙바닥은 지형도 읽는다
+    /// > 풀과 나무, 지형은 구조물을 모른다. 그래서 둘이 함께 참조하는 `Common` 에 둔다
     /// ! 메인 스레드 전용이다
     /// </summary>
     public interface IGroundCover
@@ -50,7 +50,16 @@ namespace Common.Abstractions
         /// <param name="output">채울 목록 (먼저 비운다)</param>
         void CollectTreeless(int zoneX, int zoneY, List<GroundRect> output);
 
-        /// <summary>존과 그 이웃의 내용이 바뀔 때마다 달라지는 값. 달라졌으면 그 존의 나무를 다시 심어야 한다</summary>
+        /// <summary>존과 그 이웃의 내용이 바뀔 때마다 달라지는 값. 달라졌으면 그 존의 나무를 다시 심고 흙바닥을 다시 그려야 한다</summary>
         int GetVersion(int zoneX, int zoneY);
+
+        /// <summary>
+        /// 존 안에서 밟혀서 흙이 드러난 땅(마당, 고샅)을 그림으로 채운다. 흙이 하나도 없으면 false.
+        /// </summary>
+        /// <param name="zoneX">존 X</param>
+        /// <param name="zoneY">존 Y</param>
+        /// <param name="mask">채울 그림 (0 = 흙 없음, 255 = 흙). 고도와 같은 코너 정렬이다</param>
+        /// <param name="pixels">그림 한 변의 텍셀 수</param>
+        bool FillYards(int zoneX, int zoneY, byte[] mask, int pixels);
     }
 }

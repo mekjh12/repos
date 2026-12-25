@@ -97,6 +97,7 @@
     <Compile Include="Buffer\StructureTextureArray.cs" />
     <Compile Include="Gpu\StructureZone.cs" />
     <Compile Include="Streamer\StructureZoneFile.cs" />
+    <Compile Include="StructureYardGround.cs" />
     <Compile Include="Village\HouseholdBuilder.cs" />
     <Compile Include="Village\HouseholdPlan.cs" />
     <Compile Include="Village\IVillageGround.cs" />

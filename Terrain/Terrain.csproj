@@ -133,6 +133,7 @@
     <Compile Include="Streamer\ZoneStreamer.Edit.cs" />
     <Compile Include="Streamer\ZoneStreamer.EditMask.cs" />
     <Compile Include="Streamer\ZoneStreamer.NormalPatch.cs" />
+    <Compile Include="Streamer\ZoneStreamer.YardGround.cs" />
     <Compile Include="TerrainDepthRenderData.cs" />
     <Compile Include="Loader2\TerrainPatchMeshFactory.cs" />
     <Compile Include="TerrainGPUCuller.cs" />
@@ -150,6 +151,7 @@
   <ItemGroup>
     <None Include="app.config" />
     <Compile Include="Streamer\ZoneStreamer.ErrorMap.cs" />
+    <None Include="GpuShader\inc_yard_ground.glsl" />
     <None Include="GpuShader\terrain_shadow.frag" />
     <None Include="GpuShader\terrain_zone.tcs" />
     <None Include="GpuShader\zone_edge_level.comp" />

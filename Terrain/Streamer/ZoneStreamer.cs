@@ -565,6 +565,7 @@ namespace Terrain.Streamer
         {
             ReleaseErrorMap(tile);
             ReleaseEditMask(tile);
+            ReleaseYardMask(tile);
 
             if (tile.ElevHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.ElevHandle);
             if (tile.NormalHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.NormalHandle);
@@ -708,6 +709,7 @@ namespace Terrain.Streamer
 
             DisposeErrorMap();
             DisposeEditMask();
+            DisposeYardMask();
             DisposeNormalPatch();
         }
     }

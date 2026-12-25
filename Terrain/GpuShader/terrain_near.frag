@@ -10,6 +10,7 @@
 #include "inc_water_normal.glsl"    // ApplyWaterNormal()
 #include "inc_terrain_debug.glsl"   // DebugAlbedo(), IndexColor()
 #include "./../Grass/inc_grass_density.glsl"   // GrassGroundCover(), ApplyGrassGround() — 풀잎 생성과 같은 밀도
+#include "inc_yard_ground.glsl"     // YardWeight(), YardSoilColor() — 마당과 고샅의 흙바닥
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 인코딩 (팔면체 법선, 셰이딩 모델, 깊이)
 
 // ══════════════════════════════════════════════════════════════
@@ -17,7 +18,7 @@
 //
 //  법선 : 존 노멀(uNearNormalStrength) ↔ mid 타일 노멀(uMidNormalStrength), hiWeight 로 블렌딩
 //  피처 : 존 피처맵 비트플래그 직접 샘플링 (uZoneFeatureHandle, R8ui)
-//  색상 : TerrainBaseColor(micro/macro) → 텍스처 피처 오버레이 → 풀밭 지면색 → 디테일맵
+//  색상 : TerrainBaseColor(micro/macro) → 텍스처 피처 오버레이 → 풀밭 지면색 → 마당 흙 → 편집한 흙 → 디테일맵
 //  풀밭 : 풀잎 컴퓨트와 같은 밀도 함수(inc_grass_density.glsl)로 지면을 풀 색으로 칠한다.
 //         풀잎 사이 빈틈을 채우고, 풀잎이 가라앉는 먼 곳에서 풀밭 모양을 이어받는다.
 //  공통 파라미터는 TerrainParamBlock UBO(binding 3), 공통 텍스처는 binding 7
@@ -46,6 +47,7 @@ in TES_OUT {
 // ── 존별 핸들 ─────────────────────────────────────────────────
 uniform uvec2 uNormalHandle;    // 존 법선맵 (RGBA8 257×257, 없으면 0)
 uniform uvec2 uEditMaskHandle;  // 존 편집 마스크 (R8 257×257, 파거나 올린 곳 > 0, 없으면 0)
+uniform uvec2 uYardMaskHandle;  // 존 마당 마스크 (R8 257×257, 마당과 고샅 > 0, 없으면 0)
 
 const float NEAR_ZONE_SIZE = 256.0;     // Constants.TERRAIN_ZONE_SIZE
 const vec3  EDIT_SOIL_COLOR = vec3(0.38, 0.28, 0.20);   // 파거나 올린 곳의 흙색 (단색)
@@ -105,11 +107,20 @@ void main()
                                         distance(worldPos.xy, cameraPos.xy), 1.0);
     color.rgb = ApplyGrassGround(color.rgb, grassCover);
 
+    // ── 마당과 고샅 = 다져진 흙 ──────────────────────────────────
+    // 길과 물은 덮지 않는다. 근거리 존에만 있으므로 mid 지형과 섞이는 바깥에서 함께 옅어진다.
+    vec2 maskUV = uv * (256.0 / 257.0) + vec2(0.5 / 257.0);     // 마스크 텍셀은 코너 정렬(0..256)이라 UV 를 텍셀 중심으로 맞춘다
+    if (IsValid(uYardMaskHandle))
+    {
+        float yard = YardWeight(texture(sampler2D(uYardMaskHandle), maskUV).r, worldPos.xy);
+        yard *= (1.0 - masks.water) * (1.0 - masks.motorway) * (1.0 - masks.road) * frag_in.hiWeight;
+        if (yard > 0.0) color.rgb = mix(color.rgb, YardSoilColor(worldPos.xy, distance(worldPos, cameraPos)), yard);
+    }
+
     // ── 편집한 땅 = 흙색 ─────────────────────────────────────────
-    // 도로·수면·풀밭 위에도 덮는다. 마스크 텍셀은 코너 정렬(0..256)이라 UV 를 텍셀 중심으로 맞춘다.
+    // 도로·수면·풀밭 위에도 덮는다.
     if (IsValid(uEditMaskHandle))
     {
-        vec2  maskUV = uv * (256.0 / 257.0) + vec2(0.5 / 257.0);
         float dug    = smoothstep(0.0, 0.6, texture(sampler2D(uEditMaskHandle), maskUV).r);
         color.rgb    = mix(color.rgb, EDIT_SOIL_COLOR, dug);
     }
