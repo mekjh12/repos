@@ -27,6 +27,8 @@ namespace Structures
     /// 4. `MultiDrawElementsIndirect` 한 번으로 그린다. 명령은 부재 종류마다 LOD 수만큼과, 기초 상자 하나이다
     /// 5. 놓일 자리 미리보기와 모서리는 유니폼으로 따로 그린다 (`StructureShader`)
     ///
+    /// > 이보다 먼저, 카메라 둘레의 조각만 같은 방법으로 골라 HiZ 에 깊이를 그린다 (`RenderDepth`, `StructureOccluders`)
+    ///
     /// ## LOD
     /// 뺄 세부가 화면에서 `LodPixels` 보다 작아지는 거리에서 바꾼다. 화면이 높거나 시야각이 좁으면 저절로 더 멀어진다
     /// | LOD | 빼는 것 | 크기 | 바뀌는 거리 (세로 1080, 시야각 45도) |
@@ -68,6 +70,7 @@ namespace Structures
         private readonly StructureShader _shader;                       // 미리보기 셰이더
         private readonly StructureInstancedShader _instancedShader;     // 놓인 조각 셰이더
         private readonly StructureCullShader _cullShader;               // 그릴 조각 고르기
+        private readonly StructureDepthShader _depthShader;             // 깊이만 그리는 셰이더 (HiZ)
         private readonly StructureTextureArray _textures;               // 재질 텍스처
         private readonly StructureInstanceBuffer _instances;            // 놓인 조각
         private readonly MeshRange[] _meshes;                           // 모델마다의 메시 구간 (LOD0, 미리보기용)
@@ -119,6 +122,7 @@ namespace Structures
             _shader = new StructureShader(projectPath);
             _instancedShader = new StructureInstancedShader(projectPath);
             _cullShader = new StructureCullShader(projectPath);
+            _depthShader = new StructureDepthShader(projectPath);
             _textures = new StructureTextureArray(Path.Combine(projectPath, TEXTURE_FOLDER), PieceMeshBuilder.MATERIALS, PieceMeshBuilder.PARALLAX_MATERIALS);
             _instances = new StructureInstanceBuffer();
 
@@ -201,13 +205,11 @@ namespace Structures
             Gl.Disable(EnableCap.CullFace);
             _shader.BindTextures(_textures);
 
-            _farZones.Clear();
-            Streamer?.CollectFarZones(_farZones);
-            if (_instances.Sync(store, _farZones, Ground)) UpdateCommands();
+            SyncInstances(store);
             if (_instances.Count > 0)
             {
-                LoadZones(store.ZoneSize, viewProj, farViewProj, eye);
-                Cull(viewProj, eye);
+                LoadZones(store.ZoneSize, viewProj, farViewProj, eye, RenderDistance);
+                Cull(viewProj, eye, RenderDistance);
                 DrawInstances(marked, markedBuilding, markColor, eye);
             }
 
@@ -243,6 +245,31 @@ namespace Structures
         }
 
         /// <summary>
+        /// 카메라 둘레의 조각을 깊이만 그린다 (HiZ). 묶여 있는 프레임버퍼에 이어 그리고, 색은 쓰지 않는다.
+        /// `Render` 와 같은 메시와 LOD 를 고른다. 그러려면 `ViewHeight` 와 `Ground` 가 이번 프레임의 값이어야 한다.
+        /// </summary>
+        /// <param name="store">구조물 저장소</param>
+        /// <param name="viewProj">월드 좌표 기준의 투영 x 뷰 행렬. HiZ 의 지형과 같은 카메라여야 한다</param>
+        /// <param name="eye">카메라 위치 (월드)</param>
+        /// <param name="distance">카메라에서 이 거리(수평, m) 안의 조각만 그린다</param>
+        public void RenderDepth(StructureStore store, Matrix4x4f viewProj, Vertex3f eye, float distance)
+        {
+            SyncInstances(store);
+            if (_instances.Count == 0) return;
+
+            LoadZones(store.ZoneSize, viewProj, viewProj, eye, distance);
+            Cull(viewProj, eye, distance);
+
+            bool isFaceCulled = Gl.IsEnabled(EnableCap.CullFace);
+            Gl.Disable(EnableCap.CullFace);     // 부재의 면은 감는 방향이 맞춰져 있지 않다
+            _depthShader.Bind();
+            _depthShader.LoadGround(Ground, eye);
+            DrawVisible();
+            _depthShader.Unbind();
+            if (isFaceCulled) Gl.Enable(EnableCap.CullFace);
+        }
+
+        /// <summary>
         /// GL 자원을 해제한다.
         /// </summary>
         public void Dispose()
@@ -252,8 +279,17 @@ namespace Structures
             _shader.Dispose();
             _instancedShader.Dispose();
             _cullShader.Dispose();
+            _depthShader.Dispose();
             _textures.Dispose();
             _instances.Dispose();
+        }
+
+        /// <summary>바뀐 존의 조각을 GPU 버퍼에 올린다. 한 프레임에 두 번 불러도 바뀐 것이 없으면 올리지 않는다.</summary>
+        private void SyncInstances(StructureStore store)
+        {
+            _farZones.Clear();
+            Streamer?.CollectFarZones(_farZones);
+            if (_instances.Sync(store, _farZones, Ground)) UpdateCommands();
         }
 
         private void SetCommandMesh(int command, MeshRange mesh)
@@ -309,8 +345,8 @@ namespace Structures
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
         }
 
-        /// <summary>존마다의 행렬, 프러스텀 평면, 카메라 자리를 올린다.</summary>
-        private void LoadZones(int zoneSize, Matrix4x4f viewProj, Matrix4x4f farViewProj, Vertex3f eye)
+        /// <summary>존마다의 행렬, 프러스텀 평면, 카메라 자리를 올린다. distance (m) 밖의 존은 끈다.</summary>
+        private void LoadZones(int zoneSize, Matrix4x4f viewProj, Matrix4x4f farViewProj, Vertex3f eye, float distance)
         {
             IReadOnlyList<IStructureContent> slots = _instances.Slots;
             if (_zones.Length < slots.Count * ZONE_FLOATS) _zones = new float[slots.Count * 2 * ZONE_FLOATS];
@@ -323,7 +359,7 @@ namespace Structures
 
                 float originX = slots[i].ZoneX * zoneSize;
                 float originY = slots[i].ZoneY * zoneSize;
-                if (IsZoneTooFar(eye.x - originX, eye.y - originY, zoneSize)) continue;
+                if (IsZoneTooFar(eye.x - originX, eye.y - originY, zoneSize, distance)) continue;
 
                 // 깊이를 비교할 수 있게, 그 자리의 지형을 그린 것과 같은 클립을 쓴다
                 bool isNearGround = Ground == null || Ground.IsHighDrawn(slots[i].ZoneX, slots[i].ZoneY, zoneSize);
@@ -340,8 +376,8 @@ namespace Structures
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
         }
 
-        /// <summary>보이는 조각을 골라 간접 명령을 채운다.</summary>
-        private void Cull(Matrix4x4f viewProj, Vertex3f eye)
+        /// <summary>distance (수평, m) 안에서 보이는 조각을 골라 간접 명령을 채운다.</summary>
+        private void Cull(Matrix4x4f viewProj, Vertex3f eye, float distance)
         {
             // 1 m 떨어진 1 m 가 화면에서 몇 픽셀인가. 투영 x 뷰 행렬에서 세로 배율(cot(시야각 / 2))을 되찾아 구한다
             float scale = (float)Math.Sqrt(viewProj[0, 1] * viewProj[0, 1] + viewProj[1, 1] * viewProj[1, 1] + viewProj[2, 1] * viewProj[2, 1]);
@@ -360,7 +396,7 @@ namespace Structures
             _cullShader.Bind();
             _cullShader.LoadInstanceCount(_instances.End);
             _cullShader.LoadFoundationCommand(_instances.Counts.Count * PieceMeshBuilder.LOD_COUNT);
-            _cullShader.LoadRenderDistance(RenderDistance);
+            _cullShader.LoadRenderDistance(distance);
             _cullShader.LoadGround(Ground, eye);
             _cullShader.LoadLod(pixelsPerMeter / LodPixels, ForcedLod);
             Gl.DispatchCompute(StructureCullShader.GetGroupCount(_instances.End), 1, 1);
@@ -380,22 +416,28 @@ namespace Structures
             if (markedBuilding != null) _instancedShader.LoadMarked(_instances.FindIndex(markedBuilding), markedBuilding.Blueprint.Pieces.Count, markColor, PREVIEW_TINT);
             else _instancedShader.LoadMarked(_instances.FindIndex(marked), 1, markColor, PREVIEW_TINT);
 
+            DrawVisible();
+            _instancedShader.Unbind();
+        }
+
+        /// <summary>Cull 이 고른 조각을 지금 묶인 셰이더로 그린다.</summary>
+        private void DrawVisible()
+        {
             Gl.BindVertexArray(_vao);
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _commandBuffer);
             Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt, IntPtr.Zero,
                 _commands.Length / COMMAND_UINTS, COMMAND_UINTS * sizeof(uint));
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
             Gl.BindVertexArray(0);
-            _instancedShader.Unbind();
         }
 
-        /// <summary>존 전체가 그리는 거리 밖에 있는가. (x, y) 는 존 원점에서 잰 카메라 자리이다</summary>
-        private bool IsZoneTooFar(float x, float y, float zoneSize)
+        /// <summary>존 전체가 distance 밖에 있는가. (x, y) 는 존 원점에서 잰 카메라 자리이다</summary>
+        private static bool IsZoneTooFar(float x, float y, float zoneSize, float distance)
         {
             const float MARGIN = Blueprint.MAX_RADIUS;      // 건물은 존 밖으로 이만큼 나갈 수 있다
             float dx = Math.Max(0.0f, Math.Max(-x, x - zoneSize) - MARGIN);
             float dy = Math.Max(0.0f, Math.Max(-y, y - zoneSize) - MARGIN);
-            return dx * dx + dy * dy > RenderDistance * RenderDistance;
+            return dx * dx + dy * dy > distance * distance;
         }
 
         /// <summary>미리보기 셰이더에 존 원점 기준의 행렬과 카메라 자리를 올린다.</summary>

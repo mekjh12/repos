@@ -46,6 +46,7 @@ namespace csgl3d
         private StructureCollision _structureCollision;          // 캐릭터 충돌
         private PieceSnapper _pieceSnapper;                      // 옆 조각에 자리와 방향 맞추기
         private StructureRenderer _structureRenderer;            // 구조물 렌더러
+        private StructureOccluders _structureOccluders;          // 카메라 둘레의 건물을 HiZ 에 그리는 것
         private StructureGroundCover _structureGroundCover;      // 풀과 나무를 비울 자리
         private StructureGround _structureGround;                // 화면에 그려지는 땅. 먼 집을 거친 지형에 맞춘다
         private Piece _piecePreview;                             // 놓일 자리 미리보기 (null = 구조물을 고르지 않았거나 놓을 수 없음)
@@ -84,6 +85,8 @@ namespace csgl3d
             _structureGround = new StructureGround(zoneHeight, (x, y) => _terrainStreamer.SampleTileHeight(x, y),
                 (zoneX, zoneY) => _terrainStreamer.GetZoneBlendFactor(zoneX, zoneY), NearTerrainRenderer.OUTER_BLEND_WIDTH);
             _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH) { Streamer = _structureStreamer, Ground = _structureGround };
+            _structureOccluders = new StructureOccluders(_structureRenderer, _structures);
+            _hiZ.AttachRenderer(_structureOccluders);   // 지형 다음에 이어 그린다
             _glControl3.MouseWheelFilter = HandleStructureWheel;
         }
 
@@ -327,10 +330,7 @@ namespace csgl3d
             camera.FAR = baseFar;
             _ = camera.VPMatrix;   // 행렬 캐시를 원래 클립으로 되돌린다
 
-            ZoneStreamer zones = _terrainStreamer.NearZoneStreamer;
-            _structureGround.SetWindow(zones.CurrentZoneX, zones.CurrentZoneY, zones.PrevZoneX, zones.PrevZoneY,
-                ZoneStreamer.RADIUS_NORMAL, Constants.TERRAIN_ZONE_SIZE, zones.WindowLerp);
-            _structureRenderer.ViewHeight = _glControl3.Height;
+            PrepareStructureView();
             _structureRenderer.Marker = _treeMarker;
             Vertex3f previewColor = _isPieceSnapped ? PREVIEW_COLOR_SNAP : PREVIEW_COLOR_FREE;
             if (_pieceConflict != null) previewColor = ERASE_COLOR;
@@ -339,6 +339,24 @@ namespace csgl3d
                 _erasePiece, _eraseBuilding, _isSplitting ? SPLIT_COLOR : ERASE_COLOR, vp, farVp, camera.Position);
 
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
+        }
+
+        /// <summary>화면에 그려지는 땅과 화면 크기를 구조물 렌더러에 알린다. HiZ 에 그리기 전과 화면에 그리기 전에 부른다.</summary>
+        private void PrepareStructureView()
+        {
+            if (_structureRenderer == null) return;
+
+            ZoneStreamer zones = _terrainStreamer.NearZoneStreamer;
+            _structureGround.SetWindow(zones.CurrentZoneX, zones.CurrentZoneY, zones.PrevZoneX, zones.PrevZoneY,
+                ZoneStreamer.RADIUS_NORMAL, Constants.TERRAIN_ZONE_SIZE, zones.WindowLerp);
+            _structureRenderer.ViewHeight = _glControl3.Height;
+        }
+
+        /// <summary>HiZ 에 구조물을 넣을지 켜고 끈다. 상태를 돌려준다. (디버그 키)</summary>
+        private string ToggleStructureOccluders()
+        {
+            _structureOccluders.IsEnabled = !_structureOccluders.IsEnabled;
+            return $"HiZ 에 구조물 {(_structureOccluders.IsEnabled ? $"넣음 ({_structureOccluders.Distance:F0} m 안)" : "뺌 (지형만)")}";
         }
 
         /// <summary>구조물 LOD 색 보기를 켜고 끈다. 상태를 돌려준다. (디버그 키)</summary>

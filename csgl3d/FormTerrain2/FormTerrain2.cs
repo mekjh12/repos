@@ -375,6 +375,9 @@ namespace csgl3d
 
             using (new Probe("Update_HiZ"))
             {
+                // 지형의 HiZ 는 카메라 UBO 의 행렬로 그린다. UBO 에는 피봇을 보정하기 전의 카메라가 올라가 있으므로 다시 올린다
+                _glControl3.CameraUBO.UpdateCameraUbo(camera);
+                PrepareStructureView();
                 _hiZ.Update(camera, duration);
             }
 

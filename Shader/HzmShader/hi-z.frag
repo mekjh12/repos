@@ -1,44 +1,37 @@
 ﻿#version 400 core
 
-uniform sampler2D DepthBuffer;
-uniform ivec2 LastMipSize;
+// =====================================================================
+//  hi-z.frag — HiZ 밉 한 레벨 만들기 (앞 레벨에서 가장 먼 깊이)
+//
+//  굽는 텍셀 p 는 앞 레벨의 텍셀 2p ~ 2p + 1 을 덮는다.
+//  앞 레벨의 크기가 홀수이면 마지막 텍셀이 남는 한 줄까지 덮는다.
+//  컬링 셰이더가 `px >> lod` 로 읽는 자리와 같아야 한다 (cull_mid_terrain.comp, inc_hiz_cull.glsl).
+//  레벨 0 은 깊이 텍스처와 크기가 같으므로 그대로 옮긴다.
+// =====================================================================
 
-in vec2 TexCoord;
+uniform sampler2D DepthBuffer;      // 앞 레벨. 레벨 0 을 만들 때는 깊이 텍스처
+uniform ivec2 LastMipSize;          // 지금 만드는 레벨의 크기
+
 out float depth;
 
 void main(void)
 {
-	// TexCoord (0~1)를 픽셀 좌표로 변환
-	vec2 pixelCoord = TexCoord * vec2(LastMipSize);
-	
-	// 2x2 영역의 시작점 계산
-	ivec2 baseCoord = ivec2(floor(pixelCoord * 0.5)) * 2;
-	
-	// 텍셀 크기 (정규화된 좌표)
-	vec2 texelSize = 1.0 / vec2(LastMipSize);
-	
-	// 2x2 영역의 깊이값 샘플링
-	vec4 texels;
-	texels.x = texture(DepthBuffer, (vec2(baseCoord.x + 0, baseCoord.y + 0) + vec2(0.5)) * texelSize).x;
-	texels.y = texture(DepthBuffer, (vec2(baseCoord.x + 1, baseCoord.y + 0) + vec2(0.5)) * texelSize).x;
-	texels.z = texture(DepthBuffer, (vec2(baseCoord.x + 1, baseCoord.y + 1) + vec2(0.5)) * texelSize).x;
-	texels.w = texture(DepthBuffer, (vec2(baseCoord.x + 0, baseCoord.y + 1) + vec2(0.5)) * texelSize).x;
-	
-	float maxZ = max(max(texels.x, texels.y), max(texels.z, texels.w));
-	
-	// 홀수 너비 처리 - 오른쪽 가장자리
-	if ((LastMipSize.x & 1) != 0 && baseCoord.x + 2 == LastMipSize.x - 1) {
-		float extra_x = texture(DepthBuffer, (vec2(baseCoord.x + 2, baseCoord.y + 0) + vec2(0.5)) * texelSize).x;
-		float extra_y = texture(DepthBuffer, (vec2(baseCoord.x + 2, baseCoord.y + 1) + vec2(0.5)) * texelSize).x;
-		maxZ = max(maxZ, max(extra_x, extra_y));
+	ivec2 source = textureSize(DepthBuffer, 0);
+	ivec2 p = ivec2(gl_FragCoord.xy);
+	if (source == LastMipSize)
+	{
+		depth = texelFetch(DepthBuffer, p, 0).x;
+		return;
 	}
-	
-	// 홀수 높이 처리 - 아래쪽 가장자리
-	if ((LastMipSize.y & 1) != 0 && baseCoord.y + 2 == LastMipSize.y - 1) {
-		float extra_x = texture(DepthBuffer, (vec2(baseCoord.x + 0, baseCoord.y + 2) + vec2(0.5)) * texelSize).x;
-		float extra_y = texture(DepthBuffer, (vec2(baseCoord.x + 1, baseCoord.y + 2) + vec2(0.5)) * texelSize).x;
-		maxZ = max(maxZ, max(extra_x, extra_y));
-	}
-	
-	depth = maxZ;
+
+	ivec2 first = p * 2;
+	ivec2 last = first + 1;
+	if (p.x == LastMipSize.x - 1) last.x = source.x - 1;
+	if (p.y == LastMipSize.y - 1) last.y = source.y - 1;
+
+	float farthest = 0.0;
+	for (int y = first.y; y <= last.y; y++)
+		for (int x = first.x; x <= last.x; x++)
+			farthest = max(farthest, texelFetch(DepthBuffer, ivec2(x, y), 0).x);
+	depth = farthest;
 }

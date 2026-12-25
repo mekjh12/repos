@@ -81,6 +81,7 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Blueprint\Blueprint.cs" />
     <Compile Include="Shader\StructureCullShader.cs" />
+    <Compile Include="Shader\StructureDepthShader.cs" />
     <Compile Include="Shader\StructureInstancedShader.cs" />
     <Compile Include="Streamer\FeatureField.cs" />
     <Compile Include="Streamer\StructureFarStreamer.cs" />
@@ -90,6 +91,7 @@
     <Compile Include="StructureGround.cs" />
     <Compile Include="StructureGroundCover.cs" />
     <Compile Include="Buffer\StructureInstanceBuffer.cs" />
+    <Compile Include="StructureOccluders.cs" />
     <Compile Include="StructureRenderer.cs" />
     <Compile Include="Shader\StructureShader.cs" />
     <Compile Include="Buffer\StructureStore.cs" />
@@ -121,6 +123,8 @@
     <None Include="Shader\Structure.frag" />
     <None Include="Shader\Structure.vert" />
     <None Include="Shader\StructureCull.comp" />
+    <None Include="Shader\StructureDepth.frag" />
+    <None Include="Shader\StructureDepth.vert" />
     <None Include="Shader\StructureInstanced.vert" />
   </ItemGroup>
   <ItemGroup>
