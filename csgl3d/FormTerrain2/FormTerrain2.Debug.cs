@@ -17,7 +17,7 @@ namespace csgl3d
     /// 키 목록
     /// X/C: HiZ 레벨 -/+, F2: HiZ 깊이 보기, F3·F5·F7·F8: G-버퍼 보기(4분할/알베도/법선/깊이),
     /// F4: G-버퍼 뷰포트 배율, F6: 그림자 캐스케이드 정보, F12: SDF 상태 덤프, D1~D6: 지형 디버그 모드,
-    /// H: HiZ 컬링, Shift+H: HiZ 에 구조물 넣기, J: 셀 컬링, Y: 풀 프러스텀 컬링, I: 풀 LOD 색, O: 풀밭 지면색, K: 풀 뎁스프리, L: 나무 LOD 색, P: 나무 LOD 강제
+    /// H: HiZ 컬링, Shift+H: HiZ 에 구조물 넣기, Ctrl+H: 구조물을 HiZ 로 거르기 (그린 수 보기), J: 셀 컬링, Y: 풀 프러스텀 컬링, I: 풀 LOD 색, O: 풀밭 지면색, K: 풀 뎁스프리, L: 나무 LOD 색, P: 나무 LOD 강제
     /// </para>
     /// </summary>
     public partial class FormTerrain2
@@ -89,7 +89,12 @@ namespace csgl3d
             switch (e.KeyCode)
             {
                 // ── 컬링 ──
-                case Keys.H:   // HiZ 컬링, Shift + H = HiZ 에 구조물 넣기
+                case Keys.H:   // HiZ 컬링, Shift + H = HiZ 에 구조물 넣기, Ctrl + H = 구조물을 HiZ 로 거르기
+                    if (e.Control && _structureRenderer != null)
+                    {
+                        ToggleStructureHiZ();
+                        break;
+                    }
                     if (e.Shift && _structureOccluders != null)
                     {
                         _hudGroup.SetText("culled", ToggleStructureOccluders());

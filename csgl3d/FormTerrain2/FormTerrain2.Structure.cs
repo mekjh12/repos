@@ -47,6 +47,7 @@ namespace csgl3d
         private PieceSnapper _pieceSnapper;                      // 옆 조각에 자리와 방향 맞추기
         private StructureRenderer _structureRenderer;            // 구조물 렌더러
         private StructureOccluders _structureOccluders;          // 카메라 둘레의 건물을 HiZ 에 그리는 것
+        private bool _isStructureCountRequested;                 // 이번에 그린 구조물의 수를 HUD 에 보여 줄 것인가 (HiZ 확인용)
         private StructureGroundCover _structureGroundCover;      // 풀과 나무를 비울 자리
         private StructureGround _structureGround;                // 화면에 그려지는 땅. 먼 집을 거친 지형에 맞춘다
         private Piece _piecePreview;                             // 놓일 자리 미리보기 (null = 구조물을 고르지 않았거나 놓을 수 없음)
@@ -332,6 +333,7 @@ namespace csgl3d
 
             PrepareStructureView();
             _structureRenderer.Marker = _treeMarker;
+            _structureRenderer.SetHiZ(_hiZ.Buffer.MipChain, _hiZ.Buffer.Levels);   // 이번 프레임에 만든 것 (UpdateFrame)
             Vertex3f previewColor = _isPieceSnapped ? PREVIEW_COLOR_SNAP : PREVIEW_COLOR_FREE;
             if (_pieceConflict != null) previewColor = ERASE_COLOR;
             if (_buildingPreview != null) previewColor = _canPlaceBuilding ? PREVIEW_COLOR_SNAP : ERASE_COLOR;
@@ -339,6 +341,17 @@ namespace csgl3d
                 _erasePiece, _eraseBuilding, _isSplitting ? SPLIT_COLOR : ERASE_COLOR, vp, farVp, camera.Position);
 
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
+            ShowStructureCount();
+        }
+
+        /// <summary>요청이 있으면 방금 그린 구조물의 수를 HUD 에 한 번 보여 준다.</summary>
+        private void ShowStructureCount()
+        {
+            if (!_isStructureCountRequested) return;
+
+            _isStructureCountRequested = false;
+            _structureRenderer.ReadDrawnCounts(out int pieces, out long triangles);
+            _hudGroup.SetText("culled", $"구조물 HiZ 거르기 {(_structureRenderer.IsHiZCulled ? "ON" : "OFF")}: 조각 {pieces:N0}개, 삼각형 {triangles:N0}개");
         }
 
         /// <summary>화면에 그려지는 땅과 화면 크기를 구조물 렌더러에 알린다. HiZ 에 그리기 전과 화면에 그리기 전에 부른다.</summary>
@@ -350,6 +363,13 @@ namespace csgl3d
             _structureGround.SetWindow(zones.CurrentZoneX, zones.CurrentZoneY, zones.PrevZoneX, zones.PrevZoneY,
                 ZoneStreamer.RADIUS_NORMAL, Constants.TERRAIN_ZONE_SIZE, zones.WindowLerp);
             _structureRenderer.ViewHeight = _glControl3.Height;
+        }
+
+        /// <summary>가려진 구조물을 HiZ 로 거를지 켜고 끈다. 다음에 그린 뒤 그린 수를 HUD 에 보여 준다. (디버그 키)</summary>
+        private void ToggleStructureHiZ()
+        {
+            _structureRenderer.IsHiZCulled = !_structureRenderer.IsHiZCulled;
+            _isStructureCountRequested = true;
         }
 
         /// <summary>HiZ 에 구조물을 넣을지 켜고 끈다. 상태를 돌려준다. (디버그 키)</summary>

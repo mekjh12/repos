@@ -23,7 +23,7 @@ namespace Structures
     /// ## 매 프레임
     /// 1. 바뀐 존의 조각을 GPU 버퍼에 올린다 (`StructureInstanceBuffer`)
     /// 2. 존마다 행렬과 프러스텀 평면을 올린다. 그리는 거리 밖의 존은 끈다
-    /// 3. 컴퓨트 셰이더가 보이는 조각을 고르고 LOD 를 정해 간접 명령을 채운다 (`StructureCullShader`)
+    /// 3. 컴퓨트 셰이더가 보이는 조각을 고르고(거리, 프러스텀, HiZ) LOD 를 정해 간접 명령을 채운다 (`StructureCullShader`)
     /// 4. `MultiDrawElementsIndirect` 한 번으로 그린다. 명령은 부재 종류마다 LOD 수만큼과, 기초 상자 하나이다
     /// 5. 놓일 자리 미리보기와 모서리는 유니폼으로 따로 그린다 (`StructureShader`)
     ///
@@ -49,7 +49,7 @@ namespace Structures
     /// > 모든 종류의 메시를 버퍼 하나에 이어 담는다
     /// > 존 원점 기준 좌표로 그린다. 월드 원점에서 멀어도 꼭짓점이 떨리지 않는다
     /// ! 깊이 검사, 클립 범위 같은 GL 상태는 부르는 쪽이 정한다
-    /// TODO: Hi-Z 로 가려진 것 거르기, 그림자
+    /// TODO: 그림자
     /// </summary>
     public sealed class StructureRenderer : IDisposable
     {
@@ -58,7 +58,7 @@ namespace Structures
         private const float PREVIEW_TINT = 0.55f;           // 미리보기와 지울 조각의 메시에 색을 섞는 비율
         private const int COMMAND_UINTS = 5;                // 간접 명령 하나의 uint 수 (count, instanceCount, firstIndex, baseVertex, baseInstance)
         private const int ZONE_FLOATS = 36;                 // 존 하나의 float 수 (행렬 16, 평면 4 x 4, 카메라 자리 4)
-        private const int MODEL_FLOATS = 12;                // 모델 하나의 float 수
+        private const int MODEL_FLOATS = 20;                // 모델 하나의 float 수
 
         /// <summary>인덱스 버퍼에서 메시 하나가 차지하는 구간</summary>
         private struct MeshRange
@@ -86,6 +86,9 @@ namespace Structures
         private float[] _zones = new float[ZONE_FLOATS * 16];           // 올릴 존 자료 (재사용)
         private readonly List<StructureFarZone> _farZones = new List<StructureFarZone>();   // 이번에 그릴 먼 존 (재사용)
 
+        private uint _hiZTexture;                                       // 이번 프레임의 HiZ (SetHiZ)
+        private int _hiZLevels;                                         // HiZ 의 밉 수. 0 이면 HiZ 가 없다
+
         /// <summary>카메라에서 이 거리(m)보다 먼 조각은 그리지 않는다. 기본 5000. 먼 존을 읽는 거리(타일 7x7)보다 멀리는 그릴 것이 없다</summary>
         public float RenderDistance { get; set; } = 5000.0f;
 
@@ -100,6 +103,9 @@ namespace Structures
 
         /// <summary>세부가 화면에서 이 픽셀 수보다 작아지면 다음 LOD 로 바꾼다. 크게 하면 빨라지고 거칠어진다. 기본 1.5.</summary>
         public float LodPixels { get; set; } = 1.5f;
+
+        /// <summary>지형과 건물에 가려진 조각을 HiZ 로 거르는가. `SetHiZ` 로 HiZ 를 넘겨야 거른다</summary>
+        public bool IsHiZCulled { get; set; } = true;
 
         /// <summary>LOD 마다 색을 입혀 보여 주는가 (확인용). 0 초록, 1 노랑, 2 빨강, 3 보라, 기초 파랑</summary>
         public bool IsLodColorShown { get; set; }
@@ -158,6 +164,13 @@ namespace Structures
                 models[k + 9] = PieceMeshBuilder.GetLodDetail(kind, 1);
                 models[k + 10] = PieceMeshBuilder.GetDepthOrder(kind, true);
                 models[k + 11] = PieceMeshBuilder.GetDepthOrder(kind, false);
+                builder.GetBounds(firstVertex, out Vertex3f min, out Vertex3f max);
+                models[k + 12] = min.x;
+                models[k + 13] = min.y;
+                models[k + 14] = min.z;
+                models[k + 16] = max.x;
+                models[k + 17] = max.y;
+                models[k + 18] = max.z;
             }
             int firstCubeIndex = builder.IndexCount;
             builder.AppendUnitCube();
@@ -209,7 +222,7 @@ namespace Structures
             if (_instances.Count > 0)
             {
                 LoadZones(store.ZoneSize, viewProj, farViewProj, eye, RenderDistance);
-                Cull(viewProj, eye, RenderDistance);
+                Cull(viewProj, eye, RenderDistance, IsHiZCulled ? _hiZLevels : 0);
                 DrawInstances(marked, markedBuilding, markColor, eye);
             }
 
@@ -258,7 +271,7 @@ namespace Structures
             if (_instances.Count == 0) return;
 
             LoadZones(store.ZoneSize, viewProj, viewProj, eye, distance);
-            Cull(viewProj, eye, distance);
+            Cull(viewProj, eye, distance, 0);     // HiZ 를 만드는 중이므로 HiZ 로 거를 수 없다
 
             bool isFaceCulled = Gl.IsEnabled(EnableCap.CullFace);
             Gl.Disable(EnableCap.CullFace);     // 부재의 면은 감는 방향이 맞춰져 있지 않다
@@ -267,6 +280,38 @@ namespace Structures
             DrawVisible();
             _depthShader.Unbind();
             if (isFaceCulled) Gl.Enable(EnableCap.CullFace);
+        }
+
+        /// <summary>
+        /// 이번 프레임의 HiZ 를 넘긴다. `Render` 와 같은 카메라로 만든 것이어야 한다. 창 크기가 바뀌면 텍스처도 바뀌므로 매 프레임 부른다.
+        /// </summary>
+        /// <param name="texture">밉마다 가장 먼 깊이를 담은 텍스처 하나 (`HierarchyZBuffer.MipChain`)</param>
+        /// <param name="levels">밉의 수</param>
+        public void SetHiZ(uint texture, int levels)
+        {
+            _hiZTexture = texture;
+            _hiZLevels = texture != 0 ? levels : 0;
+        }
+
+        /// <summary>
+        /// 마지막 `Render` 가 그린 조각과 삼각형의 수를 GPU 에서 읽는다 (확인용).
+        /// ! GPU 가 끝나기를 기다린다. 매 프레임 부르지 않는다
+        /// </summary>
+        public void ReadDrawnCounts(out int pieces, out long triangles)
+        {
+            uint[] commands = new uint[_commands.Length];
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _commandBuffer);
+            StructureInstanceBuffer.GetData(BufferTarget.ShaderStorageBuffer, commands, commands.Length * sizeof(uint));
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+
+            pieces = 0;
+            triangles = 0;
+            for (int i = 0; i < commands.Length; i += COMMAND_UINTS)
+            {
+                bool isFoundation = i + COMMAND_UINTS >= commands.Length;     // 마지막 명령은 기초 상자이다. 몸체를 이미 세었다
+                if (!isFoundation) pieces += (int)commands[i + 1];
+                triangles += (long)commands[i] / 3 * commands[i + 1];
+            }
         }
 
         /// <summary>
@@ -376,8 +421,8 @@ namespace Structures
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
         }
 
-        /// <summary>distance (수평, m) 안에서 보이는 조각을 골라 간접 명령을 채운다.</summary>
-        private void Cull(Matrix4x4f viewProj, Vertex3f eye, float distance)
+        /// <summary>distance (수평, m) 안에서 보이는 조각을 골라 간접 명령을 채운다. hiZLevels 가 0 이면 HiZ 로 거르지 않는다.</summary>
+        private void Cull(Matrix4x4f viewProj, Vertex3f eye, float distance, int hiZLevels)
         {
             // 1 m 떨어진 1 m 가 화면에서 몇 픽셀인가. 투영 x 뷰 행렬에서 세로 배율(cot(시야각 / 2))을 되찾아 구한다
             float scale = (float)Math.Sqrt(viewProj[0, 1] * viewProj[0, 1] + viewProj[1, 1] * viewProj[1, 1] + viewProj[2, 1] * viewProj[2, 1]);
@@ -399,6 +444,7 @@ namespace Structures
             _cullShader.LoadRenderDistance(distance);
             _cullShader.LoadGround(Ground, eye);
             _cullShader.LoadLod(pixelsPerMeter / LodPixels, ForcedLod);
+            _cullShader.LoadHiZ(_hiZTexture, hiZLevels);
             Gl.DispatchCompute(StructureCullShader.GetGroupCount(_instances.End), 1, 1);
             _cullShader.Unbind();
 

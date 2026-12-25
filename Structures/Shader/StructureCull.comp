@@ -5,7 +5,7 @@
 //
 //  조각 하나당 스레드 하나:
 //    1) 빈 자리와, 통째로 그리지 않는 존의 조각을 버린다
-//    2) 그리는 거리(수평)와 프러스텀 옆면 4개로 거른다
+//    2) 그리는 거리(수평)와 프러스텀 옆면 4개로 거르고, 지형과 건물에 가려진 것을 HiZ 로 거른다
 //    3) 멀수록 단순한 메시(LOD)를 고른다. 뺄 세부가 화면에서 몇 픽셀이 안 되는 거리에서 바꾼다
 //    4) 남으면 그 모델과 LOD 의 구간에 조각 번호를 적고 간접 명령의 instanceCount 를 1 올린다
 //    5) 땅까지 기초가 있으면 기초 상자의 구간에도 적는다 (맨 위 비트 = 기초)
@@ -16,11 +16,13 @@
 layout(local_size_x = 64) in;
 
 #include "inc_structure_ground.glsl"
+#include "./../../Shader/HzmShader/inc_hiz_test.glsl"
 
 const uint FOUNDATION_BIT     = 0x80000000u;    // StructureInstanced.vert 와 같게
 const uint LOD_SHIFT          = 29u;            // visible 값에서 LOD 가 들어가는 자리 (2비트). StructureInstanced.vert 와 같게
 const uint LOD_COUNT          = 4u;             // 모델마다의 메시 수 (PieceMeshBuilder.LOD_COUNT)
 const float MIN_FOUNDATION    = 0.01;           // 이보다 얇은 기초는 그리지 않는다 (m). 높은 땅에서는 float 반올림으로 땅에 닿지 않는 지붕에도 0.1 mm 쯤의 틈이 생긴다. PieceMeshBuilder 의 값과 같게
+const float MIN_HIZ_DISTANCE  = 0.1;            // 상자가 카메라에 이보다 가까이 걸치면 HiZ 로 거르지 않는다 (m)
 const uint CMD_STRIDE         = 5u;             // count, instanceCount, firstIndex, baseVertex, baseInstance
 const uint CMD_INSTANCE_COUNT = 1u;
 const uint CMD_BASE_INSTANCE  = 4u;             // 이 메시의 visible 구간이 시작하는 자리
@@ -40,11 +42,13 @@ struct ZoneSlot             // 144 B
     vec4 eye;               // xyz = 존 원점 기준 카메라 자리, w = 0 이면 그리지 않는다, 아니면 1 + 존의 로딩 페이드
 };
 
-struct PieceModel           // 48 B
+struct PieceModel           // 80 B
 {
     vec4 size;              // x = 가로 절반, y = 세로 절반, z = 몸체 높이, w = 기초에 입힐 재질 번호
     vec4 bounds;            // x = 메시의 수평 반지름 (처마 포함), y = 텍스처의 세로 기준이 월드 높이인가 (0, 1), z = LOD2 에서 다음으로 갈 때 없어지는 세부의 크기 (m)
     vec4 lod;               // xy = LOD0, LOD1 에서 다음으로 갈 때 없어지는 세부의 크기 (m), z = 나무 면, w = 그 밖의 면의 깊이 순서 (GetDepthOrder)
+    vec4 boxMin;            // xyz = 메시의 가장 작은 좌표 (모든 LOD, 처마 포함)
+    vec4 boxMax;            // xyz = 메시의 가장 큰 좌표
 };
 
 // turn.z 를 푼다: 모델 번호 6비트, 가로로 이은 수 - 1 이 9비트, 세로로 이은 수 - 1. (StructureInstanceBuffer.PackModel)
@@ -68,6 +72,33 @@ void Emit(uint command, uint value)
 {
     uint slot = atomicAdd(cmds[command * CMD_STRIDE + CMD_INSTANCE_COUNT], 1u);
     visible[cmds[command * CMD_STRIDE + CMD_BASE_INSTANCE] + slot] = value;
+}
+
+// 조각을 감싸는 상자(조각과 함께 도는 상자)가 HiZ 에 통째로 가려졌는가. bottom = 기초까지 넣은 바닥 높이
+bool IsPieceHidden(PieceInstance piece, PieceModel model, ZoneSlot zone, vec2 count, float bottom)
+{
+    if (uHiZLevels <= 0) return false;
+
+    vec2 low = min(model.boxMin.xy, -model.size.xy) * count;
+    vec2 high = max(model.boxMax.xy, model.size.xy) * count;
+    float bottomZ = min(bottom, piece.place.z + model.boxMin.z);
+    float topZ = piece.place.z + model.boxMax.z;
+
+    vec2 ndcMin = vec2(1.0e9);
+    vec2 ndcMax = vec2(-1.0e9);
+    float nearest = 1.0e9;
+    for (int k = 0; k < 8; k++)
+    {
+        vec2 p = vec2((k & 1) != 0 ? high.x : low.x, (k & 2) != 0 ? high.y : low.y);
+        vec2 turned = vec2(piece.turn.x * p.x - piece.turn.y * p.y, piece.turn.y * p.x + piece.turn.x * p.y);
+        vec4 clip = zone.viewProj * vec4(turned + piece.place.xy, (k & 4) != 0 ? topZ : bottomZ, 1.0);
+        if (clip.w < MIN_HIZ_DISTANCE) return false;
+
+        ndcMin = min(ndcMin, clip.xy / clip.w);
+        ndcMax = max(ndcMax, clip.xy / clip.w);
+        nearest = min(nearest, clip.w);         // 뷰 깊이 (m)
+    }
+    return IsHiddenByHiZ(ndcMin, ndcMax, nearest);
 }
 
 void main()
@@ -102,6 +133,8 @@ void main()
     float radius = length(vec2(model.bounds.x * float(max(count.x, count.y)), halfHeight));
     for (int k = 0; k < 4; k++)
         if (dot(zone.planes[k].xyz, center) + zone.planes[k].w < -radius) return;
+
+    if (IsPieceHidden(piece, model, zone, vec2(count), bottom)) return;
 
     float distance = length(vec3(toEye, center.z - zone.eye.z));
     uint lod = distance > model.bounds.z * uLodScale ? 3u : distance > model.lod.y * uLodScale ? 2u : distance > model.lod.x * uLodScale ? 1u : 0u;

@@ -6,7 +6,7 @@ namespace Structures
 {
     /// <summary>
     /// # 그릴 구조물 고르기 셰이더 (StructureCullShader)
-    /// `Structures\Shader\StructureCull.comp`. 조각을 거리와 프러스텀으로 거르고, LOD 를 골라 간접 명령을 채운다
+    /// `Structures\Shader\StructureCull.comp`. 조각을 거리와 프러스텀, HiZ 로 거르고, LOD 를 골라 간접 명령을 채운다
     ///
     /// | SSBO | 내용 |
     /// |---|---|
@@ -25,6 +25,7 @@ namespace Structures
         public const uint BINDING_COMMANDS = 4;     // 간접 명령
 
         private const string COMPUTE_FILE = @"Structures\Shader\StructureCull.comp";     // 컴퓨트 셰이더 (프로젝트 폴더 기준)
+        private const int HIZ_UNIT = 2;             // HiZ 의 텍스처 유닛. 0 과 1 은 재질 텍스처가 쓴다
         private const int LOCAL_SIZE = 64;          // 셰이더의 local_size_x 와 같아야 한다
 
         private int _locInstanceCount;              // uInstanceCount 위치
@@ -32,6 +33,8 @@ namespace Structures
         private int _locRenderDistance;             // uRenderDistance 위치
         private int _locLodScale;                   // uLodScale 위치
         private int _locForcedLod;                  // uForcedLod 위치
+        private int _locHiZ;                        // uHiZ 위치
+        private int _locHiZLevels;                  // uHiZLevels 위치
         private int _locGroundWindow;               // uGroundWindow 위치
         private int _locGroundPreviousWindow;       // uGroundPreviousWindow 위치
         private int _locGroundBlend;                // uGroundBlend 위치
@@ -57,6 +60,8 @@ namespace Structures
             _locRenderDistance = GetUniformLocation("uRenderDistance");
             _locLodScale = GetUniformLocation("uLodScale");
             _locForcedLod = GetUniformLocation("uForcedLod");
+            _locHiZ = GetUniformLocation("uHiZ");
+            _locHiZLevels = GetUniformLocation("uHiZLevels");
             _locGroundWindow = GetUniformLocation("uGroundWindow");
             _locGroundPreviousWindow = GetUniformLocation("uGroundPreviousWindow");
             _locGroundBlend = GetUniformLocation("uGroundBlend");
@@ -76,6 +81,20 @@ namespace Structures
         {
             LoadUniform1f(_locLodScale, scale);
             LoadUniform1i(_locForcedLod, forcedLod);
+        }
+
+        /// <summary>가려진 조각을 거를 HiZ (`inc_hiz_test.glsl`). levels 가 0 이면 거르지 않는다</summary>
+        /// <param name="texture">밉마다 가장 먼 깊이를 담은 텍스처 하나</param>
+        /// <param name="levels">밉의 수</param>
+        public void LoadHiZ(uint texture, int levels)
+        {
+            LoadUniform1i(_locHiZ, HIZ_UNIT);
+            LoadUniform1i(_locHiZLevels, levels);
+            if (levels == 0) return;
+
+            Gl.ActiveTexture(TextureUnit.Texture0 + HIZ_UNIT);
+            Gl.BindTexture(TextureTarget.Texture2d, texture);
+            Gl.ActiveTexture(TextureUnit.Texture0);
         }
 
         /// <summary>화면의 땅에 맞춰 옮기는 값 (`inc_structure_ground.glsl`). ground 가 null 이면 옮기지 않는다</summary>

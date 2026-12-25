@@ -30,11 +30,13 @@ struct ZoneSlot             // 144 B
     vec4 eye;               // xyz = 존 원점 기준 카메라 자리, w = 1 + 존의 로딩 페이드
 };
 
-struct PieceModel           // 48 B
+struct PieceModel           // 80 B
 {
     vec4 size;              // x = 가로 절반, y = 세로 절반, z = 몸체 높이, w = 쓰지 않는다
     vec4 bounds;            // 쓰지 않는다
     vec4 lod;               // 쓰지 않는다
+    vec4 boxMin;            // 쓰지 않는다 (StructureCull.comp)
+    vec4 boxMax;            // 쓰지 않는다
 };
 
 int GetModel(float code)   { return int(code) & 63; }

@@ -166,6 +166,14 @@ namespace Structures
             finally { handle.Free(); }
         }
 
+        /// <summary>현재 묶인 버퍼의 앞에서부터 읽는다. GPU 가 끝나기를 기다린다.</summary>
+        public static void GetData(BufferTarget target, Array data, int bytes)
+        {
+            GCHandle handle = GCHandle.Alloc(data, GCHandleType.Pinned);
+            try { Gl.GetBufferSubData(target, IntPtr.Zero, (uint)bytes, handle.AddrOfPinnedObject()); }
+            finally { handle.Free(); }
+        }
+
         /// <summary>
         /// 모델 번호와 이은 수를 float 하나에 담는다: 모델 번호 6비트, 가로로 이은 수 - 1 이 9비트, 세로로 이은 수 - 1.
         /// 이은 수가 1 이면 모델 번호 그대로이다. 2^24 까지는 float 에 정확히 담긴다

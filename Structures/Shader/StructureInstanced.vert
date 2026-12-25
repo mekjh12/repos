@@ -40,11 +40,13 @@ struct ZoneSlot             // 144 B
     vec4 eye;               // xyz = 존 원점 기준 카메라 자리, w = 0 이면 그리지 않는다, 아니면 1 + 존의 로딩 페이드
 };
 
-struct PieceModel           // 48 B
+struct PieceModel           // 80 B
 {
     vec4 size;              // x = 가로 절반, y = 세로 절반, z = 몸체 높이, w = 기초에 입힐 재질 번호
     vec4 bounds;            // x = 메시의 수평 반지름 (처마 포함), y = 텍스처의 세로 기준이 월드 높이인가 (0, 1), z = LOD2 에서 다음으로 갈 때 없어지는 세부의 크기 (m)
     vec4 lod;               // xy = LOD0, LOD1 에서 다음으로 갈 때 없어지는 세부의 크기 (m), z = 나무 면, w = 그 밖의 면의 깊이 순서 (GetDepthOrder)
+    vec4 boxMin;            // 쓰지 않는다 (StructureCull.comp)
+    vec4 boxMax;            // 쓰지 않는다
 };
 
 // turn.z 를 푼다: 모델 번호 6비트, 가로로 이은 수 - 1 이 9비트, 세로로 이은 수 - 1. (StructureInstanceBuffer.PackModel)

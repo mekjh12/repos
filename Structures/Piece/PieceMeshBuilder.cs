@@ -219,6 +219,20 @@ namespace Structures
             return (float)Math.Sqrt(max);
         }
 
+        /// <summary>first 번째부터의 꼭짓점을 감싸는 상자 (메시 좌표). 꼭짓점이 없으면 원점의 점이다.</summary>
+        internal void GetBounds(int first, out Vertex3f min, out Vertex3f max)
+        {
+            min = new Vertex3f(0.0f, 0.0f, 0.0f);
+            max = min;
+            for (int i = first * FLOATS_PER_VERTEX; i < _vertices.Count; i += FLOATS_PER_VERTEX)
+            {
+                bool isFirst = i == first * FLOATS_PER_VERTEX;
+                float x = _vertices[i], y = _vertices[i + 1], z = _vertices[i + 2];
+                min = isFirst ? new Vertex3f(x, y, z) : new Vertex3f(Math.Min(min.x, x), Math.Min(min.y, y), Math.Min(min.z, z));
+                max = isFirst ? new Vertex3f(x, y, z) : new Vertex3f(Math.Max(max.x, x), Math.Max(max.y, y), Math.Max(max.z, z));
+            }
+        }
+
         /// <summary>
         /// 땅까지 내려가는 기초에 입힐 재질 번호. 담장과 싸리울은 몸통이 그대로 내려가고, 토방은 토석담, 살림은 막돌, 나머지는 장대석이다.
         /// </summary>

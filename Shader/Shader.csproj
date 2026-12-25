@@ -122,6 +122,7 @@
     <None Include="HzmShader\dummy.vert" />
     <None Include="HzmShader\hi-z.frag" />
     <None Include="HzmShader\hi-z.geom" />
+    <None Include="HzmShader\inc_hiz_test.glsl" />
     <None Include="HzmShader\post.geom" />
     <None Include="ImpostorShader\impostor.frag" />
     <None Include="ImpostorShader\impostor.geom" />
