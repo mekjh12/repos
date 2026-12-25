@@ -36,7 +36,7 @@ uniform bool        uUseHiZ;
 uniform vec2        uHiZScreenSize;
 uniform float       uDepthRange;
 
-uniform int uHizCullMode = 0;
+uniform int uHizCullMode = 1;   // 0 = 네 귀퉁이만 검사 (봉우리 사이로 보이는 타일을 지울 수 있다), 1 = 사각형 전체 검사
 
 // ─────────────────────────────────────────────────────────────
 // 조정 상수

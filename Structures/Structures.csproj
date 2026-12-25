@@ -38,6 +38,9 @@
       <HintPath>..\csgl3d\packages\OpenGL.Net.Math.0.8.4\lib\net461\OpenGL.Net.Math.dll</HintPath>
     </Reference>
     <Reference Include="System" />
+    <Reference Include="System.Buffers, Version=4.0.5.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51, processorArchitecture=MSIL">
+      <HintPath>..\csgl3d\packages\System.Buffers.4.6.1\lib\net462\System.Buffers.dll</HintPath>
+    </Reference>
     <Reference Include="System.Core" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Numerics" />
@@ -79,6 +82,7 @@
     <Compile Include="Blueprint\Blueprint.cs" />
     <Compile Include="Shader\StructureCullShader.cs" />
     <Compile Include="Shader\StructureInstancedShader.cs" />
+    <Compile Include="Streamer\FeatureField.cs" />
     <Compile Include="Streamer\StructureFarStreamer.cs" />
     <Compile Include="Collision\StructureCollision.cs" />
     <Compile Include="Streamer\StructureFileWorker.cs" />
@@ -93,9 +97,17 @@
     <Compile Include="Buffer\StructureTextureArray.cs" />
     <Compile Include="StructureZone.cs" />
     <Compile Include="Streamer\StructureZoneFile.cs" />
-    <Compile Include="VillageMaker.cs" />
+    <Compile Include="Village\HouseholdBuilder.cs" />
+    <Compile Include="Village\HouseholdPlan.cs" />
+    <Compile Include="Village\IVillageGround.cs" />
+    <Compile Include="Village\VillageBlueprints.cs" />
+    <Compile Include="Village\VillageCharacter.cs" />
+    <Compile Include="Village\VillageGround.cs" />
+    <Compile Include="Village\VillageLot.cs" />
+    <Compile Include="Village\VillageMaker.cs" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="app.config" />
     <None Include="packages.config" />
     <Compile Include="Piece\PieceMeshBuilder.Mud.cs" />
     <None Include="Shader\inc_structure.glsl" />

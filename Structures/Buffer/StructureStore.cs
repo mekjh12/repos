@@ -279,7 +279,8 @@ namespace Structures
             if (stepX == 0 && stepY == 0) return piece;
 
             return new Piece(piece.Kind, piece.ZoneX + stepX, piece.ZoneY + stepY, piece.LocalX - stepX * _zoneSize, piece.LocalY - stepY * _zoneSize,
-                piece.TopZ, piece.BottomZ, piece.Yaw, piece.IsGrounded);
+                piece.TopZ, piece.BottomZ, piece.Yaw, piece.IsGrounded)
+            { IsGenerated = piece.IsGenerated };
         }
 
         private StructureZone GetOrAddZone(int zoneX, int zoneY)

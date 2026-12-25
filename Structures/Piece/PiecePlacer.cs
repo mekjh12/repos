@@ -40,7 +40,7 @@ namespace Structures
     ///
     /// ## 놓으면 안 되는 자리 (`FindConflict`)
     /// - 역할이 같은 조각과 높이가 겹치고, 자리가 절반 넘게 겹친다. 벽, 난간, 지붕은 나란할 때만 본다 (직각으로 만나는 것은 괜찮다)
-    /// - 건물의 부재와 자리가 겹친다. 건물을 고치려면 먼저 풀어야 한다
+    /// - 건물의 부재와 자리가 겹친다. 건물을 고치려면 먼저 풀어야 한다. 돌계단은 기단의 변에 선 기둥이나 벽과 겹쳐도 된다
     ///
     /// ---
     /// > 지형 데이터는 바꾸지 않는다
@@ -371,9 +371,14 @@ namespace Structures
             building.RotateToBlueprint(ref x, ref y);
             Footprint area = new Footprint(x + Blueprint.ORIGIN, y + Blueprint.ORIGIN, piece.Kind.Width, piece.Kind.Depth, piece.Yaw - building.Yaw);
 
+            // 돌계단은 기단의 윗면보다 낮다. 기단의 변에 선 기둥과 벽은 자리가 겹쳐도 위에 있으므로 뺀다
+            bool isStair = piece.Kind.Role == PieceRole.Stair;
             IReadOnlyList<Piece> pieces = building.Blueprint.Pieces;
             for (int i = 0; i < pieces.Count; i++)
+            {
+                if (isStair && (pieces[i].Kind.Role == PieceRole.Post || pieces[i].Kind.Role == PieceRole.Wall)) continue;
                 if (area.IsOverlapping(Footprint.Of(pieces[i], Blueprint.SPACE_SIZE), MIN_OVERLAP)) return true;
+            }
             return false;
         }
 

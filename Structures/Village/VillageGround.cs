@@ -1,0 +1,63 @@
+﻿using System;
+using Structures;
+
+namespace Terrain
+{
+    /// <summary>
+    /// # 마을이 보는 땅 (VillageGround)
+    /// 지형 스트리머의 높이, 길, 물을 `Structures` 의 `VillageMaker` 에 넘긴다
+    ///
+    /// > 길의 폭은 지형에 그려지는 폭에 맞춘다. 길을 넓게 그리면 아래 값도 키운다
+    /// </summary>
+    public sealed class VillageGround : IVillageGround
+    {
+        private const float MOTORWAY_HALF = 20.0f;      // 고속도로 폭의 절반 (m)
+        private const float ROAD_HALF = 10.0f;          // 큰길 폭의 절반 (m)
+        private const float PATH_HALF = 4.0f;           // 작은 길 폭의 절반 (m)
+
+        private readonly TerrainStreamingManager2 _terrain;     // 지형
+        private readonly Func<int, int, bool> _isZoneLoaded;    // 그 존의 구조물을 다 읽었는가
+
+        /// <summary>
+        /// 생성자
+        /// </summary>
+        /// <param name="terrain">지형 스트리머</param>
+        /// <param name="isZoneLoaded">그 존의 구조물을 다 읽었는가</param>
+        public VillageGround(TerrainStreamingManager2 terrain, Func<int, int, bool> isZoneLoaded)
+        {
+            _terrain = terrain ?? throw new ArgumentNullException(nameof(terrain));
+            _isZoneLoaded = isZoneLoaded ?? throw new ArgumentNullException(nameof(isZoneLoaded));
+        }
+
+        public bool Prepare(double worldX, double worldY, float radius)
+        {
+            return _terrain.FeatureField.Prepare(worldX, worldY, radius);
+        }
+
+        public void Release()
+        {
+            _terrain.FeatureField.Clear();
+        }
+
+        public float? SampleHeight(float worldX, float worldY)
+        {
+            return _terrain.SampleZoneHeight(worldX, worldY);
+        }
+
+        public bool IsZoneLoaded(int zoneX, int zoneY)
+        {
+            return _isZoneLoaded(zoneX, zoneY);
+        }
+
+        public float GetWaterDistance(double worldX, double worldY)
+        {
+            return _terrain.FeatureField.Sample(worldX, worldY).Water;
+        }
+
+        public float GetWayDistance(double worldX, double worldY)
+        {
+            FeatureDistances distances = _terrain.FeatureField.Sample(worldX, worldY);
+            return Math.Min(distances.Motorway - MOTORWAY_HALF, Math.Min(distances.Road - ROAD_HALF, distances.Path - PATH_HALF));
+        }
+    }
+}

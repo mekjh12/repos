@@ -43,6 +43,9 @@
         /// </summary>
         public bool IsGrounded { get; }
 
+        /// <summary>자동으로 놓은 조각인가 (`VillageMaker`). 사용자가 놓은 것은 false</summary>
+        public bool IsGenerated { get; internal set; }
+
         /// <summary>수직축 회전 (라디안, 위에서 볼 때 반시계 방향)</summary>
         public float Yaw { get; }
 

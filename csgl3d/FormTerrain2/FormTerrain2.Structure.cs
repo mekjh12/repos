@@ -75,7 +75,7 @@ namespace csgl3d
             _piecePicker = new PiecePicker(_structures, zoneHeight);
             _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
             _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
-            _villageMaker = new VillageMaker(_structures, _buildingPlacer, zoneHeight, _structureStreamer.IsLoaded);
+            _villageMaker = new VillageMaker(_structures, _buildingPlacer, _piecePlacer, new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded));
             _structureGroundCover = new StructureGroundCover(_structures);
             _terrainRenderer.Grass.GroundCover = _structureGroundCover;   // 나무는 숲을 만든 뒤에 잇는다 (Start)
             _structureGround = new StructureGround(zoneHeight, (x, y) => _terrainStreamer.SampleTileHeight(x, y),

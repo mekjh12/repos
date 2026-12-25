@@ -43,6 +43,7 @@ namespace Structures
         private const int FILE_HEADER_BYTES = 40;           // 파일 머리말의 크기
         private const int BODY_HEADER_BYTES = 20;           // 본문 머리말의 크기
         private const byte FLAG_GROUNDED = 1;               // 조각 표시: 땅까지 기초가 내려간다
+        private const byte FLAG_GENERATED = 2;              // 조각 표시: 마을 만들기가 놓았다 (`Piece.IsGenerated`)
         private const string EXTENSION = ".struct";         // 확장자
         private const string TEMP_EXTENSION = ".tmp";       // 쓰는 중인 파일의 확장자
         private const string BAD_EXTENSION = ".bad";        // 읽지 못한 파일에 덧붙이는 확장자
@@ -283,7 +284,7 @@ namespace Structures
         {
             writer.Write(piece.Id);
             writer.Write((ushort)piece.Kind.Id);
-            writer.Write(piece.IsGrounded ? FLAG_GROUNDED : (byte)0);
+            writer.Write((byte)((piece.IsGrounded ? FLAG_GROUNDED : 0) | (piece.IsGenerated ? FLAG_GENERATED : 0)));
             writer.Write((byte)0);
             writer.Write(piece.LocalX);
             writer.Write(piece.LocalY);
@@ -307,7 +308,11 @@ namespace Structures
             isDamaged = !IsPlaceValid(localX, localY, topZ, bottomZ, yaw, zoneSize);
             if (isDamaged || kind == null) return null;
 
-            return new Piece(kind, zoneX, zoneY, localX, localY, topZ, bottomZ, yaw, isGrounded) { Id = id };
+            return new Piece(kind, zoneX, zoneY, localX, localY, topZ, bottomZ, yaw, isGrounded)
+            {
+                Id = id,
+                IsGenerated = (record[6] & FLAG_GENERATED) != 0
+            };
         }
 
         private static void WriteBuilding(BinaryWriter writer, Building building)

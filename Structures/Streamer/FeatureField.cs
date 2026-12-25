@@ -1,0 +1,138 @@
+﻿using System;
+using System.Buffers;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+namespace Terrain
+{
+    /// <summary>한 자리에서 물과 길까지의 거리 (m). 160 m 보다 먼 것은 160 이다</summary>
+    public struct FeatureDistances
+    {
+        public float Water;         // 물가까지. 물 안쪽은 음수
+        public float Motorway;      // 고속도로 가운데까지
+        public float Road;          // 큰길 가운데까지
+        public float Path;          // 작은 길 가운데까지
+    }
+
+    /// <summary>
+    /// # 길과 물의 거리 (FeatureField)
+    /// `mid_feature.pack` 의 거리 그림(2 m 간격)을 CPU 에서 읽는다. 마을을 놓을 자리를 고르는 데 쓴다
+    ///
+    /// ## 쓰는 순서
+    /// 1. 쓸 범위를 `Prepare` 로 부탁한다. 다 읽을 때까지 매 프레임 다시 부른다 (백그라운드에서 읽는다)
+    /// 2. true 가 돌아오면 `Sample` 로 읽는다
+    /// 3. 다 쓰면 `Clear` 로 버린다. 타일 하나가 2 MB 이다
+    ///
+    /// ---
+    /// > 그림이 없는 타일은 길도 물도 없는 곳으로 본다
+    /// > 화면에 그리는 `FeatureSdfStreamer` 와 같은 파일을 따로 읽는다 (그쪽은 GPU 에만 둔다)
+    /// ! 메인 스레드에서 부른다
+    /// </summary>
+    public sealed class FeatureField
+    {
+        private const int PIXELS = FeatureSdfStreamer.TILE_PIXEL_SIZE;      // 타일 한 변의 텍셀 수
+        private const int CHANNELS = 4;                                     // R 물, G 고속도로, B 큰길, A 작은 길
+        private const float TILE_SIZE = FeatureSdfStreamer.TILE_WORLD_SIZE; // 타일 한 변의 길이 (m)
+        private const float RANGE = FeatureSdfStreamer.SDF_RANGE;           // 적을 수 있는 가장 먼 거리 (m)
+
+        private readonly TilePackReader _pack;                              // 거리 그림 (null = 파일 없음)
+        private readonly Dictionary<(int, int), Task<ushort[]>> _tiles
+            = new Dictionary<(int, int), Task<ushort[]>>();                 // 읽었거나 읽는 중인 타일. 결과가 null 이면 그림이 없다
+
+        /// <summary>
+        /// 생성자
+        /// </summary>
+        /// <param name="pack">`mid_feature.pack`. 없으면 null (길도 물도 없는 것으로 본다)</param>
+        public FeatureField(TilePackReader pack)
+        {
+            _pack = pack;
+        }
+
+        /// <summary>둘레를 읽어 둔다. 다 읽었으면 true.</summary>
+        /// <param name="worldX">가운데 X (월드)</param>
+        /// <param name="worldY">가운데 Y (월드)</param>
+        /// <param name="radius">읽을 거리 (m)</param>
+        public bool Prepare(double worldX, double worldY, float radius)
+        {
+            bool isReady = true;
+            for (int y = ToTile(worldY - radius); y <= ToTile(worldY + radius); y++)
+                for (int x = ToTile(worldX - radius); x <= ToTile(worldX + radius); x++)
+                {
+                    if (!_tiles.TryGetValue((x, y), out Task<ushort[]> task))
+                    {
+                        int tileX = x, tileY = y;       // 뒤에서 바뀌지 않게 따로 담는다
+                        task = Task.Run(() => ReadTile(tileX, tileY));
+                        _tiles.Add((x, y), task);
+                    }
+                    isReady &= task.IsCompleted;
+                }
+            return isReady;
+        }
+
+        /// <summary>한 자리의 거리를 읽는다. 읽어 두지 않은 곳은 길도 물도 없는 것으로 본다.</summary>
+        public FeatureDistances Sample(double worldX, double worldY)
+        {
+            FeatureDistances result = new FeatureDistances { Water = RANGE, Motorway = RANGE, Road = RANGE, Path = RANGE };
+            int tileX = ToTile(worldX), tileY = ToTile(worldY);
+            if (!_tiles.TryGetValue((tileX, tileY), out Task<ushort[]> task) || !task.IsCompleted || task.Result == null) return result;
+
+            // 코너 정렬: 타일 한 변이 텍셀 [0, PIXELS - 1] 에 대응한다 (고도와 같은 규칙)
+            float x = (float)((worldX - tileX * (double)TILE_SIZE) / TILE_SIZE) * (PIXELS - 1);
+            float y = (float)((worldY - tileY * (double)TILE_SIZE) / TILE_SIZE) * (PIXELS - 1);
+            int ix = Math.Max(0, Math.Min(PIXELS - 2, (int)x));
+            int iy = Math.Max(0, Math.Min(PIXELS - 2, (int)y));
+            float s = x - ix, t = y - iy;
+
+            ushort[] data = task.Result;
+            int index = (iy * PIXELS + ix) * CHANNELS;
+            result.Water = (Mix(data, index, s, t) - 0.5f) * 2.0f * RANGE;
+            result.Motorway = Mix(data, index + 1, s, t) * RANGE;
+            result.Road = Mix(data, index + 2, s, t) * RANGE;
+            result.Path = Mix(data, index + 3, s, t) * RANGE;
+            return result;
+        }
+
+        /// <summary>읽어 둔 것을 모두 버린다.</summary>
+        public void Clear()
+        {
+            _tiles.Clear();
+        }
+
+        private ushort[] ReadTile(int tileX, int tileY)
+        {
+            byte[] bytes = null;
+            try
+            {
+                bytes = _pack?.RentAndRead(tileX, tileY);
+                if (bytes == null || _pack.TileBytes < FeatureSdfStreamer.RAW_FILE_BYTES) return null;
+
+                ushort[] data = new ushort[PIXELS * PIXELS * CHANNELS];
+                Buffer.BlockCopy(bytes, 0, data, 0, FeatureSdfStreamer.RAW_FILE_BYTES);
+                return data;
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"[FeatureField] 타일 ({tileX}, {tileY}) 읽기 실패: {e.Message}");
+                return null;
+            }
+            finally
+            {
+                if (bytes != null) ArrayPool<byte>.Shared.Return(bytes);
+            }
+        }
+
+        /// <summary>한 채널을 둘레 네 텍셀에서 섞어 0 ~ 1 로 돌려준다.</summary>
+        private static float Mix(ushort[] data, int index, float s, float t)
+        {
+            const int ROW = PIXELS * CHANNELS;
+            float low = data[index] * (1.0f - s) + data[index + CHANNELS] * s;
+            float high = data[index + ROW] * (1.0f - s) + data[index + ROW + CHANNELS] * s;
+            return (low * (1.0f - t) + high * t) / ushort.MaxValue;
+        }
+
+        private static int ToTile(double world)
+        {
+            return (int)Math.Floor(world / TILE_SIZE);
+        }
+    }
+}
