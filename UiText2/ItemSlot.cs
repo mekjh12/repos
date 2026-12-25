@@ -70,7 +70,7 @@ namespace UiText2
             set { _iconColor = value; }
         }
 
-        /// <summary>텍스처가 없을 때 아이콘 자리에 쓰는 짧은 글자(1~2자). 같은 값이면 무시한다.</summary>
+        /// <summary>텍스처가 없을 때 아이콘 자리에 쓰는 짧은 글자(1~4자). 아이콘 폭을 넘으면 줄여서 그린다. 같은 값이면 무시한다.</summary>
         public string IconLabel
         {
             get { return _iconText.Value; }
@@ -348,6 +348,8 @@ namespace UiText2
                 RectRenderer.Shared.Draw(iconRect, fill);
 
                 float textH = iconRect.H * ICON_TEXT_OF_ICON_RATIO;
+                float textW = _iconText.MeasureWidth(textH);
+                if (textW > iconRect.W) textH *= iconRect.W / textW;   // 여러 글자면 칸 폭에 맞춰 줄인다
                 _iconText.Arrange(new Rect(iconRect.X, iconRect.Y + (iconRect.H - textH) * 0.5f, iconRect.W, textH));
 
                 Vertex4f textColor = _style.TextColors.Get(state);

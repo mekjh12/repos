@@ -10,7 +10,7 @@ namespace csgl3d
 {
     // 도면과 건물의 폼 쪽 연결. 모으기, 저장, 놓는 규칙은 Structures 프로젝트에 있다.
     // 저장: 부재로 지은 집을 화면 가운데로 겨누고 ` 키 (숫자 1 의 왼쪽, BLUEPRINT_SAVE_KEY). 맞닿은 부재를 따라가 한 채를 도면으로 저장하고, 지은 집은 그 자리에서 건물로 바꾼다 (담장과 대문은 뺀다)
-    // 고르기: 핫바의 "집" 칸 (0 키). 다시 누르면 다음 도면
+    // 고르기: 핫바의 "집" 칸 (0 키). 위에 펼쳐지는 세부 칸에서 숫자로 고른다 (- = 다음 쪽)
     // 놓기: 왼쪽 클릭. Ctrl + 휠 = 방향 돌리기. 하늘색 = 놓을 수 있음, 빨강 = 놓을 수 없음 (비탈이 심하거나 겹침)
     // 마을: Shift + V = 캐릭터 둘레에 마을 하나 만들기 (만드는 중에 누르면 멈춤), Ctrl + V = 자동으로 놓은 것만 지우기, Ctrl + Shift + V = 만들 마을의 성격 바꾸기
     // 건물의 저장, 지우기, 풀기는 낱개 조각과 함께 FormTerrain2.Structure.cs 가 맡는다
@@ -66,9 +66,9 @@ namespace csgl3d
             return true;
         }
 
-        /// <summary>핫바의 도면 칸을 골랐을 때 부른다.</summary>
-        /// <param name="isRepeated">이미 고른 칸을 다시 골랐는가. 그러면 다음 도면으로 넘어간다</param>
-        private void SelectBlueprint(bool isRepeated)
+        /// <summary>놓을 도면을 고른다. 핫바의 도면 칸이나 그 세부 칸을 골랐을 때 부른다.</summary>
+        /// <param name="index">도면 (_blueprints.All 의 번호)</param>
+        private void SelectBlueprint(int index)
         {
             if (_blueprints == null || _blueprints.All.Count == 0)
             {
@@ -76,9 +76,9 @@ namespace csgl3d
                 return;
             }
 
-            if (isRepeated) _blueprintIndex = (_blueprintIndex + 1) % _blueprints.All.Count;
+            _blueprintIndex = Math.Max(0, Math.Min(index, _blueprints.All.Count - 1));
             Blueprint blueprint = _blueprints.All[_blueprintIndex];
-            _hudGroup.SetText("culled", $"{DescribeBlueprint(blueprint)}  [{_blueprintIndex + 1}/{_blueprints.All.Count}, 0 = 다음 도면]");
+            _hudGroup.SetText("culled", $"{DescribeBlueprint(blueprint)}  [{_blueprintIndex + 1}/{_blueprints.All.Count}]");
         }
 
         /// <summary>도면 저장 요청을 처리한다.</summary>
@@ -116,7 +116,7 @@ namespace csgl3d
         {
             if (_blueprints.All.Count == 0)
             {
-                if (isPlaceRequested) SelectBlueprint(false);   // 저장하는 방법을 알려 준다
+                if (isPlaceRequested) SelectBlueprint(_blueprintIndex);   // 저장하는 방법을 알려 준다
                 return;
             }
 

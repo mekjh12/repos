@@ -20,7 +20,9 @@ namespace csgl3d
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
     /// 버튼·체크박스에는 툴팁이 있고, "물체 삭제"는 확인 대화상자(모달)를 거친다.
     /// "도움말 창"은 끌어서 옮길 수 있는 창이다.
-    /// 화면 하단 핫바(SlotBar): 처음 배치는 1 곡괭이, 2~9 기와집 부재 (기단, 기둥, 회벽, 창호문, 마루, 지붕, 담장, 문), 0 도면. 마루, 지붕, 문은 같은 칸을 다시 고르면 다음 것으로 바뀐다. 숫자 키 1~9, 0 으로 고르고 왼쪽 클릭으로 사용하며,
+    /// 화면 하단 핫바(SlotBar): 1 도구, 2 바닥, 3 기둥과 벽, 4 문, 5 기와지붕, 6 초가지붕, 7 담장과 대문, 8 마당 살림, 9 마을 시설, 0 도면 (HOTBAR_GROUPS).
+    /// 숫자 키로 칸을 고르면 그 위에 세부 칸이 펼쳐지고, 다시 숫자를 누르면 그 아이템이 칸에 들어간다. 세부 칸 수보다 큰 숫자는 다른 칸을 고른다.
+    /// 세부 칸은 고르거나, 왼쪽 클릭으로 사용하거나, 잠시(SUBBAR_CLOSE_MS) 지나면 닫힌다. 닫혀도 칸에 든 아이템은 그대로 쓸 수 있다.
     /// UI 모드(Tab)에서 칸을 끌어 다른 칸에 놓으면 아이템이 이동(빈 칸)하거나 맞바뀐다(차 있는 칸).
     /// 결과 문구는 기존처럼 HUD 의 "culled" 줄에 표시한다.
     /// </summary>
@@ -44,10 +46,23 @@ namespace csgl3d
         private const float UI_HELP_H = 0.46f;       // 도움말 창 높이 (화면 비율, 타이틀바 포함)
         private const float UI_HELP_PAD = 0.05f;     // 도움말 본문 좌우 여백 (본문 대비 비율)
         private const int HOTBAR_SLOT_COUNT = 10;    // 핫바 슬롯 개수 (숫자 키 1~9, 0)
-        private const Keys HOTBAR_PAGE_KEY = Keys.OemMinus;   // 핫바의 쪽을 바꾸는 키 (숫자 0 의 오른쪽)
+        private const Keys SUBBAR_PAGE_KEY = Keys.OemMinus;   // 세부 칸의 다음 쪽을 보는 키 (숫자 0 의 오른쪽)
+        private const int SUBBAR_CLOSE_MS = 5000;    // 세부 칸을 펼친 뒤 저절로 닫히기까지의 시간 (ms). UI 모드에서는 닫히지 않는다
+        private const float SUBBAR_GAP = 0.012f;     // 핫바와 세부 칸 사이의 간격 (화면 높이 대비)
+        private const float SUBBAR_CAPTION_H = 0.035f;   // 세부 칸 위 설명 한 줄의 높이 (화면 높이 대비)
+        private const int SUBBAR_CAPTION_CHARS = 200;    // 세부 칸 설명의 최대 글자 수
+        private const float SUBBAR_CAPTION_MAX_W = 0.98f;    // 세부 칸 설명의 최대 폭 (화면 폭 대비). 넘으면 글자를 줄인다
+        private const int BLUEPRINT_LABEL_CHARS = 3;     // 도면의 세부 칸에 쓰는 최대 글자 수
         private const int ITEM_PICKAXE = 1;         // 아이템 번호: 곡괭이 (칸을 옮겨도 따라간다)
         private const int ITEM_STRUCTURE = 2;       // 아이템 번호: 첫 구조물. 그 뒤로 PieceKind.All 의 순서대로 이어진다
         private const int ITEM_BLUEPRINT = 100;     // 아이템 번호: 도면 (고른 도면은 FormTerrain2.Blueprint.cs 가 기억한다)
+        private const int ITEM_THROW = 110;         // 아이템 번호: 첫 던지는 물체. THROW_KEYS 의 순서대로 이어진다
+        private static readonly Keys[] THROW_KEYS = { Keys.U, Keys.I, Keys.Y, Keys.T };                 // 던지는 물체 → 같은 동작의 단축키
+        private static readonly string[] THROW_NAMES = { "공 던지기", "상자 던지기", "원기둥 던지기", "원뿔 던지기" };   // THROW_KEYS 의 순서 → 이름
+        private static readonly string[] THROW_LABELS = { "공", "상", "원", "뿔" };                      // THROW_KEYS 의 순서 → 아이콘 대용 글자
+        private static readonly Vertex4f PICKAXE_COLOR = new Vertex4f(0.55f, 0.38f, 0.20f, 1f);         // 곡괭이의 아이콘 색
+        private static readonly Vertex4f THROW_COLOR = new Vertex4f(0.36f, 0.42f, 0.30f, 1f);           // 던지는 물체의 아이콘 색
+        private static readonly Vertex4f BLUEPRINT_COLOR = new Vertex4f(0.25f, 0.45f, 0.62f, 1f);       // 도면의 아이콘 색
         private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문", "팔", "모", "사", "난", "홍", "초", "끝", "꺾", "흙", "봉", "방", "널", "토", "싸", "립",
             "독", "우", "평", "장", "짚", "굴", "승", "솟", "탑", "계" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f[] STRUCTURE_COLORS =   // PieceKind.All 의 순서 → 아이콘 색
@@ -86,29 +101,39 @@ namespace csgl3d
             new Vertex4f(0.46f, 0.46f, 0.42f, 1f),   // 돌탑
             new Vertex4f(0.60f, 0.60f, 0.58f, 1f),   // 돌계단
         };
-        private static readonly PieceKind[][] PIECE_GROUPS =    // 핫바 한 칸에 함께 두는 구조물. 같은 칸을 다시 고르면 다음 것으로 바뀐다
+        private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다
         {
-            new[] { PieceKind.Platform, PieceKind.EarthPlatform },
-            new[] { PieceKind.Column },
-            new[] { PieceKind.PlasterWall, PieceKind.MudWall, PieceKind.MudWindow },
-            new[] { PieceKind.PaperDoor, PieceKind.MudDoor, PieceKind.PlankDoor },
-            new[] { PieceKind.WoodDeck, PieceKind.Railing },
-            new[] { PieceKind.TileRoof, PieceKind.HipRoof, PieceKind.CornerRoof, PieceKind.PavilionRoof,
-                PieceKind.ThatchRoof, PieceKind.ThatchEnd, PieceKind.ThatchCorner },
-            new[] { PieceKind.YardWall, PieceKind.BrushFence },
-            new[] { PieceKind.Gate, PieceKind.BrushGate, PieceKind.RedGate },
+            new HotbarGroup("도구", ITEM_PICKAXE, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3),
+            new HotbarGroup("바닥", PieceKind.Platform, PieceKind.EarthPlatform, PieceKind.WoodDeck, PieceKind.Railing, PieceKind.StoneStairs),
+            new HotbarGroup("기둥과 벽", PieceKind.Column, PieceKind.PlasterWall, PieceKind.MudWall, PieceKind.MudWindow),
+            new HotbarGroup("문", PieceKind.PaperDoor, PieceKind.MudDoor, PieceKind.PlankDoor),
+            new HotbarGroup("기와지붕", PieceKind.TileRoof, PieceKind.HipRoof, PieceKind.CornerRoof, PieceKind.PavilionRoof),
+            new HotbarGroup("초가지붕", PieceKind.ThatchRoof, PieceKind.ThatchEnd, PieceKind.ThatchCorner),
+            new HotbarGroup("담장과 대문", PieceKind.YardWall, PieceKind.Gate, PieceKind.BrushFence, PieceKind.BrushGate, PieceKind.RedGate),
+            new HotbarGroup("마당 살림", PieceKind.JarStand, PieceKind.Well, PieceKind.LowTable, PieceKind.Firewood, PieceKind.Haystack, PieceKind.Chimney),
+            new HotbarGroup("마을 시설", PieceKind.Guardians, PieceKind.SpiritPole, PieceKind.StoneTower),
+            new HotbarGroup("도면", ITEM_BLUEPRINT),    // 세부 칸은 저장한 도면으로 채운다
         };
-        private static readonly PieceKind[][] YARD_GROUPS =     // 핫바의 둘째 쪽 (`HOTBAR_PAGE_KEY`): 마당 살림과 마을 시설. 칸 수가 PIECE_GROUPS 와 같다
+
+        // ── 구조체 ───────────────────────────────────────────────────
+
+        /// <summary>핫바 한 칸에 묶인 아이템들.</summary>
+        private struct HotbarGroup
         {
-            new[] { PieceKind.JarStand },
-            new[] { PieceKind.Well },
-            new[] { PieceKind.LowTable },
-            new[] { PieceKind.Firewood, PieceKind.Haystack },
-            new[] { PieceKind.Chimney },
-            new[] { PieceKind.Guardians, PieceKind.SpiritPole },
-            new[] { PieceKind.StoneTower },
-            new[] { PieceKind.StoneStairs },
-        };
+            public string Name;     // 묶음 이름 (세부 칸 위에 표시)
+            public int[] Items;     // 아이템 번호 (세부 칸의 순서)
+
+            public HotbarGroup(string name, params int[] items)
+            {
+                Name = name;
+                Items = items;
+            }
+
+            public HotbarGroup(string name, params PieceKind[] kinds)
+                : this(name, Array.ConvertAll(kinds, GetPieceItem))
+            {
+            }
+        }
 
         // ── 멤버 ─────────────────────────────────────────────────────
         private UiPanel _uiMenu;                     // 메뉴 패널 (null = 아직 만들지 않음)
@@ -124,10 +149,13 @@ namespace csgl3d
         private Window _uiHelpWindow;                // 도움말 창
         private bool _uiHelpOpen;                    // 사용자가 도움말 창을 열어 둔 상태인가 (UI 모드가 꺼져도 유지)
         private Action<UiDialogResult> _uiOnClearConfirm;   // "물체 삭제" 확인 결과 처리 (한 번만 만든다)
-        private readonly SlotContent[] _hotbarHidden = new SlotContent[HOTBAR_SLOT_COUNT];   // 핫바에서 지금 보이지 않는 쪽의 내용
-        private bool _isYardPage;                    // 핫바가 마당 살림 쪽을 보이고 있는가
-        private int _hotbarActiveIndex = -1;         // 마지막으로 고른 핫바 칸. 같은 칸을 다시 골랐는지 알아보는 데 쓴다
         private SlotBar _uiHotbar;                   // 화면 하단 핫바 (UI 모드와 상관없이 항상 보인다. null = 아직 만들지 않음)
+        private SlotBar _uiSubBar;                   // 핫바 위에 펼쳐지는 세부 칸
+        private TextControl _uiSubCaption;           // 세부 칸의 이름을 적는 줄
+        private int _subSlot = -1;                   // 세부 칸을 펼친 핫바 칸 (-1 = 닫힘)
+        private int _subGroup;                       // 펼친 묶음 (HOTBAR_GROUPS 의 번호)
+        private int _subPage;                        // 펼친 묶음의 쪽
+        private int _subOpenTick;                    // 세부 칸을 펼친 때 (Environment.TickCount)
 
         // ── 초기화 / 갱신 ────────────────────────────────────────────
 
@@ -204,6 +232,8 @@ namespace csgl3d
         {
             if (_uiMenu == null) return;
 
+            UpdateSubBar();
+
             bool visible = _glControl3.IsUi2dMode;
             _uiMenu.IsVisible = visible;
             _uiHelpWindow.IsVisible = visible && _uiHelpOpen;
@@ -224,7 +254,8 @@ namespace csgl3d
         // ── 동작 (단축키와 UI 가 같이 쓴다) ──────────────────────────
 
         /// <summary>
-        /// 핫바 칸을 고른다 (숫자 키, UI 모드에서 칸 클릭). 고르기만 하고 사용은 왼쪽 마우스가 한다.
+        /// 핫바 칸을 고르고 그 위에 세부 칸을 펼친다 (숫자 키, UI 모드에서 칸 클릭). 이미 펼친 칸이면 닫는다.
+        /// 고르기만 하고 사용은 왼쪽 마우스가 한다.
         /// </summary>
         private void SelectHotbarSlot(int index)
         {
@@ -233,30 +264,61 @@ namespace csgl3d
             ItemSlot slot = _uiHotbar.GetSlot(index);
             if (slot == null) return;
 
-            bool isRepeated = index == _hotbarActiveIndex;
-            _hotbarActiveIndex = index;
-            if (slot.ItemId == ITEM_BLUEPRINT)
+            if (_subSlot == index)
             {
-                SelectBlueprint(isRepeated);
+                CloseSubBar();
                 return;
             }
 
-            PieceKind[] group = FindPieceGroup(slot.ItemId);
-            if (group != null && group.Length > 1)
+            int group = FindHotbarGroup(slot.ItemId);
+            if (group < 0)
             {
-                int current = Array.IndexOf(group, GetPieceKind(slot.ItemId));
-                if (isRepeated)
-                {
-                    current = (current + 1) % group.Length;
-                    SetPieceSlot(index, group[current]);
-                }
-                _hudGroup.SetText("culled", $"{index + 1}번: {group[current].Name}  [{current + 1}/{group.Length}, 다시 고르면 {group[(current + 1) % group.Length].Name}]");
+                CloseSubBar();
                 return;
             }
 
-            _hudGroup.SetText("culled", slot.ItemId == 0
-                ? $"{index + 1}번: 빈 칸"
-                : $"{index + 1}번: {GetItemName(slot.ItemId)} (왼쪽 클릭으로 사용)");
+            _subSlot = index;
+            _subGroup = group;
+            _subPage = Math.Max(0, GetCurrentSubIndex()) / SlotBar.MAX_SLOTS;
+            ShowSubPage();
+
+            if (slot.ItemId == ITEM_BLUEPRINT) SelectBlueprint(_blueprintIndex);
+            else _hudGroup.SetText("culled", $"{HOTBAR_GROUPS[group].Name}: {GetItemName(slot.ItemId)} (왼쪽 클릭으로 사용)");
+        }
+
+        /// <summary>펼친 세부 칸 하나를 고른다. 그 아이템이 핫바의 칸에 들어가고 세부 칸은 닫힌다.</summary>
+        private void PickSubItem(int subIndex)
+        {
+            if (_subSlot < 0) return;
+
+            int index = _subPage * SlotBar.MAX_SLOTS + subIndex;
+            if (index >= GetSubCount()) return;
+
+            int itemId = GetSubItem(index);
+            _uiHotbar.GetSlot(_subSlot).SetContent(GetItemContent(itemId));
+            CloseSubBar();
+
+            if (itemId == ITEM_BLUEPRINT) SelectBlueprint(index);
+            else _hudGroup.SetText("culled", $"{GetItemName(itemId)} (왼쪽 클릭으로 사용)");
+        }
+
+        /// <summary>세부 칸의 다음 쪽을 보인다. 마지막 쪽에서는 처음으로 돌아간다. 닫혀 있으면 아무것도 하지 않는다.</summary>
+        private void ShowNextSubPage()
+        {
+            if (_subSlot < 0) return;
+
+            _subPage = (_subPage + 1) % GetSubPageCount();
+            ShowSubPage();
+        }
+
+        /// <summary>세부 칸을 닫는다.</summary>
+        private void CloseSubBar()
+        {
+            _subSlot = -1;
+            if (_uiSubBar == null) return;
+
+            _uiSubBar.IsVisible = false;
+            _uiSubCaption.IsVisible = false;
         }
 
         /// <summary>
@@ -271,7 +333,15 @@ namespace csgl3d
             ItemSlot slot = _uiHotbar.GetSlot(_uiHotbar.SelectedIndex);
             if (slot == null) return false;
 
+            CloseSubBar();   // 고르지 않고 쓰면 칸에 들어 있던 아이템을 쓴다
             if (slot.ItemId == ITEM_PICKAXE) return HandleActorMouseDown(e);
+
+            int throwIndex = slot.ItemId - ITEM_THROW;
+            if (throwIndex >= 0 && throwIndex < THROW_KEYS.Length)
+            {
+                RequestThrow(THROW_KEYS[throwIndex]);
+                return true;
+            }
             if (GetPieceKind(slot.ItemId) == null && slot.ItemId != ITEM_BLUEPRINT) return false;
 
             RequestPlaceStructure();
@@ -299,63 +369,72 @@ namespace csgl3d
             return index >= 0 && index < PieceKind.All.Count ? PieceKind.All[index] : null;
         }
 
-        /// <summary>아이템이 들어 있는 구조물 묶음. 구조물이 아니면 null.</summary>
-        private static PieceKind[] FindPieceGroup(int itemId)
+        /// <summary>아이템이 들어 있는 묶음 (HOTBAR_GROUPS 의 번호). 없으면 -1.</summary>
+        private static int FindHotbarGroup(int itemId)
         {
-            PieceKind kind = GetPieceKind(itemId);
-            if (kind == null) return null;
-
-            return Array.Find(PIECE_GROUPS, group => Array.IndexOf(group, kind) >= 0) ?? Array.Find(YARD_GROUPS, group => Array.IndexOf(group, kind) >= 0);
+            return Array.FindIndex(HOTBAR_GROUPS, group => Array.IndexOf(group.Items, itemId) >= 0);
         }
 
-        /// <summary>핫바의 칸 하나에 구조물을 넣는다.</summary>
-        private void SetPieceSlot(int index, PieceKind kind)
+        /// <summary>구조물의 아이템 번호.</summary>
+        private static int GetPieceItem(PieceKind kind)
         {
             for (int i = 0; i < PieceKind.All.Count; i++)
-                if (PieceKind.All[i] == kind) _uiHotbar.SetSlot(index, STRUCTURE_LABELS[i], STRUCTURE_COLORS[i], 1, kind.Name, ITEM_STRUCTURE + i);
+                if (PieceKind.All[i] == kind) return ITEM_STRUCTURE + i;
+            return 0;
+        }
+
+        /// <summary>아이템을 칸에 그릴 내용 (아이콘 대용 글자, 색, 이름).</summary>
+        private static SlotContent GetItemContent(int itemId)
+        {
+            SlotContent content = new SlotContent { ItemId = itemId, Count = 1, Tooltip = GetItemName(itemId) };
+            if (itemId == ITEM_PICKAXE)
+            {
+                content.IconLabel = "곡";
+                content.IconColor = PICKAXE_COLOR;
+            }
+            else if (itemId == ITEM_BLUEPRINT)
+            {
+                content.IconLabel = "집";
+                content.IconColor = BLUEPRINT_COLOR;
+            }
+            else if (itemId >= ITEM_THROW)
+            {
+                content.IconLabel = THROW_LABELS[itemId - ITEM_THROW];
+                content.IconColor = THROW_COLOR;
+            }
+            else
+            {
+                content.IconLabel = STRUCTURE_LABELS[itemId - ITEM_STRUCTURE];
+                content.IconColor = STRUCTURE_COLORS[itemId - ITEM_STRUCTURE];
+            }
+            return content;
         }
 
         /// <summary>아이템 이름 (툴팁, HUD 문구)</summary>
         private static string GetItemName(int itemId)
         {
             if (itemId == ITEM_BLUEPRINT) return "도면";
+            if (itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_NAMES.Length) return THROW_NAMES[itemId - ITEM_THROW];
             return itemId == ITEM_PICKAXE ? "곡괭이" : GetPieceKind(itemId)?.Name ?? "";
         }
 
-        /// <summary>숫자 키 1~9, 0 을 핫바 선택으로 넘긴다. 처리했으면 true (Ctrl/Alt/Shift 와 함께 누른 건 무시).</summary>
+        /// <summary>숫자 키 1~9, 0 을 넘긴다. 세부 칸이 펼쳐져 있고 그 번호가 있으면 세부 칸, 아니면 핫바의 칸을 고른다. 처리했으면 true (Ctrl/Alt/Shift 와 함께 누른 건 무시).</summary>
         private bool HandleHotbarKey(KeyEventArgs e)
         {
             if (_uiHotbar == null) return false;
             if (e.Control || e.Alt || e.Shift) return false;
-            if (e.KeyCode == HOTBAR_PAGE_KEY)
+            if (e.KeyCode == SUBBAR_PAGE_KEY)
             {
-                SwitchHotbarPage();
+                ShowNextSubPage();
                 return true;
             }
 
             int index = e.KeyCode == Keys.D0 ? 9 : (int)e.KeyCode - (int)Keys.D1;   // D1~D9 는 연속된 값, 0 은 열 번째 칸
             if (index < 0 || index >= HOTBAR_SLOT_COUNT) return false;
 
-            _uiHotbar.SelectByKey(index);
+            if (_subSlot >= 0 && index < _uiSubBar.VisibleCount) _uiSubBar.SelectByKey(index);
+            else _uiHotbar.SelectByKey(index);
             return true;
-        }
-
-        /// <summary>핫바의 두 쪽(집 짓기, 마당 살림)을 바꾼다. 사용자가 옮겨 놓은 칸의 순서는 쪽마다 그대로 남는다.</summary>
-        private void SwitchHotbarPage()
-        {
-            StopActorDigRepeat();
-            for (int i = 0; i < HOTBAR_SLOT_COUNT; i++)
-            {
-                ItemSlot slot = _uiHotbar.GetSlot(i);
-                SlotContent shown = slot.GetContent();
-                slot.SetContent(_hotbarHidden[i]);
-                _hotbarHidden[i] = shown;
-            }
-            _isYardPage = !_isYardPage;
-            _hotbarActiveIndex = -1;    // 쪽을 바꾼 뒤 처음 고르는 칸은 다시 고른 것이 아니다
-
-            ItemSlot selected = _uiHotbar.GetSlot(_uiHotbar.SelectedIndex);
-            _hudGroup.SetText("culled", $"핫바: {(_isYardPage ? "마당 살림과 마을 시설" : "집 짓기")}{(selected == null || selected.ItemId == 0 ? "" : $" ({GetItemName(selected.ItemId)})")}");
         }
 
         /// <summary>던지기 요청. key 는 U(공) I(상자) Y(원기둥) T(원뿔). 실제 던지기는 UpdatePhysics 가 처리한다.</summary>
@@ -472,21 +551,129 @@ namespace csgl3d
 
         // ── 비공개함수 ───────────────────────────────────────────────
 
-        /// <summary>화면 하단 핫바를 만들고 앞 칸부터 도구를 채운다. 칸을 고르면(클릭·숫자 키) SelectHotbarSlot 이 실행된다.</summary>
+        /// <summary>화면 하단 핫바와 그 위의 세부 칸을 만든다. 칸을 고르면(클릭·숫자 키) SelectHotbarSlot, 세부 칸을 고르면 PickSubItem 이 실행된다.</summary>
         private void InitHotbar(UiRoot ui)
         {
             _uiHotbar = ui.Root.AddSlotBar("hotbar", HOTBAR_SLOT_COUNT);
 
-            // 처음엔 아이템 번호 순서대로 칸에 둔다. 사용자가 칸을 옮기면 ItemId 가 같이 이동한다 (툴팁에 칸 번호를 넣지 않는 이유)
-            _uiHotbar.SetSlot(0, "곡", new Vertex4f(0.55f, 0.38f, 0.20f, 1f), 1, GetItemName(ITEM_PICKAXE), ITEM_PICKAXE);
-            for (int i = 0; i < YARD_GROUPS.Length; i++) SetPieceSlot(i + 1, YARD_GROUPS[i][0]);
-            _uiHotbar.SetSlot(HOTBAR_SLOT_COUNT - 1, "집", new Vertex4f(0.25f, 0.45f, 0.62f, 1f), 1, GetItemName(ITEM_BLUEPRINT), ITEM_BLUEPRINT);
-
-            // 둘째 쪽을 먼저 채워 감춰 두고, 그 위에 첫째 쪽을 채운다. 곡괭이와 도면은 두 쪽에 모두 있다
-            for (int i = 0; i < HOTBAR_SLOT_COUNT; i++) _hotbarHidden[i] = _uiHotbar.GetSlot(i).GetContent();
-            for (int i = 0; i < PIECE_GROUPS.Length; i++) SetPieceSlot(i + 1, PIECE_GROUPS[i][0]);
-
+            // 처음엔 묶음마다 첫 아이템을 넣는다. 사용자가 칸을 옮기면 ItemId 가 같이 이동한다 (툴팁에 칸 번호를 넣지 않는 이유)
+            for (int i = 0; i < HOTBAR_GROUPS.Length; i++)
+            {
+                ItemSlot slot = _uiHotbar.GetSlot(i);
+                slot.SetContent(GetItemContent(HOTBAR_GROUPS[i].Items[0]));
+                slot.ContentChangedByUser += s => CloseSubBar();   // 칸을 옮기면 펼친 칸과 내용이 어긋난다
+            }
             _uiHotbar.SlotActivated += (bar, index) => SelectHotbarSlot(index);
+
+            _uiSubBar = ui.Root.AddSlotBar("subbar", SlotBar.MAX_SLOTS);
+            _uiSubBar.Bottom = SlotBar.BOTTOM_MARGIN + SlotBar.SLOT_HEIGHT + SUBBAR_GAP;
+            for (int i = 0; i < _uiSubBar.SlotCount; i++)
+            {
+                _uiSubBar.GetSlot(i).CanDrag = false;
+                _uiSubBar.GetSlot(i).CanDrop = false;
+            }
+            _uiSubBar.SlotActivated += (bar, index) => PickSubItem(index);
+
+            float captionY = 1f - _uiSubBar.Bottom - SlotBar.SLOT_HEIGHT - SUBBAR_CAPTION_H;
+            _uiSubCaption = ui.Root.AddText("subCaption", "", 0f, captionY, 1f, SUBBAR_CAPTION_H, SUBBAR_CAPTION_CHARS, UI_CAPTION_FONT);
+            _uiSubCaption.HAlign = UiHAlign.Center;
+            _uiSubCaption.VAlign = UiVAlign.Middle;
+
+            CloseSubBar();
+        }
+
+        /// <summary>세부 칸을 펼친 지 오래되면 닫고, 설명이 화면보다 길면 글자를 줄인다. 매 프레임 부른다.</summary>
+        private void UpdateSubBar()
+        {
+            if (_subSlot < 0) return;
+
+            if (_glControl3.IsUi2dMode) _subOpenTick = Environment.TickCount;   // 마우스로 고르는 동안에는 닫지 않는다
+            else if (Environment.TickCount - _subOpenTick > SUBBAR_CLOSE_MS) CloseSubBar();
+
+            float width = _uiSubCaption.MeasureWidth(SUBBAR_CAPTION_H);   // GL 이 필요해서 글자를 정할 때가 아니라 여기서 잰다
+            if (width > SUBBAR_CAPTION_MAX_W) _uiSubCaption.FontSize *= SUBBAR_CAPTION_MAX_W / width;
+        }
+
+        /// <summary>지금 쪽의 아이템으로 세부 칸을 채워 핫바 칸 위에 보인다.</summary>
+        private void ShowSubPage()
+        {
+            int first = _subPage * SlotBar.MAX_SLOTS;
+            int count = Math.Min(GetSubCount() - first, SlotBar.MAX_SLOTS);
+            if (count <= 0)     // 저장한 도면이 없다
+            {
+                CloseSubBar();
+                return;
+            }
+
+            int pageCount = GetSubPageCount();
+            string caption = HOTBAR_GROUPS[_subGroup].Name + (pageCount > 1 ? $" ({_subPage + 1}/{pageCount}, - = 다음 쪽)" : "") + " :";
+            for (int i = 0; i < count; i++)
+            {
+                SlotContent content = GetSubContent(first + i);
+                _uiSubBar.GetSlot(i).SetContent(content);
+                caption += $"  {(i + 1) % SlotBar.MAX_SLOTS} {content.Tooltip}";
+            }
+
+            int current = GetCurrentSubIndex() - first;
+            _uiSubBar.VisibleCount = count;
+            _uiSubBar.SelectedIndex = current >= 0 && current < count ? current : -1;
+            _uiSubBar.CenterX = _uiHotbar.GetSlotCenterX(_subSlot);
+            _uiSubBar.IsVisible = true;
+            _uiSubCaption.FontSize = UI_CAPTION_FONT;
+            _uiSubCaption.SetText(caption.Length > SUBBAR_CAPTION_CHARS ? caption.Substring(0, SUBBAR_CAPTION_CHARS) : caption);
+            _uiSubCaption.IsVisible = true;
+            _subOpenTick = Environment.TickCount;
+        }
+
+        /// <summary>펼친 묶음의 아이템 수. 도면 묶음이면 저장한 도면의 수.</summary>
+        private int GetSubCount()
+        {
+            int[] items = HOTBAR_GROUPS[_subGroup].Items;
+            return items[0] == ITEM_BLUEPRINT ? _blueprints?.All.Count ?? 0 : items.Length;
+        }
+
+        /// <summary>펼친 묶음의 쪽 수 (1 이상).</summary>
+        private int GetSubPageCount()
+        {
+            return Math.Max(1, (GetSubCount() + SlotBar.MAX_SLOTS - 1) / SlotBar.MAX_SLOTS);
+        }
+
+        /// <summary>펼친 묶음에서 index 번째 아이템의 번호.</summary>
+        private int GetSubItem(int index)
+        {
+            int[] items = HOTBAR_GROUPS[_subGroup].Items;
+            return items[0] == ITEM_BLUEPRINT ? ITEM_BLUEPRINT : items[index];
+        }
+
+        /// <summary>펼친 묶음에서 index 번째 아이템을 세부 칸에 그릴 내용. 도면이면 이름을 줄여 쓴다.</summary>
+        private SlotContent GetSubContent(int index)
+        {
+            SlotContent content = GetItemContent(GetSubItem(index));
+            if (content.ItemId == ITEM_BLUEPRINT)
+            {
+                string name = _blueprints.All[index].Name;
+                content.IconLabel = GetBlueprintLabel(name);
+                content.Tooltip = name;
+            }
+            return content;
+        }
+
+        /// <summary>도면 이름을 칸에 쓸 만큼 줄인다. "사랑채" -> "사랑채", "안채 ㄱ자" -> "안ㄱ자", "안채 ㄱ자 팔작" -> "안ㄱ팔", "도면 32" -> "도32".</summary>
+        private static string GetBlueprintLabel(string name)
+        {
+            string[] words = name.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            string label = words.Length == 0 ? "집"
+                : words.Length == 1 ? words[0]
+                : words.Length == 2 ? words[0].Substring(0, 1) + words[1]
+                : words[0].Substring(0, 1) + words[1].Substring(0, 1) + words[2].Substring(0, 1);
+            return label.Length > BLUEPRINT_LABEL_CHARS ? label.Substring(0, BLUEPRINT_LABEL_CHARS) : label;
+        }
+
+        /// <summary>펼친 핫바 칸에 들어 있는 아이템이 묶음의 몇 번째인가. 없으면 -1.</summary>
+        private int GetCurrentSubIndex()
+        {
+            int itemId = _uiHotbar.GetSlot(_subSlot).ItemId;
+            return itemId == ITEM_BLUEPRINT ? _blueprintIndex : Array.IndexOf(HOTBAR_GROUPS[_subGroup].Items, itemId);
         }
 
         /// <summary>도움말 창(끌어서 이동, 닫기 버튼)을 만든다. 처음엔 숨김. 본문은 글자 몇 줄.</summary>
@@ -504,10 +691,9 @@ namespace csgl3d
                 "마우스 휠 : 줌  Ctrl+휠 : 구조물 회전",
                 "Shift+클릭 : 붙지 않고 놓기, 기단 쌓기",
                 "Delete : 겨눈 구조물 지우기 (떼면 지움)",
-                "1~9 : 아이템 고르기  왼쪽 클릭 : 사용",
-                "같은 번호를 다시 : 기와집과 초가집 부재 바꾸기",
-                "- : 핫바 바꾸기 (집 짓기, 마당 살림)",
-                "0 : 도면 고르기 (다시 누르면 다음 도면)",
+                "1~9, 0 : 핫바 칸 펼치기  왼쪽 클릭 : 사용",
+                "펼친 뒤 숫자 : 세부 칸에서 고르기",
+                "0 : 도면 펼치기  - : 도면의 다음 쪽",
                 BLUEPRINT_SAVE_KEY_NAME + " : 겨눈 집을 도면으로 저장",
                 "Shift + Delete : 겨눈 건물을 낱개로 풀기",
                 "Shift + V : 마을 만들기  Ctrl + V : 지우기  Ctrl + Shift + V : 마을의 성격",

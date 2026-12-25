@@ -7,6 +7,7 @@ namespace UiText2
     /// 화면 하단 가운데에 슬롯 N개(최대 10)를 한 줄로 늘어놓는 핫바. 화면 전체를 덮는 투명 패널이라 슬롯이 아닌 곳은 클릭이 게임으로 통과한다.
     /// 슬롯은 정사각형(폭 = 높이 / UiScreen.Aspect)이고 전체가 가운데 정렬된다.
     /// 번호 키 선택은 호스트가 SelectByKey 로 넘긴다.
+    /// 위치(CenterX, Bottom)와 보이는 칸 수(VisibleCount)를 바꿔, 다른 핫바 위에 펼치는 세부 줄로도 쓴다.
     /// 사용자 조작(슬롯 클릭, SelectByKey)이면 SlotActivated 가 매번 발생하고, 선택 칸이 바뀐 경우에만 SelectionChanged 도 발생한다.
     /// 코드에서 SelectedIndex 를 대입하면 이벤트 없이 값만 바뀐다(게임 상태와 UI 를 맞추는 용도).
     /// </summary>
@@ -14,15 +15,16 @@ namespace UiText2
     {
         // ── 상수 ──
         public const int MAX_SLOTS = 10;             // 슬롯 최대 개수 (1~9, 0 번호 키)
-        private const float SLOT_HEIGHT = 0.065f;    // 슬롯 한 칸 높이 (화면 높이 대비)
+        public const float SLOT_HEIGHT = 0.065f;     // 슬롯 한 칸 높이 (화면 높이 대비)
         private const float SLOT_GAP = 0.004f;       // 슬롯 사이 간격 (화면 높이 대비, 폭 방향은 Aspect 로 보정)
-        private const float BOTTOM_MARGIN = 0.020f;  // 화면 아래쪽 여백 (화면 높이 대비)
+        public const float BOTTOM_MARGIN = 0.020f;   // 화면 아래쪽 여백 (화면 높이 대비)
 
         // ── 멤버변수 ──
         private readonly ItemSlot[] _slots;          // 슬롯들 (생성 후 개수 고정)
         private readonly Action<int> _slotClicked;   // 슬롯 클릭 처리 (한 번만 만든 델리게이트)
         private UiStyle _slotStyle;                  // 모든 슬롯에 적용한 외형 (null 이 되지 않는다)
         private int _selectedIndex;                  // 선택된 칸 (-1 = 없음)
+        private int _visibleCount;                   // 앞에서부터 보이는 칸 수
         private int _changedFrame = -1;              // 사용자 조작으로 선택이 바뀐 마지막 UiRoot.CurrentFrame
 
         // ── 속성 ──
@@ -32,6 +34,24 @@ namespace UiText2
         {
             get { return _slots.Length; }
         }
+
+        /// <summary>앞에서부터 보이는 칸 수 (1~SlotCount, 기본 SlotCount). 나머지 칸은 숨고 번호 키로도 고를 수 없다.</summary>
+        public int VisibleCount
+        {
+            get { return _visibleCount; }
+            set
+            {
+                _visibleCount = Math.Max(1, Math.Min(value, _slots.Length));
+                for (int i = 0; i < _slots.Length; i++)
+                    _slots[i].IsVisible = i < _visibleCount;
+            }
+        }
+
+        /// <summary>줄의 가운데 위치 (화면 0~1, 기본 0.5). 화면 밖으로 나가지 않게 안쪽으로 밀린다.</summary>
+        public float CenterX { get; set; } = 0.5f;
+
+        /// <summary>화면 아래쪽에서 띄우는 높이 (화면 높이 대비, 기본 BOTTOM_MARGIN).</summary>
+        public float Bottom { get; set; } = BOTTOM_MARGIN;
 
         /// <summary>선택된 칸. 코드에서 대입하면 이벤트 없이 값만 바뀐다. -1 이면 선택 없음. 범위 밖 값은 무시한다.</summary>
         public int SelectedIndex
@@ -91,6 +111,7 @@ namespace UiText2
                 _slots[i] = slot;
                 Add("slot" + i, slot);
             }
+            _visibleCount = slotCount;
         }
 
         // ── 공개함수 ──
@@ -151,7 +172,7 @@ namespace UiText2
         /// <summary>번호 키로 선택한다 (0 = 첫째 칸). 범위 밖이면 무시. 사용자 조작이므로 이벤트가 발생한다.</summary>
         public void SelectByKey(int index)
         {
-            if (index < 0 || index >= _slots.Length) return;
+            if (index < 0 || index >= _visibleCount) return;
 
             ApplySelection(index, true);
         }
@@ -161,6 +182,13 @@ namespace UiText2
         {
             if (index < 0 || index >= _slots.Length) return null;
             return _slots[index];
+        }
+
+        /// <summary>index 칸의 가운데 위치 (화면 0~1). 다른 줄을 이 칸 위에 맞출 때 쓴다.</summary>
+        public float GetSlotCenterX(int index)
+        {
+            float slotW = SLOT_HEIGHT / UiScreen.Aspect;
+            return GetLeft() + index * (slotW + SLOT_GAP / UiScreen.Aspect) + slotW * 0.5f;
         }
 
         /// <summary>화면 하단 가운데에 맞춰 슬롯 위치를 계산하고 자식을 Arrange 한다.</summary>
@@ -220,17 +248,24 @@ namespace UiText2
                 activatedHandler(this, index);
         }
 
+        /// <summary>첫 칸의 왼쪽 위치 (화면 0~1).</summary>
+        private float GetLeft()
+        {
+            float total = (_visibleCount * SLOT_HEIGHT + (_visibleCount - 1) * SLOT_GAP) / UiScreen.Aspect;
+            float margin = SLOT_GAP / UiScreen.Aspect;
+            return Math.Max(margin, Math.Min(CenterX - total * 0.5f, 1f - margin - total));
+        }
+
         /// <summary>슬롯 하나의 Bounds 를 계산한다 (self 기준 0~1, 화면에서 정사각형이 되도록 Aspect 로 보정).</summary>
         private Rect SlotBounds(int index, Rect self)
         {
             float slotH = SLOT_HEIGHT;
             float slotW = SLOT_HEIGHT / UiScreen.Aspect;
             float gapX = SLOT_GAP / UiScreen.Aspect;
-            float total = _slots.Length * slotW + (_slots.Length - 1) * gapX;
 
             // 화면(0~1) 좌표
-            float screenX = 0.5f - total * 0.5f + index * (slotW + gapX);
-            float screenY = 1f - BOTTOM_MARGIN - slotH;
+            float screenX = GetLeft() + index * (slotW + gapX);
+            float screenY = 1f - Bottom - slotH;
 
             // self 기준 비율로 변환
             return new Rect(
