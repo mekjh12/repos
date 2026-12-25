@@ -78,6 +78,7 @@ namespace csgl3d
             _villageMaker = new VillageMaker(_structures, _buildingPlacer, _piecePlacer, new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded));
             _worldVillages = new WorldVillageMaker(_structures, _structureStreamer, _terrainStreamer);
             _structureGroundCover = new StructureGroundCover(_structures);
+            InitTrees();   // 나무 심기와 베기 (FormTerrain2.Tree.cs)
             _terrainStreamer.NearZoneStreamer.GroundCover = _structureGroundCover;   // 마당과 고샅의 흙바닥
             _terrainRenderer.Grass.GroundCover = _structureGroundCover;   // 나무는 숲을 만든 뒤에 잇는다 (Start)
             _structureGround = new StructureGround(zoneHeight, (x, y) => _terrainStreamer.SampleTileHeight(x, y),
@@ -120,12 +121,12 @@ namespace csgl3d
         }
 
         /// <summary>
-        /// 핫바에서 구조물이나 도면을 골랐고 Ctrl 을 누르고 있으면 휠로 놓을 방향을 돌리고 true (줌을 하지 않는다).
+        /// 핫바에서 구조물이나 도면을 골랐고 Ctrl 을 누르고 있으면 휠로 놓을 방향을 돌리고(나무이면 크기를 바꾸고) true (줌을 하지 않는다).
         /// 아니면 false (평소처럼 줌).
         /// </summary>
         private bool HandleStructureWheel(int delta)
         {
-            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected())) return false;
+            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && GetSelectedTreeSpecies() < 0)) return false;
             if ((ModifierKeys & Keys.Control) == 0) return false;
 
             // 한 칸(120)보다 잘게 오는 휠은 모았다가 한 칸이 되면 돌린다
@@ -134,6 +135,11 @@ namespace csgl3d
             if (notches == 0) return true;
 
             _structureWheelDelta -= notches * WHEEL_NOTCH;
+            if (GetSelectedTreeSpecies() >= 0)
+            {
+                ChangeTreeScale(notches);
+                return true;
+            }
             _structureYawDegree = ((_structureYawDegree + notches * STRUCTURE_YAW_STEP) % 360 + 360) % 360;
             _hudGroup.SetText("culled", $"놓을 방향 {_structureYawDegree}도");
             return true;
@@ -148,6 +154,7 @@ namespace csgl3d
             _pieceConflict = null;
             _isPieceSnapped = false;
             _buildingPreview = null;
+            _treeMarker = null;
 
             UpdateBlueprintSaving(camera);
             UpdateVillage(camera);
@@ -157,6 +164,13 @@ namespace csgl3d
             if (IsBlueprintSelected())
             {
                 UpdateBuildingPlacing(camera, isPlaceRequested);
+                return;
+            }
+
+            int species = GetSelectedTreeSpecies();
+            if (species >= 0)
+            {
+                UpdateTreePlanting(camera, species, isPlaceRequested);
                 return;
             }
 
@@ -215,6 +229,16 @@ namespace csgl3d
 
             // 눈이 아니라 캐릭터 머리(피봇)에서 시작한다. 카메라와 캐릭터 사이의 조각이 잡히지 않는다
             Piece target = _piecePicker.Pick(camera.PivotPosition, camera.Forward, ERASE_DISTANCE, out Building building);
+
+            // 나무가 구조물보다 가까우면 나무를 벤다. 풀기(Shift)는 건물에만 쓴다
+            TreePick tree = new TreePick();
+            bool isTree = !_isSplitting && TryPickTree(camera, ERASE_DISTANCE, out tree);
+            if (isTree)
+            {
+                target = null;
+                building = null;
+                if (!isEraseRequested) ShowTreeMarker(tree);
+            }
             if (!isEraseRequested)
             {
                 _erasePiece = _isSplitting ? null : target;
@@ -223,6 +247,11 @@ namespace csgl3d
             }
 
             _isErasing = false;
+            if (isTree)
+            {
+                FellTree(tree);
+                return true;
+            }
             if (building != null)
             {
                 if (_isSplitting) _structures.SplitBuilding(building);
@@ -237,7 +266,7 @@ namespace csgl3d
             }
             else if (target == null)
             {
-                _hudGroup.SetText("culled", "지울 구조물이 없음");
+                _hudGroup.SetText("culled", "지울 구조물이나 나무가 없음");
             }
             else
             {
@@ -276,7 +305,7 @@ namespace csgl3d
         {
             if (_structures == null) return;
             if (_structures.Count == 0 && _structures.BuildingCount == 0 && _structureStreamer.FarZoneCount == 0
-                && _piecePreview == null && _buildingPreview == null) return;
+                && _piecePreview == null && _buildingPreview == null && _treeMarker == null) return;
 
             Gl.Enable(EnableCap.DepthTest);
             Gl.DepthFunc(DepthFunction.Less);
@@ -302,6 +331,7 @@ namespace csgl3d
             _structureGround.SetWindow(zones.CurrentZoneX, zones.CurrentZoneY, zones.PrevZoneX, zones.PrevZoneY,
                 ZoneStreamer.RADIUS_NORMAL, Constants.TERRAIN_ZONE_SIZE, zones.WindowLerp);
             _structureRenderer.ViewHeight = _glControl3.Height;
+            _structureRenderer.Marker = _treeMarker;
             Vertex3f previewColor = _isPieceSnapped ? PREVIEW_COLOR_SNAP : PREVIEW_COLOR_FREE;
             if (_pieceConflict != null) previewColor = ERASE_COLOR;
             if (_buildingPreview != null) previewColor = _canPlaceBuilding ? PREVIEW_COLOR_SNAP : ERASE_COLOR;
@@ -338,6 +368,7 @@ namespace csgl3d
         {
             _worldVillages?.Dispose();   // 백그라운드에서 존 파일과 지형 파일을 읽으므로 가장 먼저 멈춘다
             _worldVillages = null;
+            _terrainStreamer?.NearTreeStreamer?.SaveEdits();
             _structureStreamer?.Dispose();
             _structureStreamer = null;
             _structureRenderer?.Dispose();

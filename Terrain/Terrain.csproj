@@ -108,8 +108,11 @@
     <Compile Include="Streamer\TreeCollisionHit.cs" />
     <Compile Include="Streamer\TreeCellGrid.cs" />
     <Compile Include="Streamer\TreeCollisionSpecies.cs" />
+    <Compile Include="Edit\TreeEditStore.cs" />
     <Compile Include="Streamer\TreeStreamer.cs" />
+    <Compile Include="Streamer\TreeStreamer.Edit.cs" />
     <Compile Include="Streamer\TreeTile.cs" />
+    <Compile Include="Edit\TreeZoneEdit.cs" />
     <Compile Include="Streamer\WaterTileStreamer.cs" />
     <Compile Include="Streamer\ZoneStreamer.Async.cs" />
     <Compile Include="Streamer\ZoneStreamer.cs" />

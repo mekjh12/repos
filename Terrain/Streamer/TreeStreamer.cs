@@ -240,6 +240,7 @@ namespace Terrain.Streamer
                 Console.WriteLine("[Tree] ⚠ 백그라운드 스레드 종료 대기 시간 초과");
 
             while (_resultQueue.TryDequeue(out _)) { }
+            SaveEdits();
             base.Dispose();
             _wake.Dispose();
         }
@@ -283,7 +284,7 @@ namespace Terrain.Streamer
 
                         if (_packReader == null || !_packReader.HasTile(key.Item1, key.Item2))
                         {
-                            empty++;
+                            if (!TryAddPlantedTile(key.Item1, key.Item2)) empty++;      // 원본에 나무가 없어도 심은 것이 있을 수 있다 (TreeStreamer.Edit.cs)
                             continue;
                         }
 
@@ -319,6 +320,7 @@ namespace Terrain.Streamer
         /// </summary>
         protected override void DrainUploadQueue()
         {
+            _edits?.SaveChanged(false);     // 고친 지 조금 지난 존을 저장한다
             while (_resultQueue.TryDequeue(out LoadResult res))
             {
                 var key = (res.Tx, res.Ty);
@@ -341,7 +343,7 @@ namespace Terrain.Streamer
                 }
 
                 _retiring.Remove(key);   // 혹시 남아 있으면 새 데이터로 대체
-                _cache[key] = res.Tile;
+                _cache[key] = ApplyEdits(res.Tile);     // 심은 것과 벤 것을 합친다 (TreeStreamer.Edit.cs)
                 _loadedCount++;
 
                 if (LogLevel >= 2)

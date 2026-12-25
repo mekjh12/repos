@@ -20,7 +20,7 @@ namespace csgl3d
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
     /// 버튼·체크박스에는 툴팁이 있고, "물체 삭제"는 확인 대화상자(모달)를 거친다.
     /// "도움말 창"은 끌어서 옮길 수 있는 창이다.
-    /// 화면 하단 핫바(SlotBar): 1 도구, 2 바닥, 3 기둥과 벽, 4 문, 5 기와지붕, 6 초가지붕, 7 담장과 대문, 8 마당 살림, 9 마을 시설, 0 도면 (HOTBAR_GROUPS).
+    /// 화면 하단 핫바(SlotBar): 1 도구, 2 바닥, 3 기둥과 벽, 4 문, 5 기와지붕, 6 초가지붕, 7 담장과 대문, 8 마당과 마을, 9 나무, 0 도면 (HOTBAR_GROUPS).
     /// 숫자 키로 칸을 고르면 그 위에 세부 칸이 펼쳐지고, 다시 숫자를 누르면 그 아이템이 칸에 들어간다. 세부 칸 수보다 큰 숫자는 다른 칸을 고른다.
     /// 세부 칸은 고르거나, 왼쪽 클릭으로 사용하거나, 잠시(SUBBAR_CLOSE_MS) 지나면 닫힌다. 닫혀도 칸에 든 아이템은 그대로 쓸 수 있다.
     /// UI 모드(Tab)에서 칸을 끌어 다른 칸에 놓으면 아이템이 이동(빈 칸)하거나 맞바뀐다(차 있는 칸).
@@ -57,6 +57,10 @@ namespace csgl3d
         private const int ITEM_STRUCTURE = 2;       // 아이템 번호: 첫 구조물. 그 뒤로 PieceKind.All 의 순서대로 이어진다
         private const int ITEM_BLUEPRINT = 100;     // 아이템 번호: 도면 (고른 도면은 FormTerrain2.Blueprint.cs 가 기억한다)
         private const int ITEM_THROW = 110;         // 아이템 번호: 첫 던지는 물체. THROW_KEYS 의 순서대로 이어진다
+        private const int ITEM_TREE = 120;          // 아이템 번호: 첫 나무. TREE_NAMES 의 순서대로 이어진다
+        private static readonly string[] TREE_NAMES = { "은행나무", "수양버들" };       // 나무의 데이터 수종 번호 → 이름 (Foliage 의 ForestCatalog.DataSpeciesToCatalog 와 같은 순서)
+        private static readonly string[] TREE_LABELS = { "은행", "버들" };              // TREE_NAMES 의 순서 → 아이콘 대용 글자
+        private static readonly Vertex4f TREE_COLOR = new Vertex4f(0.24f, 0.42f, 0.20f, 1f);            // 나무의 아이콘 색
         private static readonly Keys[] THROW_KEYS = { Keys.U, Keys.I, Keys.Y, Keys.T };                 // 던지는 물체 → 같은 동작의 단축키
         private static readonly string[] THROW_NAMES = { "공 던지기", "상자 던지기", "원기둥 던지기", "원뿔 던지기" };   // THROW_KEYS 의 순서 → 이름
         private static readonly string[] THROW_LABELS = { "공", "상", "원", "뿔" };                      // THROW_KEYS 의 순서 → 아이콘 대용 글자
@@ -110,8 +114,9 @@ namespace csgl3d
             new HotbarGroup("기와지붕", PieceKind.TileRoof, PieceKind.HipRoof, PieceKind.CornerRoof, PieceKind.PavilionRoof),
             new HotbarGroup("초가지붕", PieceKind.ThatchRoof, PieceKind.ThatchEnd, PieceKind.ThatchCorner),
             new HotbarGroup("담장과 대문", PieceKind.YardWall, PieceKind.Gate, PieceKind.BrushFence, PieceKind.BrushGate, PieceKind.RedGate),
-            new HotbarGroup("마당 살림", PieceKind.JarStand, PieceKind.Well, PieceKind.LowTable, PieceKind.Firewood, PieceKind.Haystack, PieceKind.Chimney),
-            new HotbarGroup("마을 시설", PieceKind.Guardians, PieceKind.SpiritPole, PieceKind.StoneTower),
+            new HotbarGroup("마당과 마을", PieceKind.JarStand, PieceKind.Well, PieceKind.LowTable, PieceKind.Firewood, PieceKind.Haystack, PieceKind.Chimney,
+                PieceKind.Guardians, PieceKind.SpiritPole, PieceKind.StoneTower),
+            new HotbarGroup("나무", ITEM_TREE, ITEM_TREE + 1),       // TREE_NAMES 에 수종을 더하면 여기에도 더한다
             new HotbarGroup("도면", ITEM_BLUEPRINT),    // 세부 칸은 저장한 도면으로 채운다
         };
 
@@ -342,7 +347,7 @@ namespace csgl3d
                 RequestThrow(THROW_KEYS[throwIndex]);
                 return true;
             }
-            if (GetPieceKind(slot.ItemId) == null && slot.ItemId != ITEM_BLUEPRINT) return false;
+            if (GetPieceKind(slot.ItemId) == null && slot.ItemId != ITEM_BLUEPRINT && GetSelectedTreeSpecies() < 0) return false;
 
             RequestPlaceStructure();
             return true;
@@ -397,6 +402,11 @@ namespace csgl3d
                 content.IconLabel = "집";
                 content.IconColor = BLUEPRINT_COLOR;
             }
+            else if (itemId >= ITEM_TREE)
+            {
+                content.IconLabel = TREE_LABELS[itemId - ITEM_TREE];
+                content.IconColor = TREE_COLOR;
+            }
             else if (itemId >= ITEM_THROW)
             {
                 content.IconLabel = THROW_LABELS[itemId - ITEM_THROW];
@@ -414,6 +424,7 @@ namespace csgl3d
         private static string GetItemName(int itemId)
         {
             if (itemId == ITEM_BLUEPRINT) return "도면";
+            if (itemId >= ITEM_TREE && itemId < ITEM_TREE + TREE_NAMES.Length) return TREE_NAMES[itemId - ITEM_TREE];
             if (itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_NAMES.Length) return THROW_NAMES[itemId - ITEM_THROW];
             return itemId == ITEM_PICKAXE ? "곡괭이" : GetPieceKind(itemId)?.Name ?? "";
         }
@@ -688,9 +699,9 @@ namespace csgl3d
             {
                 "WASD / QE : 카메라 이동",
                 "오른쪽 버튼 드래그 : 카메라 회전",
-                "마우스 휠 : 줌  Ctrl+휠 : 구조물 회전",
+                "마우스 휠 : 줌  Ctrl+휠 : 구조물 회전, 나무 크기",
                 "Shift+클릭 : 붙지 않고 놓기, 기단 쌓기",
-                "Delete : 겨눈 구조물 지우기 (떼면 지움)",
+                "Delete : 겨눈 구조물이나 나무 지우기 (떼면 지움)",
                 "1~9, 0 : 핫바 칸 펼치기  왼쪽 클릭 : 사용",
                 "펼친 뒤 숫자 : 세부 칸에서 고르기",
                 "0 : 도면 펼치기  - : 도면의 다음 쪽",

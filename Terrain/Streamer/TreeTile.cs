@@ -1,4 +1,5 @@
 ﻿using System;
+using Terrain.Edit;
 
 namespace Terrain.Streamer
 {
@@ -40,6 +41,8 @@ namespace Terrain.Streamer
         public const int RECORD_BYTES = 8;
         /// <summary>GPU 슬롯 용량과 동일한 그루 수 상한.</summary>
         public const int SLOT_CAPACITY = 3072;
+        /// <summary>기록의 마지막 바이트(reserved)가 이 값이면 사용자가 심은 나무이다. 원본은 0 이다.</summary>
+        public const byte PLANTED = 0xA5;
 
         private const float TWO_PI = (float)(Math.PI * 2.0);
 
@@ -60,6 +63,12 @@ namespace Terrain.Streamer
 
         /// <summary>충돌 색인. 스트리머가 백그라운드에서 만들어 붙인다 (없으면 null = 충돌 없음).</summary>
         public TreeCellGrid Collision { get; set; }
+
+        /// <summary>심고 베기 전의 타일. 고친 적이 없는 타일과, 원본에 나무가 없던 타일은 null.</summary>
+        public TreeTile Original { get; private set; }
+
+        /// <summary>심은 것과 벤 것을 합쳐 만든 타일인가</summary>
+        public bool IsMerged { get; private set; }
 
         // ── IFadableTile ─────────────────────────────────────────────
         public float BlendFactor { get; set; } = 0f;
@@ -121,6 +130,36 @@ namespace Terrain.Streamer
 
             tile = new TreeTile(tx, ty, count, flags, records, worldTileSize);
             return true;
+        }
+
+        // ── 합치기 ───────────────────────────────────────────────────
+
+        /// <summary>
+        /// 원본에서 벤 나무를 빼고 심은 나무를 뒤에 더한 새 타일을 만든다. 상한을 넘으면 나중에 심은 것부터 뺀다.
+        /// </summary>
+        /// <param name="original">원본 타일. 원본에 나무가 없는 존이면 null</param>
+        /// <param name="edit">심은 것과 벤 것</param>
+        public static TreeTile Merge(int tx, int ty, TreeTile original, TreeZoneEdit edit, float worldTileSize)
+        {
+            int originalCount = original?.Count ?? 0;
+            byte[] records = new byte[Math.Min(SLOT_CAPACITY, originalCount + edit.Planted.Count) * RECORD_BYTES];
+            int length = 0;
+            for (int i = 0; i < originalCount; i++)
+            {
+                int o = i * RECORD_BYTES;
+                byte[] r = original.Records;
+                if (edit.IsFelled(r[o] | (r[o + 1] << 8), r[o + 2] | (r[o + 3] << 8))) continue;
+                Buffer.BlockCopy(r, o, records, length, RECORD_BYTES);
+                length += RECORD_BYTES;
+            }
+            for (int i = 0; i < edit.Planted.Count && length < records.Length; i++)
+            {
+                ulong record = edit.Planted[i];
+                for (int k = 0; k < RECORD_BYTES; k++) records[length++] = (byte)(record >> (k * 8));
+            }
+
+            Array.Resize(ref records, length);
+            return new TreeTile(tx, ty, length / RECORD_BYTES, original?.Flags ?? 0, records, worldTileSize) { Original = original, IsMerged = true };
         }
 
         // ── 디코드 ───────────────────────────────────────────────────

@@ -5,6 +5,17 @@ using System.IO;
 
 namespace Structures
 {
+    /// <summary>기둥 모양으로 보여 줄 자리 하나 (나무를 심을 자리, 벨 나무)</summary>
+    public struct PostMarker
+    {
+        public float X;             // 중심 X (월드)
+        public float Y;             // 중심 Y (월드)
+        public float BaseZ;         // 밑 높이 (월드)
+        public float Radius;        // 가운데에서 옆면까지 (m)
+        public float Height;        // 높이 (m)
+        public Vertex3f Color;      // 색
+    }
+
     /// <summary>
     /// # 구조물 렌더러 (StructureRenderer)
     /// 저장소의 조각을 한꺼번에 G-버퍼에 그린다. 조각이 몇 개이든 그리기 호출은 한 번이다
@@ -95,6 +106,9 @@ namespace Structures
 
         /// <summary>가까운 면에 시차를 쓰는 세기. 0 이면 끈다. 기본 2 (1 = `PieceMeshBuilder.PARALLAX_MATERIALS` 의 깊이)</summary>
         public float Parallax { get; set; } = 2.0f;
+
+        /// <summary>기둥 모양으로 보여 줄 자리. 없으면 null</summary>
+        public PostMarker? Marker { get; set; }
 
         /// <summary>
         /// 생성자 (GL 4.3 컨텍스트 필요). 재질 텍스처를 읽고 모든 종류의 메시를 만든다.
@@ -197,7 +211,7 @@ namespace Structures
                 DrawInstances(marked, markedBuilding, markColor, eye);
             }
 
-            if (preview != null || previewBuilding != null || marked != null)
+            if (preview != null || previewBuilding != null || marked != null || Marker.HasValue)
             {
                 _shader.Bind();
                 _shader.LoadParallax(Parallax);
@@ -222,6 +236,7 @@ namespace Structures
                     LoadZone(viewProj, eye, marked.ZoneX * store.ZoneSize, marked.ZoneY * store.ZoneSize);
                     DrawEdges(marked, markColor);
                 }
+                if (Marker.HasValue) DrawMarker(Marker.Value, viewProj, eye, store.ZoneSize);
                 Gl.BindVertexArray(0);
                 _shader.Unbind();
             }
@@ -403,6 +418,41 @@ namespace Structures
             Draw(_cube, piece, 0.0f, 0.0f, (piece.BottomZ + bodyBottom) * 0.5f,
                 piece.Kind.Width * 0.5f, piece.Kind.Depth * 0.5f, (bodyBottom - piece.BottomZ) * 0.5f,
                 PieceMeshBuilder.GetFoundationLayer(piece.Kind));
+        }
+
+        /// <summary>기둥 모양의 자리를 모서리 12개로 그린다.</summary>
+        private void DrawMarker(PostMarker marker, Matrix4x4f viewProj, Vertex3f eye, int zoneSize)
+        {
+            const float R = PREVIEW_EDGE_RADIUS;
+            float originX = (float)Math.Floor(marker.X / zoneSize) * zoneSize, originY = (float)Math.Floor(marker.Y / zoneSize) * zoneSize;
+            float x = marker.X - originX, y = marker.Y - originY, half = marker.Height * 0.5f, z = marker.BaseZ + half;
+
+            LoadZone(viewProj, eye, originX, originY);
+            _shader.LoadTint(marker.Color, 1.0f);
+            for (int i = 0; i < 4; i++)
+            {
+                float a = (i & 1) == 0 ? -1.0f : 1.0f;
+                float b = (i & 2) == 0 ? -1.0f : 1.0f;
+                DrawBox(x, y + a * marker.Radius, z + b * half, marker.Radius + R, R, R);
+                DrawBox(x + a * marker.Radius, y, z + b * half, R, marker.Radius + R, R);
+                DrawBox(x + a * marker.Radius, y + b * marker.Radius, z, R, R, half + R);
+            }
+        }
+
+        /// <summary>존 원점 기준의 상자 하나를 그린다. (크기는 절반)</summary>
+        private void DrawBox(float x, float y, float z, float halfX, float halfY, float halfZ)
+        {
+            Matrix4x4f model = Matrix4x4f.Identity;
+            model[0, 0] = halfX;
+            model[1, 1] = halfY;
+            model[2, 2] = halfZ;
+            model[3, 0] = x;
+            model[3, 1] = y;
+            model[3, 2] = z;
+            _shader.LoadModel(model);
+            _shader.LoadTextureSpace(1.0f, 1.0f, 1.0f, 0.0f);
+            _shader.LoadLayerOverride(PieceMeshBuilder.NO_LAYER);
+            Gl.DrawElements(PrimitiveType.Triangles, _cube.Count, DrawElementsType.UnsignedInt, (IntPtr)(_cube.First * sizeof(uint)));
         }
 
         /// <summary>조각의 바깥 크기를 모서리 12개로 그린다. (미리보기)</summary>
