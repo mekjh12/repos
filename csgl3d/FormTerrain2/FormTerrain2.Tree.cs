@@ -139,7 +139,7 @@ namespace csgl3d
             _hudGroup.SetText("culled", wasPlanted ? $"{GetTreeName(pick.Species)} 벰 (심은 나무)" : $"{GetTreeName(pick.Species)} 벰 (숲의 나무)");
         }
 
-        /// <summary>데이터 수종 번호의 이름. 숲의 번호는 심을 때 쓰는 번호보다 많으므로 접어서 찾는다.</summary>
+        /// <summary>데이터 수종 번호의 이름. 표 밖의 번호는 숲을 불러올 때처럼 접어서 찾는다.</summary>
         private static string GetTreeName(int species)
         {
             return TREE_NAMES[species % TREE_NAMES.Length];

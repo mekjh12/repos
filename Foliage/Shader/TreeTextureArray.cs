@@ -178,6 +178,8 @@ namespace Foliage
         /// <summary>
         /// 알파 0 픽셀의 RGB를 인접한 불투명 픽셀 평균으로 채운다 (알파는 그대로).
         /// 밉맵에서 투명 영역의 검은색이 잎 가장자리로 섞이는 것을 막는다.
+        /// 여러 번(passes) 번져도 닿지 않은 넓은 투명 영역은 잎 전체의 평균색으로 채운다.
+        /// 채우지 않으면 밉이 작아질수록 검은색이 섞여, 멀리 있는 나무가 어두워진다.
         /// </summary>
         private static void DilateTransparentColor(byte[] px, int size, int passes)
         {
@@ -190,6 +192,8 @@ namespace Foliage
                 if (known[i]) knownCount++;
             }
             if (knownCount == 0 || knownCount == count) return;
+
+            MeanOpaqueColor(px, out byte meanB, out byte meanG, out byte meanR);
 
             var newly = new List<int>();
             for (int pass = 0; pass < passes; pass++)
@@ -225,6 +229,42 @@ namespace Foliage
                 }
                 if (newly.Count == 0) break;
                 foreach (int i in newly) known[i] = true;
+            }
+
+            FillUnknownColor(px, known, meanB, meanG, meanR);
+        }
+
+        /// <summary>
+        /// 알파를 무게로 한 잎의 평균색.
+        /// </summary>
+        private static void MeanOpaqueColor(byte[] px, out byte b, out byte g, out byte r)
+        {
+            long sumB = 0, sumG = 0, sumR = 0, sumA = 0;
+            for (int o = 0; o < px.Length; o += 4)
+            {
+                int a = px[o + 3];
+                sumB += px[o] * a;
+                sumG += px[o + 1] * a;
+                sumR += px[o + 2] * a;
+                sumA += a;
+            }
+            if (sumA == 0) sumA = 1;
+            b = (byte)(sumB / sumA);
+            g = (byte)(sumG / sumA);
+            r = (byte)(sumR / sumA);
+        }
+
+        /// <summary>
+        /// 아직 색을 모르는 픽셀을 한 가지 색으로 채운다 (알파는 그대로).
+        /// </summary>
+        private static void FillUnknownColor(byte[] px, bool[] known, byte b, byte g, byte r)
+        {
+            for (int i = 0; i < known.Length; i++)
+            {
+                if (known[i]) continue;
+                px[i * 4] = b;
+                px[i * 4 + 1] = g;
+                px[i * 4 + 2] = r;
             }
         }
 
