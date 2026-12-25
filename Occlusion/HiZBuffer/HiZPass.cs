@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using Common;
 using Common.Abstractions;
+using OpenGL;
 using Shader;
 
 namespace Occlusion
@@ -69,6 +70,7 @@ namespace Occlusion
         {
             _buffer.BindFramebuffer();
             _buffer.PrepareRenderSurface();
+            Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);    // 와이어프레임(F 키)이면 선으로 그려져 아무것도 가리지 못한다. 화면에 그리는 쪽은 저마다 다시 정한다
             for (int i = 0; i < _renderers.Count; i++)
             {
                 _renderers[i].Update(camera);
