@@ -58,8 +58,8 @@ namespace csgl3d
         private const int ITEM_BLUEPRINT = 100;     // 아이템 번호: 도면 (고른 도면은 FormTerrain2.Blueprint.cs 가 기억한다)
         private const int ITEM_THROW = 110;         // 아이템 번호: 첫 던지는 물체. THROW_KEYS 의 순서대로 이어진다
         private const int ITEM_TREE = 120;          // 아이템 번호: 첫 나무. TREE_NAMES 의 순서대로 이어진다
-        private static readonly string[] TREE_NAMES = { "은행나무", "수양버들", "은행나무", "수양버들", "소나무", "느티나무", "대나무", "감나무", "매화" };       // 나무의 데이터 수종 번호 → 이름 (Foliage 의 ForestCatalog.DataSpeciesToCatalog 와 같은 순서)
-        private static readonly string[] TREE_LABELS = { "은행", "버들", "은행", "버들", "솔", "느티", "대", "감", "매화" };              // TREE_NAMES 의 순서 → 아이콘 대용 글자
+        private static readonly string[] TREE_NAMES = { "은행나무", "수양버들", "은행나무", "수양버들", "소나무", "느티나무", "대나무", "감나무", "매화", "참나무", "단풍나무", "회화나무", "뽕나무", "배롱나무" };       // 나무의 데이터 수종 번호 → 이름 (Foliage 의 ForestCatalog.DataSpeciesToCatalog 와 같은 순서)
+        private static readonly string[] TREE_LABELS = { "은행", "버들", "은행", "버들", "솔", "느티", "대", "감", "매화", "참", "단풍", "회화", "뽕", "배롱" };              // TREE_NAMES 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f TREE_COLOR = new Vertex4f(0.24f, 0.42f, 0.20f, 1f);            // 나무의 아이콘 색
         private static readonly Keys[] THROW_KEYS = { Keys.U, Keys.I, Keys.Y, Keys.T };                 // 던지는 물체 → 같은 동작의 단축키
         private static readonly string[] THROW_NAMES = { "공 던지기", "상자 던지기", "원기둥 던지기", "원뿔 던지기" };   // THROW_KEYS 의 순서 → 이름
@@ -116,7 +116,8 @@ namespace csgl3d
             new HotbarGroup("담장과 대문", PieceKind.YardWall, PieceKind.Gate, PieceKind.BrushFence, PieceKind.BrushGate, PieceKind.RedGate),
             new HotbarGroup("마당과 마을", PieceKind.JarStand, PieceKind.Well, PieceKind.LowTable, PieceKind.Firewood, PieceKind.Haystack, PieceKind.Chimney,
                 PieceKind.Guardians, PieceKind.SpiritPole, PieceKind.StoneTower),
-            new HotbarGroup("나무", ITEM_TREE, ITEM_TREE + 1, ITEM_TREE + 4, ITEM_TREE + 5, ITEM_TREE + 6, ITEM_TREE + 7, ITEM_TREE + 8),       // ITEM_TREE + 데이터 수종 번호. TREE_NAMES 에 수종을 더하면 여기에도 더한다
+            new HotbarGroup("나무", ITEM_TREE, ITEM_TREE + 1, ITEM_TREE + 4, ITEM_TREE + 5, ITEM_TREE + 6, ITEM_TREE + 7, ITEM_TREE + 8,
+                ITEM_TREE + 9, ITEM_TREE + 10, ITEM_TREE + 11, ITEM_TREE + 12, ITEM_TREE + 13),       // ITEM_TREE + 데이터 수종 번호. TREE_NAMES 에 수종을 더하면 여기에도 더한다
             new HotbarGroup("도면", ITEM_BLUEPRINT),    // 세부 칸은 저장한 도면으로 채운다
         };
 
