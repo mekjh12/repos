@@ -10,7 +10,7 @@ namespace Foliage
     /// <summary>
     /// TreeStreamer 의 활성 타일 → TreeForestRenderer 슬롯 연결.
     /// 타일 하나가 슬롯 하나를 차지하고, 지형 높이가 준비되면 나무 높이(z)를 구워서 올린다.
-    /// 구조물이 선 자리(GroundCover)의 나무는 빼고 굽는다. 구조물이 바뀌면 그 타일만 다시 굽는다.
+    /// 구조물이 선 자리와 마당, 고샅(GroundCover)의 나무는 빼고 굽는다. 구조물이 바뀌면 그 타일만 다시 굽는다. 무엇을 뺄지는 TreeClearing 이 정한다.
     /// 메인 스레드(GL 컨텍스트 현재)에서 Update() 를 매 프레임 불러야 한다.
     /// 측정·진단 코드는 ForestTileBinder.Debug.cs 에 있다.
     /// </summary>
@@ -84,8 +84,7 @@ namespace Foliage
         // ── 굽기 작업 ────────────────────────────────────────────────
         private readonly GpuInstance[] _scratch = new GpuInstance[TreeTile.SLOT_CAPACITY];   // TryBake 가 채우는 임시 배열. 성공하면 UploadSlot 으로 올린다
         private readonly float[] _scratchBaseZ = new float[TreeTile.SLOT_CAPACITY];          // TryBake 가 채우는 밑동 높이 (레코드 순서). 굽기가 끝까지 성공하면 타일의 충돌 색인에 복사
-        private readonly List<GroundRect> _treeless = new List<GroundRect>();  // 지금 굽는 타일에서 나무를 뺄 자리 (재사용)
-        private readonly List<GroundRect> _bases = new List<GroundRect>();     // 지금 굽는 타일에서 구조물이 덮은 자리. 심은 나무는 여기에서만 뺀다 (재사용)
+        private readonly TreeClearing _clearing = new TreeClearing();          // 지금 굽는 타일에서 나무를 뺄 자리 (재사용)
         private int _bakedCount;                                               // TryBake 가 _scratch 에 채운 그루 수
         private int _bakedCoverVersion;                                        // TryBake 때의 구조물 버전
         private int _rebakeCursor;                                             // 다시 굽기 검색 시작 슬롯. 실패해도 다음 슬롯부터 돌려 한 슬롯만 굶기지 않게 한다
@@ -428,7 +427,7 @@ namespace Foliage
 
         /// <summary>
         /// 타일의 나무를 _scratch 의 앞에서부터 _bakedCount 그루 채운다 (업로드는 호출 측).
-        /// 구조물 자리의 나무는 건너뛴다. 사용자가 심은 나무는 집 바로 옆에도 둘 수 있게, 구조물이 덮은 자리에서만 건너뛴다. 충돌 색인에는 밑동 높이를 NaN 으로 넣어 부딪히지 않게 한다.
+        /// 구조물 자리와 흙바닥의 나무는 건너뛴다 (TreeClearing). 충돌 색인에는 밑동 높이를 NaN 으로 넣어 부딪히지 않게 한다.
         /// 나무 하나라도 높이를 못 구하면 타일 전체를 포기한다 (0 으로 대체하지 않음).
         /// </summary>
         private bool TryBake(TreeTile tile, out bool hiRes)
@@ -441,16 +440,12 @@ namespace Foliage
 
             _bakedCount = 0;
             _bakedCoverVersion = GetCoverVersion(tile);
-            _treeless.Clear();
-            _bases.Clear();
-            GroundCover?.CollectTreeless(tile.Tx, tile.Ty, _treeless);
-            float halfTile = Constants.TERRAIN_ZONE_SIZE * 0.5f;
-            GroundCover?.CollectBases(tile.OriginX + halfTile, tile.OriginY + halfTile, halfTile, _bases);
+            _clearing.Collect(GroundCover, tile);
 
             for (int i = 0; i < count; i++)
             {
                 TreeInstance t = tile.GetInstance(i);
-                if (IsInside(t.Reserved == TreeTile.PLANTED ? _bases : _treeless, t.WorldX, t.WorldY))
+                if (_clearing.IsCleared(t))
                 {
                     _scratchBaseZ[i] = float.NaN;
                     continue;
@@ -509,14 +504,6 @@ namespace Foliage
         // =================================================================
         //  정적함수
         // =================================================================
-
-        /// <summary>사각형 가운데 하나에라도 들어 있는가</summary>
-        private static bool IsInside(List<GroundRect> rects, float x, float y)
-        {
-            for (int i = 0; i < rects.Count; i++)
-                if (rects[i].Contains(x, y)) return true;
-            return false;
-        }
 
         private static float[] Fill(int n, float v)
         {

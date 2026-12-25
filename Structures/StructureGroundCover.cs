@@ -12,7 +12,9 @@ namespace Structures
     /// |---|---|---|
     /// | 풀 | 땅에 닿는 부재마다. 건물은 이어 붙인 기단이라 몇 개뿐이다 | `GRASS_GAP` |
     /// | 나무 | 건물은 전체를 감싸는 사각형, 낱개는 땅에 닿는 부재마다 | `TREE_GAP`, 담장은 `FENCE_TREE_GAP` |
-    /// | 흙바닥 | 마당과 고샅 | `StructureYardGround` |
+    /// | 흙바닥 | 마당과 고샅. 지형이 그리고, 숲은 그 위의 나무를 치운다 | `StructureYardGround` |
+    ///
+    /// - 흙바닥은 그리는 데 시간이 걸린다. 존마다 한 번 그린 것을 기억해 두고 지형과 숲이 나눠 쓴다
     ///
     /// > 나무와 풀의 원본은 바꾸지 않는다. 구조물을 지우면 다시 나온다
     /// </summary>
@@ -21,11 +23,23 @@ namespace Structures
         private const float GRASS_GAP = 0.05f;          // 기단에서 이만큼 더 풀을 비운다 (m)
         private const float TREE_GAP = 2.5f;            // 집에서 이만큼 더 나무를 비운다 (m)
         private const float FENCE_TREE_GAP = 0.6f;      // 담장과 마당 살림에서 이만큼 더 나무를 비운다 (m)
+        private const int YARD_CACHE_SIDE = 8;          // 흙바닥을 기억하는 존의 한 변의 수. 근거리 지형과 숲의 7×7 존보다 커야 서로 밀어내지 않는다 (2의 거듭제곱)
+
+        /// <summary>기억해 둔 존 하나의 흙바닥</summary>
+        private struct YardPage
+        {
+            public int ZoneX;       // 존 X
+            public int ZoneY;       // 존 Y
+            public int Version;     // 그릴 때의 버전 (0 = 비어 있음)
+            public bool HasSoil;    // 흙이 있는가
+            public byte[] Mask;     // 그림 (흙이 있을 때만 쓴다)
+        }
 
         private readonly StructureStore _store;                                 // 구조물 저장소
         private readonly StructureYardGround _yards;                            // 마당과 고샅
         private readonly List<Piece> _pieces = new List<Piece>();               // 둘레의 조각 (재사용)
         private readonly List<Building> _buildings = new List<Building>();      // 둘레의 건물 (재사용)
+        private readonly YardPage[] _yardPages = new YardPage[YARD_CACHE_SIDE * YARD_CACHE_SIDE];      // 기억해 둔 흙바닥. 존 좌표의 아래 비트가 칸 번호이다
 
         /// <summary>
         /// 생성자
@@ -69,8 +83,28 @@ namespace Structures
             for (int i = 0; i < _buildings.Count; i++) output.Add(ToRect(Footprint.Of(_buildings[i], _store.ZoneSize), TREE_GAP));
         }
 
-        /// <summary>존의 마당과 고샅을 그림으로 채운다. 흙이 없으면 false.</summary>
-        public bool FillYards(int zoneX, int zoneY, byte[] mask, int pixels) => _yards.Fill(zoneX, zoneY, mask, pixels);
+        /// <summary>존의 마당과 고샅을 그림으로 채운다. 흙이 없으면 false 이고 그림은 건드리지 않는다. 바뀌지 않은 존은 기억해 둔 것을 준다.</summary>
+        public bool FillYards(int zoneX, int zoneY, byte[] mask, int pixels)
+        {
+            int version = GetVersion(zoneX, zoneY);
+            if (version == 0) return false;     // 둘레에 올라온 존이 없다
+
+            int index = (zoneY & (YARD_CACHE_SIDE - 1)) * YARD_CACHE_SIDE + (zoneX & (YARD_CACHE_SIDE - 1));
+            YardPage page = _yardPages[index];
+            int length = pixels * pixels;
+            bool isKnown = page.Version == version && page.ZoneX == zoneX && page.ZoneY == zoneY && (!page.HasSoil || page.Mask.Length == length);
+            if (!isKnown)
+            {
+                if (page.Mask == null || page.Mask.Length != length) page.Mask = new byte[length];
+                page.ZoneX = zoneX;
+                page.ZoneY = zoneY;
+                page.Version = version;
+                page.HasSoil = _yards.Fill(zoneX, zoneY, page.Mask, pixels);
+                _yardPages[index] = page;
+            }
+            if (page.HasSoil) Buffer.BlockCopy(page.Mask, 0, mask, 0, length);
+            return page.HasSoil;
+        }
 
         /// <summary>존과 이웃 여덟 존의 내용이 바뀔 때마다 달라지는 값</summary>
         public int GetVersion(int zoneX, int zoneY)

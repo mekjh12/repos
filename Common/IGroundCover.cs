@@ -27,7 +27,7 @@ namespace Common.Abstractions
 
     /// <summary>
     /// # 땅을 차지한 것 (IGroundCover)
-    /// 풀과 나무가 나지 않아야 할 자리와, 밟혀서 흙이 드러난 땅을 알려 준다. 구조물이 구현하고(`StructureGroundCover`), 풀과 나무가 읽는다. 흙바닥은 지형도 읽는다
+    /// 풀과 나무가 나지 않아야 할 자리와, 밟혀서 흙이 드러난 땅을 알려 준다. 구조물이 구현하고(`StructureGroundCover`), 풀과 나무가 읽는다. 흙바닥은 지형과 나무가 읽는다
     /// > 풀과 나무, 지형은 구조물을 모른다. 그래서 둘이 함께 참조하는 `Common` 에 둔다
     /// ! 메인 스레드 전용이다
     /// </summary>
@@ -54,7 +54,7 @@ namespace Common.Abstractions
         int GetVersion(int zoneX, int zoneY);
 
         /// <summary>
-        /// 존 안에서 밟혀서 흙이 드러난 땅(마당, 고샅)을 그림으로 채운다. 흙이 하나도 없으면 false.
+        /// 존 안에서 밟혀서 흙이 드러난 땅(마당, 고샅)을 그림으로 채운다. 흙이 하나도 없으면 false 이고, 그때 그림의 내용은 쓰지 않는다.
         /// </summary>
         /// <param name="zoneX">존 X</param>
         /// <param name="zoneY">존 Y</param>

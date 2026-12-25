@@ -82,6 +82,7 @@
     <Compile Include="Imposter\TreeImpostorSource.cs" />
     <Compile Include="Loader\TreeMeshData.cs" />
     <Compile Include="Loader\TreeMeshUploader.cs" />
+    <Compile Include="Stream\TreeClearing.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
