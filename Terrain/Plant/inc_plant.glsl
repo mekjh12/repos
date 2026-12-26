@@ -2,14 +2,15 @@
 // ══════════════════════════════════════════════════════════════
 //  inc_plant.glsl — 포기로 심는 풀의 자료와, 심기 / 고르기 / 그리기가 함께 쓰는 식
 //
-//  셀(16 m)마다 자리(slot)가 있고, 자리마다 포기 PLANT_CELL_CAPACITY 개의 칸이 있다. 심은 포기는 앞에서부터 채운다
-//  C# 의 PlantField 와 값이 같아야 한다
+//  풀은 두 층(큰 풀, 낮은 잡초)이고 층마다 버퍼가 따로 있다. C# : PlantLayer, PlantField
+//  셀(16 m)마다 자리(slot)가 있고, 자리마다 포기 uPlantCapacity 개의 칸이 있다. 심은 포기는 앞에서부터 채운다
 // ══════════════════════════════════════════════════════════════
 #ifndef INC_PLANT_GLSL
 #define INC_PLANT_GLSL
 
-const float PLANT_CELL_SIZE     = 16.0;     // 셀 한 변 (m)
-const uint  PLANT_CELL_CAPACITY = 256u;     // 셀 하나에 심을 수 있는 포기 수
+const float PLANT_CELL_SIZE = 16.0;         // 셀 한 변 (m)
+
+uniform uint uPlantCapacity = 256u;         // 셀 하나에 심을 수 있는 포기 수 (층마다 다르다)
 
 // 포기 하나 (16 B)
 struct Plant

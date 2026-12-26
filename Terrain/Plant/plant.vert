@@ -13,7 +13,7 @@
 
 layout(location = 0) in vec3 aPosition;     // 메시 좌표 (m). 뿌리가 z = 0
 layout(location = 1) in vec3 aNormal;       // 잎의 법선
-layout(location = 2) in vec4 aParam;        // x = 뿌리에서 끝까지의 비율, y = 밝기, z = 부분 (0 잎, 1 대, 2 이삭), w = 잎마다의 난수
+layout(location = 2) in vec4 aParam;        // x = 뿌리에서 끝까지의 비율, y = 밝기, z = 부분 (0 잎, 1 대, 2 이삭, 3 잡초), w = 잎마다의 난수
 layout(location = 3) in uint aVisible;      // 포기 번호 (divisor 1)
 
 layout(std430, binding = 12) readonly buffer Plants { Plant     plants[]; };
@@ -30,11 +30,11 @@ layout(std430, binding = 14) readonly buffer Presses { Press presses[]; };
 uniform vec3  uCenter;                      // 캐릭터 (월드)
 uniform float uWindStrength = 1.0;          // 바람에 눕는 세기
 uniform int   uPressCount   = 0;            // 눌린 자리의 수
+uniform float uPlantTop     = 1.9;          // 포기의 높이 (m, 크기 1)
 
 const float FLUTTER_DISTANCE = 30.0;        // 잎끝이 떠는 거리 (m)
 const float PRESS_DISTANCE   = 45.0;        // 눌린 자리를 살피는 거리 (m)
 const float PRESS_ANGLE      = 1.25;        // 밟힌 포기가 눕는 각도 (라디안)
-const float PLANT_TOP        = 1.9;         // 포기의 높이 (m, 크기 1)
 
 out vec3 vWorldPos;
 out vec3 vNormal;
@@ -76,7 +76,7 @@ void main()
 {
     Plant plant = plants[aVisible];
     PlantLook look = UnpackPlantLook(plant.look);
-    vec3 root = vec3(cells[aVisible / PLANT_CELL_CAPACITY].bounds.xy + unpackUnorm2x16(plant.place) * PLANT_CELL_SIZE, plant.height);
+    vec3 root = vec3(cells[aVisible / uPlantCapacity].bounds.xy + unpackUnorm2x16(plant.place) * PLANT_CELL_SIZE, plant.height);
 
     float eyeDistance = distance(root, cameraPos);
     float hash = GetPlantHash(plant.place);
@@ -97,7 +97,7 @@ void main()
     vec2  bend  = wind  * (0.05 + 0.45 * gust + sin(clock * (1.7 + 0.8 * hash) + phase) * (0.02 + 0.07 * gust))
                 + flank * (sin(clock * (1.3 + 0.6 * hash) + phase * 2.0) * (0.02 + 0.05 * gust));
 
-    float rise = clamp(aPosition.z / PLANT_TOP, 0.0, 1.0);      // 뿌리에서 끝까지 (0 ~ 1)
+    float rise = clamp(aPosition.z / uPlantTop, 0.0, 1.0);      // 뿌리에서 끝까지 (0 ~ 1)
     if (eyeDistance < FLUTTER_DISTANCE)
     {
         float flutter = sin(clock * (5.0 + 3.0 * aParam.w) + aParam.w * 40.0 + phase) * (0.015 + 0.07 * gust);

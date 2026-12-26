@@ -18,6 +18,9 @@ namespace Terrain.Plant
         private int _locLodDistance;            // uLodDistance 위치
         private int _locFade;                   // uPlantFade 위치
         private int _locThin;                   // uPlantThin 위치
+        private int _locCellCapacity;           // uPlantCapacity 위치
+        private int _locTop;                    // uPlantTop 위치
+        private int _locReach;                  // uPlantReach 위치
         private int _locHiZ;                    // uHiZ 위치
         private int _locHiZLevels;              // uHiZLevels 위치
 
@@ -43,31 +46,28 @@ namespace Terrain.Plant
             _locLodDistance = GetUniformLocation("uLodDistance");
             _locFade = GetUniformLocation("uPlantFade");
             _locThin = GetUniformLocation("uPlantThin");
+            _locCellCapacity = GetUniformLocation("uPlantCapacity");
+            _locTop = GetUniformLocation("uPlantTop");
+            _locReach = GetUniformLocation("uPlantReach");
             _locHiZ = GetUniformLocation("uHiZ");
             _locHiZLevels = GetUniformLocation("uHiZLevels");
         }
 
-        /// <summary>명령과 구간</summary>
+        /// <summary>고를 층</summary>
+        /// <param name="layer">풀의 층</param>
         /// <param name="variantCount">모양의 수</param>
-        /// <param name="capacity">명령 하나가 그릴 수 있는 포기 수</param>
-        public void LoadCommands(uint variantCount, uint capacity)
+        /// <param name="center">캐릭터 (월드)</param>
+        public void LoadLayer(PlantLayer layer, uint variantCount, Vertex3f center)
         {
             if (_locVariantCount >= 0) Gl.Uniform1ui(_locVariantCount, 1, variantCount);
-            if (_locCapacity >= 0) Gl.Uniform1ui(_locCapacity, 1, capacity);
-        }
-
-        /// <summary>거리에 따라 바뀌는 값</summary>
-        /// <param name="center">캐릭터 (월드)</param>
-        /// <param name="lod1">LOD 1 이 시작하는 거리 (m)</param>
-        /// <param name="lod2">LOD 2 가 시작하는 거리 (m)</param>
-        /// <param name="fade">가라앉기 시작과 끝, 솎기 시작과 끝 (m)</param>
-        /// <param name="thin">솎기가 끝난 곳에 남는 비율</param>
-        public void LoadDistance(Vertex3f center, float lod1, float lod2, Vertex4f fade, float thin)
-        {
+            if (_locCapacity >= 0) Gl.Uniform1ui(_locCapacity, 1, (uint)layer.CommandCapacity);
+            if (_locCellCapacity >= 0) Gl.Uniform1ui(_locCellCapacity, 1, (uint)layer.CellCapacity);
             LoadUniform3f(_locCenter, center);
-            LoadUniform2f(_locLodDistance, new Vertex2f(lod1, lod2));
-            LoadUniform4f(_locFade, fade);
-            LoadUniform1f(_locThin, thin);
+            LoadUniform2f(_locLodDistance, new Vertex2f(layer.Lod1Distance, layer.Lod2Distance));
+            LoadUniform4f(_locFade, layer.Fade);
+            LoadUniform1f(_locThin, layer.Thin);
+            LoadUniform1f(_locTop, layer.Top);
+            LoadUniform1f(_locReach, layer.Reach);
         }
 
         /// <summary>가려진 셀을 거를 HiZ. levels 가 0 이면 거르지 않는다</summary>

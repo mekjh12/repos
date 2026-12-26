@@ -82,10 +82,13 @@
     <Compile Include="Packer\TilePackHeader.cs" />
     <Compile Include="Packer\TilePackReader.cs" />
     <Compile Include="Packer\TilePackWriter.cs" />
+    <Compile Include="Plant\PlantBatch.cs" />
     <Compile Include="Plant\PlantCullShader.cs" />
     <Compile Include="Plant\PlantDrawShader.cs" />
     <Compile Include="Plant\PlantField.cs" />
+    <Compile Include="Plant\PlantLayer.cs" />
     <Compile Include="Plant\PlantMeshBuilder.cs" />
+    <Compile Include="Plant\PlantMeshBuilder.Weed.cs" />
     <Compile Include="Plant\PlantPlaceShader.cs" />
     <Compile Include="Plant\PlantRenderer.cs" />
     <Compile Include="Plant\PlantTrample.cs" />

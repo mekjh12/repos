@@ -9,7 +9,7 @@ namespace Terrain.Plant
 {
     /// <summary>
     /// # 심은 포기 (PlantField)
-    /// 캐릭터 둘레의 셀(16 m)마다 포기를 심어 GPU 에 둔다. **셀마다 한 번만 심고**, 걸어가면 새로 들어온 셀만 심는다
+    /// 한 층(`PlantLayer`)의 포기를 캐릭터 둘레의 셀(16 m)마다 심어 GPU 에 둔다. **셀마다 한 번만 심고**, 걸어가면 새로 들어온 셀만 심는다
     ///
     /// ## 다시 심는 때
     /// - 캐릭터가 셀을 넘어 새 셀이 들어올 때
@@ -18,16 +18,12 @@ namespace Terrain.Plant
     /// - 존의 그림이 새로 올라왔을 때
     ///
     /// ## 자리
-    /// 셀 좌표를 `CELL_SIDE` 로 나눈 나머지가 자리 번호이다 -> 걸어가도 남아 있는 셀은 자리가 바뀌지 않는다
+    /// 셀 좌표를 한 변의 셀 수(`PlantLayer.CellSide`)로 나눈 나머지가 자리 번호이다 -> 걸어가도 남아 있는 셀은 자리가 바뀌지 않는다
     /// > 존이 나타나는 중(페이드)이면 다 나타난 뒤에 심는다. 땅의 높이가 아직 움직이기 때문이다
     /// </summary>
     public sealed class PlantField : IDisposable
     {
         public const int CELL_SIZE = 16;                            // 셀 한 변 (m). inc_plant.glsl 과 같게
-        public const int CELL_CAPACITY = 256;                       // 셀 하나의 포기 수. inc_plant.glsl 과 같게
-        public const int CELL_REACH = 7;                            // 캐릭터의 셀에서 한쪽으로 심는 셀 수. 112 m 까지 심는다
-        public const int CELL_SIDE = CELL_REACH * 2 + 1;            // 한 변의 셀 수
-        public const int CELL_COUNT = CELL_SIDE * CELL_SIDE;        // 셀 수
         public const uint BINDING_PLANTS = 12;                      // 포기 버퍼 (SSBO)
         public const uint BINDING_CELLS = 13;                       // 셀 버퍼 (SSBO)
 
@@ -58,10 +54,12 @@ namespace Terrain.Plant
         }
 
         private readonly TerrainStreamingManager2 _streamer;        // 지형 스트리머
-        private readonly PlantPlaceShader _shader;                  // 심는 셰이더
-        private readonly Slot[] _slots = new Slot[CELL_COUNT];      // 자리마다의 셀
+        private readonly PlantPlaceShader _shader;                  // 심는 셰이더 (층이 함께 쓴다)
+        private readonly PlantLayer _layer;                         // 풀의 층
+        private readonly int _side;                                 // 한 변의 셀 수
+        private readonly Slot[] _slots;                             // 자리마다의 셀
         private readonly ZoneState[] _zones = new ZoneState[ZONE_SIDE * ZONE_SIDE];     // 셀이 걸친 존. 프레임마다 새로 채운다
-        private readonly int[] _order = new int[CELL_COUNT];        // 가까운 것부터의 셀 차례 (자리의 dx, dy 를 묶은 번호)
+        private readonly int[] _order;                              // 가까운 것부터의 셀 차례 (자리의 dx, dy 를 묶은 번호)
         private readonly List<GroundRect> _clears = new List<GroundRect>();     // 셀에 닿는 구조물 자리 (재사용)
         private readonly float[] _emptyCell = new float[CELL_BYTES / sizeof(float)];    // 비운 셀
         private float[] _clearData = new float[CLEAR_FLOATS * 32];  // 올릴 구조물 자리 (재사용)
@@ -76,16 +74,22 @@ namespace Terrain.Plant
         /// 생성자 (GL 컨텍스트 필요)
         /// </summary>
         /// <param name="streamer">지형 스트리머</param>
-        public PlantField(TerrainStreamingManager2 streamer)
+        /// <param name="shader">심는 셰이더. 없애는 것은 부른 쪽이 한다</param>
+        /// <param name="layer">풀의 층</param>
+        public PlantField(TerrainStreamingManager2 streamer, PlantPlaceShader shader, PlantLayer layer)
         {
             _streamer = streamer ?? throw new ArgumentNullException(nameof(streamer));
-            _shader = new PlantPlaceShader(StrRes.PROJECT_PATH);
+            _shader = shader;
+            _layer = layer;
+            _side = layer.CellSide;
+            _slots = new Slot[layer.CellCount];
+            _order = new int[layer.CellCount];
 
-            _plantBuffer = CreateBuffer(CELL_COUNT * CELL_CAPACITY * PLANT_BYTES, null);
-            _cellBuffer = CreateBuffer(CELL_COUNT * CELL_BYTES, new float[CELL_COUNT * CELL_BYTES / sizeof(float)]);     // 0 = 심은 것이 없다
+            _plantBuffer = CreateBuffer(_slots.Length * _layer.CellCapacity * PLANT_BYTES, null);
+            _cellBuffer = CreateBuffer(_slots.Length * CELL_BYTES, new float[_slots.Length * CELL_BYTES / sizeof(float)]);     // 0 = 심은 것이 없다
             _clearBuffer = Gl.GenBuffer();
 
-            for (int i = 0; i < CELL_COUNT; i++) _order[i] = i;
+            for (int i = 0; i < _slots.Length; i++) _order[i] = i;
             Array.Sort(_order, (a, b) => GetOrderDistance(a).CompareTo(GetOrderDistance(b)));
         }
 
@@ -99,16 +103,16 @@ namespace Terrain.Plant
             int centerX = (int)Math.Floor(center.x / CELL_SIZE);
             int centerY = (int)Math.Floor(center.y / CELL_SIZE);
 
-            int firstZoneX = FloorDivide(centerX - CELL_REACH, CELLS_PER_ZONE);
-            int firstZoneY = FloorDivide(centerY - CELL_REACH, CELLS_PER_ZONE);
+            int firstZoneX = FloorDivide(centerX - _layer.CellReach, CELLS_PER_ZONE);
+            int firstZoneY = FloorDivide(centerY - _layer.CellReach, CELLS_PER_ZONE);
             for (int i = 0; i < _zones.Length; i++) _zones[i] = GetZoneState(firstZoneX + i % ZONE_SIDE, firstZoneY + i / ZONE_SIDE);
 
             int left = PLACES_PER_FRAME;
-            for (int i = 0; i < CELL_COUNT; i++)
+            for (int i = 0; i < _slots.Length; i++)
             {
-                int x = centerX + _order[i] % CELL_SIDE - CELL_REACH;
-                int y = centerY + _order[i] / CELL_SIDE - CELL_REACH;
-                int slot = PositiveMod(y, CELL_SIDE) * CELL_SIDE + PositiveMod(x, CELL_SIDE);
+                int x = centerX + _order[i] % _side - _layer.CellReach;
+                int y = centerY + _order[i] / _side - _layer.CellReach;
+                int slot = PositiveMod(y, _side) * _side + PositiveMod(x, _side);
                 if (!_slots[slot].IsUsed || _slots[slot].X != x || _slots[slot].Y != y) AssignSlot(slot, x, y);
 
                 if (left == 0) continue;
@@ -139,7 +143,6 @@ namespace Terrain.Plant
             if (_cellBuffer != 0) Gl.DeleteBuffers(_cellBuffer);
             if (_clearBuffer != 0) Gl.DeleteBuffers(_clearBuffer);
             _plantBuffer = _cellBuffer = _clearBuffer = 0;
-            _shader.Dispose();
         }
 
         /// <summary>자리를 새 셀에 주고 앞 셀의 포기를 지운다.</summary>
@@ -174,7 +177,7 @@ namespace Terrain.Plant
         {
             Bind();
             _shader.Bind();
-            _shader.LoadVariantCount(PlantMeshBuilder.VARIANT_COUNT);
+            _shader.LoadLayer(_layer, PlantMeshBuilder.VARIANT_COUNT);
         }
 
         private void Place(int slot, int x, int y, int zoneX, int zoneY)
@@ -226,6 +229,14 @@ namespace Terrain.Plant
             return count;
         }
 
+        /// <summary>가운데 셀에서의 거리 (제곱, 셀)</summary>
+        private int GetOrderDistance(int index)
+        {
+            int dx = index % _side - _layer.CellReach;
+            int dy = index / _side - _layer.CellReach;
+            return dx * dx + dy * dy;
+        }
+
         private static uint CreateBuffer(int bytes, float[] data)
         {
             uint buffer = Gl.GenBuffer();
@@ -234,14 +245,6 @@ namespace Terrain.Plant
             else Gl.BufferData(BufferTarget.ShaderStorageBuffer, (uint)bytes, IntPtr.Zero, BufferUsage.DynamicCopy);
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
             return buffer;
-        }
-
-        /// <summary>가운데 셀에서의 거리 (제곱, 셀)</summary>
-        private static int GetOrderDistance(int index)
-        {
-            int dx = index % CELL_SIDE - CELL_REACH;
-            int dy = index / CELL_SIDE - CELL_REACH;
-            return dx * dx + dy * dy;
         }
 
         private static int PositiveMod(int value, int size) => (value % size + size) % size;

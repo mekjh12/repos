@@ -150,7 +150,7 @@ namespace csgl3d
         private int _uiRowRight;                     // 오른쪽 열 다음 줄 번호 (InitUi 중에만 사용)
         private UiCheckBox _uiChkShadow;             // 그림자 체크박스
         private UiCheckBox _uiChkTrees;              // 나무 체크박스
-        private UiCheckBox _uiChkPlants;             // 억새 체크박스
+        private UiCheckBox _uiChkPlants;             // 들풀 체크박스
         private UiCheckBox _uiChkGrass;              // 풀 체크박스
         private UiCheckBox _uiChkPerf;               // 성능 표시 체크박스
         private UiCheckBox _uiChkDevKeys;            // 개발자 키 체크박스
@@ -204,7 +204,7 @@ namespace csgl3d
             // ── 왼쪽 열: 체크박스 ──
             _uiChkShadow = AddMenuCheck("chkShadow", "그림자", ToggleShadow, "그림자 켜기/끄기");
             _uiChkTrees = AddMenuCheck("chkTrees", "나무", ToggleTrees, "나무 켜기/끄기");
-            _uiChkPlants = AddMenuCheck("chkPlants", "억새", TogglePlants, "들판의 억새 켜기/끄기");
+            _uiChkPlants = AddMenuCheck("chkPlants", "들풀", TogglePlants, "억새와 낮은 잡초 켜기/끄기");
             _uiChkGrass = AddMenuCheck("chkGrass", "옛 풀잎", ToggleGrass, "예전 방식의 풀잎 켜기/끄기. 새 풀을 만드는 동안 꺼 둡니다");
             _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기");
             _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다");
@@ -498,12 +498,12 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"그림자 {(_shadow.Enabled ? "ON" : "OFF")}");
         }
 
-        /// <summary>억새 켜기/끄기. 결과를 HUD 에 표시.</summary>
+        /// <summary>들풀(억새와 낮은 잡초) 켜기/끄기. 결과를 HUD 에 표시.</summary>
         private void TogglePlants()
         {
             if (_terrainRenderer == null) return;
 
-            _hudGroup.SetText("culled", $"억새 {(_terrainRenderer.Plants.ToggleEnabled() ? "ON" : "OFF")}");
+            _hudGroup.SetText("culled", $"들풀 {(_terrainRenderer.Plants.ToggleEnabled() ? "ON" : "OFF")}");
         }
 
         /// <summary>풀 켜기/끄기. 결과를 HUD 에 표시.</summary>

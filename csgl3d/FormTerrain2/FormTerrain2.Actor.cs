@@ -30,7 +30,7 @@ namespace csgl3d
         private const float ACTOR_MOVE_THRESHOLD = 0.1f; // 이 속도(m/s)보다 빠르면 이동 중
         private const float ACTOR_STOP_DELAY = 0.15f; // 멈춘 뒤 대기 동작으로 바꾸기까지의 시간 (초)
         private const float ACTOR_TURN_RATE = 12f; // 이동 방향으로 도는 빠르기
-        private const float ACTOR_TRAMPLE_REACH = 0.75f; // 캐릭터의 몸 둘레에서 억새를 눕히는 거리 (m)
+        private const float ACTOR_TRAMPLE_REACH = 0.75f; // 캐릭터의 몸 둘레에서 들풀을 눕히는 거리 (m)
         private const float ACTOR_GRASS_RADIUS = 0.7f; // 캐릭터 주변에서 풀을 비우는 반경 (m)
         private const float ACTOR_CLIP_NEAR = 0.1f; // 지형·풀 근거리 패스와 같은 NEAR
         private const float ACTOR_CLIP_FAR = 10000f; // 지형·풀 근거리 패스와 같은 FAR
@@ -272,7 +272,7 @@ namespace csgl3d
             TramplePlants(duration);
         }
 
-        /// <summary>보이는 캐릭터 둘레의 억새를 눕힌다. 지나간 자리는 천천히 일어선다.</summary>
+        /// <summary>보이는 캐릭터 둘레의 들풀을 눕힌다. 지나간 자리는 천천히 일어선다.</summary>
         private void TramplePlants(float duration)
         {
             PlantTrample trample = _terrainRenderer.Plants.Trample;

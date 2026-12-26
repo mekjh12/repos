@@ -26,7 +26,6 @@ namespace csgl3d
             Application.Run(new FormTerrain2());
             //Application.Run(new FormLSystemTree());
             //Application.Run(new FormAni());               // 캐릭터 애니메이션 확인용 폼
-            //Application.Run(new WindTreeForm());            // 나무 흔들림 렌더링
             //Application.Run(new FormTileSplit());
             //Application.Run(new FormRaw16Viewer(filePath));
             //Application.Run(new FormTerrainRegion());

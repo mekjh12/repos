@@ -17,6 +17,8 @@ namespace Terrain.Plant
         private int _locCenter;                     // uCenter 위치
         private int _locFade;                       // uPlantFade 위치
         private int _locThin;                       // uPlantThin 위치
+        private int _locCellCapacity;               // uPlantCapacity 위치
+        private int _locTop;                        // uPlantTop 위치
         private int _locWindFlow;                   // uWindFlow 위치
         private int _locWindStrength;               // uWindStrength 위치
         private int _locPressCount;                 // uPressCount 위치
@@ -41,20 +43,23 @@ namespace Terrain.Plant
             _locCenter = GetUniformLocation("uCenter");
             _locFade = GetUniformLocation("uPlantFade");
             _locThin = GetUniformLocation("uPlantThin");
+            _locCellCapacity = GetUniformLocation("uPlantCapacity");
+            _locTop = GetUniformLocation("uPlantTop");
             _locWindFlow = GetUniformLocation("uWindFlow");
             _locWindStrength = GetUniformLocation("uWindStrength");
             _locPressCount = GetUniformLocation("uPressCount");
         }
 
-        /// <summary>거리에 따라 바뀌는 값. 고를 때와 같은 값이어야 한다</summary>
+        /// <summary>그릴 층. 고를 때와 같은 값이어야 한다</summary>
+        /// <param name="layer">풀의 층</param>
         /// <param name="center">캐릭터 (월드)</param>
-        /// <param name="fade">가라앉기 시작과 끝, 솎기 시작과 끝 (m)</param>
-        /// <param name="thin">솎기가 끝난 곳에 남는 비율</param>
-        public void LoadDistance(Vertex3f center, Vertex4f fade, float thin)
+        public void LoadLayer(PlantLayer layer, Vertex3f center)
         {
+            if (_locCellCapacity >= 0) Gl.Uniform1ui(_locCellCapacity, 1, (uint)layer.CellCapacity);
             LoadUniform3f(_locCenter, center);
-            LoadUniform4f(_locFade, fade);
-            LoadUniform1f(_locThin, thin);
+            LoadUniform4f(_locFade, layer.Fade);
+            LoadUniform1f(_locThin, layer.Thin);
+            LoadUniform1f(_locTop, layer.Top);
         }
 
         /// <summary>바람과 밟힌 자리</summary>

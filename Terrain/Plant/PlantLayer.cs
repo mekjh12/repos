@@ -1,0 +1,96 @@
+﻿using OpenGL;
+
+namespace Terrain.Plant
+{
+    /// <summary>
+    /// # 풀의 층 (PlantLayer)
+    /// 함께 심고 함께 그리는 풀의 값. 층마다 셀의 수, 촘촘함, 그리는 거리가 다르다
+    /// | 층 | 거리 | 키 |
+    /// |---|---|---|
+    /// | `SILVER` 큰 풀 (억새) | 100 m | 0.6 ~ 2 m |
+    /// | `WEED` 낮은 잡초 | 40 m | 0.1 ~ 0.4 m |
+    /// </summary>
+    public sealed class PlantLayer
+    {
+        /// <summary>큰 풀. 지금은 억새 한 종이다</summary>
+        public static readonly PlantLayer SILVER = new PlantLayer
+        {
+            Index = 0,
+            TimerName = "Plant_Silver",
+            CellReach = 7,
+            CandidateSide = 16,
+            CommandCapacity = 8192,
+            Lod1Distance = 12.0f,
+            Lod2Distance = 35.0f,
+            Fade = new Vertex4f(80.0f, 100.0f, 45.0f, 90.0f),
+            Thin = 0.5f,
+            Top = 1.9f,
+            Reach = 2.1f,
+            WindScale = 1.0f,
+        };
+
+        /// <summary>낮은 잡초. 발밑의 빈 곳을 채운다</summary>
+        public static readonly PlantLayer WEED = new PlantLayer
+        {
+            Index = 1,
+            TimerName = "Plant_Weed",
+            CellReach = 3,
+            CandidateSide = 48,
+            CommandCapacity = 8192,
+            Lod1Distance = 10.0f,
+            Lod2Distance = 22.0f,
+            Fade = new Vertex4f(28.0f, 40.0f, 14.0f, 34.0f),
+            Thin = 0.5f,
+            Top = 0.38f,
+            Reach = 0.50f,
+            WindScale = 0.7f,
+        };
+
+        /// <summary>층의 번호. 셰이더와 메시가 이 번호로 층을 나눈다</summary>
+        public int Index { get; private set; }
+
+        /// <summary>GPU 시간의 이름</summary>
+        public string TimerName { get; private set; }
+
+        /// <summary>캐릭터의 셀에서 한쪽으로 심는 셀 수. (이 수 x 16 m) 까지 심으므로 사라지는 거리보다 커야 한다</summary>
+        public int CellReach { get; private set; }
+
+        /// <summary>셀 한 변의 후보 수. 셀 하나에 (이 수의 제곱) 포기까지 심는다</summary>
+        public int CandidateSide { get; private set; }
+
+        /// <summary>간접 명령 하나가 그릴 수 있는 포기 수</summary>
+        public int CommandCapacity { get; private set; }
+
+        /// <summary>LOD 1 이 시작하는 거리 (m)</summary>
+        public float Lod1Distance { get; set; }
+
+        /// <summary>LOD 2 가 시작하는 거리 (m)</summary>
+        public float Lod2Distance { get; set; }
+
+        /// <summary>가라앉기 시작하는 거리와 사라지는 거리 (캐릭터에서), 솎기 시작하는 거리와 끝나는 거리 (카메라에서) (m)</summary>
+        public Vertex4f Fade { get; set; }
+
+        /// <summary>솎기가 끝난 곳에 남는 비율 (1 = 솎지 않는다)</summary>
+        public float Thin { get; set; }
+
+        /// <summary>포기의 높이 (m, 크기 1)</summary>
+        public float Top { get; private set; }
+
+        /// <summary>포기가 옆으로 퍼지는 거리 (m, 크기 1). 밟혀 누웠을 때까지</summary>
+        public float Reach { get; private set; }
+
+        /// <summary>바람에 눕는 정도 (큰 풀 = 1)</summary>
+        public float WindScale { get; private set; }
+
+        /// <summary>한 변의 셀 수</summary>
+        public int CellSide => CellReach * 2 + 1;
+
+        /// <summary>셀 수</summary>
+        public int CellCount => CellSide * CellSide;
+
+        /// <summary>셀 하나에 심을 수 있는 포기 수</summary>
+        public int CellCapacity => CandidateSide * CandidateSide;
+
+        private PlantLayer() { }
+    }
+}

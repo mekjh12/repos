@@ -5,62 +5,42 @@ using Occlusion;
 using OpenGL;
 using System;
 using Terrain.Streamer;
+using ZetaExt;
 
 namespace Terrain.Plant
 {
     /// <summary>
     /// # 포기 그리기 (PlantRenderer)
-    /// 심은 포기(`PlantField`) 가운데 보이는 것을 GPU 에서 골라 한 번에 그린다. 지금은 억새 한 종이다
+    /// 심은 포기 가운데 보이는 것을 GPU 에서 골라 그린다. 층(`PlantLayer`)은 큰 풀(억새)과 낮은 잡초 둘이다
     ///
-    /// ## 한 프레임
-    /// 1. 새로 들어온 셀과 땅이 바뀐 셀에 심는다. 대개 심을 것이 없다
-    /// 2. 컴퓨트가 셀을 거리, 화면, HiZ 로 거르고, 남은 셀의 포기를 LOD 와 모양마다 나누어 담는다
-    /// 3. `MultiDrawElementsIndirect` 한 번으로 그린다. 명령은 LOD 3 x 모양 3 개이고, 가까운 LOD 가 앞이다
+    /// ## 한 프레임 (층마다)
+    /// 1. 새로 들어온 셀과 땅이 바뀐 셀에 심는다 (`PlantField`). 대개 심을 것이 없다
+    /// 2. 컴퓨트가 셀을 거리, 화면, HiZ 로 거르고, 남은 셀의 포기를 LOD 와 모양마다 나누어 담는다 (`PlantBatch.Cull`)
+    /// 3. `MultiDrawElementsIndirect` 한 번으로 그린다 (`PlantBatch.Draw`)
     /// 4. 바람(`Wind`)과 밟힌 자리(`PlantTrample`)는 정점 셰이더가 그릴 때마다 눕힌다. 심은 것은 바뀌지 않는다
     ///
-    /// ## 거리
-    /// - 80 m 부터 가라앉아 100 m 에서 사라진다 (캐릭터에서)
-    /// - 45 m 부터 솎아 90 m 에서 반이 남고, 남은 것이 그만큼 넓어진다 (카메라에서)
+    /// > 시간은 층마다 따로 잰다: `Plant_Silver`, `Plant_Weed`
     /// ! G-버퍼가 묶여 있고 카메라 UBO 가 근거리 클립으로 올라가 있을 때 부른다
     /// </summary>
     public sealed class PlantRenderer : IDisposable
     {
-        private const uint BINDING_COMMANDS = 14;       // 간접 명령 (SSBO)
-        private const uint BINDING_VISIBLE = 15;        // 고른 포기 번호 (SSBO)
         private const uint BINDING_PRESSES = 14;        // 그릴 때의 눌린 자리 (SSBO). 고를 때의 간접 명령과 번갈아 쓴다
-        private const int COMMAND_UINTS = 5;            // 간접 명령 하나의 uint 수
-        private const int COMMAND_COUNT = PlantMeshBuilder.LOD_COUNT * PlantMeshBuilder.VARIANT_COUNT;      // 간접 명령 수
-        private const int COMMAND_CAPACITY = 8192;      // 명령 하나가 그릴 수 있는 포기 수
 
-        private readonly PlantField _field;             // 심은 포기
+        private static readonly PlantLayer[] LAYERS = { PlantLayer.SILVER, PlantLayer.WEED };       // 그리는 차례. 키가 큰 것을 먼저 그려 뒤의 픽셀을 아낀다
+
+        private readonly PlantField[] _fields = new PlantField[LAYERS.Length];      // 층마다 심은 포기
+        private readonly PlantBatch[] _batches = new PlantBatch[LAYERS.Length];     // 층마다의 메시와 명령
+        private readonly PlantPlaceShader _placeShader; // 심는 셰이더
         private readonly PlantCullShader _cullShader;   // 고르는 셰이더
         private readonly PlantDrawShader _drawShader;   // 그리는 셰이더
         private readonly PlantTrample _trample = new PlantTrample();     // 밟힌 자리
         private readonly HierarchyZBuffer _hiZ;         // 가려진 것을 거를 HiZ
-        private readonly uint[] _commands = new uint[COMMAND_COUNT * COMMAND_UINTS];     // 수를 0 으로 되돌린 명령
-        private uint _vao;                              // 메시와 포기 번호를 묶은 것
-        private uint _vertexBuffer;                     // 메시의 정점
-        private uint _indexBuffer;                      // 메시의 인덱스
-        private uint _visibleBuffer;                    // 고른 포기 번호
-        private uint _commandBuffer;                    // 간접 명령
 
         /// <summary>그리는가</summary>
         public bool IsEnabled { get; set; } = true;
 
         /// <summary>가려진 셀을 HiZ 로 거르는가</summary>
         public bool IsHiZCulled { get; set; } = true;
-
-        /// <summary>LOD 1 이 시작하는 거리 (m)</summary>
-        public float Lod1Distance { get; set; } = 12.0f;
-
-        /// <summary>LOD 2 가 시작하는 거리 (m)</summary>
-        public float Lod2Distance { get; set; } = 35.0f;
-
-        /// <summary>가라앉기 시작하는 거리와 사라지는 거리 (캐릭터에서), 솎기 시작하는 거리와 끝나는 거리 (카메라에서) (m)</summary>
-        public Vertex4f Fade { get; set; } = new Vertex4f(80.0f, 100.0f, 45.0f, 90.0f);
-
-        /// <summary>솎기가 끝난 곳에 남는 비율 (1 = 솎지 않는다)</summary>
-        public float Thin { get; set; } = 0.5f;
 
         /// <summary>바람. null 이면 움직이지 않는다</summary>
         public Wind Wind { get; set; }
@@ -71,8 +51,11 @@ namespace Terrain.Plant
         /// <summary>집과 담이 덮은 자리를 알려 주는 것. null 이면 비우지 않는다</summary>
         public IGroundCover GroundCover
         {
-            get => _field.GroundCover;
-            set => _field.GroundCover = value;
+            get => _fields[0].GroundCover;
+            set
+            {
+                foreach (PlantField field in _fields) field.GroundCover = value;
+            }
         }
 
         /// <summary>
@@ -83,11 +66,14 @@ namespace Terrain.Plant
         public PlantRenderer(TerrainStreamingManager2 streamer, HierarchyZBuffer hiZ)
         {
             _hiZ = hiZ;
-            _field = new PlantField(streamer);
+            _placeShader = new PlantPlaceShader(StrRes.PROJECT_PATH);
             _cullShader = new PlantCullShader(StrRes.PROJECT_PATH);
             _drawShader = new PlantDrawShader(StrRes.PROJECT_PATH);
-
-            CreateMesh(new PlantMeshBuilder());
+            for (int i = 0; i < LAYERS.Length; i++)
+            {
+                _fields[i] = new PlantField(streamer, _placeShader, LAYERS[i]);
+                _batches[i] = new PlantBatch(LAYERS[i]);
+            }
         }
 
         /// <summary>그리기를 켜고 끈다. 켜졌으면 true.</summary>
@@ -100,118 +86,41 @@ namespace Terrain.Plant
             if (!IsEnabled) return;
 
             Vertex3f center = camera.PivotPosition;
-            _field.Update(center);
-            _field.Bind();
-            Cull(center);
-            Draw(center);
+            Gl.Disable(EnableCap.CullFace);     // 잎은 양면이다
+            Gl.Disable(EnableCap.Blend);
+            for (int i = 0; i < LAYERS.Length; i++)
+            {
+                GpuTimerManager.Begin(LAYERS[i].TimerName);
+                RenderLayer(i, center);
+                GpuTimerManager.End(LAYERS[i].TimerName);
+            }
+            Gl.Enable(EnableCap.CullFace);
         }
 
         public void Dispose()
         {
-            if (_vao != 0) Gl.DeleteVertexArrays(_vao);
-            if (_vertexBuffer != 0) Gl.DeleteBuffers(_vertexBuffer);
-            if (_indexBuffer != 0) Gl.DeleteBuffers(_indexBuffer);
-            if (_visibleBuffer != 0) Gl.DeleteBuffers(_visibleBuffer);
-            if (_commandBuffer != 0) Gl.DeleteBuffers(_commandBuffer);
-            _vao = _vertexBuffer = _indexBuffer = _visibleBuffer = _commandBuffer = 0;
-            _field.Dispose();
+            foreach (PlantField field in _fields) field.Dispose();
+            foreach (PlantBatch batch in _batches) batch.Dispose();
             _trample.Dispose();
+            _placeShader.Dispose();
             _cullShader.Dispose();
             _drawShader.Dispose();
         }
 
-        /// <summary>보이는 포기를 골라 간접 명령을 채운다.</summary>
-        private void Cull(Vertex3f center)
+        private void RenderLayer(int index, Vertex3f center)
         {
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _commandBuffer);
-            Gl.BufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, (uint)(_commands.Length * sizeof(uint)), _commands);
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
-            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_COMMANDS, _commandBuffer);
-            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_VISIBLE, _visibleBuffer);
+            PlantLayer layer = LAYERS[index];
+            _fields[index].Update(center);
+            _fields[index].Bind();
+            _batches[index].Cull(_cullShader, center, IsHiZCulled ? _hiZ : null);
 
-            _cullShader.Bind();
-            _cullShader.LoadCommands(PlantMeshBuilder.VARIANT_COUNT, COMMAND_CAPACITY);
-            _cullShader.LoadDistance(center, Lod1Distance, Lod2Distance, Fade, Thin);
-            if (_hiZ != null && IsHiZCulled) _cullShader.LoadHiZ(_hiZ.MipChain, _hiZ.Levels);
-            else _cullShader.LoadHiZ(0, 0);
-            Gl.DispatchCompute(PlantField.CELL_COUNT, 1, 1);
-            _cullShader.Unbind();
-
-            // 결과를 간접 명령과 정점 속성으로 읽고, 다음 프레임에 명령을 되돌린다
-            Gl.MemoryBarrier(MemoryBarrierMask.CommandBarrierBit | MemoryBarrierMask.VertexAttribArrayBarrierBit
-                | MemoryBarrierMask.BufferUpdateBarrierBit);
-        }
-
-        /// <summary>고른 포기를 한 번에 그린다.</summary>
-        private void Draw(Vertex3f center)
-        {
-            Gl.Disable(EnableCap.CullFace);     // 잎은 양면이다
-            Gl.Disable(EnableCap.Blend);
-
+            int pressCount = _trample.Upload(BINDING_PRESSES);
             _drawShader.Bind();
-            _drawShader.LoadDistance(center, Fade, Thin);
-            _drawShader.LoadMotion(Wind != null ? Wind.Flow : new Vertex4f(1.0f, 0.0f, 0.0f, 0.0f), Wind != null ? Wind.PlantStrength : 0.0f, _trample.Upload(BINDING_PRESSES));
-            Gl.BindVertexArray(_vao);
-            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _commandBuffer);
-            Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt, IntPtr.Zero,
-                COMMAND_COUNT, COMMAND_UINTS * sizeof(uint));
-            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
-            Gl.BindVertexArray(0);
+            _drawShader.LoadLayer(layer, center);
+            if (Wind != null) _drawShader.LoadMotion(Wind.Flow, Wind.PlantStrength * layer.WindScale, pressCount);
+            else _drawShader.LoadMotion(new Vertex4f(1.0f, 0.0f, 0.0f, 0.0f), 0.0f, pressCount);
+            _batches[index].Draw();
             _drawShader.Unbind();
-
-            Gl.Enable(EnableCap.CullFace);
-        }
-
-        /// <summary>메시를 올리고, 명령마다 메시의 자리와 포기 번호의 구간을 정한다.</summary>
-        private void CreateMesh(PlantMeshBuilder mesh)
-        {
-            float[] vertices = mesh.GetVertices();
-            uint[] indices = mesh.GetIndices();
-            int stride = PlantMeshBuilder.FLOATS_PER_VERTEX * sizeof(float);
-            int[] sizes = { 3, 3, 4 };      // 위치, 법선, 값
-
-            _vao = Gl.GenVertexArray();
-            _vertexBuffer = Gl.GenBuffer();
-            _indexBuffer = Gl.GenBuffer();
-            _visibleBuffer = Gl.GenBuffer();
-            _commandBuffer = Gl.GenBuffer();
-
-            Gl.BindVertexArray(_vao);
-            Gl.BindBuffer(BufferTarget.ArrayBuffer, _vertexBuffer);
-            Gl.BufferData(BufferTarget.ArrayBuffer, (uint)(vertices.Length * sizeof(float)), vertices, BufferUsage.StaticDraw);
-            for (int i = 0, offset = 0; i < sizes.Length; offset += sizes[i], i++)
-            {
-                Gl.VertexAttribPointer((uint)i, sizes[i], VertexAttribType.Float, false, stride, (IntPtr)(offset * sizeof(float)));
-                Gl.EnableVertexAttribArray((uint)i);
-            }
-
-            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _indexBuffer);       // VAO 에 기록된다
-            Gl.BufferData(BufferTarget.ElementArrayBuffer, (uint)(indices.Length * sizeof(uint)), indices, BufferUsage.StaticDraw);
-
-            // 고른 포기 번호. 간접 명령의 baseInstance 가 구간의 시작이 된다
-            Gl.BindBuffer(BufferTarget.ArrayBuffer, _visibleBuffer);
-            Gl.BufferData(BufferTarget.ArrayBuffer, (uint)(COMMAND_COUNT * COMMAND_CAPACITY * sizeof(uint)), IntPtr.Zero, BufferUsage.DynamicCopy);
-            Gl.VertexAttribIPointer(PlantDrawShader.VISIBLE_LOCATION, 1, VertexAttribType.UnsignedInt, sizeof(uint), IntPtr.Zero);
-            Gl.EnableVertexAttribArray(PlantDrawShader.VISIBLE_LOCATION);
-            Gl.VertexAttribDivisor(PlantDrawShader.VISIBLE_LOCATION, 1);
-            Gl.BindVertexArray(0);
-            Gl.BindBuffer(BufferTarget.ArrayBuffer, 0);
-            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, 0);
-
-            for (int lod = 0; lod < PlantMeshBuilder.LOD_COUNT; lod++)
-            {
-                for (int variant = 0; variant < PlantMeshBuilder.VARIANT_COUNT; variant++)
-                {
-                    int command = lod * PlantMeshBuilder.VARIANT_COUNT + variant;
-                    PlantMeshBuilder.MeshRange range = mesh.GetRange(lod, variant);
-                    _commands[command * COMMAND_UINTS] = (uint)range.Count;
-                    _commands[command * COMMAND_UINTS + 2] = (uint)range.First;
-                    _commands[command * COMMAND_UINTS + 4] = (uint)(command * COMMAND_CAPACITY);
-                }
-            }
-            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _commandBuffer);
-            Gl.BufferData(BufferTarget.DrawIndirectBuffer, (uint)(_commands.Length * sizeof(uint)), _commands, BufferUsage.DynamicDraw);
-            Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
         }
     }
 }

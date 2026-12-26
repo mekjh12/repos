@@ -6,20 +6,20 @@ namespace Terrain.Plant
 {
     /// <summary>
     /// # 포기 메시 만들기 (PlantMeshBuilder)
-    /// 억새 한 포기를 잎과 대와 이삭으로 만든다. 텍스처 없이 삼각형만 쓴다
+    /// 한 층(`PlantLayer`)의 포기를 모두 만든다. 억새는 잎과 대와 이삭, 낮은 잡초는 잎뿐이다. 텍스처 없이 삼각형만 쓴다
     ///
     /// ## LOD
-    /// | 단계 | 거리 | 삼각형 |
-    /// |---|---|---|
-    /// | 0 | 12 m 까지 | 약 300 |
-    /// | 1 | 35 m 까지 | 약 100 |
-    /// | 2 | 그 너머 | 약 17 |
+    /// | 단계 | 억새 | 삼각형 | 잡초 | 삼각형 |
+    /// |---|---|---|---|---|
+    /// | 0 | 12 m 까지 | 약 300 | 10 m 까지 | 100 |
+    /// | 1 | 35 m 까지 | 약 100 | 22 m 까지 | 33 |
+    /// | 2 | 그 너머 | 약 17 | 그 너머 | 8 |
     /// - 세 단계가 같은 난수에서 나온다. 뒤 단계는 앞 단계의 잎과 대를 솎고, 없앤 만큼 폭을 넓힌다 -> 바뀌는 순간이 눈에 띄지 않는다
     ///
     /// ## 정점
     /// 위치 3, 법선 3, 값 4 (뿌리에서 끝까지의 비율, 밝기, 부분, 난수). `plant.vert` 가 읽는다
     /// </summary>
-    public sealed class PlantMeshBuilder
+    public sealed partial class PlantMeshBuilder
     {
         public const int LOD_COUNT = 3;                 // LOD 수
         public const int VARIANT_COUNT = 3;             // 모양 수
@@ -32,7 +32,6 @@ namespace Terrain.Plant
         private const float STEM_WIDTH = 0.012f;        // 대의 폭 (m)
         private const float STRAND_WIDTH = 0.015f;      // 이삭 가닥의 폭 (m)
         private const float PLUME_LENGTH = 0.36f;       // 이삭의 길이 (m)
-        private const float TOP_HEIGHT = 1.9f;          // 비율 1 이 되는 높이 (m)
 
         private const float PART_LEAF = 0.0f;           // 부분: 잎
         private const float PART_STEM = 1.0f;           // 부분: 대
@@ -50,21 +49,25 @@ namespace Terrain.Plant
             public int Count;       // 인덱스 수
         }
 
+        private readonly float _top;                                    // 비율 1 이 되는 높이 (m)
         private readonly List<float> _vertices = new List<float>();     // 정점
         private readonly List<uint> _indices = new List<uint>();        // 인덱스
         private readonly MeshRange[] _ranges = new MeshRange[LOD_COUNT * VARIANT_COUNT];    // 메시마다의 자리
 
         /// <summary>
-        /// 생성자. 모든 LOD 와 모양을 만든다
+        /// 생성자. 층의 모든 LOD 와 모양을 만든다
         /// </summary>
-        public PlantMeshBuilder()
+        /// <param name="layer">풀의 층</param>
+        public PlantMeshBuilder(PlantLayer layer)
         {
+            _top = layer.Top;
             for (int lod = 0; lod < LOD_COUNT; lod++)
             {
                 for (int variant = 0; variant < VARIANT_COUNT; variant++)
                 {
                     int first = _indices.Count;
-                    AddSilverGrass(lod, variant);
+                    if (layer.Index == PlantLayer.WEED.Index) AddWeed(lod, variant);
+                    else AddSilverGrass(lod, variant);
                     _ranges[lod * VARIANT_COUNT + variant] = new MeshRange { First = first, Count = _indices.Count - first };
                 }
             }
@@ -98,14 +101,7 @@ namespace Terrain.Plant
                 float random = (float)leafRandom.NextDouble();
                 if (i >= leafCount) continue;
 
-                float c = (float)Math.Cos(yaw), s = (float)Math.Sin(yaw);
-                float reach = length * (0.18f + lean * 0.72f);
-                float height = length * (1.00f - lean * 0.60f);
-                Vertex3f root = new Vertex3f(c * 0.05f, s * 0.05f, 0.0f);
-                Vertex3f middle = new Vertex3f(c * reach * 0.42f, s * reach * 0.42f, height * 1.30f);
-                Vertex3f tip = new Vertex3f(c * reach, s * reach, height * (1.05f - lean * 0.55f));
-                Vertex3f side = new Vertex3f(-s, c, 0.0f);
-                AddStrand(root, middle, tip, side, LEAF_WIDTH * leafWiden, LEAF_SEGMENTS[lod], PART_LEAF, shade, random);
+                AddBlade(yaw, 0.05f, length, lean, LEAF_WIDTH * leafWiden, LEAF_SEGMENTS[lod], PART_LEAF, shade, random);
             }
 
             Random stemRandom = new Random(7700 + variant * 31);
@@ -128,6 +124,22 @@ namespace Terrain.Plant
                 AddStem(root, top, STEM_WIDTH * stemWiden * (lod == 0 ? 1.0f : 1.35f), shade, random, lod);
                 AddPlume(top, bend, stemWiden, shade, strandSeed, STRAND_COUNTS[lod], lod == 2 ? 1 : 2);
             }
+        }
+
+        /// <summary>뿌리에서 솟아 둥글게 휘는 잎 하나.</summary>
+        /// <param name="yaw">뻗는 방향 (라디안)</param>
+        /// <param name="spread">포기의 가운데에서 뿌리까지 (m)</param>
+        /// <param name="length">잎의 길이 (m)</param>
+        /// <param name="lean">눕는 정도 (0 = 곧게 선다, 1 = 땅으로 늘어진다)</param>
+        private void AddBlade(float yaw, float spread, float length, float lean, float width, int segments, float part, float shade, float random)
+        {
+            float c = (float)Math.Cos(yaw), s = (float)Math.Sin(yaw);
+            float reach = length * (0.18f + lean * 0.72f);
+            float height = length * (1.00f - lean * 0.60f);
+            Vertex3f root = new Vertex3f(c * spread, s * spread, 0.0f);
+            Vertex3f middle = new Vertex3f(c * reach * 0.42f, s * reach * 0.42f, height * 1.30f);
+            Vertex3f tip = new Vertex3f(c * reach, s * reach, height * (1.05f - lean * 0.55f));
+            AddStrand(root, middle, tip, new Vertex3f(-s, c, 0.0f), width, segments, part, shade, random);
         }
 
         /// <summary>대 하나. 폭이 그대로인 띠이고, 가장 먼 단계는 삼각형 하나이다.</summary>
@@ -186,7 +198,7 @@ namespace Terrain.Plant
             if (segments == 1) width *= 2.1f;      // 삼각형 하나는 곡선의 띠보다 좁다
             for (int i = 0; i < segments; i++)
             {
-                float t = segments == 4 ? i * (0.36f - 0.035f * i) : i * 0.55f;      // 휘는 끝 쪽에 마디를 모은다
+                float t = segments == 4 ? i * (0.36f - 0.035f * i) : segments == 3 ? i * (0.44f - 0.04f * i) : i * 0.55f;      // 휘는 끝 쪽에 마디를 모은다
                 float half = width * 0.5f * (0.75f + 0.55f * t - 0.75f * t * t);       // 가운데가 가장 넓다
                 Vertex3f p = GetCurve(p0, p1, p2, t);
                 Vertex3f normal = Normalize(Cross(side, GetTangent(p0, p1, p2, t)));
@@ -238,7 +250,7 @@ namespace Terrain.Plant
             _vertices.Add(normal.x);
             _vertices.Add(normal.y);
             _vertices.Add(normal.z);
-            _vertices.Add(Math.Min(Math.Max(p.z / TOP_HEIGHT, (float)Math.Sqrt(p.x * p.x + p.y * p.y) * 0.6f), 1.0f));   // 늘어진 잎의 끝도 뿌리로 치지 않는다
+            _vertices.Add(Math.Min(Math.Max(p.z / _top, (float)Math.Sqrt(p.x * p.x + p.y * p.y) * 1.14f / _top), 1.0f));   // 늘어진 잎의 끝도 뿌리로 치지 않는다
             _vertices.Add(shade);
             _vertices.Add(part);
             _vertices.Add(random);
@@ -254,6 +266,8 @@ namespace Terrain.Plant
 
         /// <summary>수를 줄인 만큼 넓히는 배율. 겹치던 것이 풀리므로 면적의 비율보다 조금 작게 넓힌다.</summary>
         private static float GetWiden(int full, int left) => (float)Math.Pow(full / (double)left, 0.9);
+
+        private static float Lerp(float low, float high, float t) => low + (high - low) * t;
 
         private static float Range(Random random, float low, float high) => low + (high - low) * (float)random.NextDouble();
 
