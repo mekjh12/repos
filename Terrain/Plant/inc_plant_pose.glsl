@@ -13,11 +13,11 @@
 #include "./../GpuShader/inc_camera.glsl"
 #include "./../GpuShader/inc_wind.glsl"
 #include "./../Plant/inc_plant.glsl"
-#include "./../Plant/inc_crop.glsl"      // GetRiceStage() — 작물의 때
+#include "./../Plant/inc_crop.glsl"      // GetRiceStage(), GetFieldStage() — 작물의 때
 
 layout(location = 0) in vec3 aPosition;     // 메시 좌표 (m). 뿌리가 z = 0
 layout(location = 1) in vec3 aNormal;       // 잎의 법선
-layout(location = 2) in vec4 aParam;        // x = 뿌리에서 끝까지의 비율, y = 밝기, z = 부분 (plant.frag 의 PART_*), w = 잎마다의 난수 (벼는 (포기 번호 + 난수) / 4)
+layout(location = 2) in vec4 aParam;        // x = 뿌리에서 끝까지의 비율, y = 밝기, z = 부분 (plant.frag 의 PART_*), w = 잎마다의 난수 (벼, 수수, 무는 (포기 번호 + 난수) / 4)
 layout(location = 3) in uint aVisible;      // 포기 번호 (divisor 1)
 
 layout(std430, binding = 12) readonly buffer Plants { Plant     plants[]; };
@@ -98,7 +98,19 @@ PlantPose GetPlantPose(vec2 shrink)
     float c = cos(look.yaw), s = sin(look.yaw);
     vec3 p = aPosition;
     bool isCrop = uCropTerm >= 0.0, isSheaf = isCrop && look.variant == CROP_SHEAF;
-    if (isCrop && !isSheaf)
+    if (isCrop && look.variant > CROP_SHEAF)
+    {
+        // 밭작물 : 수수와 무는 두 포기가 줄을 따라 선다
+        FieldStage stage = GetFieldStage(look.field * 15.0, uCropTerm);
+        bool isPair = look.variant == CROP_SORGHUM || look.variant == CROP_RADISH;
+        vec2 center = vec2(!isPair ? 0.0 : aParam.w < 0.25 ? -RICE_HILL : RICE_HILL, 0.0);
+        int  part   = int(aParam.z + 0.5);
+        p.xy  = center + (p.xy - center) * stage.spread;
+        p.z  *= stage.height;
+        if (stage.fruit < 0.5 && (part == 14 || part == 16)) p = vec3(center, 0.0);     // 아직 나지 않은 이삭과 열매 (PART_GRAIN, PART_FRUIT)
+        look.dry = clamp(stage.dry + (look.dry - 0.5) * 0.16, -1.0, 1.0);
+    }
+    else if (isCrop && !isSheaf)
     {
         // 벼 : 절기에 맞는 키와 폭. 폭은 네 포기가 저마다의 뿌리에서 벌어진다
         RiceStage stage = GetRiceStage(look.field * 15.0, uCropTerm);

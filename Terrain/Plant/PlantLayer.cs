@@ -10,7 +10,7 @@ namespace Terrain.Plant
     /// | `SILVER` 큰 풀 (억새, 갈대) | 100 m | 0.6 ~ 2.6 m |
     /// | `MEADOW` 들꽃 (강아지풀, 쑥부쟁이, 산국) | 60 m | 0.3 ~ 0.7 m |
     /// | `WEED` 낮은 잡초 | 40 m | 0.1 ~ 0.4 m |
-    /// | `CROP` 작물 (벼, 볏단) | 75 m | 0.2 ~ 1.0 m |
+    /// | `CROP` 작물 (벼, 볏단, 밭작물) | 75 m | 0.2 ~ 2.1 m |
     /// </summary>
     public sealed class PlantLayer
     {
@@ -72,12 +72,12 @@ namespace Terrain.Plant
             WindScale = 0.9f,
         };
 
-        /// <summary>논의 작물. 모양 0 ~ 1 벼 (한 포기가 0.5 m 네모의 네 포기), 2 볏단</summary>
+        /// <summary>논밭의 작물. 모양 0 ~ 1 벼 (한 포기가 0.5 m 네모의 네 포기), 2 볏단, 3 콩, 4 수수, 5 고추, 6 배추, 7 무</summary>
         public static readonly PlantLayer CROP = new PlantLayer
         {
             Index = 3,
             TimerName = "Plant_Crop",
-            VariantCount = 3,
+            VariantCount = 8,
             CellReach = 5,
             CandidateSide = 48,
             StructureReach = 0.5f,

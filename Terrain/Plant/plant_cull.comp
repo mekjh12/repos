@@ -3,14 +3,14 @@
 #include "./../GpuShader/inc_camera.glsl"
 #include "./../../Shader/HzmShader/inc_hiz_test.glsl"
 #include "./../Plant/inc_plant.glsl"
-#include "./../Plant/inc_crop.glsl"         // GetRiceStage() — 작물의 때
+#include "./../Plant/inc_crop.glsl"         // GetRiceStage(), GetFieldStage() — 작물의 때
 
 // ══════════════════════════════════════════════════════════════
 //  plant_cull.comp — 심은 포기 가운데 보이는 것을 고르고 LOD 를 정한다. 작업 그룹 하나 = 셀 하나
 //
 //    1) 셀을 거리, 화면, HiZ 로 거른다 (한 번)
 //    2) 남은 셀의 포기를 하나씩 거리와 화면으로 거른다
-//       작물은 절기에 맞는 것만 남긴다 : 벼가 서 있는 논이면 벼, 갓 벤 논이면 볏단
+//       작물은 절기에 맞는 것만 남긴다 : 벼가 서 있는 논이면 벼, 갓 벤 논이면 볏단, 밭이면 지금 자라는 작물
 //    3) 고른 포기의 번호를 LOD 와 모양마다의 구간에 담고, 간접 명령의 수를 늘린다
 //  명령은 LOD 의 순서로 놓인다. 가까운 것을 먼저 그려 뒤의 픽셀을 아낀다
 //  뒤쪽 절반의 명령은 섀도맵에 그릴 때 쓴다. 같은 구간을 읽고 메시만 한 단계 낮다. C# : PlantBatch
@@ -87,10 +87,20 @@ void main()
         uint  index = slot * uPlantCapacity + i;
         Plant plant = plants[index];
         PlantLook look = UnpackPlantLook(plant.look);
+        float top = uPlantTop, reach = uPlantReach;
         if (uCropTerm >= 0.0)
         {
-            RiceStage stage = GetRiceStage(look.field * 15.0, uCropTerm);
-            if (look.variant == CROP_SHEAF ? stage.sheaf < 0.5 : stage.cut > 0.5) continue;
+            float tone = look.field * 15.0;
+            if (look.variant > CROP_SHEAF)
+            {
+                if (GetFieldStage(tone, uCropTerm).crop != look.variant) continue;
+                if (look.variant == CROP_SORGHUM) { top = SORGHUM_TOP; reach = SORGHUM_TOP * 0.65; }        // 수수는 층의 다른 작물보다 크다
+            }
+            else
+            {
+                RiceStage stage = GetRiceStage(tone, uCropTerm);
+                if (look.variant == CROP_SHEAF ? stage.sheaf < 0.5 : stage.cut > 0.5) continue;
+            }
         }
         vec3  root = vec3(origin + unpackUnorm2x16(plant.place) * PLANT_CELL_SIZE, plant.height);
 
@@ -99,8 +109,8 @@ void main()
         if (GetPlantSize(hash, distance(root.xy, uCenter.xy), eyeDistance).y <= 0.02) continue;
 
         // 감싸는 공으로 화면 밖을 거른다
-        float radius = uPlantReach * look.scale * 1.05;
-        vec4  c = camera.vp * vec4(root + vec3(0.0, 0.0, uPlantTop * 0.5 * look.scale), 1.0);
+        float radius = reach * look.scale * 1.05;
+        vec4  c = camera.vp * vec4(root + vec3(0.0, 0.0, top * 0.5 * look.scale), 1.0);
         if (c.w < -radius || any(greaterThan(abs(c.xy), vec2(max(c.w, 0.0)) + radius * (abs(focal) + 1.0)))) continue;
 
         float d   = eyeDistance + (hash - 0.5) * 2.0 * uLodDither;

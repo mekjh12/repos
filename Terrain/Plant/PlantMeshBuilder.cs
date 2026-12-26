@@ -10,7 +10,7 @@ namespace Terrain.Plant
     /// - 큰 풀: 억새 (이 파일), 갈대 (`.Reed.cs`)
     /// - 낮은 잡초: 잡초, 질경이 (`.Weed.cs`)
     /// - 들꽃: 강아지풀, 쑥부쟁이, 산국 (`.Meadow.cs`)
-    /// - 작물: 벼, 볏단 (`.Rice.cs`)
+    /// - 작물: 벼, 볏단 (`.Rice.cs`), 콩, 수수, 고추, 배추, 무 (`.FieldCrop.cs`)
     ///
     /// ## LOD
     /// | 단계 | 억새 | 삼각형 | 잡초 | 삼각형 |
@@ -53,7 +53,7 @@ namespace Terrain.Plant
             public int Count;       // 인덱스 수
         }
 
-        private readonly float _top;                                    // 비율 1 이 되는 높이 (m)
+        private float _top;                                             // 비율 1 이 되는 높이 (m). 작물은 모양마다 다르다
         private readonly int _variantCount;                             // 모양 수
         private readonly List<float> _vertices = new List<float>();     // 정점
         private readonly List<uint> _indices = new List<uint>();        // 인덱스

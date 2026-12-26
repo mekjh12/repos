@@ -8,15 +8,17 @@
 #include "./../Plant/inc_plant.glsl"
 
 // ══════════════════════════════════════════════════════════════
-//  crop_place.comp — 셀 하나의 논에 벼를 줄 맞춰 심는다
+//  crop_place.comp — 셀 하나의 논과 밭에 작물을 줄 맞춰 심는다
 //
 //  셀이 들어올 때와 땅, 집, 논밭이 바뀔 때만 부른다 (PlantField). 때(절기)는 보지 않는다
-//    -> 벼와 볏단을 둘 다 심어 두고, 무엇을 그릴지는 고를 때 정한다 (inc_crop.glsl)
+//    -> 벼와 볏단, 고추와 그다음의 배추를 다 심어 두고, 무엇을 그릴지는 고를 때 정한다 (inc_crop.glsl)
 //
-//  줄 맞추기 : 배미의 방향으로 돌린 0.5 m 격자의 점에 심는다. 심은 것 하나가 벼 네 포기 (0.25 m 간격) 이다
+//  줄 맞추기 : 배미의 방향으로 돌린 격자의 점에 심는다
+//    논은 0.5 x 0.5 m 이고, 심은 것 하나가 벼 네 포기 (0.25 m 간격) 이다
+//    밭은 이랑을 따라 0.5 m, 이랑의 간격이 0.8 m 이다. 이랑의 등에 심는다
 //    셀을 한 변 0.33 m 의 칸으로 나누고, 칸마다 가장 가까운 격자점이 제 칸에 들었는지 본다
 //    칸이 격자보다 작아 한 칸에 점이 둘 들지 않는다 -> 빠지거나 겹치는 점이 없다
-//  ! 격자는 땅의 그루터기 무늬(inc_farm_ground.glsl 의 side)와 같은 식이다. 바꾸면 함께 바꾼다
+//  ! 격자는 땅의 그루터기 무늬(inc_farm_ground.glsl 의 side)와 같은 식이다 (밭이랑도 같다). 바꾸면 함께 바꾼다
 // ══════════════════════════════════════════════════════════════
 
 layout(local_size_x = 64) in;
@@ -25,7 +27,7 @@ layout(std430, binding = 12) buffer Plants { Plant     plants[]; };
 layout(std430, binding = 13) buffer Cells  { PlantCell cells[];  };
 
 const float ZONE_SIZE  = 256.0;             // Constants.TERRAIN_ZONE_SIZE
-const float RICE_STEP  = 0.5;               // 격자의 간격 (m)
+const float ROW_STEP   = 0.5;               // 줄을 따라 심는 간격이자 논의 줄 간격 (m)
 const ivec2 SHEAF_STEP = ivec2(9, 7);       // 볏단이 서는 격자점의 간격 (이랑을 따라, 가로질러)
 
 uniform ivec2 uCell;                        // 셀 좌표 (월드 / 16 m)
@@ -33,15 +35,16 @@ uniform uint  uSlot;                        // 셀의 자리 번호
 uniform int   uCandidateSide = 48;          // 셀 한 변의 칸 수. 칸이 격자 간격의 0.7 배보다 작아야 한다
 uniform uvec2 uHeightHandle;                // 존 고도맵
 uniform uvec2 uEditMaskHandle;              // 편집 마스크 (없으면 0)
-uniform float uCropEdge  = 0.95;            // 배미의 둘레에서 벼를 심기 시작하는 거리 (m). 논둑의 안쪽 비탈을 비운다
+uniform float uCropEdge  = 0.95;            // 논의 둘레에서 벼를 심기 시작하는 거리 (m). 논둑의 안쪽 비탈을 비운다
+uniform float uFieldEdge = 0.70;            // 밭의 둘레에서 심기 시작하는 거리 (m)
 uniform float uCropMiss  = 0.02;            // 빠진 포기의 비율
 
 shared uint sCount;                         // 지금까지 심은 수. 버퍼에서 바로 세면 AMD 가 컴파일하지 못한다
 
 // 격자점 하나의 월드 자리. 그루터기의 줄처럼 조금 굽는다
-vec2 GetRowPoint(vec2 grid, vec2 along, vec2 across)
+vec2 GetRowPoint(vec2 grid, vec2 gap, vec2 along, vec2 across)
 {
-    vec2 xy = (along * grid.x + across * grid.y) * RICE_STEP;
+    vec2 xy = along * (grid.x * gap.x) + across * (grid.y * gap.y);
     return xy - across * ((GNoise(xy * 0.23 + 8.7) - 0.5) * 0.30);
 }
 
@@ -91,15 +94,17 @@ void main()
         vec2 middle = cellMin + (vec2(square) + 0.5) * size;
         vec2 uv     = (middle - zoneMin) / ZONE_SIZE;
         vec4 pic    = textureLod(sampler2D(uFarmHandle), FarmUV(uv), 0.0);
-        if (pic.g < 0.5 || pic.r * FARM_EDGE_RANGE < uCropEdge) continue;       // 논의 안쪽이 아니다
+        bool isPaddy = pic.g >= pic.b;
+        if (max(pic.g, pic.b) < 0.5 || pic.r * FARM_EDGE_RANGE < (isPaddy ? uCropEdge : uFieldEdge)) continue;       // 논이나 밭의 안쪽이 아니다
 
         // 칸에서 가장 가까운 격자점
         int   look   = FetchFarmLook(uv);
         float angle  = float(look >> 3) * (3.14159265 / 32.0);
         vec2  along  = vec2(cos(angle), sin(angle)), across = vec2(-along.y, along.x);
         float bend   = (GNoise(middle * 0.23 + 8.7) - 0.5) * 0.30;
-        vec2  grid   = round(vec2(dot(middle, along), dot(middle, across) + bend) / RICE_STEP);
-        vec2  xy     = GetRowPoint(grid, along, across);
+        vec2  gap    = vec2(ROW_STEP, isPaddy ? ROW_STEP : FARM_FURROW);
+        vec2  grid   = round(vec2(dot(middle, along), dot(middle, across) + bend) / gap);
+        vec2  xy     = GetRowPoint(grid, gap, along, across);
         if (ivec2(floor((xy - cellMin) / size)) != square) continue;        // 다른 칸이 심는다. 월드 좌표로 견주면 반올림 때문에 두 칸이 함께 심는다
 
         uv = (xy - zoneMin) / ZONE_SIZE;
@@ -118,6 +123,23 @@ void main()
         vec2  r2   = GHash22(grid * 1.317 + 9.1 + tone);
         float turn = float(look >> 3) / 64.0;       // 배미의 방향 (0 ~ 1 = 한 바퀴)
         float flip = turn + (r2.y < 0.5 ? 0.0 : 0.5);       // 줄에 맞추되 앞뒤로 뒤집는다
+
+        if (!isPaddy)
+        {
+            // 밭 : 번호마다 정해진 작물. 수수와 무는 두 포기가 줄을 따라 서므로 방향을 맞춘다
+            if (r2.x < uCropMiss * 2.0) continue;
+            float size  = mix(0.82, 1.14, GNoise(xy * 0.27 + 20.7) * 0.55 + r.x * 0.45);
+            int   group = (look & 7) % 3;
+            if (group == 1) AddPlant(xy, z - 0.01, slope, r.y, size, r.x, CROP_BEAN, tone);
+            else if (group == 2) AddPlant(xy, z - 0.02, slope, flip, size, r.x, CROP_SORGHUM, tone);
+            else
+            {
+                AddPlant(xy, z - 0.01, slope, r.y, size, r.x, CROP_PEPPER, tone);
+                if ((look & 7) == 3) AddPlant(xy, z - 0.01, slope, flip, size, r.x, CROP_RADISH, tone);
+                else AddPlant(xy, z - 0.01, slope, r.y, size, r.x, CROP_CABBAGE, tone);
+            }
+            continue;
+        }
 
         if (r2.x >= uCropMiss)
         {

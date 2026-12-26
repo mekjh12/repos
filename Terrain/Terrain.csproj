@@ -94,6 +94,7 @@
     <Compile Include="Plant\PlantField.cs" />
     <Compile Include="Plant\PlantLayer.cs" />
     <Compile Include="Plant\PlantMeshBuilder.cs" />
+    <Compile Include="Plant\PlantMeshBuilder.FieldCrop.cs" />
     <Compile Include="Plant\PlantMeshBuilder.Meadow.cs" />
     <Compile Include="Plant\PlantMeshBuilder.Reed.cs" />
     <Compile Include="Plant\PlantMeshBuilder.Weed.cs" />

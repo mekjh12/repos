@@ -4,7 +4,7 @@ using System;
 namespace Terrain.Plant
 {
     /// <summary>
-    /// # 작물의 메시
+    /// # 벼와 볏단의 메시
     /// | 모양 | 작물 | 생김새 |
     /// |---|---|---|
     /// | 0, 1 | 벼 | 네 포기가 0.25 m 간격으로 선다. 잎은 곧고 이삭은 숙인다 |
@@ -38,7 +38,8 @@ namespace Terrain.Plant
         private void AddCropLayer(int lod, int variant)
         {
             if (variant < RICE_VARIANTS) AddRice(lod, variant);
-            else AddSheaves(lod);
+            else if (variant == RICE_VARIANTS) AddSheaves(lod);
+            else AddFieldCrop(lod, variant - RICE_VARIANTS - 1);
             _origin = new Vertex3f(0.0f, 0.0f, 0.0f);
         }
 

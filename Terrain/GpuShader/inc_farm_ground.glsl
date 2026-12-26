@@ -8,21 +8,22 @@
 //    - R, G, B 는 밉이 있어 멀어지면 저절로 고른 색이 된다. A 는 언제나 첫 밉에서 가장 가까운 텍셀을 읽는다
 //
 //  논의 모습은 절기를 따른다 (inc_crop.glsl). 벼가 서 있으면 그루터기를 지우고, 심은 벼가 사라지는 먼 곳은 벼의 색으로 칠한다
-//  밭은 아직 가을걷이가 끝난 땅이다
+//  밭도 같다. 작물이 선 이랑은 멀어지면 작물의 색이 되고, 거둔 밭은 맨 이랑이다
 // ══════════════════════════════════════════════════════════════
 #ifndef INC_FARM_GROUND_GLSL
 #define INC_FARM_GROUND_GLSL
 
 #include "./../Grass/inc_grass_noise.glsl"      // GNoise()
-#include "./../Plant/inc_crop.glsl"             // GetRiceStage() — 논의 때와 벼의 색
+#include "./../Plant/inc_crop.glsl"             // GetRiceStage(), GetFieldStage() — 작물의 때와 색
 
 uniform uvec2 uFarmHandle;                      // 존 논밭 그림 (없으면 0)
 uniform uvec2 uFarmSoilHandle;                  // 흙 무늬 (그루터기의 줄, 밭이랑). FarmSoilTexture
 uniform float uPaddyRidge   = 0.42;             // 논둑 폭의 절반 (m)
 uniform float uFieldRidge   = 0.30;             // 밭둑 폭의 절반 (m)
 uniform float uRidgeShade   = 0.38;             // 논둑의 안쪽과 발치를 어둡게 하는 세기
-uniform vec2  uCropBlend    = vec2(5.0, 45.0); // 땅을 벼의 색으로 칠하기 시작하는 거리와 다 칠하는 거리 (m). PlantLayer.CROP 의 솎는 거리에 맞춘다
+uniform vec2  uCropBlend    = vec2(5.0, 45.0); // 땅을 작물의 색으로 칠하기 시작하는 거리와 다 칠하는 거리 (m). PlantLayer.CROP 의 솎는 거리에 맞춘다
 uniform float uCropShade    = 0.80;             // 먼 논의 밝기. 벼 사이의 그늘이 섞인 만큼 잎의 색보다 어둡다
+uniform float uFieldShade   = 0.92;             // 먼 밭작물의 밝기
 uniform float uFurrowNormal = 0.55;             // 밭이랑의 요철이 법선을 기울이는 세기
 
 const float FARM_EDGE_RANGE = 4.0;              // 그림에 적은 가장 먼 거리 (m). FarmGround.EDGE_RANGE 와 같게
@@ -108,6 +109,16 @@ FarmPoint GetFarmPoint(float cover, vec4 pic, vec2 zoneUV, vec2 xy, vec2 dx, vec
     {
         // 밭 : 이랑의 등은 마르고 고랑은 어둡다
         p.color = mix(FIELD_FURROW, FIELD_TOP, soil.b) * (0.84 + 0.32 * patches) * soil.a * 2.0;
+        FieldStage stage = GetFieldStage(float(look & 7), uCropTerm);
+        if (stage.crop != 0u)
+        {
+            // 작물은 이랑의 등에 있다. 다 자라면 고랑까지 덮는다
+            float edge = pic.r * FARM_EDGE_RANGE;
+            vec4  crop = GetFieldCropColor(stage);
+            float full = crop.a * smoothstep(0.45, 0.85, edge) * mix(smoothstep(0.35, 0.80, soil.b), 1.0, crop.a * crop.a);
+            p.color *= 1.0 - 0.45 * full;           // 잎의 그늘
+            p.color  = mix(p.color, crop.rgb * uFieldShade * (0.88 + 0.24 * soil.b + 0.18 * (patches - 0.5)), full * smoothstep(uCropBlend.x, uCropBlend.y, eye));
+        }
         float show = 1.0 - smoothstep(0.25, 0.6, soft / FARM_FURROW);
         if (show > 0.0) p.slope = across * sin(side * (6.2831853 / FARM_FURROW)) * show * uFurrowNormal;       // 등에서 고랑 쪽으로 기운다
     }
