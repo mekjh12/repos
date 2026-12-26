@@ -90,6 +90,14 @@ namespace Terrain.Streamer
             }
         }
 
+        // ── 다시 굽기 (지형 편집이 멈춘 뒤 SettleIdleEdits 에서 호출) ─
+        /// <summary>이미 구운 오차 맵을 지금 고도로 다시 굽는다. 아직 굽지 않은 존은 큐에서 구울 때 새 고도를 읽으므로 건너뛴다.</summary>
+        private void RebuildErrorMap(ZoneCachedTile tile)
+        {
+            if (tile.ElevHandle == 0 || !_errorMaps.TryGetValue(tile, out var e)) return;
+            _errorMapShader.Build(tile.ElevHandle, e.TexId);
+        }
+
         // ── 해제 (ReleaseGpu 에서 호출) ──────────────────────────────
         private void ReleaseErrorMap(ZoneCachedTile tile)
         {

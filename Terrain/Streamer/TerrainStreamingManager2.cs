@@ -255,6 +255,10 @@ namespace Terrain.Streamer
         public bool ApplyTerrainBrush(float worldX, float worldY, TerrainBrush brush)
             => _nearZoneStreamer.ApplyBrush(worldX, worldY, brush);
 
+        /// <summary>존의 땅이 바뀌고 멈출 때마다 달라지는 값. 고친 적이 없으면 0. 나무 높이를 다시 맞출 때를 아는 데 쓴다.</summary>
+        public int GetZoneEditVersion(int zx, int zy)
+            => _nearZoneStreamer.GetEditVersion(zx, zy);
+
         // ── pack 오픈 헬퍼 ────────────────────────────────────────────
         private TilePackReader OpenPack(string fileName)
         {

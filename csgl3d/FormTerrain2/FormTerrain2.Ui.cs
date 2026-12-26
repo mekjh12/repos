@@ -56,6 +56,7 @@ namespace csgl3d
         private const int ITEM_PICKAXE = 1;         // 아이템 번호: 곡괭이 (칸을 옮겨도 따라간다)
         private const int ITEM_STRUCTURE = 2;       // 아이템 번호: 첫 구조물. 그 뒤로 PieceKind.All 의 순서대로 이어진다
         private const int ITEM_BLUEPRINT = 100;     // 아이템 번호: 도면 (고른 도면은 FormTerrain2.Blueprint.cs 가 기억한다)
+        private const int ITEM_PAD = 101;           // 아이템 번호: 터 닦기 (FormTerrain2.Pad.cs)
         private const int ITEM_THROW = 110;         // 아이템 번호: 첫 던지는 물체. THROW_KEYS 의 순서대로 이어진다
         private const int ITEM_TREE = 120;          // 아이템 번호: 첫 나무. TREE_NAMES 의 순서대로 이어진다
         private static readonly string[] TREE_NAMES = { "은행나무", "수양버들", "은행나무", "수양버들", "소나무", "느티나무", "대나무", "감나무", "매화", "참나무", "단풍나무", "회화나무", "뽕나무", "배롱나무" };       // 나무의 데이터 수종 번호 → 이름 (Foliage 의 ForestCatalog.DataSpeciesToCatalog 와 같은 순서)
@@ -65,6 +66,7 @@ namespace csgl3d
         private static readonly string[] THROW_NAMES = { "공 던지기", "상자 던지기", "원기둥 던지기", "원뿔 던지기" };   // THROW_KEYS 의 순서 → 이름
         private static readonly string[] THROW_LABELS = { "공", "상", "원", "뿔" };                      // THROW_KEYS 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f PICKAXE_COLOR = new Vertex4f(0.55f, 0.38f, 0.20f, 1f);         // 곡괭이의 아이콘 색
+        private static readonly Vertex4f PAD_COLOR = new Vertex4f(0.66f, 0.50f, 0.30f, 1f);             // 터 닦기의 아이콘 색
         private static readonly Vertex4f THROW_COLOR = new Vertex4f(0.36f, 0.42f, 0.30f, 1f);           // 던지는 물체의 아이콘 색
         private static readonly Vertex4f BLUEPRINT_COLOR = new Vertex4f(0.25f, 0.45f, 0.62f, 1f);       // 도면의 아이콘 색
         private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문", "팔", "모", "사", "난", "홍", "초", "끝", "꺾", "흙", "봉", "방", "널", "토", "싸", "립",
@@ -107,7 +109,7 @@ namespace csgl3d
         };
         private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다
         {
-            new HotbarGroup("도구", ITEM_PICKAXE, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3),
+            new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3),
             new HotbarGroup("바닥", PieceKind.Platform, PieceKind.EarthPlatform, PieceKind.WoodDeck, PieceKind.Railing, PieceKind.StoneStairs),
             new HotbarGroup("기둥과 벽", PieceKind.Column, PieceKind.PlasterWall, PieceKind.MudWall, PieceKind.MudWindow),
             new HotbarGroup("문", PieceKind.PaperDoor, PieceKind.MudDoor, PieceKind.PlankDoor),
@@ -348,7 +350,7 @@ namespace csgl3d
                 RequestThrow(THROW_KEYS[throwIndex]);
                 return true;
             }
-            if (GetPieceKind(slot.ItemId) == null && slot.ItemId != ITEM_BLUEPRINT && GetSelectedTreeSpecies() < 0) return false;
+            if (GetPieceKind(slot.ItemId) == null && slot.ItemId != ITEM_BLUEPRINT && slot.ItemId != ITEM_PAD && GetSelectedTreeSpecies() < 0) return false;
 
             RequestPlaceStructure();
             return true;
@@ -403,6 +405,11 @@ namespace csgl3d
                 content.IconLabel = "집";
                 content.IconColor = BLUEPRINT_COLOR;
             }
+            else if (itemId == ITEM_PAD)
+            {
+                content.IconLabel = "터";
+                content.IconColor = PAD_COLOR;
+            }
             else if (itemId >= ITEM_TREE)
             {
                 content.IconLabel = TREE_LABELS[itemId - ITEM_TREE];
@@ -425,6 +432,7 @@ namespace csgl3d
         private static string GetItemName(int itemId)
         {
             if (itemId == ITEM_BLUEPRINT) return "도면";
+            if (itemId == ITEM_PAD) return "터 닦기";
             if (itemId >= ITEM_TREE && itemId < ITEM_TREE + TREE_NAMES.Length) return TREE_NAMES[itemId - ITEM_TREE];
             if (itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_NAMES.Length) return THROW_NAMES[itemId - ITEM_THROW];
             return itemId == ITEM_PICKAXE ? "곡괭이" : GetPieceKind(itemId)?.Name ?? "";
@@ -700,8 +708,10 @@ namespace csgl3d
             {
                 "WASD / QE : 카메라 이동",
                 "오른쪽 버튼 드래그 : 카메라 회전",
-                "마우스 휠 : 줌  Ctrl+휠 : 구조물 회전, 나무 크기",
+                "마우스 휠 : 줌  Ctrl+휠 : 구조물 회전, 나무와 터의 크기",
                 "Shift+클릭 : 붙지 않고 놓기, 기단 쌓기",
+                "터 닦기 Shift+클릭 : 땅 되돌리기  Ctrl+Shift+휠 : 터 회전",
+                "도면 Shift+클릭 : 터를 닦고 놓기",
                 "Delete : 겨눈 구조물이나 나무 지우기 (떼면 지움)",
                 "1~9, 0 : 핫바 칸 펼치기  왼쪽 클릭 : 사용",
                 "펼친 뒤 숫자 : 세부 칸에서 고르기",

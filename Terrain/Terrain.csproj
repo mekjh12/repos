@@ -64,6 +64,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Edit\TerrainBrush.cs" />
+    <Compile Include="Edit\TerrainPad.cs" />
     <Compile Include="Edit\TexelRect.cs" />
     <Compile Include="Edit\ZoneEditData.cs" />
     <Compile Include="Edit\ZoneEditFile.cs" />
@@ -138,6 +139,7 @@
     <Compile Include="Streamer\ZoneStreamer.Edit.cs" />
     <Compile Include="Streamer\ZoneStreamer.EditMask.cs" />
     <Compile Include="Streamer\ZoneStreamer.NormalPatch.cs" />
+    <Compile Include="Streamer\ZoneStreamer.Pad.cs" />
     <Compile Include="Streamer\ZoneStreamer.YardGround.cs" />
     <Compile Include="TerrainDepthRenderData.cs" />
     <Compile Include="Loader2\TerrainPatchMeshFactory.cs" />

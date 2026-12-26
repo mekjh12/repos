@@ -11,7 +11,7 @@ namespace csgl3d
     // 도면과 건물의 폼 쪽 연결. 모으기, 저장, 놓는 규칙은 Structures 프로젝트에 있다.
     // 저장: 부재로 지은 집을 화면 가운데로 겨누고 ` 키 (숫자 1 의 왼쪽, BLUEPRINT_SAVE_KEY). 맞닿은 부재를 따라가 한 채를 도면으로 저장하고, 지은 집은 그 자리에서 건물로 바꾼다 (담장과 대문은 뺀다)
     // 고르기: 핫바의 "집" 칸 (0 키). 위에 펼쳐지는 세부 칸에서 숫자로 고른다 (- = 다음 쪽)
-    // 놓기: 왼쪽 클릭. Ctrl + 휠 = 방향 돌리기. 하늘색 = 놓을 수 있음, 빨강 = 놓을 수 없음 (비탈이 심하거나 겹침)
+    // 놓기: 왼쪽 클릭. Ctrl + 휠 = 방향 돌리기. 하늘색 = 놓을 수 있음, 빨강 = 놓을 수 없음 (비탈이 심하거나 겹침). Shift 를 누른 채 클릭 = 터를 닦고 놓기 (FormTerrain2.Pad.cs)
     // 마을: Shift + V = 캐릭터 둘레에 마을 하나 만들기 (만드는 중에 누르면 멈춤), Ctrl + V = 자동으로 놓은 것만 지우기, Ctrl + Shift + V = 만들 마을의 성격 바꾸기
     // 월드 마을: Shift + N = 월드 곳곳에 마을 놓기 (놓는 중에 누르면 멈춤, 다시 누르면 이어서), Ctrl + N = 월드에서 자동으로 놓은 것 모두 지우기
     // 건물의 저장, 지우기, 풀기는 낱개 조각과 함께 FormTerrain2.Structure.cs 가 맡는다
@@ -143,8 +143,15 @@ namespace csgl3d
             float distance = BUILDING_PLACE_GAP + blueprint.Radius;
             float yaw = _structureYawDegree * (float)Math.PI / 180.0f;
 
-            _canPlaceBuilding = _buildingPlacer.TryCreate(blueprint, pivot.x + dirX * distance, pivot.y + dirY * distance, yaw,
-                out _buildingPreview, out string problem);
+            float x = pivot.x + dirX * distance, y = pivot.y + dirY * distance;
+
+            if ((ModifierKeys & Keys.Shift) != 0)
+            {
+                UpdateBuildingOnPad(blueprint, x, y, yaw, isPlaceRequested);   // 터를 닦고 놓는다 (FormTerrain2.Pad.cs)
+                return;
+            }
+
+            _canPlaceBuilding = _buildingPlacer.TryCreate(blueprint, x, y, yaw, out _buildingPreview, out string problem);
             if (_canPlaceBuilding && !_structureStreamer.IsLoaded(_buildingPreview.ZoneX, _buildingPreview.ZoneY))
             {
                 _canPlaceBuilding = false;   // 읽지 않은 존에 놓으면 나중에 읽은 것을 올릴 수 없다
@@ -154,7 +161,8 @@ namespace csgl3d
 
             if (!_canPlaceBuilding)
             {
-                _hudGroup.SetText("culled", $"{blueprint.Name}: 놓을 수 없음. {problem}");
+                string hint = CanPlaceOnPad(blueprint, x, y, yaw) ? " (Shift + 클릭 = 터를 닦고 놓기)" : "";
+                _hudGroup.SetText("culled", $"{blueprint.Name}: 놓을 수 없음. {problem}{hint}");
                 return;
             }
             _structures.AddBuilding(_buildingPreview);

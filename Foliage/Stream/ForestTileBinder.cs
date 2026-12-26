@@ -11,6 +11,7 @@ namespace Foliage
     /// TreeStreamer 의 활성 타일 → TreeForestRenderer 슬롯 연결.
     /// 타일 하나가 슬롯 하나를 차지하고, 지형 높이가 준비되면 나무 높이(z)를 구워서 올린다.
     /// 구조물이 선 자리와 마당, 고샅(GroundCover)의 나무는 빼고 굽는다. 구조물이 바뀌면 그 타일만 다시 굽는다. 무엇을 뺄지는 TreeClearing 이 정한다.
+    /// 땅을 파거나 터를 닦은 존도 편집이 멈추면 다시 굽는다. 나무가 바뀐 땅에 맞춰 선다.
     /// 메인 스레드(GL 컨텍스트 현재)에서 Update() 를 매 프레임 불러야 한다.
     /// 측정·진단 코드는 ForestTileBinder.Debug.cs 에 있다.
     /// </summary>
@@ -66,6 +67,7 @@ namespace Foliage
         private readonly bool[] _slotHiRes = new bool[SLOT_COUNT];             // [슬롯] 구울 때 타일 중심에 고해상도 존 높이가 있었는가. false 면 저해상도로 구운 것 → 다시 굽기 대상 (Update 4단계)
         private readonly int[] _slotCount = new int[SLOT_COUNT];               // [슬롯] 올린 그루 수. 구조물 자리의 나무를 뺀 수
         private readonly int[] _slotCoverVersion = new int[SLOT_COUNT];        // [슬롯] 구울 때의 구조물 버전. 지금과 다르면 다시 굽는다
+        private readonly int[] _slotEditVersion = new int[SLOT_COUNT];         // [슬롯] 구울 때의 지형 편집 버전. 지금과 다르면 다시 굽는다
         private readonly Stack<int> _freeSlots = new Stack<int>();             // 비어 있는 슬롯 번호 (0번부터 꺼냄). 굽기 성공 때 Pop, 타일이 사라지면 Push
         private readonly Dictionary<TreeTile, int> _tileToSlot = new Dictionary<TreeTile, int>();   // 타일 → 슬롯 (_slotTile 의 반대 방향). 이미 올라간 타일인지 확인, 참조 비교
         private readonly HashSet<TreeTile> _seen = new HashSet<TreeTile>();    // 이번 프레임 ActiveTiles 목록. 사라진 타일을 찾는 기준. 매 프레임 비우고 재사용
@@ -87,6 +89,7 @@ namespace Foliage
         private readonly TreeClearing _clearing = new TreeClearing();          // 지금 굽는 타일에서 나무를 뺄 자리 (재사용)
         private int _bakedCount;                                               // TryBake 가 _scratch 에 채운 그루 수
         private int _bakedCoverVersion;                                        // TryBake 때의 구조물 버전
+        private int _bakedEditVersion;                                         // TryBake 때의 지형 편집 버전
         private int _rebakeCursor;                                             // 다시 굽기 검색 시작 슬롯. 실패해도 다음 슬롯부터 돌려 한 슬롯만 굶기지 않게 한다
 
         // =================================================================
@@ -269,6 +272,7 @@ namespace Foliage
                     _forest.UploadSlot(slot, _scratch, _bakedCount);
                     _slotCount[slot] = _bakedCount;
                     _slotCoverVersion[slot] = _bakedCoverVersion;
+                    _slotEditVersion[slot] = _bakedEditVersion;
                     _slotTile[slot] = tile;
                     _slotHiRes[slot] = hiRes;
                     _tileToSlot[tile] = slot;
@@ -286,17 +290,18 @@ namespace Foliage
                 }
             }
 
-            // ── 4. 저해상도로 구웠거나 구조물이 바뀐 슬롯을 다시 굽기 ──
+            // ── 4. 저해상도로 구웠거나 구조물이나 땅이 바뀐 슬롯을 다시 굽기 ──
             int rebaked = 0;
             for (int n = 0; n < SLOT_COUNT && rebaked < MAX_REBAKE_PER_FRAME; n++)
             {
                 int slot = (_rebakeCursor + n) % SLOT_COUNT;
                 TreeTile tile = _slotTile[slot];
                 if (tile == null) continue;
-                bool isCoverChanged = tile.Count > 0 && _slotCoverVersion[slot] != GetCoverVersion(tile);
-                if (_slotHiRes[slot] && !isCoverChanged) continue;
+                bool isChanged = tile.Count > 0 && (_slotCoverVersion[slot] != GetCoverVersion(tile)
+                    || _slotEditVersion[slot] != _terrain.GetZoneEditVersion(tile.Tx, tile.Ty));
+                if (_slotHiRes[slot] && !isChanged) continue;
                 if (!IsRetryDue(tile)) continue;
-                if (!isCoverChanged && !HasZoneHeightAtCenter(tile)) continue;
+                if (!isChanged && !HasZoneHeightAtCenter(tile)) continue;
 
                 _rebakeCursor = (slot + 1) % SLOT_COUNT;   // 실패해도 다음 슬롯부터 (굶지 않게)
                 rebaked++;
@@ -307,6 +312,7 @@ namespace Foliage
                     _forest.UploadSlot(slot, _scratch, _bakedCount);
                     _slotCount[slot] = _bakedCount;
                     _slotCoverVersion[slot] = _bakedCoverVersion;
+                    _slotEditVersion[slot] = _bakedEditVersion;
                     _slotHiRes[slot] = hiRes;
                     SetSlotSpeciesCounts(slot, _bakeSpeciesCounts);
                     _retry.Remove(tile);
@@ -440,6 +446,7 @@ namespace Foliage
 
             _bakedCount = 0;
             _bakedCoverVersion = GetCoverVersion(tile);
+            _bakedEditVersion = _terrain.GetZoneEditVersion(tile.Tx, tile.Ty);
             _clearing.Collect(GroundCover, tile);
 
             for (int i = 0; i < count; i++)

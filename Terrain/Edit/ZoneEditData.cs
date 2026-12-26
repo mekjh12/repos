@@ -29,6 +29,7 @@ namespace Terrain.Edit
         private bool _needsSettle;                  // error map / edge level / AABB 재계산 필요
         private bool _needsSave;                    // 파일 미저장 편집 있음
         private float _lastEditTime;                // 마지막 편집 시각 (초)
+        private int _version;                       // 편집이 멈출 때마다 1 씩 는다
 
         // ── 속성 ─────────────────────────────────────────────────────
 
@@ -58,6 +59,9 @@ namespace Terrain.Edit
 
         /// <summary>마지막 편집 시각 (초).</summary>
         public float LastEditTime => _lastEditTime;
+
+        /// <summary>편집이 멈출 때마다 달라지는 값. 땅의 높이를 기억해 두는 쪽(숲)이 다시 읽을 때를 안다.</summary>
+        public int Version => _version;
 
         // ── 생성자 ───────────────────────────────────────────────────
 
@@ -102,10 +106,11 @@ namespace Terrain.Edit
             return rect;
         }
 
-        /// <summary>Settle 필요 표시를 지운다.</summary>
+        /// <summary>Settle 필요 표시를 지우고 Version 을 올린다.</summary>
         public void ClearSettle()
         {
             _needsSettle = false;
+            _version++;
         }
 
         /// <summary>

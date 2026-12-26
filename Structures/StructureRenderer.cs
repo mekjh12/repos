@@ -16,6 +16,14 @@ namespace Structures
         public Vertex3f Color;      // 색
     }
 
+    /// <summary>땅 위에 보여 줄 선 하나 (닦을 터의 말뚝과 줄)</summary>
+    public struct MarkerLine
+    {
+        public Vertex3f From;       // 한쪽 끝 (월드)
+        public Vertex3f To;         // 다른 쪽 끝 (월드)
+        public Vertex3f Color;      // 색
+    }
+
     /// <summary>
     /// # 구조물 렌더러 (StructureRenderer)
     /// 저장소의 조각을 한꺼번에 G-버퍼에 그린다. 조각이 몇 개이든 그리기 호출은 한 번이다
@@ -55,6 +63,7 @@ namespace Structures
     {
         private const string TEXTURE_FOLDER = @"Res\Structure";   // 재질 텍스처 폴더 (프로젝트 폴더 기준)
         private const float PREVIEW_EDGE_RADIUS = 0.015f;   // 미리보기 모서리 막대의 굵기 절반 (m)
+        private const float LINE_RADIUS = 0.03f;             // 땅 위에 보여 주는 선의 굵기 절반 (m)
         private const float PREVIEW_TINT = 0.55f;           // 미리보기와 지울 조각의 메시에 색을 섞는 비율
         private const int COMMAND_UINTS = 5;                // 간접 명령 하나의 uint 수 (count, instanceCount, firstIndex, baseVertex, baseInstance)
         private const int ZONE_FLOATS = 36;                 // 존 하나의 float 수 (행렬 16, 평면 4 x 4, 카메라 자리 4)
@@ -118,6 +127,9 @@ namespace Structures
 
         /// <summary>기둥 모양으로 보여 줄 자리. 없으면 null</summary>
         public PostMarker? Marker { get; set; }
+
+        /// <summary>땅 위에 보여 줄 선들. 없으면 null</summary>
+        public IReadOnlyList<MarkerLine> Lines { get; set; }
 
         /// <summary>
         /// 생성자 (GL 4.3 컨텍스트 필요). 재질 텍스처를 읽고 모든 종류의 메시를 만든다.
@@ -226,7 +238,8 @@ namespace Structures
                 DrawInstances(marked, markedBuilding, markColor, eye);
             }
 
-            if (preview != null || previewBuilding != null || marked != null || Marker.HasValue)
+            bool hasLines = Lines != null && Lines.Count > 0;
+            if (preview != null || previewBuilding != null || marked != null || Marker.HasValue || hasLines)
             {
                 _shader.Bind();
                 _shader.LoadParallax(Parallax);
@@ -252,6 +265,7 @@ namespace Structures
                     DrawEdges(marked, markColor);
                 }
                 if (Marker.HasValue) DrawMarker(Marker.Value, viewProj, eye, store.ZoneSize);
+                if (hasLines) DrawLines(viewProj, eye, store.ZoneSize);
                 Gl.BindVertexArray(0);
                 _shader.Unbind();
             }
@@ -527,6 +541,33 @@ namespace Structures
             }
         }
 
+        /// <summary>땅 위의 선들을 가는 막대로 그린다. 모두 첫 선이 있는 존의 원점에서 잰다.</summary>
+        private void DrawLines(Matrix4x4f viewProj, Vertex3f eye, int zoneSize)
+        {
+            float originX = (float)Math.Floor(Lines[0].From.x / zoneSize) * zoneSize, originY = (float)Math.Floor(Lines[0].From.y / zoneSize) * zoneSize;
+            LoadZone(viewProj, eye, originX, originY);
+            for (int i = 0; i < Lines.Count; i++)
+            {
+                MarkerLine line = Lines[i];
+                Vertex3f half = (line.To - line.From) * 0.5f;
+                float flat = (float)Math.Sqrt(half.x * half.x + half.y * half.y), length = (float)Math.Sqrt(flat * flat + half.z * half.z);
+                if (length < 1.0e-4f) continue;
+
+                // 막대의 세 축: 선의 방향, 수평으로 직각인 방향, 그 둘에 직각인 방향
+                Vertex3f axis = half * (1.0f / length);
+                Vertex3f side = flat > 1.0e-4f ? new Vertex3f(-half.y / flat, half.x / flat, 0.0f) : new Vertex3f(1.0f, 0.0f, 0.0f);
+                Vertex3f up = new Vertex3f(axis.y * side.z - axis.z * side.y, axis.z * side.x - axis.x * side.z, axis.x * side.y - axis.y * side.x);
+
+                Matrix4x4f model = Matrix4x4f.Identity;
+                SetColumn(ref model, 0, axis * (length + LINE_RADIUS));
+                SetColumn(ref model, 1, side * LINE_RADIUS);
+                SetColumn(ref model, 2, up * LINE_RADIUS);
+                SetColumn(ref model, 3, new Vertex3f(line.From.x - originX + half.x, line.From.y - originY + half.y, line.From.z + half.z));
+                _shader.LoadTint(line.Color, 1.0f);
+                DrawCube(model);
+            }
+        }
+
         /// <summary>존 원점 기준의 상자 하나를 그린다. (크기는 절반)</summary>
         private void DrawBox(float x, float y, float z, float halfX, float halfY, float halfZ)
         {
@@ -537,6 +578,12 @@ namespace Structures
             model[3, 0] = x;
             model[3, 1] = y;
             model[3, 2] = z;
+            DrawCube(model);
+        }
+
+        /// <summary>단위 상자를 재질 없이 그린다.</summary>
+        private void DrawCube(Matrix4x4f model)
+        {
             _shader.LoadModel(model);
             _shader.LoadTextureSpace(1.0f, 1.0f, 1.0f, 0.0f);
             _shader.LoadLayerOverride(PieceMeshBuilder.NO_LAYER);
@@ -597,6 +644,13 @@ namespace Structures
             _shader.LoadTextureSpace(scaleX, scaleY, scaleZ, textureHeight);
             _shader.LoadLayerOverride(layer);
             Gl.DrawElements(PrimitiveType.Triangles, mesh.Count, DrawElementsType.UnsignedInt, (IntPtr)(mesh.First * sizeof(uint)));
+        }
+
+        private static void SetColumn(ref Matrix4x4f matrix, uint column, Vertex3f value)
+        {
+            matrix[column, 0] = value.x;
+            matrix[column, 1] = value.y;
+            matrix[column, 2] = value.z;
         }
 
         /// <summary>존 원점 기준 좌표를 쓰도록 투영 x 뷰 행렬에 존 원점 이동을 곱한다.</summary>

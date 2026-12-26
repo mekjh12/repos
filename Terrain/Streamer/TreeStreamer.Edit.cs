@@ -1,4 +1,5 @@
-﻿using OpenGL;
+﻿using Common.Abstractions;
+using OpenGL;
 using System;
 using System.Collections.Generic;
 using Terrain.Edit;
@@ -150,6 +151,37 @@ namespace Terrain.Streamer
             bool wasPlanted = _edits.GetOrAdd(pick.TileX, pick.TileY).Fell(pick.Qx, pick.Qy);
             ReplaceTile(pick.TileX, pick.TileY);
             return wasPlanted;
+        }
+
+        /// <summary>네모 안의 나무를 모두 베고 벤 수를 돌려준다. 심은 나무도 벤다. 터를 닦을 때 쓴다.</summary>
+        /// <param name="area">자리 (월드)</param>
+        public int FellInside(GroundRect area)
+        {
+            if (_edits == null) return 0;
+
+            float reach = (float)Math.Sqrt(area.HalfX * area.HalfX + area.HalfY * area.HalfY);
+            GetTileCoord(area.X - reach, area.Y - reach, out int tx0, out int ty0);
+            GetTileCoord(area.X + reach, area.Y + reach, out int tx1, out int ty1);
+
+            int felled = 0;
+            for (int ty = ty0; ty <= ty1; ty++)
+                for (int tx = tx0; tx <= tx1; tx++)
+                {
+                    if (!_cache.TryGetValue((tx, ty), out TreeTile tile)) continue;
+
+                    int before = felled;
+                    for (int i = 0; i < tile.Count; i++)
+                    {
+                        TreeInstance tree = tile.GetInstance(i);
+                        if (!area.Contains(tree.WorldX, tree.WorldY)) continue;
+
+                        int o = i * TreeTile.RECORD_BYTES;
+                        _edits.GetOrAdd(tx, ty).Fell(tile.Records[o] | (tile.Records[o + 1] << 8), tile.Records[o + 2] | (tile.Records[o + 3] << 8));
+                        felled++;
+                    }
+                    if (felled > before) ReplaceTile(tx, ty);
+                }
+            return felled;
         }
 
         /// <summary>눈에서 겨눈 쪽의 가장 가까운 나무를 찾는다. 화면에 보이는 나무만 본다. 없으면 false.</summary>

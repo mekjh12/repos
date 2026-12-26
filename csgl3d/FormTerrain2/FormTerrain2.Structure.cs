@@ -6,6 +6,7 @@ using System.IO;
 using System.Windows.Forms;
 using Structures;
 using Terrain;
+using Terrain.Edit;
 using Terrain.Streamer;
 
 namespace csgl3d
@@ -20,6 +21,7 @@ namespace csgl3d
     // 미리보기가 빨간 자리에는 놓을 수 없다 (같은 부재가 이미 있거나 건물과 겹침)
     // 지우기: Delete 를 누르고 있으면 화면 가운데로 겨눈 조각이나 건물이 빨갛게 보이고, 떼면 지워진다. 빈 곳을 보고 떼면 아무것도 지우지 않는다
     // 풀기: Shift + Delete. 겨눈 건물이 노랗게 보이고, 떼면 낱개 조각으로 풀린다
+    // 땅 고르기는 FormTerrain2.Pad.cs 에 있다. 도면을 고르고 Shift 를 누른 채 놓으면 터를 닦고 놓는다
     // 놓거나 지운 것은 저절로 저장되고, 다음에 켜면 다시 나온다 (Saves\{지형 이름}\structures)
     // 집을 통째로 저장하고 놓기는 FormTerrain2.Blueprint.cs 에 있다
     // 캐릭터는 윗면을 밟고 높은 옆면에 막힌다. 던진 물체는 아직 통과한다.
@@ -125,12 +127,13 @@ namespace csgl3d
         }
 
         /// <summary>
-        /// 핫바에서 구조물이나 도면을 골랐고 Ctrl 을 누르고 있으면 휠로 놓을 방향을 돌리고(나무이면 크기를 바꾸고) true (줌을 하지 않는다).
+        /// 핫바에서 구조물이나 도면을 골랐고 Ctrl 을 누르고 있으면 휠로 놓을 방향을 돌리고(나무와 터이면 크기를 바꾸고) true (줌을 하지 않는다).
+        /// 터의 방향은 Ctrl + Shift 를 누르고 돌린다. 집을 놓을 방향과 같은 값이다.
         /// 아니면 false (평소처럼 줌).
         /// </summary>
         private bool HandleStructureWheel(int delta)
         {
-            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && GetSelectedTreeSpecies() < 0)) return false;
+            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && GetSelectedTreeSpecies() < 0)) return false;
             if ((ModifierKeys & Keys.Control) == 0) return false;
 
             // 한 칸(120)보다 잘게 오는 휠은 모았다가 한 칸이 되면 돌린다
@@ -142,6 +145,11 @@ namespace csgl3d
             if (GetSelectedTreeSpecies() >= 0)
             {
                 ChangeTreeScale(notches);
+                return true;
+            }
+            if (IsPadSelected() && (ModifierKeys & Keys.Shift) == 0)
+            {
+                ChangePadSize(notches);
                 return true;
             }
             _structureYawDegree = ((_structureYawDegree + notches * STRUCTURE_YAW_STEP) % 360 + 360) % 360;
@@ -159,6 +167,7 @@ namespace csgl3d
             _isPieceSnapped = false;
             _buildingPreview = null;
             _treeMarker = null;
+            _padLines.Clear();
 
             UpdateBlueprintSaving(camera);
             UpdateVillage(camera);
@@ -168,6 +177,12 @@ namespace csgl3d
             if (IsBlueprintSelected())
             {
                 UpdateBuildingPlacing(camera, isPlaceRequested);
+                return;
+            }
+
+            if (IsPadSelected())
+            {
+                UpdatePadLeveling(camera, (ModifierKeys & Keys.Shift) != 0 ? PadMode.Restore : PadMode.Level, isPlaceRequested);
                 return;
             }
 
@@ -309,7 +324,7 @@ namespace csgl3d
         {
             if (_structures == null) return;
             if (_structures.Count == 0 && _structures.BuildingCount == 0 && _structureStreamer.FarZoneCount == 0
-                && _piecePreview == null && _buildingPreview == null && _treeMarker == null) return;
+                && _piecePreview == null && _buildingPreview == null && _treeMarker == null && _padLines.Count == 0) return;
 
             Gl.Enable(EnableCap.DepthTest);
             Gl.DepthFunc(DepthFunction.Less);
@@ -333,6 +348,7 @@ namespace csgl3d
 
             PrepareStructureView();
             _structureRenderer.Marker = _treeMarker;
+            _structureRenderer.Lines = _padLines;
             _structureRenderer.SetHiZ(_hiZ.Buffer.MipChain, _hiZ.Buffer.Levels);   // 이번 프레임에 만든 것 (UpdateFrame)
             Vertex3f previewColor = _isPieceSnapped ? PREVIEW_COLOR_SNAP : PREVIEW_COLOR_FREE;
             if (_pieceConflict != null) previewColor = ERASE_COLOR;

@@ -28,6 +28,7 @@ namespace Terrain.Streamer
         private const int EDIT_TILE_SIZE = 257;             // 존 한 변 텍셀 수 (= 고도 포맷 TileSize)
         private const string EDIT_ELEV_PACK_NAME = "near_elev.pack";    // 원본 고도 pack 파일 이름 (서명용)
         private const float EDIT_SAVE_DELAY = 2f;           // 마지막 편집 후 저장까지 기다리는 시간 (초)
+        private const float EDIT_SETTLE_DELAY = 0.3f;       // 마지막 편집 후 오차 맵과 나무 높이를 다시 맞출 때까지 기다리는 시간 (초)
 
         // ── 멤버 ─────────────────────────────────────────────────────
 
@@ -69,10 +70,35 @@ namespace Terrain.Streamer
         public void UpdateEdits()
         {
             FlushEditUploads();     // 지형 편집분을 GPU 에 올린다
+            SettleIdleEdits();      // 편집이 멈춘 존의 오차 맵을 다시 굽는다
             EnqueueIdleEditSaves(); // 편집이 멈춘 존을 파일에 저장 요청
         }
 
+        /// <summary>존의 땅이 바뀌고 멈출 때마다 달라지는 값. 고친 적이 없으면 0.</summary>
+        public int GetEditVersion(int zx, int zy)
+        {
+            return _editStore != null && _editStore.TryGet(zx, zy, out ZoneEditData data) ? data.Version : 0;
+        }
+
         // ── 비공개 함수 ──────────────────────────────────────────────
+
+        /// <summary>
+        /// 편집이 멈춘 지 EDIT_SETTLE_DELAY 초가 지난 존의 오차 맵을 다시 굽고 버전을 올린다. 프레임에 한 번 부른다.
+        /// 다시 굽지 않으면 원래 땅에 맞춘 테셀 수가 남아, 깎은 터의 모서리가 뭉개져 보인다.
+        /// </summary>
+        private void SettleIdleEdits()
+        {
+            if (_editStore == null) return;
+
+            float now = EditTime;
+            foreach (ZoneEditData data in _editStore.Entries)
+            {
+                if (!data.NeedsSettle || data.NeedsGpuFlush || now - data.LastEditTime < EDIT_SETTLE_DELAY) continue;
+
+                if (_cache.TryGetValue(data.Key, out ZoneCachedTile tile)) RebuildErrorMap(tile);
+                data.ClearSettle();
+            }
+        }
 
         /// <summary>
         /// 바뀐 범위를 GPU 고도 텍스처에 올린다. 프레임에 한 번 부른다 (메인 스레드, GL 컨텍스트).

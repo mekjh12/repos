@@ -16,7 +16,7 @@ namespace Structures
     /// - 기초가 `MAX_FOUNDATION` 보다 높아지는 비탈
     /// - 놓인 조각이나 다른 건물과 겹치는 자리. 건물은 전체를 감싸는 사각형으로 본다
     ///
-    /// TODO: 터 닦기 (비탈의 땅을 고르기)
+    /// > 비탈이 심하면 터를 닦고 놓는다. 닦기 전의 미리보기는 `TryCreateOnLevel` 이 만든다. 땅을 고르는 일은 지형(`ZoneStreamer.ApplyPad`)이 한다
     /// </summary>
     public sealed class BuildingPlacer
     {
@@ -54,10 +54,32 @@ namespace Structures
         /// <returns>놓을 수 있으면 true</returns>
         public bool TryCreate(Blueprint blueprint, double worldX, double worldY, float yaw, out Building building, out string problem)
         {
+            return TryCreate(blueprint, worldX, worldY, yaw, null, out building, out problem);
+        }
+
+        /// <summary>
+        /// 땅을 groundZ 높이로 고른 뒤에 놓일 건물을 계산한다. 땅은 아직 고르지 않았어도 된다. 저장하지는 않는다.
+        /// </summary>
+        /// <param name="blueprint">도면</param>
+        /// <param name="worldX">중심 X (월드)</param>
+        /// <param name="worldY">중심 Y (월드)</param>
+        /// <param name="yaw">수직축 회전 (라디안)</param>
+        /// <param name="groundZ">고른 땅의 높이 (월드)</param>
+        /// <param name="building">놓일 건물. 놓으면 안 되는 자리여도 보여 줄 수 있게 채운다</param>
+        /// <param name="problem">놓을 수 없는 까닭. 놓을 수 있으면 null</param>
+        /// <returns>놓을 수 있으면 true</returns>
+        public bool TryCreateOnLevel(Blueprint blueprint, double worldX, double worldY, float yaw, float groundZ, out Building building, out string problem)
+        {
+            return TryCreate(blueprint, worldX, worldY, yaw, groundZ, out building, out problem);
+        }
+
+        /// <summary>놓일 건물을 계산한다. levelZ 가 있으면 땅이 모두 그 높이인 것으로 본다.</summary>
+        private bool TryCreate(Blueprint blueprint, double worldX, double worldY, float yaw, float? levelZ, out Building building, out string problem)
+        {
             if (blueprint == null) throw new ArgumentNullException(nameof(blueprint));
 
             building = null;
-            if (!ProbeGround(blueprint, worldX, worldY, yaw, out float lowest, out float baseZ))
+            if (!ProbeGround(blueprint, worldX, worldY, yaw, levelZ, out float lowest, out float baseZ))
             {
                 problem = "지형 높이가 없음";
                 return false;
@@ -74,8 +96,8 @@ namespace Structures
             return problem == null;
         }
 
-        /// <summary>땅에 닿는 부재의 자리에서 가장 낮은 땅과, 집이 앉을 높이를 구한다. 지형 높이가 없는 곳이 있으면 false.</summary>
-        private bool ProbeGround(Blueprint blueprint, double worldX, double worldY, float yaw, out float lowest, out float baseZ)
+        /// <summary>땅에 닿는 부재의 자리에서 가장 낮은 땅과, 집이 앉을 높이를 구한다. levelZ 가 있으면 땅을 읽지 않고 그 높이로 본다. 지형 높이가 없는 곳이 있으면 false.</summary>
+        private bool ProbeGround(Blueprint blueprint, double worldX, double worldY, float yaw, float? levelZ, out float lowest, out float baseZ)
         {
             lowest = float.MaxValue;
             baseZ = float.MinValue;
@@ -89,8 +111,9 @@ namespace Structures
 
                 double x = piece.LocalX - Blueprint.ORIGIN;
                 double y = piece.LocalY - Blueprint.ORIGIN;
-                if (!_piecePlacer.ProbeGround(piece.Kind, worldX + x * cos - y * sin, worldY + x * sin + y * cos, yaw + piece.Yaw,
-                    out float low, out float high)) return false;
+                float low = levelZ ?? 0.0f, high = low;
+                if (!levelZ.HasValue && !_piecePlacer.ProbeGround(piece.Kind, worldX + x * cos - y * sin, worldY + x * sin + y * cos, yaw + piece.Yaw,
+                    out low, out high)) return false;
 
                 lowest = Math.Min(lowest, low);
                 baseZ = Math.Max(baseZ, high + piece.Kind.Rise - piece.TopZ);   // 이 부재가 가장 높은 땅 위에 놓이는 높이
