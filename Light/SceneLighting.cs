@@ -51,6 +51,11 @@ namespace Light
         private const double ADAPT_STRENGTH = 0.45;
         private const double MAX_BOOST = 6.0;
 
+        // ── 공기 원근 (inc_aerial.glsl) ──────────────────────
+        public const float DEFAULT_AIR_DENSITY = 0.00005f;      // AirDensity 의 기본값 (1/m)
+        public const float DEFAULT_HAZE_THICKNESS = 500.0f;     // HazeThickness 의 기본값 (m)
+        public const float DEFAULT_HAZE_BASE = 110.0f;          // HazeBase 의 기본값 (m). 구이린의 들판이 110 ~ 140 m 이다
+
         // ── 공개 값 (UBO 로 간다) ────────────────────────────
 
         /// <summary>
@@ -100,6 +105,15 @@ namespace Light
 
         /// <summary>하늘과 지면에 공통으로 쓰는 노출 (자동 조절됨).</summary>
         public float Exposure { get; private set; }
+
+        /// <summary>공기의 짙기 (1/m, 바닥 높이에서). 클수록 먼 산이 뿌옇다. 0 이면 공기 원근을 끈다. 바꾼 뒤에는 LightingManager.SetDirty 를 부른다.</summary>
+        public float AirDensity { get; set; } = DEFAULT_AIR_DENSITY;
+
+        /// <summary>안개의 두께 (m). 바닥에서 이만큼 올라갈 때마다 약 0.37배로 옅어진다. 작을수록 골짜기에만 깔린다.</summary>
+        public float HazeThickness { get; set; } = DEFAULT_HAZE_THICKNESS;
+
+        /// <summary>안개가 깔린 바닥의 높이 (월드 z, m). 이보다 낮은 곳은 모두 같은 짙기이다.</summary>
+        public float HazeBase { get; set; } = DEFAULT_HAZE_BASE;
 
         /// <summary>직사광 페이드 (0~1).</summary>
         public float SunFade { get; private set; }
@@ -304,9 +318,9 @@ namespace Light
                 ),
                 SkyParams = new Vertex4f(
                     Exposure,
-                    0.0f,
-                    0.0f,
-                    0.0f
+                    AirDensity,
+                    1.0f / Math.Max(HazeThickness, 1.0f),
+                    HazeBase
                 ),
                 NightSky = new Vertex4f(
                     NightSky.x,

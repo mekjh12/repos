@@ -17,7 +17,7 @@ namespace csgl3d
     /// <summary>
     /// FormTerrain2 의 새 UI(UiText2) 테스트 메뉴. Tab(UI 모드)에서만 보인다.
     /// 왼쪽 열: 도움말, 마을 만들기와 지우기, 던진 물체와 시험 NPC 버튼 + 그림자·나무·풀·구름·성능 체크박스.
-    /// 오른쪽 열: 이동 속도 라디오 4개 + 태양 고도, 태양 방향, 그늘 밝기 슬라이더 + 그리드·개발자 키 체크박스 + 끝내기 버튼(Esc 와 같은 종료 확인 창).
+    /// 오른쪽 열: 이동 속도 라디오 4개(한 줄에 둘) + 태양 고도, 태양 방향, 그늘 밝기, 공기의 흐림, 풀 밀도 슬라이더 + 그리드·개발자 키 체크박스 + 끝내기 버튼(Esc 와 같은 종료 확인 창).
     /// 단축키(FormTerrain2.Keys.cs)와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
     /// 버튼·체크박스에는 툴팁이 있고, 지우는 버튼은 확인 대화상자(모달)를 거친다.
@@ -46,6 +46,9 @@ namespace csgl3d
         private const float SHADE_MIN = 50f;         // 그늘 밝기 슬라이더 최소(%)
         private const float SHADE_MAX = 300f;        // 그늘 밝기 슬라이더 최대(%)
         private const float SHADE_STEP = 10f;        // 그늘 밝기 슬라이더 한 칸(%)
+        private const float AIR_MAX = 400f;          // 공기의 흐림 슬라이더 최대(%). 최소는 0 (공기 원근 끔)
+        private const float AIR_STEP = 10f;          // 공기의 흐림 슬라이더 한 칸(%)
+        private const int MOVE_RADIO_COLUMNS = 2;    // 이동 속도 라디오를 한 줄에 놓는 수
         private const float PLANT_DENSITY_MIN = 10f; // 풀 밀도 슬라이더 최소(%). 아예 끄는 것은 들풀 체크박스이다
         private const float PLANT_DENSITY_STEP = 5f; // 풀 밀도 슬라이더 한 칸(%)
         private const int HOTBAR_SLOT_COUNT = 10;    // 핫바 슬롯 개수 (숫자 키 1~9, 0)
@@ -161,6 +164,7 @@ namespace csgl3d
         private Slider _uiSunSlider;                 // 태양 고도 슬라이더
         private Slider _uiSunAzimuthSlider;          // 태양 방향 슬라이더
         private Slider _uiShadeSlider;               // 그늘 밝기 슬라이더
+        private Slider _uiAirSlider;                 // 공기의 흐림 슬라이더
         private Slider _uiPlantSlider;               // 풀 밀도 슬라이더
         private SlotBar _uiHotbar;                   // 화면 하단 핫바 (UI 모드와 상관없이 항상 보인다. null = 아직 만들지 않음)
         private SlotBar _uiSubBar;                   // 핫바 위에 펼쳐지는 세부 칸
@@ -212,12 +216,17 @@ namespace csgl3d
             _uiChkGrid = AddMenuCheck("chkGrid", "그리드", ToggleGrid, "바닥 그리드 켜기/끄기");
 
             // ── 오른쪽 열: 이동 속도 라디오 ──
-            AddMenuCaption("capMove", "이동 속도");
+            AddMenuCaption("capMove", "이동 속도(m/s)");
             _uiMoveGroup = new RadioGroup();
+            Rect moveRow = default(Rect);
             for (int i = 0; i < MOVE_SPEEDS.Length; i++)
             {
-                UiRadioButton radio = _uiMenu.AddRadioButton("rdoMove" + i, NextRowRect(1),
-                    MOVE_SPEEDS[i].ToString("0") + " m/s", _uiMoveGroup);
+                int column = i % MOVE_RADIO_COLUMNS;
+                if (column == 0) moveRow = NextRowRect(1);
+                float width = moveRow.W / MOVE_RADIO_COLUMNS;
+
+                UiRadioButton radio = _uiMenu.AddRadioButton("rdoMove" + i, new Rect(moveRow.X + column * width, moveRow.Y, width, moveRow.H),
+                    MOVE_SPEEDS[i].ToString("0"), _uiMoveGroup);
                 radio.TooltipText = "이동 속도 (= 키로 차례로 바뀝니다)";
             }
             _uiMoveGroup.Changed += (g, index) => SetMoveSpeed(index);
@@ -241,6 +250,12 @@ namespace csgl3d
                 SHADE_MIN, SHADE_MAX, SceneLighting.DEFAULT_SHADE_BRIGHTNESS * 100f, SHADE_STEP, showValue: true);   // 실제 값은 UpdateUi 가 맞춘다. 조명은 아직 만들지 않았을 수 있다
             _uiShadeSlider.TooltipText = "그림자 밑과 해를 등진 면의 밝기를 바꿉니다. 하늘과 밤의 밝기는 그대로입니다";
             _uiShadeSlider.ValueChanged += s => SetShadeBrightness(s.Value);
+
+            // ── 오른쪽 열: 공기의 흐림 슬라이더 ──
+            AddMenuCaption("capAir", "공기의 흐림(%)");
+            _uiAirSlider = _uiMenu.AddSlider("sldAir", NextRowRect(1), 0f, AIR_MAX, 100f, AIR_STEP, showValue: true);   // 실제 값은 UpdateUi 가 맞춘다
+            _uiAirSlider.TooltipText = "먼 산이 하늘빛에 잠기는 정도를 바꿉니다. 0 이면 끕니다";
+            _uiAirSlider.ValueChanged += s => SetAirDensity(s.Value);
 
             // ── 오른쪽 열: 풀 밀도 슬라이더 ──
             AddMenuCaption("capPlants", "풀 밀도(%)");
@@ -288,6 +303,8 @@ namespace csgl3d
                 _uiSunAzimuthSlider.Value = _sunLight.Azimuth;
             if (!_uiShadeSlider.IsDragging && _lightingManager != null)
                 _uiShadeSlider.Value = _lightingManager.Lighting.ShadeBrightness * 100f;
+            if (!_uiAirSlider.IsDragging && _lightingManager != null)
+                _uiAirSlider.Value = _lightingManager.Lighting.AirDensity / SceneLighting.DEFAULT_AIR_DENSITY * 100f;
             if (!_uiPlantSlider.IsDragging && _terrainRenderer != null)
                 _uiPlantSlider.Value = _terrainRenderer.Plants.Density * 100f;
         }
@@ -604,6 +621,16 @@ namespace csgl3d
             _lightingManager.Lighting.ShadeBrightness = percent / 100f;
             _lightingManager.SetDirty();
             _hudGroup.SetText("culled", $"그늘 밝기 {percent:F0}%");
+        }
+
+        /// <summary>공기의 흐림을 percent(%)로 맞춘다. 100 = 기본값, 0 = 공기 원근 끔. 창을 닫을 때 저장하고 다음에 켤 때 다시 쓴다.</summary>
+        private void SetAirDensity(float percent)
+        {
+            if (_lightingManager == null) return;
+
+            _lightingManager.Lighting.AirDensity = percent / 100f * SceneLighting.DEFAULT_AIR_DENSITY;
+            _lightingManager.SetDirty();
+            _hudGroup.SetText("culled", $"공기의 흐림 {percent:F0}%");
         }
 
         /// <summary>풀 밀도를 percent(%)로 맞춘다. 창을 닫을 때 저장하고 다음에 켤 때 다시 쓴다.</summary>

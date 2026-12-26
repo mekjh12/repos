@@ -42,7 +42,9 @@ namespace Light
         /// <summary>
         /// [Offset 64] 공통 파라미터
         /// - X : 노출 (하늘과 지면이 같이 쓴다. 고도에 따라 자동 조절)
-        /// - YZW : 미사용 (확장용)
+        /// - Y : 공기의 짙기 (1/m). 0 = 공기 원근 끔 (inc_aerial.glsl)
+        /// - Z : 1 / 안개의 두께 (1/m)
+        /// - W : 안개가 깔린 바닥의 높이 (m)
         /// </summary>
         public Vertex4f SkyParams;
 

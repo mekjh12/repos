@@ -256,6 +256,7 @@ namespace csgl3d
 
             _lightingManager = new LightingManager();
             _lightingManager.Lighting.ShadeBrightness = IniFile.GetPrivateProfileFloat("sunlight", "Shade", SceneLighting.DEFAULT_SHADE_BRIGHTNESS);
+            _lightingManager.Lighting.AirDensity = IniFile.GetPrivateProfileFloat("sunlight", "Air", 1f) * SceneLighting.DEFAULT_AIR_DENSITY;   // 저장하는 값은 기본값의 몇 배인가이다
             ApplySunToLighting();
 
             if (ENABLE_CLOUD)
@@ -777,7 +778,11 @@ namespace csgl3d
                 IniFile.WritePrivateProfileString("sunlight", "Azimuth", _sunLight.Azimuth);
                 IniFile.WritePrivateProfileString("sunlight", "Elevation", _sunLight.Elevation);
             }
-            if (_lightingManager != null) IniFile.WritePrivateProfileString("sunlight", "Shade", _lightingManager.Lighting.ShadeBrightness);
+            if (_lightingManager != null)
+            {
+                IniFile.WritePrivateProfileString("sunlight", "Shade", _lightingManager.Lighting.ShadeBrightness);
+                IniFile.WritePrivateProfileString("sunlight", "Air", _lightingManager.Lighting.AirDensity / SceneLighting.DEFAULT_AIR_DENSITY);
+            }
             if (_terrainRenderer != null) IniFile.WritePrivateProfileString("plant", "Density", _terrainRenderer.Plants.Density);
 
             DisposePhysics();
