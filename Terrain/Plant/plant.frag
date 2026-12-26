@@ -4,6 +4,7 @@
 #include "./../GpuShader/inc_camera.glsl"
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 쓰기
 #include "./../Grass/inc_grass_density.glsl"                // gGrassGround (풀밭 색) — 뿌리의 색
+#include "./../Grass/inc_grass_place.glsl"                  // GetFieldTint() — 억새밭의 땅색
 
 // ══════════════════════════════════════════════════════════════
 //  plant.frag — 포기의 색을 G-버퍼에 쓴다. 텍스처와 알파 테스트를 쓰지 않는다
@@ -21,6 +22,7 @@ in vec3 vWorldPos;
 in vec3 vNormal;
 in vec4 vParam;             // x = 뿌리에서 끝까지의 비율, y = 밝기, z = 부분 (0 잎, 1 대, 2 이삭, 3 잡초), w = 잎마다의 난수
 in float vDry;
+in float vField;            // 억새밭인 정도 (0 ~ 1)
 in float vViewDepth;
 
 uniform vec3  uLeafColor  = vec3(0.27, 0.33, 0.11);     // 푸른 잎
@@ -39,7 +41,7 @@ void main()
     N = normalize(mix(N, vec3(0.0, 0.0, 1.0), vParam.z > 2.5 ? uWeedUp : uNormalUp));
 
     float dry   = clamp(vDry * 0.8 + vParam.w * 0.35 + vParam.x * 0.15, 0.0, 1.0);
-    vec3  ground = gGrassRange.w > 0.5 ? gGrassGround.rgb : uLeafColor;
+    vec3  ground = (gGrassRange.w > 0.5 ? gGrassGround.rgb : uLeafColor) * GetFieldTint(vField, vWorldPos.xy, distance(vWorldPos, cameraPos));
     float shade  = vParam.y * mix(0.88, 1.12, vParam.w);
     vec3  color;
     if (vParam.z > 2.5)

@@ -28,6 +28,15 @@ bool IsInClearRect(GrassClearRect r, vec2 worldXY)
     return abs(p.x) <= r.size.x && abs(p.y) <= r.size.y;
 }
 
+// 사각형까지의 거리 (m). 안이면 0 이하이다
+float GetClearRectDistance(GrassClearRect r, vec2 worldXY)
+{
+    vec2 rel  = worldXY - r.place.xy;
+    vec2 p    = vec2(rel.x * r.place.z + rel.y * r.place.w, -rel.x * r.place.w + rel.y * r.place.z);
+    vec2 away = abs(p) - r.size.xy;
+    return length(max(away, vec2(0.0))) + min(max(away.x, away.y), 0.0);
+}
+
 // ── 존 그림 ──────────────────────────────────────────────────
 // 코너 정렬 그림을 읽는다. texSize 는 분기 밖에서 한 번만 구한 크기
 float SampleElevFast(sampler2D hm, vec2 uv, vec2 texSize)

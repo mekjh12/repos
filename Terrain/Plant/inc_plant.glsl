@@ -17,7 +17,7 @@ struct Plant
 {
     uint  place;        // 셀 안의 자리 (unorm16 × 2, 셀 한 변에 대한 비율)
     float height;       // 뿌리의 높이 (월드, m)
-    uint  look;         // 방향 8비트, 크기 8비트, 마른 정도 8비트, 모양 4비트, 종류 4비트
+    uint  look;         // 방향 8비트, 크기 8비트, 마른 정도 8비트, 모양 4비트, 억새밭인 정도 4비트
     uint  slope;        // 땅의 기울기 dz/dx, dz/dy (snorm16 × 2, 2 로 나눈 값)
 };
 
@@ -36,13 +36,13 @@ struct PlantLook
     float scale;        // 크기 (배)
     float dry;          // 마른 정도 (0 ~ 1)
     uint  variant;      // 모양 번호
-    uint  kind;         // 종류 번호
+    float field;        // 억새밭인 정도 (0 ~ 1). 뿌리가 땅의 색을 따라가게 한다
 };
 
-uint PackPlantLook(float yaw01, float scale, float dry, uint variant, uint kind)
+uint PackPlantLook(float yaw01, float scale, float dry, uint variant, float field)
 {
     return uint(clamp(yaw01, 0.0, 1.0) * 255.0 + 0.5) | (uint(clamp(scale * 0.5, 0.0, 1.0) * 255.0 + 0.5) << 8)
-         | (uint(clamp(dry, 0.0, 1.0) * 255.0 + 0.5) << 16) | (variant << 24) | (kind << 28);
+         | (uint(clamp(dry, 0.0, 1.0) * 255.0 + 0.5) << 16) | (variant << 24) | (uint(clamp(field, 0.0, 1.0) * 15.0 + 0.5) << 28);
 }
 
 PlantLook UnpackPlantLook(uint bits)
@@ -52,7 +52,7 @@ PlantLook UnpackPlantLook(uint bits)
     look.scale   = float((bits >> 8) & 255u) * (2.0 / 255.0);
     look.dry     = float((bits >> 16) & 255u) / 255.0;
     look.variant = (bits >> 24) & 15u;
-    look.kind    = bits >> 28;
+    look.field   = float(bits >> 28) / 15.0;
     return look;
 }
 

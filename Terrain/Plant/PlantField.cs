@@ -196,20 +196,20 @@ namespace Terrain.Plant
             Gl.MemoryBarrier(MemoryBarrierMask.ShaderStorageBarrierBit | MemoryBarrierMask.BufferUpdateBarrierBit);
         }
 
-        /// <summary>셀에 닿는 구조물 자리를 올리고 그 수를 돌려준다.</summary>
+        /// <summary>셀의 풀에 영향을 주는 구조물 자리를 올리고 그 수를 돌려준다.</summary>
         private int UploadClears(int x, int y)
         {
             const float HALF = CELL_SIZE * 0.5f;
 
             _clears.Clear();
-            GroundCover?.CollectBases(x * CELL_SIZE + HALF, y * CELL_SIZE + HALF, HALF, _clears);
+            GroundCover?.CollectBases(x * CELL_SIZE + HALF, y * CELL_SIZE + HALF, HALF + _layer.StructureReach, _clears);
 
             int count = 0;
             if (_clearData.Length < _clears.Count * CLEAR_FLOATS) _clearData = new float[_clears.Count * 2 * CLEAR_FLOATS];
             for (int i = 0; i < _clears.Count; i++)
             {
                 GroundRect rect = _clears[i];
-                float reach = rect.HalfX + rect.HalfY + HALF;
+                float reach = rect.HalfX + rect.HalfY + HALF + _layer.StructureReach;
                 if (Math.Abs(rect.X - x * CELL_SIZE - HALF) > reach || Math.Abs(rect.Y - y * CELL_SIZE - HALF) > reach) continue;
 
                 int k = count++ * CLEAR_FLOATS;

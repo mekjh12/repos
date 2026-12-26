@@ -19,6 +19,7 @@ namespace Terrain.Plant
             TimerName = "Plant_Silver",
             CellReach = 7,
             CandidateSide = 16,
+            StructureReach = 14.0f,
             CommandCapacity = 8192,
             Lod1Distance = 12.0f,
             Lod2Distance = 35.0f,
@@ -36,6 +37,7 @@ namespace Terrain.Plant
             TimerName = "Plant_Weed",
             CellReach = 3,
             CandidateSide = 48,
+            StructureReach = 3.5f,
             CommandCapacity = 8192,
             Lod1Distance = 10.0f,
             Lod2Distance = 22.0f,
@@ -57,6 +59,9 @@ namespace Terrain.Plant
 
         /// <summary>셀 한 변의 후보 수. 셀 하나에 (이 수의 제곱) 포기까지 심는다</summary>
         public int CandidateSide { get; private set; }
+
+        /// <summary>집과 담이 이 거리 안에 있으면 풀이 달라진다 (m). `plant_place.comp` 의 `uWallTall`, `uWallShort` 의 끝 거리와 같게</summary>
+        public float StructureReach { get; private set; }
 
         /// <summary>간접 명령 하나가 그릴 수 있는 포기 수</summary>
         public int CommandCapacity { get; private set; }

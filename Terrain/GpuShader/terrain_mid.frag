@@ -9,6 +9,7 @@
 #include "inc_lod_normal.glsl"
 #include "inc_terrain_debug.glsl"
 #include "./../Grass/inc_grass_density.glsl"   // GrassGroundCover(), ApplyGrassGround() — 풀잎·near 지형과 같은 밀도
+#include "./../Grass/inc_grass_place.glsl"     // GetFieldShare(), GetFieldTint() — 억새밭의 땅색
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 인코딩 (팔면체 법선, 셰이딩 모델, 깊이)
 
 // ── G-Buffer 출력 (inc_gbuffer.glsl) ─────────────────────────
@@ -109,7 +110,10 @@ void main()
     // 도로·수면은 밀도 0 이라 위 오버레이 색이 그대로 남는다.
     float grassCover = GrassGroundCover(worldPos.xy, worldPos.z, normal, masks,
                                         distance(worldPos.xy, cameraPos.xy), 1.0);
-    finalColor.rgb  = ApplyGrassGround(finalColor.rgb, grassCover);
+    vec3  fieldTint = vec3(1.0);
+    if (grassCover > 0.0)
+        fieldTint = GetFieldTint(GetFieldShare(worldPos.xy, length(normal.xy) / max(normal.z, 0.05)), worldPos.xy, distance(worldPos, cameraPos));    // 억새밭의 땅색
+    finalColor.rgb  = ApplyGrassGround(finalColor.rgb, grassCover, fieldTint);
 
     finalColor      = ApplyDetailMap(finalColor, worldPos);
     vec3 albedo = finalColor.rgb;

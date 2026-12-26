@@ -40,6 +40,7 @@ out vec3 vWorldPos;
 out vec3 vNormal;
 out vec4 vParam;
 out float vDry;
+out float vField;
 out float vViewDepth;
 
 // 밟힌 만큼 눕는 쪽과 정도 (길이 0 ~ 1). 발에서 멀어지는 쪽으로 눕고, 가던 방향으로 조금 쏠린다
@@ -128,6 +129,7 @@ void main()
     vParam     = aParam;
     vParam.y  *= 1.0 + (gust - 0.35) * 0.25 * rise * min(uWindStrength, 1.0) * (1.0 - pressed);     // 돌풍에 뒤집힌 잎이 밝다. 멀리서도 물결이 보인다
     vDry       = look.dry;
+    vField     = look.field;
     vViewDepth = (camera.view * vec4(vWorldPos, 1.0)).z;
     gl_Position = camera.vp * vec4(vWorldPos, 1.0);
 }

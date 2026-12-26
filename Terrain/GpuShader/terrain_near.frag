@@ -10,6 +10,7 @@
 #include "inc_water_normal.glsl"    // ApplyWaterNormal()
 #include "inc_terrain_debug.glsl"   // DebugAlbedo(), IndexColor()
 #include "./../Grass/inc_grass_density.glsl"   // GrassGroundCover(), ApplyGrassGround() — 풀잎 생성과 같은 밀도
+#include "./../Grass/inc_grass_place.glsl"     // GetFieldShare(), GetFieldTint() — 억새밭의 땅색
 #include "./../Grass/inc_grass_turf.glsl"      // MakeTurf(), ApplyTurfNormal() — 가까운 땅의 풀 무늬
 #include "inc_yard_ground.glsl"     // YardWeight(), YardSoilColor() — 마당과 고샅의 흙바닥
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 인코딩 (팔면체 법선, 셰이딩 모델, 깊이)
@@ -116,6 +117,12 @@ void main()
     {
         turf       = MakeTurf(turfA, turfPlace, worldPos.xy, turfDx, turfDy, turfDetail);
         grassCover = BlendTurfCover(grassCover, turf.height);
+    }
+    if (grassCover > 0.0)
+    {
+        // 억새밭의 땅색. 포기가 사라지는 100 m 밖에서도 밭이 보인다
+        float field = GetFieldShare(worldPos.xy, length(normal.xy) / max(normal.z, 0.05));
+        turf.ratio *= GetFieldTint(field, worldPos.xy, distance(worldPos, cameraPos));
     }
     color.rgb = ApplyGrassGround(color.rgb, grassCover, turf.ratio);
 

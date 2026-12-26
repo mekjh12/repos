@@ -224,6 +224,7 @@
     <None Include="GpuShader\terrain_near.tcs" />
     <None Include="GpuShader\terrain_near.tes" />
     <None Include="GpuShader\terrain_near.vert" />
+    <None Include="Grass\inc_grass_place.glsl" />
     <None Include="Grass\inc_grass_turf.glsl" />
     <None Include="packages.config" />
     <None Include="GpuShader\terrain_far.tes" />
