@@ -613,7 +613,7 @@ namespace csgl3d
                         _skyDirty = false;
                     }
                     _deferredShadingShader.Bind();
-                    _deferredShadingShader.LoadSkyLut(_skyLutShader.LutTexture);
+                    _deferredShadingShader.LoadSkyLut(_skyLutShader.LutTexture, _skyLutShader.AirTexture);
                     _cloudRenderer?.Bind(_deferredShadingShader);
                     _shadow.Bind(_deferredShadingShader, _shadowDebugMode);
                     _deferredShadingShader.LoadFoliageShadowCascades(TREE_SHADOW_CASCADE_COUNT);

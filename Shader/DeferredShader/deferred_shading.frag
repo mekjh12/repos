@@ -183,7 +183,7 @@ vec4 SampleCloudMap(vec3 rayDir)
 /// </summary>
 vec3 SampleSkyLut(vec3 rayDir)
 {
-    vec3 color = ToneMap(GetSkyLight(rayDir, 1e9));
+    vec3 color = ToneMap(GetSkyLight(rayDir));
 
     // 하늘과 구름을 따로 톤맵한 뒤 섞는다. HDR 로 섞으면 태양 둘레의 얇은 구름이 하얗게 날아간다
     vec4 cloud = SampleCloudMap(rayDir);

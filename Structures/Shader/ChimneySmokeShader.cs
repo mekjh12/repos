@@ -18,11 +18,11 @@ namespace Structures
         private const string FRAGMENT_FILE = @"Structures\Shader\ChimneySmoke.frag";    // 프래그먼트 셰이더 (프로젝트 폴더 기준)
         private const int DEPTH_UNIT = 0;           // G-버퍼 깊이의 텍스처 유닛
         private const int NOISE_UNIT = 1;           // 무늬의 텍스처 유닛
-        private const int SKY_UNIT = 2;             // 하늘 LUT 의 텍스처 유닛
+        private const int AIR_UNIT = 2;             // 공기의 색 표의 텍스처 유닛
 
         private int _locDepth;              // gDepth 위치
         private int _locNoise;              // uSmokeNoise 위치
-        private int _locSky;                // uSkyLut 위치
+        private int _locAir;                // uAirLut 위치
         private int _locScreenSize;         // uScreenSize 위치
         private int _locWindFlow;           // uWindFlow 위치
         private int _locDrift;              // uDrift 위치
@@ -43,12 +43,12 @@ namespace Structures
         /// <summary>읽을 텍스처를 붙인다. `Bind` 한 뒤에 부른다.</summary>
         /// <param name="depth">G-버퍼의 선형 깊이</param>
         /// <param name="noise">연기의 무늬</param>
-        /// <param name="skyLut">하늘 LUT (`SkyLutShader.LutTexture`)</param>
-        public void LoadTextures(uint depth, uint noise, uint skyLut)
+        /// <param name="airLut">공기의 색 표 (`SkyLutShader.AirTexture`)</param>
+        public void LoadTextures(uint depth, uint noise, uint airLut)
         {
             LoadTexture(_locDepth, DEPTH_UNIT, depth);
             LoadTexture(_locNoise, NOISE_UNIT, noise);
-            LoadTexture(_locSky, SKY_UNIT, skyLut);
+            LoadTexture(_locAir, AIR_UNIT, airLut);
             Gl.ActiveTexture(TextureUnit.Texture0);
         }
 
@@ -73,7 +73,7 @@ namespace Structures
         {
             _locDepth = GetUniformLocation("gDepth");
             _locNoise = GetUniformLocation("uSmokeNoise");
-            _locSky = GetUniformLocation("uSkyLut");
+            _locAir = GetUniformLocation("uAirLut");
             _locScreenSize = GetUniformLocation("uScreenSize");
             _locWindFlow = GetUniformLocation("uWindFlow");
             _locDrift = GetUniformLocation("uDrift");

@@ -4,7 +4,7 @@
 //  디퍼드와, 디퍼드 뒤에 따로 그리는 반투명한 것(연기)이 함께 쓴다. 같은 식과 같은 값을 읽으므로 색이 어긋나지 않는다
 //
 //  쓰는 쪽이 할 일
-//    1. 하늘 LUT 를 uSkyLut 에 붙인다 (SkyLutShader.LutTexture)
+//    1. 공기 원근을 쓰면 공기의 색 표를 uAirLut 에 붙인다 (SkyLutShader.AirTexture). 하늘을 그리면 하늘 LUT 를 uSkyLut 에 붙인다 (SkyLutShader.LutTexture)
 //    2. 색을 선형 HDR 로 구하고 ApplyAir() 를 거친 뒤 ToneMap() 을 한 번 한다
 //
 //  ※ include 경로 : Structures/Shader 에서는 "./../../Shader/DeferredShader/inc_sky_light.glsl"
@@ -47,9 +47,15 @@ layout(std140, binding = 2) uniform AtmosphereBlock {
 // 128×64 RGBA16F, 산란된 빛의 적분값 (위상함수를 곱하기 전). 디스패치는 SkyLutShader.Dispatch() 가 담당.
 uniform sampler2D uSkyLut;
 
+// ── 공기의 색 표 ─────────────────────────────────────────────
+// 64×16 RGBA16F, 선형 HDR. 지평선 가까운 하늘빛을 위상함수와 밤하늘까지 다 계산해 구운 것이다. SkyLut.comp 가 하늘 LUT 와 함께 굽는다
+// 픽셀마다 하늘빛을 구하면 atan, asin 과 위상함수 때문에 무겁다. 여기서는 자리를 구하고 한 번 읽기만 한다
+uniform sampler2D uAirLut;
+
 // ── 공기 원근 ────────────────────────────────────────────────
-uniform float uAirSunPeak = 6.0;                // 공기의 색에서 해 둘레의 밝은 봉우리를 여기까지만 쓴다. 그대로 쓰면 산 앞에 해가 비친다
-uniform float uAirMaxUp   = 0.15;               // 공기의 색을 읽는 가장 높은 시선 (z 성분, 약 9도). 높은 하늘의 짙은 파랑이 가까운 봉우리에 묻지 않게 한다
+const vec2  AIR_LUT_SIZE = vec2(64.0, 16.0);    // 표의 크기. SkyLutShader.AIR_WIDTH, AIR_HEIGHT 와 같아야 한다
+const float AIR_SUN_PEAK = 6.0;                 // 공기의 색에서 해 둘레의 밝은 봉우리를 여기까지만 쓴다. 그대로 쓰면 산 앞에 해가 비친다
+const float AIR_MAX_TAN  = 0.15;                // 공기의 색을 읽는 가장 높은 시선 (고도각의 탄젠트, 약 9도). 높은 하늘의 짙은 파랑이 가까운 봉우리에 묻지 않게 한다
 
 /// <summary>
 /// 월드 공간 시선 방향 → LUT UV 변환
@@ -112,40 +118,73 @@ vec3 SkyRadiance(vec3 inscatter, vec3 rayDir, vec3 sunDir, float sunPeak)
 }
 
 /// <summary>
-/// 그 방향의 하늘빛 (선형 HDR). 구름은 넣지 않는다. 하늘 픽셀과 공기 원근이 함께 쓴다.
+/// 밤하늘 바닥색을 섞는다. 제곱합이라 낮에는 영향이 없고 하늘빛이 0 으로 꺼지는 밤에만 남는다. 지평선 쪽이 살짝 밝다.
 /// </summary>
-vec3 GetSkyLight(vec3 rayDir, float sunPeak)
+vec3 AddNightSky(vec3 hdr, float up)
 {
-    vec3 sunDir = normalize(lighting.lightDirection.xyz);
-
-    // ClampToEdge 로 지평선 아래는 자동으로 지평선 색에 고정
-    vec3 hdr = SkyRadiance(texture(uSkyLut, SkyDirToUv(rayDir, sunDir)).rgb, rayDir, sunDir, sunPeak);
-
-    // 밤하늘 바닥색: 제곱합으로 섞어서 낮에는 영향이 없고 LUT 가 0 으로 꺼지는 밤에만 남는다. 지평선 쪽이 살짝 밝다.
-    float horizon = 1.0 - clamp(abs(rayDir.z), 0.0, 1.0);
+    float horizon = 1.0 - clamp(abs(up), 0.0, 1.0);
     vec3  night   = lighting.nightSky.rgb * (1.0 + 1.5 * horizon * horizon);
     return sqrt(hdr * hdr + night * night);
 }
 
 /// <summary>
-/// 공기의 색 (선형 HDR). 같은 방향의 지평선 하늘빛이라 가장 먼 산이 하늘과 이어진다.
-/// 시선이 지평선 아래면 지평선에서 읽는다.
+/// 그 방향의 하늘빛 (선형 HDR). 구름은 넣지 않는다.
 /// </summary>
-vec3 GetAirLight(vec3 rayDir)
+vec3 GetSkyLight(vec3 rayDir)
 {
-    return GetSkyLight(normalize(vec3(rayDir.xy, clamp(rayDir.z, 0.0, uAirMaxUp))), uAirSunPeak);
+    vec3 sunDir = normalize(lighting.lightDirection.xyz);
+
+    // ClampToEdge 로 지평선 아래는 자동으로 지평선 색에 고정
+    vec3 hdr = SkyRadiance(texture(uSkyLut, SkyDirToUv(rayDir, sunDir)).rgb, rayDir, sunDir, 1e9);
+    return AddNightSky(hdr, rayDir.z);
 }
 
 /// <summary>
-/// 공기 원근. 멀수록 물체의 빛이 줄고 하늘빛이 더해진다. 톤맵 전의 색(선형 HDR)에 쓴다. 공기의 흐림이 0 이면 그대로 돌려준다.
+/// 공기의 색 표에서 읽을 자리. 삼각함수를 쓰지 않는다. 방향의 길이는 1 이 아니어도 된다.
+///   가로 = sin(태양과의 방위각 / 2) : 해 쪽에서 촘촘하다
+///   세로 = sqrt(고도각의 탄젠트 / AIR_MAX_TAN) : 지평선에서 촘촘하다. 지평선 아래는 지평선과 같다
+/// ※ AirTexelToDir() 와 정확히 역변환이어야 한다
+/// </summary>
+vec2 AirDirToUv(vec3 dir, vec3 sunDir)
+{
+    float invH = inversesqrt(max(dot(dir.xy, dir.xy), 1e-8));
+    float invS = inversesqrt(max(dot(sunDir.xy, sunDir.xy), 1e-8));
+    float cosA = dot(dir.xy, sunDir.xy) * (invH * invS);
+
+    vec2 uv = sqrt(clamp(vec2(0.5 - 0.5 * cosA, dir.z * invH / AIR_MAX_TAN), 0.0, 1.0));
+    return (uv * (AIR_LUT_SIZE - 1.0) + 0.5) / AIR_LUT_SIZE;    // 양 끝의 텍셀 가운데가 0 과 1 이다
+}
+
+/// <summary>
+/// 표의 텍셀이 맡는 방향 (단위벡터). 표를 구울 때 쓴다.
+/// </summary>
+vec3 AirTexelToDir(ivec2 texel, vec3 sunDir)
+{
+    vec2  uv   = vec2(texel) / (AIR_LUT_SIZE - 1.0);
+    float cosA = 1.0 - 2.0 * uv.x * uv.x;
+    float sinA = sqrt(max(1.0 - cosA * cosA, 0.0));
+    vec2  sunH = dot(sunDir.xy, sunDir.xy) > 1e-8 ? normalize(sunDir.xy) : vec2(1.0, 0.0);
+    return normalize(vec3(sunH * cosA + vec2(-sunH.y, sunH.x) * sinA, uv.y * uv.y * AIR_MAX_TAN));
+}
+
+/// <summary>
+/// 공기의 색 (선형 HDR). 같은 방향의 지평선 하늘빛이라 가장 먼 산이 하늘과 이어진다. 방향의 길이는 1 이 아니어도 된다.
+/// </summary>
+vec3 GetAirLight(vec3 dir)
+{
+    return textureLod(uAirLut, AirDirToUv(dir, lighting.lightDirection.xyz), 0.0).rgb;
+}
+
+/// <summary>
+/// 공기 원근. 멀수록 물체의 빛이 줄고 하늘빛이 더해진다. 톤맵 전의 색(선형 HDR)에 쓴다. 공기의 흐림이 0 이거나 가까우면 그대로 돌려준다.
 ///   relPos : 카메라 상대 위치 (m), eyeZ : 눈의 높이 (월드 z, m)
 /// </summary>
 vec3 ApplyAir(vec3 color, vec3 relPos, float eyeZ)
 {
-    if (lighting.skyParams.y <= 0.0) return color;
+    if (lighting.skyParams.y <= 0.0 || dot(relPos, relPos) <= AIR_START * AIR_START) return color;
 
     vec3 left = GetAirTransmittance(relPos, eyeZ, lighting.skyParams, atmo.invWavelength.xyz);
-    return color * left + GetAirLight(relPos / length(relPos)) * (1.0 - left);
+    return color * left + GetAirLight(relPos) * (1.0 - left);
 }
 
 #endif

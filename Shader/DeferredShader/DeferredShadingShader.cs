@@ -27,6 +27,7 @@ namespace Shader
 
         // ── 스카이 LUT uniform 위치 ──────────────────────────
         private int loc_uSkyLut;
+        private int loc_uAirLut;
 
         // ── 구름 지도 uniform 위치 ───────────────────────────
         private int loc_uCloudMapPrev;
@@ -37,11 +38,12 @@ namespace Shader
         private int loc_uCloudHeight;
 
         // ── 텍스처 유닛 ──────────────────────────────────────
-        // 0 albedo, 1 normal, 2 depth, 3 (예비), 4 캐스케이드 섀도맵, 6 스카이 LUT, 7~8 구름 지도
+        // 0 albedo, 1 normal, 2 depth, 3 (예비), 4 캐스케이드 섀도맵, 6 스카이 LUT, 7~8 구름 지도, 9 공기의 색 표
         private const int UNIT_CASCADE_SHADOW = 4;
         private const int UNIT_SKY_LUT = 6;
         private const int UNIT_CLOUD_PREV = 7;
         private const int UNIT_CLOUD_CUR = 8;
+        private const int UNIT_AIR_LUT = 9;
 
         // ── 대기 UBO ─────────────────────────────────────────
         public const int BINDING_ATMOSPHERE = 2;
@@ -103,6 +105,7 @@ namespace Shader
             loc_uFogColor = GetUniformLocation("uFogColor");
             loc_uTime = GetUniformLocation("uTime");
             loc_uSkyLut = GetUniformLocation("uSkyLut");
+            loc_uAirLut = GetUniformLocation("uAirLut");
             loc_uCloudMapPrev = GetUniformLocation("uCloudMapPrev");
             loc_uCloudMapCur = GetUniformLocation("uCloudMapCur");
             loc_uCloudBlend = GetUniformLocation("uCloudBlend");
@@ -178,14 +181,20 @@ namespace Shader
         public void LoadInstancesShadowMap(uint shadowMapTexture) { }
 
         /// <summary>
-        /// 스카이 LUT 텍스처를 Texture6 슬롯에 바인딩한다.
+        /// 스카이 LUT 를 Texture6, 공기의 색 표를 Texture9 슬롯에 바인딩한다.
         /// SkyLutShader.Dispatch() 호출 후, Bind() 된 상태에서 호출한다.
         /// </summary>
-        public void LoadSkyLut(uint lutTexture)
+        /// <param name="lutTexture">SkyLutShader.LutTexture</param>
+        /// <param name="airTexture">SkyLutShader.AirTexture</param>
+        public void LoadSkyLut(uint lutTexture, uint airTexture)
         {
             LoadUniform1i(loc_uSkyLut, UNIT_SKY_LUT);
             Gl.ActiveTexture(TextureUnit.Texture6);
             Gl.BindTexture(TextureTarget.Texture2d, lutTexture);
+
+            LoadUniform1i(loc_uAirLut, UNIT_AIR_LUT);
+            Gl.ActiveTexture(TextureUnit.Texture9);
+            Gl.BindTexture(TextureTarget.Texture2d, airTexture);
             Gl.ActiveTexture(TextureUnit.Texture0);
         }
 

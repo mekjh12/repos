@@ -379,7 +379,7 @@ namespace csgl3d
         /// <param name="height">화면 높이 (픽셀)</param>
         private void RenderSmoke(float duration, Camera camera, int width, int height)
         {
-            _chimneySmoke?.Render(duration, camera.Position, camera.Forward, _gbuffer.DepthTextureId, _skyLutShader.LutTexture, width, height);
+            _chimneySmoke?.Render(duration, camera.Position, camera.Forward, _gbuffer.DepthTextureId, _skyLutShader.AirTexture, width, height);
         }
 
         /// <summary>구조물을 그림자 캐스터로 등록한다. RegisterShadowCasters 에서 부른다.</summary>

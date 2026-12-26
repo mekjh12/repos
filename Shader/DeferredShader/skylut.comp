@@ -15,44 +15,23 @@
 // ※ 디퍼드 셰이더의 SkyDirToUv() 와 정확히 역변환이어야 한다. 한쪽을 고치면 반드시 같이 고친다.
 //
 // 톤맵도 하지 않는다. 디퍼드에서 한다.
-// AtmosphereBlock(binding=2), LightingBlock(binding=1) 은 디퍼드와 공유한다.
+// AtmosphereBlock(binding=2), LightingBlock(binding=1) 은 디퍼드와 공유한다 (inc_sky_light.glsl).
+//
+// 공기의 색 표(64x16)도 함께 굽는다. 지평선 가까운 하늘빛에 위상함수와 밤하늘까지 곱하고 더한 값이라, 읽는 쪽은 그대로 쓴다.
 //-----------------------------------------------------------------------------
 #version 430 core
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(rgba16f, binding = 0) writeonly uniform image2D uSkyLut;
+#include "inc_sky_light.glsl"   // LightingBlock, AtmosphereBlock, SkyRadiance(), AirTexelToDir()
+
+layout(rgba16f, binding = 0) writeonly uniform image2D uSkyImage;   // 하늘 LUT
+layout(rgba16f, binding = 1) writeonly uniform image2D uAirImage;   // 공기의 색 표. 이 셰이더가 함께 굽는다
 
 // 카메라 고도 (미터, 지표 기준)
 uniform float uCameraAltitude = 100.0;
 // 태양 방향 (월드 공간, 정규화)
 uniform vec3  uSunDirection   = vec3(0.0, 0.0, 1.0);
-
-// ── UBO ─────────────────────────────────────────────────────
-layout(std140, binding = 1) uniform LightingBlock {
-    vec4 ambientColor;
-    vec4 lightDirection;
-    vec4 lightColor;
-} lighting;
-
-layout(std140, binding = 2) uniform AtmosphereBlock {
-    vec4  invWavelength;
-    vec4  earthCenter;
-    float innerRadius;
-    float outerRadius;
-    float krESun;
-    float kmESun;
-    float kr4PI;
-    float km4PI;
-    float scale;
-    float scaleDepth;
-    float scaleOverScaleDepth;
-    float samplesF;         // LUT에서는 아래 SAMPLES 상수를 사용, 여기선 무시
-    float g;
-    float g2;
-    float exposure;
-    float _pad;
-} atmo;
 
 // ── 샘플 수 상수 ─────────────────────────────────────────────
 // samplesF uniform 대신 컴파일 타임 상수로 → 루프 언롤 + 최적화
@@ -160,11 +139,20 @@ vec3 ComputeInscatter(vec3 rayDir)
 void main()
 {
     ivec2 coord    = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 lutSize  = imageSize(uSkyLut);
+    ivec2 lutSize  = imageSize(uSkyImage);
     if (coord.x >= lutSize.x || coord.y >= lutSize.y) return;
 
     vec2  uv     = (vec2(coord) + 0.5) / vec2(lutSize);
     vec3  rayDir = UvToRayDir(uv, normalize(uSunDirection));
 
-    imageStore(uSkyLut, coord, vec4(ComputeInscatter(rayDir), 1.0));
+    imageStore(uSkyImage, coord, vec4(ComputeInscatter(rayDir), 1.0));
+
+    // ── 공기의 색 표 (하늘 LUT 의 앞쪽 구석을 맡은 호출이 겸한다) ──
+    if (coord.x < int(AIR_LUT_SIZE.x) && coord.y < int(AIR_LUT_SIZE.y))
+    {
+        vec3 sunDir = normalize(uSunDirection);
+        vec3 airDir = AirTexelToDir(coord, sunDir);
+        vec3 air    = SkyRadiance(ComputeInscatter(airDir), airDir, sunDir, AIR_SUN_PEAK);
+        imageStore(uAirImage, coord, vec4(AddNightSky(air, airDir.z), 1.0));
+    }
 }

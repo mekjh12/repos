@@ -97,10 +97,10 @@ namespace Structures
         /// <param name="eye">카메라 자리 (월드)</param>
         /// <param name="forward">카메라가 보는 쪽 (단위벡터)</param>
         /// <param name="depth">G-버퍼의 선형 깊이 텍스처</param>
-        /// <param name="skyLut">하늘 LUT 텍스처</param>
+        /// <param name="airLut">공기의 색 표 (`SkyLutShader.AirTexture`)</param>
         /// <param name="width">화면 너비 (픽셀)</param>
         /// <param name="height">화면 높이 (픽셀)</param>
-        public void Render(float duration, Vertex3f eye, Vertex3f forward, uint depth, uint skyLut, int width, int height)
+        public void Render(float duration, Vertex3f eye, Vertex3f forward, uint depth, uint airLut, int width, int height)
         {
             DrawnCount = 0;
             if (!IsEnabled) return;
@@ -129,7 +129,7 @@ namespace Structures
             Gl.BlendFunc(BlendingFactor.One, BlendingFactor.OneMinusSrcAlpha);
 
             _shader.Bind();
-            _shader.LoadTextures(depth, _noise, skyLut);
+            _shader.LoadTextures(depth, _noise, airLut);
             _shader.LoadScreenSize(width, height);
             if (Wind != null) _shader.LoadWind(Wind.Flow, Wind.Speed * DRIFT_SHARE);
             Gl.BindVertexArray(_vao);
