@@ -1,0 +1,49 @@
+﻿//? #version 450 core
+#extension GL_ARB_bindless_texture : require
+
+// ══════════════════════════════════════════════════════════════
+//  inc_grass_ground.glsl — 풀이 날 땅을 읽는 함수. 옛 풀잎(grass_gen.comp)과 포기 심기(plant_place.comp)가 함께 쓴다
+//
+//  존 그림(고도, 편집 마스크, 마당 마스크)은 257 텍셀의 코너 정렬이고, 피처맵은 1 m 격자이다
+// ══════════════════════════════════════════════════════════════
+#ifndef INC_GRASS_GROUND_GLSL
+#define INC_GRASS_GROUND_GLSL
+
+#include "./../Grass/inc_grass_density.glsl"    // gGrassMaskB, GHash22()
+
+// ── 구조물 자리 ──────────────────────────────────────────────
+// 기단처럼 땅을 덮은 회전 사각형. C# : GrassRenderer.UploadClearRects, PlantField
+struct GrassClearRect
+{
+    vec4 place;     // xy = 중심 (월드), zw = cos, sin (수직축 회전)
+    vec4 size;      // xy = 가로, 세로 절반 (m)
+};
+layout(std430, binding = 14) readonly buffer GrassClearRects { GrassClearRect clearRects[]; };
+uniform int uGrassClearCount = 0;                 // 사각형 수, 0 = 없음
+
+bool IsInClearRect(GrassClearRect r, vec2 worldXY)
+{
+    vec2 rel = worldXY - r.place.xy;
+    vec2 p   = vec2(rel.x * r.place.z + rel.y * r.place.w, -rel.x * r.place.w + rel.y * r.place.z);
+    return abs(p.x) <= r.size.x && abs(p.y) <= r.size.y;
+}
+
+// ── 존 그림 ──────────────────────────────────────────────────
+// 코너 정렬 그림을 읽는다. texSize 는 분기 밖에서 한 번만 구한 크기
+float SampleElevFast(sampler2D hm, vec2 uv, vec2 texSize)
+{
+    vec2 sampleUV = (uv * (texSize - 1.0) + 0.5) / texSize;
+    return textureLod(hm, sampleUV, 0.0).r;
+}
+
+// 피처맵 비트 한 번. 샘플 위치를 gGrassMaskB.w m 만큼 흔들어, 경계가 1 m 격자 계단이 아니라 들쭉날쭉한 띠가 되게 한다
+// 디코드와 밀도 식은 GrassFeatureDensityBits() 를 쓴다
+uint FetchFeatureBits(usampler2D feat, ivec2 featSize, vec2 zoneUV, vec2 zoneSize, vec2 worldXY)
+{
+    vec2  jit = (GHash22(worldXY * 2.17 + 3.3) * 2.0 - 1.0) * gGrassMaskB.w;
+    vec2  uv  = zoneUV + jit / zoneSize;
+    ivec2 t   = clamp(ivec2(floor(uv * vec2(featSize))), ivec2(0), featSize - 1);
+    return texelFetch(feat, t, 0).r;
+}
+
+#endif

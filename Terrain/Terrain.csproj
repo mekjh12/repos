@@ -82,6 +82,12 @@
     <Compile Include="Packer\TilePackHeader.cs" />
     <Compile Include="Packer\TilePackReader.cs" />
     <Compile Include="Packer\TilePackWriter.cs" />
+    <Compile Include="Plant\PlantCullShader.cs" />
+    <Compile Include="Plant\PlantDrawShader.cs" />
+    <Compile Include="Plant\PlantField.cs" />
+    <Compile Include="Plant\PlantMeshBuilder.cs" />
+    <Compile Include="Plant\PlantPlaceShader.cs" />
+    <Compile Include="Plant\PlantRenderer.cs" />
     <Compile Include="Renderer\FarTerrainRenderer.cs" />
     <Compile Include="Grass\GrassProfiler.cs" />
     <Compile Include="Grass\GrassRenderer.cs" />
@@ -184,6 +190,7 @@
     <None Include="GpuShader\hiz_terrain.vert" />
     <None Include="Grass\inc_grass_common.glsl" />
     <None Include="Grass\inc_grass_density.glsl" />
+    <None Include="Grass\inc_grass_ground.glsl" />
     <None Include="Grass\inc_grass_noise.glsl" />
     <None Include="GpuShader\inc_ground_color.glsl" />
     <None Include="GpuShader\inc_heightmap.glsl" />
@@ -216,6 +223,11 @@
     <None Include="packages.config" />
     <None Include="GpuShader\terrain_far.tes" />
     <None Include="GpuShader\terrain_far.tcs" />
+    <None Include="Plant\inc_plant.glsl" />
+    <None Include="Plant\plant.frag" />
+    <None Include="Plant\plant.vert" />
+    <None Include="Plant\plant_cull.comp" />
+    <None Include="Plant\plant_place.comp" />
     <None Include="Shader\gpu_terrain.frag" />
     <None Include="Shader\gpu_terrain.tcs" />
     <None Include="Shader\gpu_terrain.tes" />
@@ -294,5 +306,6 @@
   <ItemGroup>
     <Content Include="GpuShader\glsl.html" />
   </ItemGroup>
+  <ItemGroup />
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

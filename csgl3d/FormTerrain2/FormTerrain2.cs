@@ -214,7 +214,7 @@ namespace csgl3d
                         _hudGroup.AddText(id, x: x, y: y, fontSize: fontSize, maxChars: maxChars);
                 },
                 setText: (id, text) => _hudGroup.SetText(id, text),
-                settings: new PerfHud.Settings { DetailTimers = new[] { "Grass", "NearTerrain" }, DetailLabels = new[] { "풀", "가까운 땅" } });
+                settings: new PerfHud.Settings { DetailTimers = new[] { "Plant", "NearTerrain", "Grass" }, DetailLabels = new[] { "억새", "가까운 땅", "옛 풀잎" } });
 
             _perfHud.Hide();
 

@@ -8,6 +8,7 @@ using OpenGL;
 using System;
 using Terrain.Grass;
 using Terrain.Loader2;
+using Terrain.Plant;
 using Terrain.Streamer;
 using ZetaExt;   // GpuTimerManager / PerfTimer — 풀(Grass) 구간 측정용
 
@@ -79,6 +80,7 @@ namespace Terrain
         private readonly MidTerrainRenderer _midRenderer;      // 중거리 (GPU 컬링 → 간접 드로우)
         private readonly FarTerrainRenderer _farRenderer;      // 원거리 리전
         private readonly GrassRenderer _grassRenderer;         // 풀 (근거리 패스에서 그림)
+        private readonly PlantRenderer _plantRenderer;         // 포기로 심는 풀 (근거리 패스에서 그림)
 
         // ── 메시 ─────────────────────────────────────────────────────
         private readonly uint _quadVao;                        // 패치 사각형 VAO
@@ -147,6 +149,9 @@ namespace Terrain
         /// <summary>풀 렌더러</summary>
         public GrassRenderer Grass => _grassRenderer;
 
+        /// <summary>포기로 심는 풀 (억새)</summary>
+        public PlantRenderer Plants => _plantRenderer;
+
         /// <summary>지형 공통 파라미터 UBO. 디버그 모드·높이 구간 등은 여기서 바꾼다.</summary>
         public TerrainParamBlock TerrainParams => _terrainParams;
 
@@ -180,6 +185,7 @@ namespace Terrain
                 _streamingManager, _bindlessTerrainTextures, _gpuCuller,
                 _tileWindowUploader, _hizBuffer, _farRenderer, _quadVao);
             _grassRenderer = new GrassRenderer(_streamingManager);
+            _plantRenderer = new PlantRenderer(_streamingManager, _hizBuffer);
         }
 
         // =================================================================
@@ -327,6 +333,11 @@ namespace Terrain
                 }
                 GpuTimerManager.End("Grass");
 
+                // 포기도 지형보다 먼저 그린다. 뒤에 가려질 지형 픽셀을 아낀다
+                GpuTimerManager.Begin("Plant");
+                using (PerfTimer.Measure("Plant")) _plantRenderer.Render(camera);
+                GpuTimerManager.End("Plant");
+
                 // 존 CPU 컬링도 근거리 패스 클립으로 만든 프러스텀을 쓴다
                 _nearRenderer.SetFrustumPlanes(ViewFrustum.BuildFrustumPolyhedron(camera).Planes);
                 GpuTimerManager.Begin("NearTerrain");
@@ -449,6 +460,7 @@ namespace Terrain
             _nearRenderer?.Dispose();
             _midRenderer?.Dispose();
             _grassRenderer?.Dispose();
+            _plantRenderer?.Dispose();
             _gpuCuller?.Dispose();
             _bindlessTerrainTextures?.Dispose();
         }

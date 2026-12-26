@@ -34,11 +34,11 @@ namespace csgl3d
         private const float UI_MENU_X = 0.01f;       // 메뉴 패널 왼쪽 위치 (화면 비율)
         private const float UI_MENU_Y = 0.10f;       // 메뉴 패널 위쪽 위치 (화면 비율)
         private const float UI_MENU_W = 0.30f;       // 메뉴 패널 너비 (화면 비율)
-        private const float UI_MENU_H = 0.68f;       // 메뉴 패널 높이 (화면 비율)
+        private const float UI_MENU_H = 0.72f;       // 메뉴 패널 높이 (화면 비율)
         private const float UI_MENU_PAD = 0.03f;     // 패널 안쪽 여백 (패널 대비 비율)
         private const float UI_MENU_GAP = 0.015f;    // 줄 사이 간격 (패널 대비 비율)
         private const float UI_MENU_COL_GAP = 0.04f; // 두 열 사이 간격 (패널 대비 비율)
-        private const int UI_MENU_ROWS = 14;         // 한 열의 줄 수
+        private const int UI_MENU_ROWS = 15;         // 한 열의 줄 수
         private const float UI_CAPTION_FONT = 20f;   // 설명 글자 FontSize (= 0.6 / LINE_HEIGHT(0.03), 줄 높이의 60%)
         private const float SUN_ELEVATION_MIN = -20f;    // 태양 고도 슬라이더 최소(도). 0 보다 낮으면 밤
         private const float SUN_ELEVATION_MAX = 90f; // 태양 고도 슬라이더 최대(도)
@@ -150,6 +150,7 @@ namespace csgl3d
         private int _uiRowRight;                     // 오른쪽 열 다음 줄 번호 (InitUi 중에만 사용)
         private UiCheckBox _uiChkShadow;             // 그림자 체크박스
         private UiCheckBox _uiChkTrees;              // 나무 체크박스
+        private UiCheckBox _uiChkPlants;             // 억새 체크박스
         private UiCheckBox _uiChkGrass;              // 풀 체크박스
         private UiCheckBox _uiChkPerf;               // 성능 표시 체크박스
         private UiCheckBox _uiChkDevKeys;            // 개발자 키 체크박스
@@ -203,6 +204,7 @@ namespace csgl3d
             // ── 왼쪽 열: 체크박스 ──
             _uiChkShadow = AddMenuCheck("chkShadow", "그림자", ToggleShadow, "그림자 켜기/끄기");
             _uiChkTrees = AddMenuCheck("chkTrees", "나무", ToggleTrees, "나무 켜기/끄기");
+            _uiChkPlants = AddMenuCheck("chkPlants", "억새", TogglePlants, "들판의 억새 켜기/끄기");
             _uiChkGrass = AddMenuCheck("chkGrass", "옛 풀잎", ToggleGrass, "예전 방식의 풀잎 켜기/끄기. 새 풀을 만드는 동안 꺼 둡니다");
             _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기");
             _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다");
@@ -265,6 +267,7 @@ namespace csgl3d
 
             _uiChkShadow.IsChecked = _shadow != null && _shadow.Enabled;
             _uiChkTrees.IsChecked = _isVisibleTrees;
+            _uiChkPlants.IsChecked = _terrainRenderer != null && _terrainRenderer.Plants.IsEnabled;
             _uiChkGrass.IsChecked = _terrainRenderer != null && _terrainRenderer.Grass.Enabled;
             _uiChkPerf.IsChecked = _perfHud != null && _perfHud.Visible;
             _uiChkDevKeys.IsChecked = _isDevKeysOn;
@@ -493,6 +496,14 @@ namespace csgl3d
 
             _shadow.Enabled = !_shadow.Enabled;
             _hudGroup.SetText("culled", $"그림자 {(_shadow.Enabled ? "ON" : "OFF")}");
+        }
+
+        /// <summary>억새 켜기/끄기. 결과를 HUD 에 표시.</summary>
+        private void TogglePlants()
+        {
+            if (_terrainRenderer == null) return;
+
+            _hudGroup.SetText("culled", $"억새 {(_terrainRenderer.Plants.ToggleEnabled() ? "ON" : "OFF")}");
         }
 
         /// <summary>풀 켜기/끄기. 결과를 HUD 에 표시.</summary>

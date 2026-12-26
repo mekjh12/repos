@@ -50,6 +50,12 @@ namespace Terrain.Streamer
                 ? mask.Handle : 0UL;
         }
 
+        /// <summary>마당 마스크를 다시 그릴 때마다 달라지는 값. 구조물이 없던 존은 0.</summary>
+        public int GetYardVersion(int zx, int zy)
+        {
+            return TryGetZone((zx, zy), out ZoneCachedTile tile) && _yardMasks.TryGetValue(tile, out YardMaskTexture mask) ? mask.Version : 0;
+        }
+
         /// <summary>구조물이 바뀐 존 하나의 마당을 다시 그린다. 프레임에 한 번 부른다 (메인 스레드, GL 컨텍스트).</summary>
         public void UpdateYardMasks()
         {

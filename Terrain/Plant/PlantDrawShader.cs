@@ -1,0 +1,54 @@
+﻿using Common;
+using OpenGL;
+
+namespace Terrain.Plant
+{
+    /// <summary>
+    /// # 포기 그리기 셰이더 (PlantDrawShader)
+    /// `plant.vert`, `plant.frag`. 고른 포기를 G-버퍼에 그린다
+    /// </summary>
+    public sealed class PlantDrawShader : ShaderProgramBase
+    {
+        public const uint VISIBLE_LOCATION = 3;     // 포기 번호의 정점 속성 자리
+
+        private const string VERTEX_FILE = @"\Terrain\Plant\plant.vert";        // 정점 셰이더 (프로젝트 폴더 기준)
+        private const string FRAGMENT_FILE = @"\Terrain\Plant\plant.frag";      // 픽셀 셰이더 (프로젝트 폴더 기준)
+
+        private int _locCenter;                     // uCenter 위치
+        private int _locFade;                       // uPlantFade 위치
+        private int _locThin;                       // uPlantThin 위치
+
+        /// <summary>
+        /// 생성자 (GL 컨텍스트 필요)
+        /// </summary>
+        /// <param name="projectPath">프로젝트 폴더 (`StrRes.PROJECT_PATH`)</param>
+        public PlantDrawShader(string projectPath)
+        {
+            _name = nameof(PlantDrawShader);
+            VertFileName = projectPath + VERTEX_FILE;
+            FragFileName = projectPath + FRAGMENT_FILE;
+
+            InitCompileShader();
+        }
+
+        protected override void BindAttributes() { }
+
+        protected override void GetAllUniformLocations()
+        {
+            _locCenter = GetUniformLocation("uCenter");
+            _locFade = GetUniformLocation("uPlantFade");
+            _locThin = GetUniformLocation("uPlantThin");
+        }
+
+        /// <summary>거리에 따라 바뀌는 값. 고를 때와 같은 값이어야 한다</summary>
+        /// <param name="center">캐릭터 (월드)</param>
+        /// <param name="fade">가라앉기 시작과 끝, 솎기 시작과 끝 (m)</param>
+        /// <param name="thin">솎기가 끝난 곳에 남는 비율</param>
+        public void LoadDistance(Vertex3f center, Vertex4f fade, float thin)
+        {
+            LoadUniform3f(_locCenter, center);
+            LoadUniform4f(_locFade, fade);
+            LoadUniform1f(_locThin, thin);
+        }
+    }
+}
