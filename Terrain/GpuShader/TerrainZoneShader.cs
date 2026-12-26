@@ -64,6 +64,7 @@ namespace Terrain
         private int _locZoneFeatureHandle;  // 존 피처맵 (R8ui 비트플래그)
         private int _locYardMaskHandle;     // 존 마당 마스크 (R8, 마당과 고샅 = 다져진 흙)
         private int _locFarmHandle;         // 존 논밭 그림 (RGBA8, 둘레까지의 거리와 논, 밭)
+        private int _locFarmSoilHandle;     // 논밭의 흙 무늬 (inc_farm_ground.glsl)
         private int _locEditMaskHandle;     // 존 편집 마스크 (R8, 파거나 올린 곳 = 흙색)
         private int _locTurfHandle;         // 땅의 풀 무늬 (inc_grass_turf.glsl)
 
@@ -129,6 +130,7 @@ namespace Terrain
             _locZoneFeatureHandle = GetUniformLocation("uZoneFeatureHandle");
             _locYardMaskHandle = GetUniformLocation("uYardMaskHandle");
             _locFarmHandle = GetUniformLocation("uFarmHandle");
+            _locFarmSoilHandle = GetUniformLocation("uFarmSoilHandle");
             _locEditMaskHandle = GetUniformLocation("uEditMaskHandle");
             _locTurfHandle = GetUniformLocation("uTurfHandle");
 
@@ -168,6 +170,10 @@ namespace Terrain
         /// <summary>존 논밭 그림 핸들. 0 이면 논밭 없음.</summary>
         public void LoadFarmHandle(ulong handle)
             => LoadUniformHandle(_locFarmHandle, handle);
+
+        /// <summary>논밭의 흙 무늬 핸들. 모든 존이 함께 쓴다.</summary>
+        public void LoadFarmSoil(ulong handle)
+            => LoadUniformHandle(_locFarmSoilHandle, handle);
 
         /// <summary>풀 무늬 텍스처의 핸들. 0 이면 무늬 없이 풀밭 색만 칠한다.</summary>
         public void LoadTurf(ulong handle)

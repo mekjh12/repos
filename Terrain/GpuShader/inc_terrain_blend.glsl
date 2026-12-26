@@ -32,12 +32,13 @@ float TerrainTexScale()
 // ── 바위 지층/단층 패턴 ─────────────────────────────────────
 // rockColor : 트라이플래너로 샘플한 바위 색
 // worldPos  : 월드 좌표
+// dpdx, dpdy: worldPos 의 화면 미분 (분기 밖에서 구한 것)
 // 반환값    : 지층 줄무늬와 단층 구역 어둡게 처리가 적용된 바위 색
-vec4 ApplyRockStrata(vec4 rockColor, vec3 worldPos)
+vec4 ApplyRockStrata(vec4 rockColor, vec3 worldPos, vec3 dpdx, vec3 dpdy)
 {
     float camDist = length(cameraPos - worldPos);
     float faultZoneMask;
-    vec3  displacedPos    = ApplyFaultSystem(terrainHandles[H_FAULT], worldPos, faultZoneMask);
+    vec3  displacedPos    = ApplyFaultSystem(terrainHandles[H_FAULT], worldPos, dpdx, dpdy, faultZoneMask);
     float distBlendFactor = 1.0 - smoothstep(200.0, 300.0, camDist);
     float strataInput     = (displacedPos.z + displacedPos.y * 0.2) * 10.0;
     float strataPattern   = 0.9 + 0.1 * sin(strataInput) * distBlendFactor
@@ -70,11 +71,12 @@ vec4 TerrainBaseColor(vec3 worldPos, vec3 normal, bool useMicroMacro)
     // 미분은 프래그먼트에서만 가능하므로 여기서 구해 넘긴다
     vec3  dpdx       = dFdx(worldPos);
     vec3  dpdy       = dFdy(worldPos);
+    if (slopeBlend <= 0.0) return heightColor;      // 바위가 드러나지 않는 완만한 땅. 바위 무늬 6번 읽기와 지층 계산을 건너뛴다
     vec4  rockColor  = GetTriplanarMicroMacro(terrainHandles[H_ROCK],
                                               worldPos, dpdx, dpdy, normal, worldTexScale);
 
     // 3. 단층/지층 패턴
-    rockColor = ApplyRockStrata(rockColor, worldPos);
+    rockColor = ApplyRockStrata(rockColor, worldPos, dpdx, dpdy);
 
     // 4. 경사 합성
     return mix(heightColor, rockColor, slopeBlend);

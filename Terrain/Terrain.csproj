@@ -73,6 +73,7 @@
     <Compile Include="Farm\FarmGround.cs" />
     <Compile Include="Farm\Farmland.cs" />
     <Compile Include="Farm\FarmPlot.cs" />
+    <Compile Include="Farm\FarmSoilTexture.cs" />
     <Compile Include="Farm\FarmStore.cs" />
     <Compile Include="GpuShader\ZoneEdgeLevelShader.cs" />
     <Compile Include="GpuShader\ZoneErrorMapShader.cs" />

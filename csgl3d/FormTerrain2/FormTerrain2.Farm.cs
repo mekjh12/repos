@@ -56,6 +56,7 @@ namespace csgl3d
         private FarmPlot _farmPreview;                           // 놓일 배미 (null = 놓을 수 없음)
         private string _farmProblem;                             // 놓을 수 없는 까닭 (null = 놓을 수 있음)
         private FarmAim _farmAim;                                // 놓일 배미를 구할 때 겨눈 곳
+        private bool _isFarmToolUsed;                            // 논밭 도구를 쓰면서 길과 물의 그림을 읽어 두었는가
         private int _farmPreviewTick;                            // 놓일 배미를 구한 때 (Environment.TickCount)
 
         /// <summary>저장한 논밭을 읽고 지형에 잇는다. 구조물 스트리머를 만든 뒤, 월드 마을을 만들기 전에 부른다.</summary>
@@ -85,6 +86,13 @@ namespace csgl3d
         /// <summary>논밭 만들기 요청을 처리하고, 하는 중이면 이어서 한다. 진행은 HUD 의 "village" 줄에 보인다.</summary>
         private void UpdateFarms(Camera camera)
         {
+            if (_isFarmToolUsed && !IsFarmSelected())
+            {
+                _isFarmToolUsed = false;
+                _farmPreview = null;
+                _farmPreviewTick -= FARM_PREVIEW_MS + 1;    // 곧바로 다시 고르면 새로 구한다
+                _farmPlotMaker.Release();       // 길과 물의 그림(타일마다 2 MB)을 버린다
+            }
             if (_farmToggleRequested)
             {
                 _farmToggleRequested = false;
@@ -169,6 +177,7 @@ namespace csgl3d
             aim.X = pivot.x + dirX * distance;
             aim.Y = pivot.y + dirY * distance;
 
+            _isFarmToolUsed = true;
             if (isRequested || !aim.IsSame(_farmAim) || unchecked(Environment.TickCount - _farmPreviewTick) > FARM_PREVIEW_MS)
             {
                 _farmAim = aim;

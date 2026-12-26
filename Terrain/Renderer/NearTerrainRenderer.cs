@@ -3,6 +3,7 @@ using Common;
 using Common.Abstractions;
 using OpenGL;
 using System.IO;
+using Terrain.Farm;
 using Terrain.Grass;
 using Terrain.Loader2;
 using Terrain.Streamer;
@@ -52,6 +53,7 @@ namespace Terrain
         private readonly TerrainStreamingManager2 _streamingManager;
         private readonly BindlessTerrainTextures _bindlessTerrainTextures;
         private readonly GrassTurfTexture _turf;    // 가까운 땅의 풀 무늬
+        private readonly FarmSoilTexture _farmSoil; // 논밭의 흙 무늬
 
         // ── 프레임 상태 ──────────────────────────────────────────────
         private Plane[] _frustumPlanes;
@@ -77,6 +79,7 @@ namespace Terrain
             _zoneShader = new TerrainZoneShader(StrRes.PROJECT_PATH);
             _zoneShadowShader = new TerrainZoneShader(StrRes.PROJECT_PATH, depthOnly: true);
             _turf = new GrassTurfTexture(Path.Combine(StrRes.PROJECT_PATH, "Res", "Grass"));
+            _farmSoil = new FarmSoilTexture();
         }
 
         // ── 공개 메서드 / 속성 ───────────────────────────────────────
@@ -144,6 +147,7 @@ namespace Terrain
             shader.LoadWindowLerp(t);
             shader.LoadOuterBlendWidth(OUTER_BLEND_WIDTH);
             shader.LoadTurf(IsTurfShown ? _turf.Handle : 0);
+            shader.LoadFarmSoil(_farmSoil.Handle);
 
             _lowTileValid = false;  // 패스마다 mid 타일 캐시 무효화 (셰이더 프로그램이 다르다)
 
@@ -266,6 +270,7 @@ namespace Terrain
             _zoneShader?.Dispose();
             _zoneShadowShader?.Dispose();
             _turf?.Dispose();
+            _farmSoil?.Dispose();
         }
     }
 }
