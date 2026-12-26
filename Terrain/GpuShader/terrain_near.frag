@@ -10,7 +10,7 @@
 #include "inc_water_normal.glsl"    // ApplyWaterNormal()
 #include "inc_terrain_debug.glsl"   // DebugAlbedo(), IndexColor()
 #include "./../Grass/inc_grass_density.glsl"   // GrassGroundCover(), ApplyGrassGround() — 풀잎 생성과 같은 밀도
-#include "./../Grass/inc_grass_turf.glsl"      // SampleTurf(), ApplyTurfNormal() — 가까운 땅의 풀 무늬
+#include "./../Grass/inc_grass_turf.glsl"      // MakeTurf(), ApplyTurfNormal() — 가까운 땅의 풀 무늬
 #include "inc_yard_ground.glsl"     // YardWeight(), YardSoilColor() — 마당과 고샅의 흙바닥
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 인코딩 (팔면체 법선, 셰이딩 모델, 깊이)
 
@@ -107,13 +107,14 @@ void main()
     // mid 지형(terrain_mid.frag)도 같은 식으로 칠하므로 near 윈도우 경계에서 줄이지 않는다.
     vec2  turfPlace = uv * NEAR_ZONE_SIZE;                            // 존 안의 자리 (m)
     vec2  turfDx = dFdx(turfPlace), turfDy = dFdy(turfPlace);         // 미분은 분기 밖에서 구한다
+    vec4  turfA = SampleTurfA(turfPlace);
     float grassCover = GrassGroundCover(worldPos.xy, worldPos.z, normal, masks,
                                         distance(worldPos.xy, cameraPos.xy), 1.0);
     GrassTurf turf = FlatTurf();
     float turfDetail = GetTurfDetail(distance(worldPos, cameraPos));
     if (grassCover > 0.0 && turfDetail > 0.0)
     {
-        turf       = SampleTurf(turfPlace, worldPos.xy, turfDx, turfDy, turfDetail);
+        turf       = MakeTurf(turfA, turfPlace, worldPos.xy, turfDx, turfDy, turfDetail);
         grassCover = BlendTurfCover(grassCover, turf.height);
     }
     color.rgb = ApplyGrassGround(color.rgb, grassCover, turf.ratio);

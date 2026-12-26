@@ -143,7 +143,7 @@ namespace Terrain
                 (px + R + 1) * zs, (py + R + 1) * zs);
             shader.LoadWindowLerp(t);
             shader.LoadOuterBlendWidth(OUTER_BLEND_WIDTH);
-            shader.LoadTurf(IsTurfShown ? _turf.ColorHandle : 0, IsTurfShown ? _turf.NormalHandle : 0);
+            shader.LoadTurf(IsTurfShown ? _turf.Handle : 0);
 
             _lowTileValid = false;  // 패스마다 mid 타일 캐시 무효화 (셰이더 프로그램이 다르다)
 

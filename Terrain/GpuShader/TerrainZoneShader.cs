@@ -64,8 +64,7 @@ namespace Terrain
         private int _locZoneFeatureHandle;  // 존 피처맵 (R8ui 비트플래그)
         private int _locYardMaskHandle;     // 존 마당 마스크 (R8, 마당과 고샅 = 다져진 흙)
         private int _locEditMaskHandle;     // 존 편집 마스크 (R8, 파거나 올린 곳 = 흙색)
-        private int _locTurfColorHandle;    // 풀 무늬의 색과 높이 (inc_grass_turf.glsl)
-        private int _locTurfNormalHandle;   // 풀 무늬의 법선
+        private int _locTurfHandle;         // 땅의 풀 무늬 (inc_grass_turf.glsl)
 
         // ── FRAG : 근거리 피처 파라미터 (셰이더 //= 기본값 있음, 튜닝용) ──
         private int _locNearMotorwayHalfWM;
@@ -129,8 +128,7 @@ namespace Terrain
             _locZoneFeatureHandle = GetUniformLocation("uZoneFeatureHandle");
             _locYardMaskHandle = GetUniformLocation("uYardMaskHandle");
             _locEditMaskHandle = GetUniformLocation("uEditMaskHandle");
-            _locTurfColorHandle = GetUniformLocation("uTurfColorHandle");
-            _locTurfNormalHandle = GetUniformLocation("uTurfNormalHandle");
+            _locTurfHandle = GetUniformLocation("uTurfHandle");
 
             // FRAG 피처 파라미터
             _locNearMotorwayHalfWM = GetUniformLocation("uNearMotorwayHalfWM");
@@ -166,11 +164,8 @@ namespace Terrain
             => LoadUniformHandle(_locYardMaskHandle, handle);
 
         /// <summary>풀 무늬 텍스처의 핸들. 0 이면 무늬 없이 풀밭 색만 칠한다.</summary>
-        public void LoadTurf(ulong colorHandle, ulong normalHandle)
-        {
-            LoadUniformHandle(_locTurfColorHandle, colorHandle);
-            LoadUniformHandle(_locTurfNormalHandle, normalHandle);
-        }
+        public void LoadTurf(ulong handle)
+            => LoadUniformHandle(_locTurfHandle, handle);
 
         /// <summary>셀 단위 프러스텀 컬링 on/off. 구멍이 보이면 끈다.</summary>
         public void LoadCellCulling(bool enable)

@@ -10,32 +10,29 @@ namespace Terrain.Grass
 {
     /// <summary>
     /// # 땅의 풀 무늬 텍스처 (GrassTurfTexture)
-    /// 가까운 땅에 까는 잔풀의 그림 두 장을 올리고 바인드리스 핸들을 갖는다. 셰이더는 `inc_grass_turf.glsl`
+    /// 가까운 땅에 까는 잔풀의 그림(`turf.png`)을 올리고 바인드리스 핸들을 갖는다. 셰이더는 `inc_grass_turf.glsl`
     ///
-    /// | 파일 | 내용 |
+    /// | 채널 | 내용 |
     /// |---|---|
-    /// | `turf_color.png` | RGB = 풀밭 색에 곱하는 배율 (128 = 1배), A = 높이 |
-    /// | `turf_normal.png` | R = +x, G = +y, B = 위 |
+    /// | R | 밝기. 풀밭 색에 곱하는 배율의 절반 (128 = 1배) |
+    /// | G | 색조. 128 보다 크면 마른 색 |
+    /// | B, A | 법선의 x (동쪽), y (북쪽). 128 = 0 |
     ///
     /// - 그림 한 변이 2 m 이고 상하좌우로 이어진다. 그림의 위쪽이 +y 이다
-    /// ! 색 그림의 평균은 채널마다 128 이어야 한다. 다르면 멀어질 때 풀밭의 색이 바뀐다
+    /// - 한 장에 담은 것은 읽는 횟수를 줄이려는 것이다. 색 그림과 법선 그림을 따로 읽을 때는 GPU 0.56 ms 가 들었다
+    /// ! 모든 채널의 평균이 128 이어야 한다. 다르면 멀어질 때 풀밭의 색이 바뀐다
     /// > 파일이 없으면 핸들이 0 이고, 셰이더는 무늬 없이 풀밭 색만 칠한다
     /// </summary>
     public sealed class GrassTurfTexture : IDisposable
     {
-        private const string COLOR_FILE = "turf_color.png";         // 색과 높이
-        private const string NORMAL_FILE = "turf_normal.png";       // 법선
+        private const string FILE_NAME = "turf.png";                // 무늬 그림
         private const int GL_TEXTURE_MAX_ANISOTROPY = 0x84FE;       // OpenGL.Net 의 열거형에 없는 값
-        private const float MAX_ANISOTROPY = 8.0f;                  // 비스듬히 볼 때 뭉개지지 않게 하는 정도
+        private const float MAX_ANISOTROPY = 4.0f;                  // 비스듬히 볼 때 뭉개지지 않게 하는 정도
 
-        private uint _colorTexture;         // 색과 높이
-        private uint _normalTexture;        // 법선
+        private uint _texture;      // 무늬 텍스처
 
-        /// <summary>색 텍스처의 핸들. 파일이 없으면 0</summary>
-        public ulong ColorHandle { get; }
-
-        /// <summary>법선 텍스처의 핸들. 파일이 없으면 0</summary>
-        public ulong NormalHandle { get; }
+        /// <summary>텍스처의 핸들. 파일이 없으면 0</summary>
+        public ulong Handle { get; }
 
         /// <summary>
         /// 생성자 (GL 컨텍스트 필요)
@@ -43,23 +40,18 @@ namespace Terrain.Grass
         /// <param name="folder">그림이 있는 폴더 (`Res/Grass`)</param>
         public GrassTurfTexture(string folder)
         {
-            _colorTexture = Load(Path.Combine(folder, COLOR_FILE));
-            _normalTexture = Load(Path.Combine(folder, NORMAL_FILE));
-            if (_colorTexture == 0 || _normalTexture == 0) return;     // 한 장만으로는 쓰지 않는다
-
-            ColorHandle = MakeHandle(_colorTexture);
-            NormalHandle = MakeHandle(_normalTexture);
+            _texture = Load(Path.Combine(folder, FILE_NAME));
+            if (_texture != 0) Handle = MakeHandle(_texture);
         }
 
         /// <summary>GL 자원을 해제한다.</summary>
         public void Dispose()
         {
-            if (_colorTexture != 0 && ColorHandle != 0) Gl.MakeTextureHandleNonResidentARB(ColorHandle);
-            if (_normalTexture != 0 && NormalHandle != 0) Gl.MakeTextureHandleNonResidentARB(NormalHandle);
-            if (_colorTexture != 0) Gl.DeleteTextures(_colorTexture);
-            if (_normalTexture != 0) Gl.DeleteTextures(_normalTexture);
-            _colorTexture = 0;
-            _normalTexture = 0;
+            if (_texture == 0) return;
+
+            if (Handle != 0) Gl.MakeTextureHandleNonResidentARB(Handle);
+            Gl.DeleteTextures(_texture);
+            _texture = 0;
         }
 
         /// <summary>반복되는 밉맵 텍스처로 읽는다. 읽지 못하면 0.</summary>
