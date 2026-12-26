@@ -133,7 +133,7 @@ void main()
     vec3  sky     = lighting.ambientColor.rgb * lighting.ambientColor.a;
     vec3  ambient = mix(lighting.groundAmbient.rgb, sky, normal.z * 0.3 + 0.7);
 
-    vColor = ToneMap(ApplyAir(uSmokeColor * (ambient + sun), pos, camera.cameraPos.z));
+    vColor = ApplyAir(ToneMap(ToLinear(uSmokeColor) * (ambient + sun)), pos, camera.cameraPos.z);
 
     // 가려졌는지는 픽셀에서 G-버퍼의 깊이로 본다. 그래서 z 는 잘리지 않는 값이면 된다
     vec4 clip = camera.proj * camera.view * vec4(pos, 0.0);

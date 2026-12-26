@@ -260,6 +260,7 @@ namespace csgl3d
             _lightingManager = new LightingManager();
             _lightingManager.Lighting.ShadeBrightness = IniFile.GetPrivateProfileFloat("sunlight", "Shade", SceneLighting.DEFAULT_SHADE_BRIGHTNESS);
             _lightingManager.Lighting.AirDensity = IniFile.GetPrivateProfileFloat("sunlight", "Air", 1f) * SceneLighting.DEFAULT_AIR_DENSITY;   // 저장하는 값은 기본값의 몇 배인가이다
+            _lightingManager.Lighting.IsGammaCorrected = IniFile.GetPrivateProfileString("sunlight", "Gamma", "True") == "True";
             ApplySunToLighting();
 
             if (ENABLE_CLOUD)
@@ -690,17 +691,11 @@ namespace csgl3d
             EndFrameCodeProbe();   // Frame_Code 닫기 (여기 이후 GlControl3 의 작업은 Frame_All 에만 들어간다)
         }
 
-        /// <summary>이번 프레임 몫의 구름 지도를 굽는다. 햇빛은 디퍼드가 쓰는 LightingBlock 과 같은 값이고, 하늘빛은 그늘 밝기를 곱하지 않은 값이다.</summary>
+        /// <summary>이번 프레임 몫의 구름 지도를 굽는다. 햇빛과 하늘빛은 그늘 밝기와 감마 변환을 넣지 않은 값이다. 구름은 하늘과 같이 감마 변환을 하지 않는다.</summary>
         private void UpdateClouds(int deltaTime, Camera camera)
         {
-            LightingUBO light = _lightingManager.Lighting.ToUBO();
-            Vertex4f sunDir = light.SunLightDirection;
-            Vertex4f sun = light.SunLightColor;
-
-            _cloudRenderer.Update(deltaTime, camera,
-                new Vertex3f(sunDir.x, sunDir.y, sunDir.z),
-                new Vertex3f(sun.x * sun.w, sun.y * sun.w, sun.z * sun.w),
-                _lightingManager.Lighting.SkyAmbient);
+            SceneLighting lighting = _lightingManager.Lighting;
+            _cloudRenderer.Update(deltaTime, camera, lighting.SunDirection, lighting.SkySunlight, lighting.SkyAmbient);
         }
 
         // ── 입력 ─────────────────────────────────────────────────────
@@ -809,6 +804,7 @@ namespace csgl3d
             {
                 IniFile.WritePrivateProfileString("sunlight", "Shade", _lightingManager.Lighting.ShadeBrightness);
                 IniFile.WritePrivateProfileString("sunlight", "Air", _lightingManager.Lighting.AirDensity / SceneLighting.DEFAULT_AIR_DENSITY);
+                IniFile.WritePrivateProfileString("sunlight", "Gamma", _lightingManager.Lighting.IsGammaCorrected.ToString());
             }
             if (_terrainRenderer != null) IniFile.WritePrivateProfileString("plant", "Density", _terrainRenderer.Plants.Density);
 

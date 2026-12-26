@@ -183,12 +183,12 @@ vec4 SampleCloudMap(vec3 rayDir)
 /// </summary>
 vec3 SampleSkyLut(vec3 rayDir)
 {
-    vec3 color = ToneMap(GetSkyLight(rayDir));
+    vec3 color = SkyToneMap(GetSkyLight(rayDir));
 
     // 하늘과 구름을 따로 톤맵한 뒤 섞는다. HDR 로 섞으면 태양 둘레의 얇은 구름이 하얗게 날아간다
     vec4 cloud = SampleCloudMap(rayDir);
     if (cloud.a > 0.001)
-        color = mix(color, ToneMap(cloud.rgb / cloud.a), cloud.a);
+        color = mix(color, SkyToneMap(cloud.rgb / cloud.a), cloud.a);
 
     return color;
 }
@@ -211,6 +211,7 @@ void main()
     }
 
     vec3 relPos = ReconstructRelativePos(viewRay, depth);   // 카메라 상대 위치 (m)
+    albedo.rgb  = ToLinear(albedo.rgb);                     // a 는 색이 아니라 식생이 스스로 가리고 남는 햇빛이다
 
     // ── G-버퍼 디코드 : 법선 / 셰이딩 모델 / 모델별 값 ───────
     vec3  normal;
@@ -293,16 +294,14 @@ void main()
                 * combinedShadow * backLit * sunAbove * param * 0.55;
     }
 
-    // ── 공기 원근 ────────────────────────────────────────────
-    // 멀수록 물체의 빛이 줄고 하늘빛이 더해진다. 톤맵 전에 섞어야 하늘과 이어진다
-    if (uShadowDebug == 0)
-    {
-        result = ApplyAir(result, relPos, camera.cameraPos.z);
-    }
-
-    // ── 톤맵: 하늘과 같은 노출·곡선. 디버그 2·3 은 0~1 값을 그대로 보여 주므로 건너뛴다 ──
+    // ── 톤맵과 감마. 디버그 2·3 은 0~1 값을 그대로 보여 주므로 건너뛴다 ──
     if (uShadowDebug < 2)
         result = ToneMap(result);
+
+    // ── 공기 원근 ────────────────────────────────────────────
+    // 멀수록 물체의 빛이 줄고 하늘빛이 더해진다. 하늘과 같은 곡선에서 섞어 가장 먼 산이 하늘과 이어진다
+    if (uShadowDebug == 0)
+        result = ApplyAir(result, relPos, camera.cameraPos.z);
 
     fragColor = vec4(result, 1.0);
 }

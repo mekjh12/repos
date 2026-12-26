@@ -27,7 +27,7 @@ namespace csgl3d
         /// <summary>문 키를 누르면 여닫기를 요청하고 true. 폼의 KeyDown 에서 부른다.</summary>
         private bool HandleDoorKeyDown(KeyEventArgs e)
         {
-            if (e.KeyCode != DOOR_KEY || e.Alt) return false;     // Alt + Enter 는 전체 화면에 쓰는 일이 많다
+            if (e.KeyCode != DOOR_KEY || e.Alt) return false;     // Alt + Enter 는 도움말이다 (FormTerrain2.Keys.cs)
 
             if (!_isDoorKeyDown) _doorToggleRequested = true;
             _isDoorKeyDown = true;

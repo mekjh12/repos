@@ -5,7 +5,9 @@
 //
 //  쓰는 쪽이 할 일
 //    1. 공기 원근을 쓰면 공기의 색 표를 uAirLut 에 붙인다 (SkyLutShader.AirTexture). 하늘을 그리면 하늘 LUT 를 uSkyLut 에 붙인다 (SkyLutShader.LutTexture)
-//    2. 색을 선형 HDR 로 구하고 ApplyAir() 를 거친 뒤 ToneMap() 을 한 번 한다
+//    2. 텍스처와 유니폼의 색은 ToLinear() 로 빛을 되돌려 보내는 비율로 바꾼 뒤 빛을 곱한다
+//    3. 색을 선형 HDR 로 구하고 ToneMap() 으로 화면 값을 만든 뒤 ApplyAir() 를 거친다
+//    4. 하늘과 구름만은 ToneMap() 이 아니라 SkyToneMap() 을 쓴다
 //
 //  ※ include 경로 : Structures/Shader 에서는 "./../../Shader/DeferredShader/inc_sky_light.glsl"
 // ══════════════════════════════════════════════════════════════
@@ -21,7 +23,7 @@ layout(std140, binding = 1) uniform LightingBlock {
     vec4 lightColor;        // rgb = 태양빛 색(대기 투과율, 정규화), a = 크기 (ESun×T/π × 지평선 페이드)
     vec4 groundAmbient;     // rgb = 지면 반사 앰비언트 (크기 포함)
     vec4 skyParams;         // x = 노출 (하늘·지면 공통, 자동 조절), yzw = 공기 원근 (inc_aerial.glsl)
-    vec4 nightSky;          // rgb = 밤하늘 바닥 복사휘도 (밤에도 완전한 검정이 되지 않게)
+    vec4 nightSky;          // rgb = 밤하늘 바닥 복사휘도 (밤에도 완전한 검정이 되지 않게), w = 감마 (2.2 = 감마 변환, 1 = 하지 않음)
 } lighting;
 
 layout(std140, binding = 2) uniform AtmosphereBlock {
@@ -89,11 +91,33 @@ vec2 SkyDirToUv(vec3 rayDir, vec3 sunDir)
     return vec2(uvX, uvY);
 }
 
+// ── 감마 ─────────────────────────────────────────────────────
+// 화면은 받은 값을 2.2 제곱한 만큼의 빛을 낸다. 텍스처의 색도 그런 화면에서 보고 만든 값이다.
+// 그래서 텍스처의 색을 빛의 세기로 바꿔(ToLinear) 빛을 곱하고, 톤맵 끝에서 화면의 값으로 되돌린다(ToneMap).
+// 감마가 1 이면 두 함수 모두 아무것도 바꾸지 않는다.
+float GetGamma() { return max(lighting.nightSky.w, 1.0); }
+
 /// <summary>
-/// 선형 HDR → 화면 값. 하늘과 지면이 같은 노출·같은 곡선을 쓴다.
+/// 텍스처나 유니폼에 적힌 색 → 빛을 되돌려 보내는 비율. 빛을 곱하기 전에 한 번 한다.
+/// </summary>
+vec3 ToLinear(vec3 color)
+{
+    return pow(color, vec3(GetGamma()));
+}
+
+/// <summary>
+/// 선형 HDR → 화면 값. 땅과 물체가 쓴다.
 /// 노출은 LightingBlock 에서 오며 태양 고도에 따라 자동으로 바뀐다 (AtmosphereBlock.exposure 는 기준값일 뿐 여기서는 쓰지 않는다).
 /// </summary>
 vec3 ToneMap(vec3 hdr)
+{
+    return pow(1.0 - exp(-lighting.skyParams.x * hdr), vec3(1.0 / GetGamma()));
+}
+
+/// <summary>
+/// 하늘빛과 구름 → 화면 값. 하늘의 색은 이 곡선으로 보고 맞춘 것이라 감마 변환을 하지 않는다. 하면 하얗게 뜬다.
+/// </summary>
+vec3 SkyToneMap(vec3 hdr)
 {
     return 1.0 - exp(-lighting.skyParams.x * hdr);
 }
@@ -176,15 +200,17 @@ vec3 GetAirLight(vec3 dir)
 }
 
 /// <summary>
-/// 공기 원근. 멀수록 물체의 빛이 줄고 하늘빛이 더해진다. 톤맵 전의 색(선형 HDR)에 쓴다. 공기의 흐림이 0 이거나 가까우면 그대로 돌려준다.
-///   relPos : 카메라 상대 위치 (m), eyeZ : 눈의 높이 (월드 z, m)
+/// 공기 원근. 멀수록 물체의 빛이 줄고 하늘빛이 더해진다. 톤맵이 끝난 화면 값을 받아 화면 값을 돌려준다. 공기의 흐림이 0 이거나 가까우면 그대로 돌려준다.
+/// 섞기는 하늘의 곡선(SkyToneMap)에서 한다. 물체의 화면 값을 그 곡선의 빛으로 되돌리고, 하늘빛과 섞고, 다시 화면 값으로 바꾸는 것을 한 식으로 줄였다.
+/// 감마 변환을 한 빛에 섞으면 어두운 산이 훨씬 밝아져 안개가 두 배로 짙어 보인다.
+///   screen : 물체의 화면 값, relPos : 카메라 상대 위치 (m), eyeZ : 눈의 높이 (월드 z, m)
 /// </summary>
-vec3 ApplyAir(vec3 color, vec3 relPos, float eyeZ)
+vec3 ApplyAir(vec3 screen, vec3 relPos, float eyeZ)
 {
-    if (lighting.skyParams.y <= 0.0 || dot(relPos, relPos) <= AIR_START * AIR_START) return color;
+    if (lighting.skyParams.y <= 0.0 || dot(relPos, relPos) <= AIR_START * AIR_START) return screen;
 
     vec3 left = GetAirTransmittance(relPos, eyeZ, lighting.skyParams, atmo.invWavelength.xyz);
-    return color * left + GetAirLight(relPos) * (1.0 - left);
+    return 1.0 - pow(max(1.0 - screen, vec3(1e-5)), left) * exp(-lighting.skyParams.x * GetAirLight(relPos) * (1.0 - left));
 }
 
 #endif

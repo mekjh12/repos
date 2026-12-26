@@ -23,9 +23,20 @@ namespace Light
         public const float SUN_FADE_END_DEG = 2.0f;     // 이 고도 이하: 직사광 0
         public const float SUN_FADE_FULL_DEG = 3.0f;    // 이 고도 이상: 직사광 100%
 
-        // ── 감마 없는 파이프라인 보정 ────────────────────────
-        // 지금은 감마 변환이 없고 텍스처 알베도가 sRGB 값 그대로라 선형값보다 크다.
-        // 물리 단위 그대로 쓰면 낮에 하얗게 날아가고 그늘이 너무 어둡다. 감마를 도입하면 둘 다 1.0 으로 돌린다.
+        // ── 감마 변환 (IsGammaCorrected) ─────────────────────
+        // 텍스처의 색을 2.2 제곱해 빛의 세기로 계산하고, 화면에 낼 때 되돌린다 (inc_sky_light.glsl 의 ToLinear, ToneMap).
+        // 하늘과 구름, 공기 원근은 감마 없이 보고 맞춘 색이라 그대로 둔다. 땅의 빛만 아래 배율로 바꾸고, 노출도 바꾸지 않는다.
+        public const float GAMMA = 2.2f;                // 화면의 감마
+        public const double GAMMA_LIGHT_SCALE = 0.5;    // 땅의 빛 전체 배율. 낮(고도 30도)의 햇빛 받는 중간색 땅이 감마 변환을 끈 것과 같은 밝기가 된다
+        public const double GAMMA_AMBIENT_SCALE = 1.65; // 하늘 앰비언트 추가 배율. 그늘 밝기가 기본값일 때의 값이다. 1 이면 물리 단위 그대로이고 그늘이 조금 어둡다
+        private const double GAMMA_DUSK_AMBIENT = 0.36; // 해가 진 뒤 추가 배율에서 남기는 비율. 그대로 두면 땅거미가 질 때 땅이 하늘보다 밝다 (감마는 어두운 빛일수록 많이 끌어올린다)
+        private const double GAMMA_DUSK_DEG = -8.0;     // 이 고도 이하: GAMMA_DUSK_AMBIENT 만 남긴다
+        private const double GAMMA_DAY_DEG = 14.0;      // 이 고도 이상: 추가 배율을 모두 쓴다
+        private const double NIGHT_MATCH_ALBEDO = 0.35; // 밤 바닥값을 맞추는 기준 색. 이 색의 땅이 밤에 감마 변환을 끈 것과 같은 밝기가 된다
+
+        // ── 감마 변환을 끈 때의 보정 ─────────────────────────
+        // 텍스처의 색을 그대로 쓰면 빛의 세기보다 크다. 물리 단위 그대로 비추면 낮에 하얗게 날아가고 그늘이 너무 어둡다.
+        // 자동 노출과 구름은 감마 변환을 켜도 이 배율로 잰 빛을 쓴다. 그래야 하늘의 밝기가 바뀌지 않는다.
         public const double GROUND_LIGHT_SCALE = 0.35;  // 지면 조명(직사광+앰비언트) 전체 배율
         public const double AMBIENT_BOOST = 4.0;        // 하늘 앰비언트 추가 배율 (그늘 밝기)
         public const float DEFAULT_SHADE_BRIGHTNESS = 1.6f;     // ShadeBrightness 의 기본값. 태양 고도 30도에서 그늘진 땅이 햇빛 받는 땅의 약 40% 밝기로 보인다 (1 이면 30%)
@@ -74,8 +85,27 @@ namespace Light
             }
         }
 
-        /// <summary>그늘 밝기를 곱하지 않은 하늘빛 (선형 HDR, 크기 포함). 구름이 쓴다.</summary>
+        /// <summary>
+        /// 감마 변환을 하는가. 끄면 텍스처의 색에 빛을 바로 곱하던 예전 계산으로 돌아간다. 하늘과 구름의 색은 어느 쪽이나 같다.
+        /// 바꾸면 바로 다시 계산한다. UBO 에 올리려면 LightingManager.SetDirty 를 부른다.
+        /// </summary>
+        public bool IsGammaCorrected
+        {
+            get { return _isGammaCorrected; }
+            set
+            {
+                if (_isGammaCorrected == value) return;
+                _isGammaCorrected = value;
+                _valid = false;
+                UpdateByElevation(_lastElevation);
+            }
+        }
+
+        /// <summary>그늘 밝기와 감마 변환을 넣지 않은 하늘빛 (선형 HDR, 크기 포함). 구름이 쓴다.</summary>
         public Vertex3f SkyAmbient { get; private set; }
+
+        /// <summary>감마 변환을 넣지 않은 햇빛 (선형 HDR, 크기와 페이드 포함). 구름이 쓴다.</summary>
+        public Vertex3f SkySunlight { get; private set; }
 
         /// <summary>하늘 앰비언트 색 (최대 채널 1 로 정규화). 크기는 <see cref="AmbientIntensity"/>.</summary>
         public Vertex3f AmbientColor { get; set; }
@@ -132,6 +162,9 @@ namespace Light
             public readonly double[] SkyAmb = new double[3];    // + 밤 바닥
             public readonly double[] SunRad = new double[3];    // 태양 복사휘도 계수 (페이드 전)
             public readonly double[] GroundD = new double[3];   // 지면 반사 (밤 바닥 전)
+            public readonly double[] Sun = new double[3];       // 땅에 쓰는 햇빛 (페이드 전)
+            public readonly double[] Ambient = new double[3];   // 땅에 쓰는 하늘 앰비언트
+            public readonly double[] Bounce = new double[3];    // 땅에 쓰는 지면 반사
             public double Fade;
             public double Luminance;                            // 장면 밝기 (알베도 ALBEDO_REF 수평면)
         }
@@ -140,6 +173,7 @@ namespace Light
         private readonly Solution _sol = new Solution();
         private double _yRef;                                   // 정오 장면 밝기
         private float _shadeBrightness = DEFAULT_SHADE_BRIGHTNESS;  // 그늘 밝기 (ShadeBrightness)
+        private bool _isGammaCorrected;                         // 감마 변환을 하는가 (IsGammaCorrected). 처음에는 끔
         private bool _valid;
         private float _lastElevation = 6.0f;
         private float _lastAltitude;
@@ -194,40 +228,53 @@ namespace Light
             Solution s = _sol;
             Solve(elevationDeg, CameraAltitude, s);
 
-            // 태양: 색(정규화) + 크기(페이드 포함)
-            double sunMax = Math.Max(s.SunRad[0], Math.Max(s.SunRad[1], s.SunRad[2]));
-            if (sunMax < 1e-12) sunMax = 1e-12;
-            SunColor = new Vertex3f((float)(s.SunRad[0] / sunMax), (float)(s.SunRad[1] / sunMax), (float)(s.SunRad[2] / sunMax));
-            SunIntensity = (float)(sunMax * s.Fade);
-            SunFade = (float)s.Fade;
-
-            // 하늘 앰비언트: 낮의 하늘빛에만 그늘 밝기를 곱하고 밤 바닥과 다시 섞는다. 색(정규화) + 크기
-            SkyAmbient = new Vertex3f((float)s.SkyAmb[0], (float)s.SkyAmb[1], (float)s.SkyAmb[2]);
-            double shade = 1.0 + (_shadeBrightness - 1.0) * SmoothStep(0.0, SHADE_FULL_DEG, elevationDeg);
-            double ambR = Quad(s.SkyD[0] * shade, NIGHT_AMBIENT[0]);
-            double ambG = Quad(s.SkyD[1] * shade, NIGHT_AMBIENT[1]);
-            double ambB = Quad(s.SkyD[2] * shade, NIGHT_AMBIENT[2]);
-            double ambMax = Math.Max(ambR, Math.Max(ambG, ambB));
-            if (ambMax < 1e-12)
-            {
-                AmbientColor = new Vertex3f(1.0f, 1.0f, 1.0f);
-                AmbientIntensity = 0.0f;
-            }
-            else
-            {
-                AmbientColor = new Vertex3f((float)(ambR / ambMax), (float)(ambG / ambMax), (float)(ambB / ambMax));
-                AmbientIntensity = (float)ambMax;
-            }
-
-            // 지면 반사: 처마 밑과 벽이 받는 빛
-            GroundAmbient = new Vertex3f((float)Quad(s.GroundD[0] * shade, NIGHT_AMBIENT[0]),
-                (float)Quad(s.GroundD[1] * shade, NIGHT_AMBIENT[1]), (float)Quad(s.GroundD[2] * shade, NIGHT_AMBIENT[2]));
-
-            // 자동 노출: 그늘 밝기를 넣지 않고 잰다. 넣으면 그늘을 밝힐 때 하늘까지 어두워진다
+            // 자동 노출: 그늘 밝기와 감마 변환을 넣지 않고 잰다. 넣으면 그늘을 밝힐 때 하늘까지 어두워진다
             // 정오보다 충분히 어두워지면 올린다 (나이트 바닥값 덕분에 MAX_BOOST 에서 멈춘다)
             double y0 = _yRef * ADAPT_START_RATIO;
             double boost = Clamp(Math.Pow(y0 / Math.Max(s.Luminance, 1e-9), ADAPT_STRENGTH), 1.0, MAX_BOOST);
             Exposure = (float)(_atmo.BaseExposure * boost);
+
+            // 구름이 쓰는 빛: 하늘과 함께 보고 맞춘 값이라 바꾸지 않는다
+            SkyAmbient = ToVertex(s.SkyAmb, 1.0);
+            SkySunlight = ToVertex(s.SunRad, s.Fade);
+
+            // 땅과 물체가 받는 빛의 배율
+            double shadeWeight = SmoothStep(0.0, SHADE_FULL_DEG, elevationDeg);
+            double shade = 1.0 + (_shadeBrightness - 1.0) * shadeWeight;
+            double sunScale = 1.0;
+            double skyScale = shade;
+            if (_isGammaCorrected)
+            {
+                double defaultShade = 1.0 + (DEFAULT_SHADE_BRIGHTNESS - 1.0) * shadeWeight;
+                sunScale = GAMMA_LIGHT_SCALE / (GROUND_LIGHT_SCALE * SUN_LIGHT_SCALE);
+                double dusk = GAMMA_DUSK_AMBIENT + (1.0 - GAMMA_DUSK_AMBIENT) * SmoothStep(GAMMA_DUSK_DEG, GAMMA_DAY_DEG, elevationDeg);
+                skyScale = GAMMA_LIGHT_SCALE * GAMMA_AMBIENT_SCALE * dusk / (GROUND_LIGHT_SCALE * AMBIENT_BOOST) * shade / defaultShade;
+            }
+
+            // 태양, 하늘 앰비언트(밤 바닥과 섞음), 지면 반사(처마 밑과 벽이 받는 빛)
+            double sunH = Math.Max(Math.Sin(elevationDeg * Math.PI / 180.0), 0.0) * s.Fade;
+            for (int c = 0; c < 3; c++)
+            {
+                double night = _isGammaCorrected ? GetLinearNight(NIGHT_AMBIENT[c]) : NIGHT_AMBIENT[c];
+                double sun = s.SunRad[c] * sunScale;
+                double sky = s.SkyD[c] * skyScale;
+                double bounce = _isGammaCorrected ? GROUND_ALBEDO[c] * (sun * sunH + sky) : s.GroundD[c] * shade;
+                s.Sun[c] = sun;
+                s.Ambient[c] = Quad(sky, night);
+                s.Bounce[c] = Quad(bounce, night);
+            }
+
+            // 색(최대 채널 1 로 정규화) + 크기
+            double sunMax = Math.Max(MaxChannel(s.Sun), 1e-12);
+            SunColor = ToVertex(s.Sun, 1.0 / sunMax);
+            SunIntensity = (float)(sunMax * s.Fade);
+            SunFade = (float)s.Fade;
+
+            double ambMax = Math.Max(MaxChannel(s.Ambient), 1e-12);
+            AmbientColor = ToVertex(s.Ambient, 1.0 / ambMax);
+            AmbientIntensity = (float)ambMax;
+
+            GroundAmbient = ToVertex(s.Bounce, 1.0);
         }
 
         /// <summary>
@@ -262,7 +309,24 @@ namespace Light
             s.Luminance = ALBEDO_REF * (Luminance(s.SunRad) * sunH + Luminance(s.SkyAmb));
         }
 
+        /// <summary>감마 변환을 할 때의 밤 바닥값. NIGHT_MATCH_ALBEDO 색의 땅이 감마 변환을 끈 것과 같은 화면 값이 되게 한다. 노출을 먼저 정한 뒤에 부른다.</summary>
+        private double GetLinearNight(double night)
+        {
+            double screen = 1.0 - Math.Exp(-Exposure * NIGHT_MATCH_ALBEDO * night);
+            return -Math.Log(1.0 - Math.Pow(screen, GAMMA)) / (Exposure * Math.Pow(NIGHT_MATCH_ALBEDO, GAMMA));
+        }
+
         // ── 헬퍼 ─────────────────────────────────────────────
+
+        private static Vertex3f ToVertex(double[] rgb, double scale)
+        {
+            return new Vertex3f((float)(rgb[0] * scale), (float)(rgb[1] * scale), (float)(rgb[2] * scale));
+        }
+
+        private static double MaxChannel(double[] rgb)
+        {
+            return Math.Max(rgb[0], Math.Max(rgb[1], rgb[2]));
+        }
 
         private static double Luminance(double[] rgb)
         {
@@ -326,7 +390,7 @@ namespace Light
                     NightSky.x,
                     NightSky.y,
                     NightSky.z,
-                    0.0f
+                    _isGammaCorrected ? GAMMA : 1.0f
                 )
             };
         }

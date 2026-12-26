@@ -11,7 +11,7 @@ namespace csgl3d
     // - 기본 단축키(_playShortcuts) : 언제나 된다. 움직이기, 짓기, 창
     // - 개발자 키(_devShortcuts)    : 확인과 측정에 쓴다. F12 나 메뉴의 "개발자 키"를 켤 때만 된다. 켠 것은 다음에도 남는다
     // 마을, 그림자, 풀, 태양처럼 가끔 쓰는 것은 단축키를 두지 않고 메뉴(Tab)에 둔다 (FormTerrain2.Ui.cs)
-    // 도움말: F1 을 누를 때마다 기본 단축키 -> 개발자 키(켰을 때만) -> 닫기
+    // 도움말: Alt + Enter 를 누를 때마다 기본 단축키 -> 개발자 키(켰을 때만) -> 닫기
     // Run 이 null 인 줄은 설명만 있다. 누르고 있는 키(Space, Delete, Enter)와 숫자, 마우스는 저마다의 파일에서 처리한다
     public partial class FormTerrain2
     {
@@ -93,8 +93,8 @@ namespace csgl3d
 
                 Title("창"),
                 Note("Tab", "메뉴 (마을, 그림자, 풀, 태양)"),
-                Key(Keys.F1, "F1", "도움말", ShowNextHelp),
-                Key(Keys.Alt | Keys.Enter, "Alt + Enter", "전체 화면", _glControl3.ToggleFullScreen),
+                Key(Keys.F1, "F1", "전체 화면", _glControl3.ToggleFullScreen),
+                Key(Keys.Alt | Keys.Enter, "Alt + Enter", "도움말", ShowNextHelp),
                 Key(Keys.F12, "F12", "개발자 키 켜기, 끄기", ToggleDevKeys),
             };
 
@@ -186,7 +186,7 @@ namespace csgl3d
             _isDevKeysOn = !_isDevKeysOn;
             IniFile.WritePrivateProfileString("sysInfo", "devKeys", _isDevKeysOn.ToString());
             if (!_isDevKeysOn && _helpPage == 2) _helpPage = 0;
-            _hudGroup.SetText("culled", _isDevKeysOn ? "개발자 키 켬 (F1 을 두 번 누르면 목록)" : "개발자 키 끔");
+            _hudGroup.SetText("culled", _isDevKeysOn ? "개발자 키 켬 (Alt + Enter 를 두 번 누르면 목록)" : "개발자 키 끔");
         }
 
         /// <summary>도움말을 다음 쪽으로 넘긴다 (닫힘 -> 기본 단축키 -> 개발자 키 (켰을 때만) -> 닫힘).</summary>

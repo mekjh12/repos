@@ -16,7 +16,7 @@ namespace csgl3d
 {
     /// <summary>
     /// FormTerrain2 의 새 UI(UiText2) 테스트 메뉴. Tab(UI 모드)에서만 보인다.
-    /// 왼쪽 열: 도움말, 마을 만들기와 지우기, 던진 물체와 시험 NPC 버튼 + 그림자·계단 줄이기·나무와 들풀(한 줄에 둘)·구름과 연기(한 줄에 둘)·성능·그리드 체크박스.
+    /// 왼쪽 열: 도움말, 마을 만들기와 지우기, 던진 물체와 시험 NPC 버튼 + 그림자와 그리드(한 줄에 둘)·계단 줄이기·감마 변환·나무와 들풀(한 줄에 둘)·구름과 연기(한 줄에 둘)·성능 체크박스.
     /// 오른쪽 열: 이동 속도 라디오 4개(한 줄에 둘) + 태양 고도, 태양 방향, 그늘 밝기, 공기의 흐림, 풀 밀도 슬라이더 + 그리드·개발자 키 체크박스 + 끝내기 버튼(Esc 와 같은 종료 확인 창).
     /// 단축키(FormTerrain2.Keys.cs)와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
@@ -155,6 +155,7 @@ namespace csgl3d
         private int _uiRowRight;                     // 오른쪽 열 다음 줄 번호 (InitUi 중에만 사용)
         private UiCheckBox _uiChkShadow;             // 그림자 체크박스
         private UiCheckBox _uiChkAntiAlias;          // 계단 줄이기 체크박스
+        private UiCheckBox _uiChkGamma;              // 감마 변환 체크박스
         private UiCheckBox _uiChkTrees;              // 나무 체크박스
         private UiCheckBox _uiChkPlants;             // 들풀 체크박스
         private UiCheckBox _uiChkPerf;               // 성능 표시 체크박스
@@ -199,7 +200,7 @@ namespace csgl3d
             _uiRowRight = 0;
 
             // ── 왼쪽 열: 버튼 ──
-            AddMenuButton("btnHelp", "도움말", ShowNextHelp, "조작 방법을 보여 줍니다 (F1)");
+            AddMenuButton("btnHelp", "도움말", ShowNextHelp, "조작 방법을 보여 줍니다 (Alt + Enter)");
             AddMenuButton("btnVillage", "마을 만들기", RequestVillage, "둘레에 마을 하나를 만듭니다. 만드는 중에 누르면 멈춥니다");
             AddMenuButton("btnVillageKind", "마을의 성격", CycleVillageCharacter, "만들 마을을 바꿉니다 (땅을 보고 정함, 반촌, 농촌, 주막거리, 산골)");
             AddMenuButton("btnVillageClear", "마을 지우기", () => Confirm("둘레에 자동으로 놓은 마을을 지울까요?", RemoveVillages), "둘레에 자동으로 놓은 집과 나무를 지웁니다. 손으로 지은 것은 남습니다");
@@ -210,8 +211,11 @@ namespace csgl3d
             AddMenuButton("btnNpcClear", "시험 NPC 지우기", () => _physicsRequest = Keys.G, "시험용 사람을 지웁니다");
 
             // ── 왼쪽 열: 체크박스 ──
-            _uiChkShadow = AddMenuCheck("chkShadow", "그림자", ToggleShadow, "그림자 켜기/끄기");
+            Rect shadowRow = NextRowRect(0);
+            _uiChkShadow = AddMenuCheck("chkShadow", "그림자", ToggleShadow, "그림자 켜기/끄기", SplitRow(shadowRow, 0, 2));
+            _uiChkGrid = AddMenuCheck("chkGrid", "그리드", ToggleGrid, "바닥 그리드 켜기/끄기", SplitRow(shadowRow, 1, 2));
             _uiChkAntiAlias = AddMenuCheck("chkAntiAlias", "계단 줄이기", ToggleAntiAliasing, "지붕과 나뭇가지의 울퉁불퉁한 가장자리를 부드럽게 합니다");
+            _uiChkGamma = AddMenuCheck("chkGamma", "감마 변환", ToggleGamma, "빛을 화면의 밝기에 맞춰 계산합니다. 저녁과 밤의 땅과 등불이 자연스러워집니다. 하늘은 그대로입니다");
             Rect greenRow = NextRowRect(0);
             _uiChkTrees = AddMenuCheck("chkTrees", "나무", ToggleTrees, "나무 켜기/끄기", SplitRow(greenRow, 0, 2));
             _uiChkPlants = AddMenuCheck("chkPlants", "들풀", TogglePlants, "억새, 갈대, 들꽃, 잡초 켜기/끄기", SplitRow(greenRow, 1, 2));
@@ -219,7 +223,6 @@ namespace csgl3d
             _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기", SplitRow(skyRow, 0, 2));
             _uiChkSmoke = AddMenuCheck("chkSmoke", "연기", ToggleSmoke, "굴뚝의 연기 켜기/끄기", SplitRow(skyRow, 1, 2));
             _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다");
-            _uiChkGrid = AddMenuCheck("chkGrid", "그리드", ToggleGrid, "바닥 그리드 켜기/끄기");
 
             // ── 오른쪽 열: 이동 속도 라디오 ──
             AddMenuCaption("capMove", "이동 속도(m/s)");
@@ -294,6 +297,7 @@ namespace csgl3d
 
             _uiChkShadow.IsChecked = _shadow != null && _shadow.Enabled;
             _uiChkAntiAlias.IsChecked = _antiAliasing != null && _antiAliasing.IsEnabled;
+            _uiChkGamma.IsChecked = _lightingManager != null && _lightingManager.Lighting.IsGammaCorrected;
             _uiChkTrees.IsChecked = _isVisibleTrees;
             _uiChkPlants.IsChecked = _terrainRenderer != null && _terrainRenderer.Plants.IsEnabled;
             _uiChkPerf.IsChecked = _perfHud != null && _perfHud.Visible;
@@ -566,6 +570,17 @@ namespace csgl3d
 
             _antiAliasing.IsEnabled = !_antiAliasing.IsEnabled;
             _hudGroup.SetText("culled", $"계단 줄이기 {(_antiAliasing.IsEnabled ? "ON" : "OFF")}");
+        }
+
+        /// <summary>감마 변환 켜기/끄기 (메뉴의 체크박스). 창을 닫을 때 저장하고 다음에 켤 때 다시 쓴다. 결과를 HUD 에 표시.</summary>
+        private void ToggleGamma()
+        {
+            if (_lightingManager == null) return;
+
+            SceneLighting lighting = _lightingManager.Lighting;
+            lighting.IsGammaCorrected = !lighting.IsGammaCorrected;
+            _lightingManager.SetDirty();
+            _hudGroup.SetText("culled", $"감마 변환 {(lighting.IsGammaCorrected ? "ON" : "OFF")}");
         }
 
         /// <summary>구름 켜기/끄기 (메뉴의 체크박스). 결과를 HUD 에 표시.</summary>

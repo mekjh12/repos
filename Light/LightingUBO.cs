@@ -51,7 +51,7 @@ namespace Light
         /// <summary>
         /// [Offset 80] 밤하늘 바닥 복사휘도
         /// - RGB : 하늘 픽셀에 제곱합으로 섞는다 (밤에도 완전한 검정이 되지 않게)
-        /// - A   : 미사용
+        /// - A   : 감마 (2.2 = 감마 변환, 1 = 하지 않음)
         /// </summary>
         public Vertex4f NightSky;
     }
