@@ -62,7 +62,7 @@ void main()
     N = normalize(mix(N, vec3(0.0, 0.0, 1.0), isWeed ? uWeedUp : uNormalUp));
 
     float dry   = clamp(vDry * 0.8 + vParam.w * 0.35 + vParam.x * 0.15, 0.0, 1.0);
-    vec3  ground = (gGrassRange.w > 0.5 ? gGrassGround.rgb : uLeafColor) * GetFieldTint(vField, vWorldPos.xy, distance(vWorldPos, cameraPos));
+    vec3  ground = gGrassGround.rgb * GetFieldTint(vField, vWorldPos.xy, distance(vWorldPos, cameraPos));
     float shade  = vParam.y * mix(0.88, 1.12, vParam.w);
     vec3  color;
     if (isWeed)

@@ -95,7 +95,7 @@ namespace Terrain.Plant
 
         /// <summary>
         /// 셀을 캐릭터에 맞추고, 심을 것이 있으면 가까운 것부터 몇 개 심는다. 프레임에 한 번 부른다.
-        /// ! 풀의 밀도 UBO(`GrassRenderer.PrepareFrame`)와 지형 파라미터 UBO 가 묶여 있어야 한다
+        /// ! 풀의 밀도 UBO(`GrassGround.Bind`)와 지형 파라미터 UBO 가 묶여 있어야 한다
         /// </summary>
         /// <param name="center">캐릭터 (월드)</param>
         public void Update(Vertex3f center)

@@ -46,6 +46,8 @@ namespace csgl3d
         private const float SHADE_MIN = 50f;         // 그늘 밝기 슬라이더 최소(%)
         private const float SHADE_MAX = 300f;        // 그늘 밝기 슬라이더 최대(%)
         private const float SHADE_STEP = 10f;        // 그늘 밝기 슬라이더 한 칸(%)
+        private const float PLANT_DENSITY_MIN = 10f; // 풀 밀도 슬라이더 최소(%). 아예 끄는 것은 들풀 체크박스이다
+        private const float PLANT_DENSITY_STEP = 5f; // 풀 밀도 슬라이더 한 칸(%)
         private const int HOTBAR_SLOT_COUNT = 10;    // 핫바 슬롯 개수 (숫자 키 1~9, 0)
         private const Keys SUBBAR_PAGE_KEY = Keys.OemMinus;   // 세부 칸의 다음 쪽을 보는 키 (숫자 0 의 오른쪽)
         private const int SUBBAR_CLOSE_MS = 5000;    // 세부 칸을 펼친 뒤 저절로 닫히기까지의 시간 (ms). UI 모드에서는 닫히지 않는다
@@ -151,7 +153,6 @@ namespace csgl3d
         private UiCheckBox _uiChkShadow;             // 그림자 체크박스
         private UiCheckBox _uiChkTrees;              // 나무 체크박스
         private UiCheckBox _uiChkPlants;             // 들풀 체크박스
-        private UiCheckBox _uiChkGrass;              // 풀 체크박스
         private UiCheckBox _uiChkPerf;               // 성능 표시 체크박스
         private UiCheckBox _uiChkDevKeys;            // 개발자 키 체크박스
         private UiCheckBox _uiChkGrid;               // 그리드 체크박스
@@ -160,6 +161,7 @@ namespace csgl3d
         private Slider _uiSunSlider;                 // 태양 고도 슬라이더
         private Slider _uiSunAzimuthSlider;          // 태양 방향 슬라이더
         private Slider _uiShadeSlider;               // 그늘 밝기 슬라이더
+        private Slider _uiPlantSlider;               // 풀 밀도 슬라이더
         private SlotBar _uiHotbar;                   // 화면 하단 핫바 (UI 모드와 상관없이 항상 보인다. null = 아직 만들지 않음)
         private SlotBar _uiSubBar;                   // 핫바 위에 펼쳐지는 세부 칸
         private TextControl _uiSubCaption;           // 세부 칸의 이름을 적는 줄
@@ -205,9 +207,9 @@ namespace csgl3d
             _uiChkShadow = AddMenuCheck("chkShadow", "그림자", ToggleShadow, "그림자 켜기/끄기");
             _uiChkTrees = AddMenuCheck("chkTrees", "나무", ToggleTrees, "나무 켜기/끄기");
             _uiChkPlants = AddMenuCheck("chkPlants", "들풀", TogglePlants, "억새, 갈대, 들꽃, 잡초 켜기/끄기");
-            _uiChkGrass = AddMenuCheck("chkGrass", "옛 풀잎", ToggleGrass, "예전 방식의 풀잎 켜기/끄기. 새 풀을 만드는 동안 꺼 둡니다");
             _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기");
             _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다");
+            _uiChkGrid = AddMenuCheck("chkGrid", "그리드", ToggleGrid, "바닥 그리드 켜기/끄기");
 
             // ── 오른쪽 열: 이동 속도 라디오 ──
             AddMenuCaption("capMove", "이동 속도");
@@ -240,8 +242,13 @@ namespace csgl3d
             _uiShadeSlider.TooltipText = "그림자 밑과 해를 등진 면의 밝기를 바꿉니다. 하늘과 밤의 밝기는 그대로입니다";
             _uiShadeSlider.ValueChanged += s => SetShadeBrightness(s.Value);
 
+            // ── 오른쪽 열: 풀 밀도 슬라이더 ──
+            AddMenuCaption("capPlants", "풀 밀도(%)");
+            _uiPlantSlider = _uiMenu.AddSlider("sldPlants", NextRowRect(1), PLANT_DENSITY_MIN, 100f, 100f, PLANT_DENSITY_STEP, showValue: true);   // 실제 값은 UpdateUi 가 맞춘다
+            _uiPlantSlider.TooltipText = "억새, 갈대, 들꽃, 잡초를 얼마나 촘촘히 그릴지 바꿉니다. 줄이면 빨라집니다";
+            _uiPlantSlider.ValueChanged += s => SetPlantDensity(s.Value);
+
             // ── 오른쪽 열: 체크박스 ──
-            _uiChkGrid = AddMenuCheck("chkGrid", "그리드", ToggleGrid, "바닥 그리드 켜기/끄기", 1);
             _uiChkDevKeys = AddMenuCheck("chkDevKeys", "개발자 키", ToggleDevKeys, "확인과 측정에 쓰는 단축키를 켭니다 (F12). 도움말에 목록이 나옵니다", 1);
 
             // ── 오른쪽 열: 끝내기 ──
@@ -268,7 +275,6 @@ namespace csgl3d
             _uiChkShadow.IsChecked = _shadow != null && _shadow.Enabled;
             _uiChkTrees.IsChecked = _isVisibleTrees;
             _uiChkPlants.IsChecked = _terrainRenderer != null && _terrainRenderer.Plants.IsEnabled;
-            _uiChkGrass.IsChecked = _terrainRenderer != null && _terrainRenderer.Grass.Enabled;
             _uiChkPerf.IsChecked = _perfHud != null && _perfHud.Visible;
             _uiChkDevKeys.IsChecked = _isDevKeysOn;
             _uiChkGrid.IsChecked = _glControl3.IsVisibleGrid;
@@ -282,6 +288,8 @@ namespace csgl3d
                 _uiSunAzimuthSlider.Value = _sunLight.Azimuth;
             if (!_uiShadeSlider.IsDragging && _lightingManager != null)
                 _uiShadeSlider.Value = _lightingManager.Lighting.ShadeBrightness * 100f;
+            if (!_uiPlantSlider.IsDragging && _terrainRenderer != null)
+                _uiPlantSlider.Value = _terrainRenderer.Plants.Density * 100f;
         }
 
         // ── 동작 (단축키와 UI 가 같이 쓴다) ──────────────────────────
@@ -498,7 +506,7 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"그림자 {(_shadow.Enabled ? "ON" : "OFF")}");
         }
 
-        /// <summary>들풀(억새와 낮은 잡초) 켜기/끄기. 결과를 HUD 에 표시.</summary>
+        /// <summary>들풀(억새, 갈대, 들꽃, 잡초) 켜기/끄기. 결과를 HUD 에 표시.</summary>
         private void TogglePlants()
         {
             if (_terrainRenderer == null) return;
@@ -506,12 +514,12 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"들풀 {(_terrainRenderer.Plants.ToggleEnabled() ? "ON" : "OFF")}");
         }
 
-        /// <summary>풀 켜기/끄기. 결과를 HUD 에 표시.</summary>
-        private void ToggleGrass()
+        /// <summary>큰 풀의 그림자 켜기/끄기. 결과를 HUD 에 표시. (개발자 키)</summary>
+        private void TogglePlantShadow()
         {
             if (_terrainRenderer == null) return;
 
-            _hudGroup.SetText("culled", $"옛 풀잎 {(_terrainRenderer.Grass.ToggleEnabled() ? "ON" : "OFF")}");
+            _hudGroup.SetText("culled", $"큰 풀의 그림자 {(_terrainRenderer.Plants.ToggleShadowed() ? "ON" : "OFF")}{(_shadow != null && _shadow.Enabled ? "" : " (메뉴에서 모든 그림자가 꺼져 있음)")}");
         }
 
         /// <summary>가까운 땅의 풀 무늬 켜기/끄기. 결과를 HUD 에 표시.</summary>
@@ -596,6 +604,15 @@ namespace csgl3d
             _lightingManager.Lighting.ShadeBrightness = percent / 100f;
             _lightingManager.SetDirty();
             _hudGroup.SetText("culled", $"그늘 밝기 {percent:F0}%");
+        }
+
+        /// <summary>풀 밀도를 percent(%)로 맞춘다. 창을 닫을 때 저장하고 다음에 켤 때 다시 쓴다.</summary>
+        private void SetPlantDensity(float percent)
+        {
+            if (_terrainRenderer == null) return;
+
+            _terrainRenderer.Plants.Density = percent / 100f;
+            _hudGroup.SetText("culled", $"풀 밀도 {percent:F0}%");
         }
 
         // ── 비공개함수 ───────────────────────────────────────────────

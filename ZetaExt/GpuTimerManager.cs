@@ -13,12 +13,13 @@ namespace ZetaExt
         {
             { "Render3d", "Render_* 합 + α (하위 항목 감싸는 3D 렌더 단계 전체)" },
             { "BlitScreen", "Blit_* 합 + α (하위 항목 감싸는 블릿 단계 전체)" },
-            { "Grass", "Render_Terrain 안에 포함된 하위 항목 (Render 그룹 합계엔 안 잡힘 - 이중 계산 방지)" },
+            { "Plant", "Render_Terrain 안에 포함된 하위 항목 (심은 풀. 아래 Plant_* 의 합)" },
             { "NearTerrain", "Render_Terrain 안에 포함된 하위 항목 (근거리 지형)" },
             { "Shadow_C0", "Render_Shadow 안에 포함 (캐스케이드 0, 이중 계산 방지로 별도 접두사)" },
             { "Shadow_C1", "Render_Shadow 안에 포함 (캐스케이드 1)" },
             { "Shadow_C2", "Render_Shadow 안에 포함 (캐스케이드 2)" },
             { "Shadow_C3", "Render_Shadow 안에 포함 (캐스케이드 3)" },
+            { "Shadow_P0", "Render_Shadow 안에 포함 (큰 풀, 캐스케이드 0)" },
             { "Frame_All", "프레임 전체: 다음 프레임 시작까지 (GlControl3 작업 + SwapBuffers + 대기 포함)" },
             { "Frame_Code", "UpdateFrame 시작 ~ BlitToScreen 끝" },
         };

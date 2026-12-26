@@ -3,7 +3,7 @@
 //
 //  마당 마스크(ZoneStreamer.YardMask.cs, 1 m 간격)를 지형과 풀이 같은 식으로 읽는다
 //    - 가장자리를 노이즈로 흔들어, 1 m 격자가 아니라 풀이 들쭉날쭉 먹어 들어온 것처럼 보이게 한다
-//    - 지형(terrain_near.frag)은 이 값만큼 흙색으로 덮고, 풀(grass_gen.comp)은 이 값만큼 나지 않는다
+//    - 지형(terrain_near.frag)은 이 값만큼 흙색으로 덮고, 풀(plant_place.comp)은 이 값만큼 나지 않는다
 // ══════════════════════════════════════════════════════════════
 #ifndef INC_YARD_GROUND_GLSL
 #define INC_YARD_GROUND_GLSL

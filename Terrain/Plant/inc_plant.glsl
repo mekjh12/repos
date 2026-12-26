@@ -71,11 +71,16 @@ float GetPlantHash(uint place)
 uniform vec4 uPlantFade = vec4(80.0, 100.0, 45.0, 90.0);    // 가라앉기 시작과 끝 (캐릭터에서, m), 솎기 시작과 끝 (카메라에서, m)
 uniform float uPlantThin = 0.5;                             // 솎기가 끝난 곳에 남는 비율 (1 = 솎지 않는다)
 
+uniform float uPlantDensity = 1.0;                          // 심은 포기 가운데 그리는 비율 (메뉴의 풀 밀도)
+
 // 포기의 크기 배율. x = 가로, y = 세로. y 가 0 이면 그리지 않는다
 //   centerDistance = 캐릭터까지, eyeDistance = 카메라까지 (m)
 //   솎아 낼 포기는 갑자기 없어지지 않고 줄어들며, 남은 포기는 빈자리만큼 넓어진다
 vec2 GetPlantSize(float hash, float centerDistance, float eyeDistance)
 {
+    hash /= max(uPlantDensity, 0.001);
+    if (hash > 1.0) return vec2(0.0);
+
     float keep   = mix(1.0, uPlantThin, smoothstep(uPlantFade.z, uPlantFade.w, eyeDistance));
     float remain = keep >= 1.0 ? 1.0 : clamp((keep - hash) * 12.0 + 1.0, 0.0, 1.0);
     float sink   = 1.0 - smoothstep(uPlantFade.x, uPlantFade.y, centerDistance);

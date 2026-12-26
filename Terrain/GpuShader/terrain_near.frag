@@ -9,7 +9,7 @@
 #include "inc_zone_low.glsl"        // LowTileUV(), SampleLowNormal()
 #include "inc_water_normal.glsl"    // ApplyWaterNormal()
 #include "inc_terrain_debug.glsl"   // DebugAlbedo(), IndexColor()
-#include "./../Grass/inc_grass_density.glsl"   // GrassGroundCover(), ApplyGrassGround() — 풀잎 생성과 같은 밀도
+#include "./../Grass/inc_grass_density.glsl"   // GrassGroundCover(), ApplyGrassGround() — 포기 심기와 같은 밀도
 #include "./../Grass/inc_grass_place.glsl"     // GetFieldShare(), GetFieldTint() — 억새밭의 땅색
 #include "./../Grass/inc_grass_turf.glsl"      // MakeTurf(), ApplyTurfNormal() — 가까운 땅의 풀 무늬
 #include "inc_yard_ground.glsl"     // YardWeight(), YardSoilColor() — 마당과 고샅의 흙바닥
@@ -21,8 +21,8 @@
 //  법선 : 존 노멀(uNearNormalStrength) ↔ mid 타일 노멀(uMidNormalStrength), hiWeight 로 블렌딩
 //  피처 : 존 피처맵 비트플래그 직접 샘플링 (uZoneFeatureHandle, R8ui)
 //  색상 : TerrainBaseColor(micro/macro) → 텍스처 피처 오버레이 → 풀밭 지면색 → 마당 흙 → 편집한 흙 → 디테일맵
-//  풀밭 : 풀잎 컴퓨트와 같은 밀도 함수(inc_grass_density.glsl)로 지면을 풀 색으로 칠한다.
-//         풀잎 사이 빈틈을 채우고, 풀잎이 가라앉는 먼 곳에서 풀밭 모양을 이어받는다.
+//  풀밭 : 포기를 심는 컴퓨트와 같은 밀도 함수(inc_grass_density.glsl)로 지면을 풀 색으로 칠한다.
+//         포기 사이의 빈틈을 채우고, 포기가 가라앉는 먼 곳에서 풀밭 모양을 이어받는다.
 //         60 m 안에서는 그 위에 잔풀의 무늬와 법선을 입힌다 (inc_grass_turf.glsl).
 //  공통 파라미터는 TerrainParamBlock UBO(binding 3), 공통 텍스처는 binding 7
 //

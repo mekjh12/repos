@@ -76,6 +76,7 @@
     <Compile Include="Grass\GrassComputeShader.cs" />
     <Compile Include="Grass\GrassDepthShader.cs" />
     <Compile Include="Grass\GrassDrawShader.cs" />
+    <Compile Include="Grass\GrassGround.cs" />
     <Compile Include="Grass\GrassMaskBlock.cs" />
     <Compile Include="Grass\GrassTurfTexture.cs" />
     <Compile Include="Loader2\HeightmapPyramidBuilder2.Debug.cs" />
@@ -92,7 +93,9 @@
     <Compile Include="Plant\PlantMeshBuilder.Reed.cs" />
     <Compile Include="Plant\PlantMeshBuilder.Weed.cs" />
     <Compile Include="Plant\PlantPlaceShader.cs" />
+    <Compile Include="Plant\PlantPoseShader.cs" />
     <Compile Include="Plant\PlantRenderer.cs" />
+    <Compile Include="Plant\PlantShadowShader.cs" />
     <Compile Include="Plant\PlantTrample.cs" />
     <Compile Include="Renderer\FarTerrainRenderer.cs" />
     <Compile Include="Grass\GrassProfiler.cs" />
@@ -232,10 +235,13 @@
     <None Include="GpuShader\terrain_far.tes" />
     <None Include="GpuShader\terrain_far.tcs" />
     <None Include="Plant\inc_plant.glsl" />
+    <None Include="Plant\inc_plant_pose.glsl" />
     <None Include="Plant\plant.frag" />
     <None Include="Plant\plant.vert" />
     <None Include="Plant\plant_cull.comp" />
     <None Include="Plant\plant_place.comp" />
+    <None Include="Plant\plant_shadow.frag" />
+    <None Include="Plant\plant_shadow.vert" />
     <None Include="Shader\gpu_terrain.frag" />
     <None Include="Shader\gpu_terrain.tcs" />
     <None Include="Shader\gpu_terrain.tes" />

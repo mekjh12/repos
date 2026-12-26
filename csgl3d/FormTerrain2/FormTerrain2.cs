@@ -311,6 +311,7 @@ namespace csgl3d
                 _terrainStreamer, _glControl3.Width, _glControl3.Height);
             if (_forestPass != null) _forestPass.Wind = _wind;
             _terrainRenderer.Plants.Wind = _wind;
+            _terrainRenderer.Plants.Density = IniFile.GetPrivateProfileFloat("plant", "Density", 1f);
             if (_forestPass != null) _forestPass.GroundCover = _structureGroundCover;   // 집이 선 자리의 나무를 뺀다 (FormTerrain2.Structure.cs)
             ShowMissingTreeFiles();
             // _forestPass.StatsLog = true;   // 숲 통계 로그(굽기·높이 샘플·LOD)가 필요할 때
@@ -777,6 +778,7 @@ namespace csgl3d
                 IniFile.WritePrivateProfileString("sunlight", "Elevation", _sunLight.Elevation);
             }
             if (_lightingManager != null) IniFile.WritePrivateProfileString("sunlight", "Shade", _lightingManager.Lighting.ShadeBrightness);
+            if (_terrainRenderer != null) IniFile.WritePrivateProfileString("plant", "Density", _terrainRenderer.Plants.Density);
 
             DisposePhysics();
             DisposeStructures();
@@ -801,6 +803,9 @@ namespace csgl3d
         }
 
         #region 그림자 캐스터 등록
+
+        // 큰 풀이 그림자를 드리우는 캐스케이드 수. 그림자가 35 m 에서 없어지므로 캐스케이드 0 (40 m 까지) 이면 된다.
+        private const int PLANT_SHADOW_CASCADE_COUNT = 1;
 
         // 캐스케이드(ShadowManager.SPLITS = {40, 120, 350, 1000}m)별 나무 그림자 LOD 가산치.
         // 그림자는 화면보다 거칠어도 되므로, 먼 캐스케이드일수록 크게 줘서 삼각형 수를 줄인다.
@@ -830,6 +835,14 @@ namespace csgl3d
         {
             RegisterActorShadowCaster();   // 캐릭터 (FormTerrain2.Actor.cs)
             RegisterStructureShadowCaster();   // 구조물 (FormTerrain2.Structure.cs)
+
+            // 큰 풀 (억새, 갈대). 지난 프레임에 화면에 그린 포기를 그대로 쓴다.
+            _shadow.AddCaster((cam, ubo, lightView, lightProj, planes, cascadeIndex) =>
+            {
+                if (cascadeIndex >= PLANT_SHADOW_CASCADE_COUNT || !_terrainRenderer.IsRenderNearTerrain) return;
+
+                using (new Probe("Shadow_P0")) _terrainRenderer.Plants.RenderShadow(lightProj * lightView);
+            });
 
             // 나무 (줄기 + 잎 알파 테스트). 화면에 나무를 그릴 때만, 가까운 캐스케이드에서만 그림자를 만든다.
             _shadow.AddCaster((cam, ubo, lightView, lightProj, planes, cascadeIndex) =>

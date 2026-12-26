@@ -18,6 +18,8 @@ namespace Terrain.Plant
         private int _locLodDistance;            // uLodDistance 위치
         private int _locFade;                   // uPlantFade 위치
         private int _locThin;                   // uPlantThin 위치
+        private int _locDensity;                // uPlantDensity 위치
+        private int _locIsShadowed;             // uIsShadowed 위치
         private int _locCellCapacity;           // uPlantCapacity 위치
         private int _locTop;                    // uPlantTop 위치
         private int _locReach;                  // uPlantReach 위치
@@ -46,6 +48,8 @@ namespace Terrain.Plant
             _locLodDistance = GetUniformLocation("uLodDistance");
             _locFade = GetUniformLocation("uPlantFade");
             _locThin = GetUniformLocation("uPlantThin");
+            _locDensity = GetUniformLocation("uPlantDensity");
+            _locIsShadowed = GetUniformLocation("uIsShadowed");
             _locCellCapacity = GetUniformLocation("uPlantCapacity");
             _locTop = GetUniformLocation("uPlantTop");
             _locReach = GetUniformLocation("uPlantReach");
@@ -56,7 +60,8 @@ namespace Terrain.Plant
         /// <summary>고를 층</summary>
         /// <param name="layer">풀의 층</param>
         /// <param name="center">캐릭터 (월드)</param>
-        public void LoadLayer(PlantLayer layer, Vertex3f center)
+        /// <param name="density">그리는 비율 (0 ~ 1)</param>
+        public void LoadLayer(PlantLayer layer, Vertex3f center, float density)
         {
             if (_locVariantCount >= 0) Gl.Uniform1ui(_locVariantCount, 1, (uint)layer.VariantCount);
             if (_locCapacity >= 0) Gl.Uniform1ui(_locCapacity, 1, (uint)layer.CommandCapacity);
@@ -65,6 +70,8 @@ namespace Terrain.Plant
             LoadUniform2f(_locLodDistance, new Vertex2f(layer.Lod1Distance, layer.Lod2Distance));
             LoadUniform4f(_locFade, layer.Fade);
             LoadUniform1f(_locThin, layer.Thin);
+            LoadUniform1f(_locDensity, density);
+            LoadUniformBool(_locIsShadowed, layer.IsShadowed);
             LoadUniform1f(_locTop, layer.Top);
             LoadUniform1f(_locReach, layer.Reach);
         }

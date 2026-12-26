@@ -31,7 +31,6 @@ namespace csgl3d
         private const float ACTOR_STOP_DELAY = 0.15f; // 멈춘 뒤 대기 동작으로 바꾸기까지의 시간 (초)
         private const float ACTOR_TURN_RATE = 12f; // 이동 방향으로 도는 빠르기
         private const float ACTOR_TRAMPLE_REACH = 0.75f; // 캐릭터의 몸 둘레에서 들풀을 눕히는 거리 (m)
-        private const float ACTOR_GRASS_RADIUS = 0.7f; // 캐릭터 주변에서 풀을 비우는 반경 (m)
         private const float ACTOR_CLIP_NEAR = 0.1f; // 지형·풀 근거리 패스와 같은 NEAR
         private const float ACTOR_CLIP_FAR = 10000f; // 지형·풀 근거리 패스와 같은 FAR
         private const int ACTOR_SHADOW_CASCADE_COUNT = 2; // 캐릭터 그림자를 그리는 캐스케이드 수
@@ -200,15 +199,12 @@ namespace csgl3d
                 _characters.Update(duration);
             }
 
-            // 플레이어 주위의 풀을 비운다. 플레이어가 배치되지 않아도 부른다.
+            // 카메라가 플레이어를 따라간다. 플레이어가 배치되지 않아도 부른다.
             if (player != null)
             {
                 Vertex3f foot = player.FootWorld;
                 camera.PivotPosition = new Vertex3f(foot.x, foot.y, foot.z + ACTOR_CAMERA_HEIGHT);   // 구조물 위에 서면 카메라도 같이 올라간다
                 _isActorPlaced = true;
-
-                _terrainRenderer.Grass.ActorPosition = foot;
-                _terrainRenderer.Grass.ActorRadius = ACTOR_GRASS_RADIUS;
             }
 
             // 구르기 시작하면 곡괭이질을 그만둔다

@@ -10,7 +10,7 @@ using Terrain.Grass;
 using Terrain.Loader2;
 using Terrain.Plant;
 using Terrain.Streamer;
-using ZetaExt;   // GpuTimerManager / PerfTimer — 풀(Grass) 구간 측정용
+using ZetaExt;   // GpuTimerManager / PerfTimer — 풀과 근거리 지형의 시간
 
 namespace Terrain
 {
@@ -79,7 +79,7 @@ namespace Terrain
         private readonly NearTerrainRenderer _nearRenderer;    // 근거리 존
         private readonly MidTerrainRenderer _midRenderer;      // 중거리 (GPU 컬링 → 간접 드로우)
         private readonly FarTerrainRenderer _farRenderer;      // 원거리 리전
-        private readonly GrassRenderer _grassRenderer;         // 풀 (근거리 패스에서 그림)
+        private readonly GrassGround _grassGround;             // 풀밭의 밀도와 색 (지형과 풀이 함께 읽는 UBO)
         private readonly PlantRenderer _plantRenderer;         // 포기로 심는 풀 (근거리 패스에서 그림)
 
         // ── 메시 ─────────────────────────────────────────────────────
@@ -146,10 +146,10 @@ namespace Terrain
         /// <summary>중거리 컬링 컴퓨트 셰이더</summary>
         public TerrainCullComputeShader ComputeShader => _midRenderer.ComputeShader;
 
-        /// <summary>풀 렌더러</summary>
-        public GrassRenderer Grass => _grassRenderer;
+        /// <summary>풀밭의 밀도와 색</summary>
+        public GrassGround GrassGround => _grassGround;
 
-        /// <summary>포기로 심는 풀 (억새)</summary>
+        /// <summary>포기로 심는 풀 (억새, 갈대, 들꽃, 잡초)</summary>
         public PlantRenderer Plants => _plantRenderer;
 
         /// <summary>지형 공통 파라미터 UBO. 디버그 모드·높이 구간 등은 여기서 바꾼다.</summary>
@@ -184,7 +184,7 @@ namespace Terrain
             _midRenderer = new MidTerrainRenderer(
                 _streamingManager, _bindlessTerrainTextures, _gpuCuller,
                 _tileWindowUploader, _hizBuffer, _farRenderer, _quadVao);
-            _grassRenderer = new GrassRenderer(_streamingManager);
+            _grassGround = new GrassGround();
             _plantRenderer = new PlantRenderer(_streamingManager, _hizBuffer);
         }
 
@@ -296,7 +296,7 @@ namespace Terrain
             // 지형 공통 파라미터 UBO (변경분만 업로드) + 바인딩
             SyncTerrainParams();
             _terrainParams.Rebind();
-            _grassRenderer.PrepareFrame();   // 땅의 풀밭 색. 풀을 꺼 두어도 근거리와 중거리 지형이 읽는다
+            _grassGround.Bind();             // 풀밭의 색. 풀을 꺼 두어도 근거리와 중거리 지형이 읽는다
 
             // ── 패스 0: 원거리 → 깊이만 지운다 ───────────────────────
             //   원거리 클립(500m~)의 깊이가 근거리 클립(0.1~10km) 깊이와 섞이지 않도록, 그린 뒤 깊이를 지운다.
@@ -322,18 +322,8 @@ namespace Terrain
                 SetClip(camera, NEAR_PASS_CLIP_NEAR, NEAR_PASS_CLIP_FAR);
                 cameraUBO.UpdateCameraUbo(camera);
 
-                // "Grass" 로 측정 — "Render_" 접두사를 안 써서, 이 구간을 감싸는 FormTerrain2 의
-                // Probe("Render_Terrain")와 겹쳐도 TryGetGroup("Render") 합계에서 이중 계산되지 않는다.
-                // (FormTerrain2 의 P 토글과는 별개로 항상 측정한다 — GpuTimer/PerfTimer 자체는 넌블로킹이라 비용이 미미하다)
-                GpuTimerManager.Begin("Grass");
-                using (PerfTimer.Measure("Grass"))
-                {
-                    _grassRenderer.Generate(camera);
-                    _grassRenderer.Draw();
-                }
-                GpuTimerManager.End("Grass");
-
-                // 포기도 지형보다 먼저 그린다. 뒤에 가려질 지형 픽셀을 아낀다
+                // 포기를 지형보다 먼저 그린다. 뒤에 가려질 지형 픽셀을 아낀다
+                // 이름에 "Render_" 를 쓰지 않는다. 감싸는 "Render_Terrain" 과 겹쳐 Render 그룹의 합계에 두 번 들어간다
                 GpuTimerManager.Begin("Plant");
                 using (PerfTimer.Measure("Plant")) _plantRenderer.Render(camera);
                 GpuTimerManager.End("Plant");
@@ -459,7 +449,7 @@ namespace Terrain
             _terrainParams?.Dispose();
             _nearRenderer?.Dispose();
             _midRenderer?.Dispose();
-            _grassRenderer?.Dispose();
+            _grassGround?.Dispose();
             _plantRenderer?.Dispose();
             _gpuCuller?.Dispose();
             _bindlessTerrainTextures?.Dispose();

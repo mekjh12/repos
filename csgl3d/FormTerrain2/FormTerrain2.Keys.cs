@@ -22,7 +22,7 @@ namespace csgl3d
         private const float HELP_NAME_W = 0.13f;     // 키 이름이 차지하는 폭 (화면 비율)
         private const float HELP_TEXT_W = 0.30f;     // 도움말 설명의 폭 (화면 비율)
         private const float HELP_DEV_TEXT_W = 0.17f; // 개발자 키 설명의 폭 (화면 비율)
-        private const float HELP_ROW_H = 0.0245f;    // 한 줄의 높이 (화면 비율)
+        private const float HELP_ROW_H = 0.0238f;    // 한 줄의 높이 (화면 비율)
         private const float HELP_PAD = 0.012f;       // 본문의 여백 (화면 비율)
         private const int HELP_CHARS = 64;           // 한 줄의 최대 글자 수
         private static readonly Vertex4f HELP_TITLE_COLOR = new Vertex4f(1.0f, 0.82f, 0.45f, 1f);   // 묶음 제목의 색
@@ -105,7 +105,8 @@ namespace csgl3d
                 Key(Keys.M, "M", "그림자", ToggleShadow),
                 Key(Keys.Control | Keys.M, "Ctrl + M", "구조물의 그림자", ToggleStructureShadow),
                 Key(Keys.R, "R", "나무", ToggleTrees),
-                Key(Keys.E, "E", "옛 풀잎", ToggleGrass),
+                Key(Keys.E, "E", "들풀", TogglePlants),
+                Key(Keys.Control | Keys.E, "Ctrl + E", "큰 풀의 그림자", TogglePlantShadow),
                 Key(Keys.Shift | Keys.E, "Shift + E", "땅의 풀 무늬", ToggleTurf),
                 Key(Keys.F, "F", "선으로 그리기", ToggleWireframe),
                 Key(Keys.G, "G", "그리드", ToggleGrid),

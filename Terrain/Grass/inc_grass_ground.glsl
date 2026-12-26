@@ -2,7 +2,7 @@
 #extension GL_ARB_bindless_texture : require
 
 // ══════════════════════════════════════════════════════════════
-//  inc_grass_ground.glsl — 풀이 날 땅을 읽는 함수. 옛 풀잎(grass_gen.comp)과 포기 심기(plant_place.comp)가 함께 쓴다
+//  inc_grass_ground.glsl — 풀이 날 땅을 읽는 함수. 포기 심기(plant_place.comp)가 쓴다
 //
 //  존 그림(고도, 편집 마스크, 마당 마스크)은 257 텍셀의 코너 정렬이고, 피처맵은 1 m 격자이다
 // ══════════════════════════════════════════════════════════════
@@ -12,7 +12,7 @@
 #include "./../Grass/inc_grass_density.glsl"    // gGrassMaskB, GHash22()
 
 // ── 구조물 자리 ──────────────────────────────────────────────
-// 기단처럼 땅을 덮은 회전 사각형. C# : GrassRenderer.UploadClearRects, PlantField
+// 기단처럼 땅을 덮은 회전 사각형. C# : PlantField
 struct GrassClearRect
 {
     vec4 place;     // xy = 중심 (월드), zw = cos, sin (수직축 회전)

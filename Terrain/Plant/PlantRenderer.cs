@@ -19,6 +19,9 @@ namespace Terrain.Plant
     /// 3. `MultiDrawElementsIndirect` 한 번으로 그린다 (`PlantBatch.Draw`)
     /// 4. 바람(`Wind`)과 밟힌 자리(`PlantTrample`)는 정점 셰이더가 그릴 때마다 눕힌다. 심은 것은 바뀌지 않는다
     ///
+    /// ## 그림자
+    /// 큰 풀만 섀도맵에 그린다 (`RenderShadow`). 섀도맵은 화면보다 먼저 그리므로 지난 프레임에 고른 포기를 쓴다
+    ///
     /// > 시간은 층마다 따로 잰다: `Plant_Silver`, `Plant_Meadow`, `Plant_Weed`
     /// ! G-버퍼가 묶여 있고 카메라 UBO 가 근거리 클립으로 올라가 있을 때 부른다
     /// </summary>
@@ -33,11 +36,24 @@ namespace Terrain.Plant
         private readonly PlantPlaceShader _placeShader; // 심는 셰이더
         private readonly PlantCullShader _cullShader;   // 고르는 셰이더
         private readonly PlantDrawShader _drawShader;   // 그리는 셰이더
+        private readonly PlantShadowShader _shadowShader;   // 섀도맵에 그리는 셰이더
         private readonly PlantTrample _trample = new PlantTrample();     // 밟힌 자리
         private readonly HierarchyZBuffer _hiZ;         // 가려진 것을 거를 HiZ
+        private Vertex3f _center;                       // 마지막에 고를 때의 캐릭터 (월드)
+        private float _density = 1.0f;                  // 그리는 비율 (0 ~ 1)
 
         /// <summary>그리는가</summary>
         public bool IsEnabled { get; set; } = true;
+
+        /// <summary>큰 풀이 그림자를 드리우는가</summary>
+        public bool IsShadowed { get; set; } = true;
+
+        /// <summary>심은 포기 가운데 그리는 비율 (0 ~ 1). 다시 심지 않고 바로 바뀐다</summary>
+        public float Density
+        {
+            get => _density;
+            set => _density = Math.Max(0.0f, Math.Min(1.0f, value));
+        }
 
         /// <summary>가려진 셀을 HiZ 로 거르는가</summary>
         public bool IsHiZCulled { get; set; } = true;
@@ -69,6 +85,7 @@ namespace Terrain.Plant
             _placeShader = new PlantPlaceShader(StrRes.PROJECT_PATH);
             _cullShader = new PlantCullShader(StrRes.PROJECT_PATH);
             _drawShader = new PlantDrawShader(StrRes.PROJECT_PATH);
+            _shadowShader = new PlantShadowShader(StrRes.PROJECT_PATH);
             for (int i = 0; i < LAYERS.Length; i++)
             {
                 _fields[i] = new PlantField(streamer, _placeShader, LAYERS[i]);
@@ -79,22 +96,47 @@ namespace Terrain.Plant
         /// <summary>그리기를 켜고 끈다. 켜졌으면 true.</summary>
         public bool ToggleEnabled() => IsEnabled = !IsEnabled;
 
+        /// <summary>큰 풀의 그림자를 켜고 끈다. 켜졌으면 true.</summary>
+        public bool ToggleShadowed() => IsShadowed = !IsShadowed;
+
         /// <summary>심고, 고르고, 그린다. 프레임에 한 번 부른다.</summary>
         /// <param name="camera">카메라. 피봇이 캐릭터이다</param>
         public void Render(Camera camera)
         {
             if (!IsEnabled) return;
 
-            Vertex3f center = camera.PivotPosition;
+            _center = camera.PivotPosition;
             Gl.Disable(EnableCap.CullFace);     // 잎은 양면이다
             Gl.Disable(EnableCap.Blend);
             for (int i = 0; i < LAYERS.Length; i++)
             {
                 GpuTimerManager.Begin(LAYERS[i].TimerName);
-                RenderLayer(i, center);
+                RenderLayer(i);
                 GpuTimerManager.End(LAYERS[i].TimerName);
             }
             Gl.Enable(EnableCap.CullFace);
+        }
+
+        /// <summary>
+        /// 큰 풀을 섀도맵에 그린다. 지난 프레임에 화면에 그린 포기를 그대로 쓴다
+        /// ! 섀도맵이 묶여 있고 카메라 UBO 가 화면의 카메라일 때 부른다. 35 m 밖의 그림자는 없으므로 가장 가까운 캐스케이드에만 부른다
+        /// </summary>
+        /// <param name="lightViewProj">광원의 투영 x 뷰 행렬</param>
+        public void RenderShadow(Matrix4x4f lightViewProj)
+        {
+            if (!IsEnabled || !IsShadowed) return;
+
+            for (int i = 0; i < LAYERS.Length; i++)
+            {
+                if (!LAYERS[i].IsShadowed) continue;
+
+                _fields[i].Bind();
+                _shadowShader.Bind();
+                _shadowShader.LoadLight(lightViewProj);
+                LoadPose(_shadowShader, LAYERS[i]);
+                _batches[i].DrawShadow();
+                _shadowShader.Unbind();
+            }
         }
 
         public void Dispose()
@@ -105,22 +147,28 @@ namespace Terrain.Plant
             _placeShader.Dispose();
             _cullShader.Dispose();
             _drawShader.Dispose();
+            _shadowShader.Dispose();
         }
 
-        private void RenderLayer(int index, Vertex3f center)
+        private void RenderLayer(int index)
         {
-            PlantLayer layer = LAYERS[index];
-            _fields[index].Update(center);
+            _fields[index].Update(_center);
             _fields[index].Bind();
-            _batches[index].Cull(_cullShader, center, IsHiZCulled ? _hiZ : null);
+            _batches[index].Cull(_cullShader, _center, _density, IsHiZCulled ? _hiZ : null);
 
-            int pressCount = _trample.Upload(BINDING_PRESSES);
             _drawShader.Bind();
-            _drawShader.LoadLayer(layer, center);
-            if (Wind != null) _drawShader.LoadMotion(Wind.Flow, Wind.PlantStrength * layer.WindScale, pressCount);
-            else _drawShader.LoadMotion(new Vertex4f(1.0f, 0.0f, 0.0f, 0.0f), 0.0f, pressCount);
+            LoadPose(_drawShader, LAYERS[index]);
             _batches[index].Draw();
             _drawShader.Unbind();
+        }
+
+        /// <summary>층의 값, 바람, 밟힌 자리를 올린다. 셰이더가 묶여 있어야 한다.</summary>
+        private void LoadPose(PlantPoseShader shader, PlantLayer layer)
+        {
+            int pressCount = _trample.Upload(BINDING_PRESSES);
+            shader.LoadLayer(layer, _center, _density);
+            if (Wind != null) shader.LoadMotion(Wind.Flow, Wind.PlantStrength * layer.WindScale, pressCount);
+            else shader.LoadMotion(new Vertex4f(1.0f, 0.0f, 0.0f, 0.0f), 0.0f, pressCount);
         }
     }
 }

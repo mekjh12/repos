@@ -30,6 +30,7 @@ namespace Terrain.Plant
             Top = 1.9f,
             Reach = 2.6f,
             WindScale = 1.0f,
+            IsShadowed = true,
         };
 
         /// <summary>낮은 잡초. 발밑의 빈 곳을 채운다. 모양 0 ~ 2 잡초, 3 질경이</summary>
@@ -111,6 +112,9 @@ namespace Terrain.Plant
 
         /// <summary>바람에 눕는 정도 (큰 풀 = 1)</summary>
         public float WindScale { get; private set; }
+
+        /// <summary>그림자를 드리우는가. 키가 작은 층은 섀도맵의 한 칸(약 5 cm)보다 가늘어 넣지 않는다</summary>
+        public bool IsShadowed { get; private set; }
 
         /// <summary>한 변의 셀 수</summary>
         public int CellSide => CellReach * 2 + 1;

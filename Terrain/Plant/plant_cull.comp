@@ -11,6 +11,7 @@
 //    2) 남은 셀의 포기를 하나씩 거리와 화면으로 거른다
 //    3) 고른 포기의 번호를 LOD 와 모양마다의 구간에 담고, 간접 명령의 수를 늘린다
 //  명령은 LOD 의 순서로 놓인다. 가까운 것을 먼저 그려 뒤의 픽셀을 아낀다
+//  뒤쪽 절반의 명령은 섀도맵에 그릴 때 쓴다. 같은 구간을 읽고 메시만 한 단계 낮다. C# : PlantBatch
 // ══════════════════════════════════════════════════════════════
 
 layout(local_size_x = 64) in;
@@ -33,6 +34,7 @@ uniform vec3  uCenter;                      // 캐릭터 (월드). 그리는 거
 uniform uint  uVariantCount = 3u;           // 모양의 수
 uniform uint  uCapacity     = 8192u;        // 명령 하나의 visible 구간
 uniform vec2  uLodDistance  = vec2(12.0, 35.0);     // LOD 1, 2 가 시작하는 거리 (m)
+uniform int   uIsShadowed   = 0;            // 1 = 섀도맵에 그릴 명령의 수도 센다
 uniform float uLodDither    = 1.5;          // LOD 의 경계를 포기마다 흔드는 거리 (m)
 
 uniform float uPlantReach   = 2.1;          // 포기가 옆으로 퍼지는 거리 (m, 크기 1). 밟혀 누웠을 때까지
@@ -104,5 +106,6 @@ void main()
             continue;
         }
         visible[command * uCapacity + place] = index;
+        if (uIsShadowed != 0 && lod < 2u) atomicAdd(commands[3u * uVariantCount + command].instanceCount, 1u);
     }
 }
