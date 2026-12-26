@@ -15,6 +15,7 @@ namespace Structures
     /// | 2 | 존마다의 행렬과 평면 (읽기) |
     /// | 3 | 모델 크기 (읽기) |
     /// | 4 | 간접 명령 (원자 연산) |
+    /// | 5 | 조각마다 문이 열린 정도. 그리는 셰이더만 읽는다 |
     /// </summary>
     public sealed class StructureCullShader : ShaderProgramBase
     {
@@ -23,6 +24,7 @@ namespace Structures
         public const uint BINDING_ZONES = 2;        // 존마다의 행렬과 평면
         public const uint BINDING_MODELS = 3;       // 모델 크기
         public const uint BINDING_COMMANDS = 4;     // 간접 명령
+        public const uint BINDING_DOORS = 5;        // 문이 열린 정도. 고를 때는 쓰지 않고 그릴 때 쓴다
 
         private const string COMPUTE_FILE = @"Structures\Shader\StructureCull.comp";     // 컴퓨트 셰이더 (프로젝트 폴더 기준)
         private const int HIZ_UNIT = 2;             // HiZ 의 텍스처 유닛. 0 과 1 은 재질 텍스처가 쓴다

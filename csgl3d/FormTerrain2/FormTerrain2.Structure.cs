@@ -25,6 +25,7 @@ namespace csgl3d
     // 놓거나 지운 것은 저절로 저장되고, 다음에 켜면 다시 나온다 (Saves\{지형 이름}\structures)
     // 집을 통째로 저장하고 놓기는 FormTerrain2.Blueprint.cs 에 있다
     // 가까운 건물은 그림자를 드리운다 (STRUCTURE_SHADOW_CASCADE_COUNT). M = 모든 그림자, Ctrl + M = 구조물의 그림자만 켜고 끄기
+    // 문 여닫기는 FormTerrain2.Door.cs 에 있다
     // 캐릭터는 윗면을 밟고 높은 옆면에 막힌다. 던진 물체는 아직 통과한다.
     public partial class FormTerrain2
     {
@@ -84,6 +85,7 @@ namespace csgl3d
                 Path.Combine(StrRes.PROJECT_PATH, STRUCTURE_SAVE_FOLDER, TERRAIN_NAME, "structures"),
                 Path.Combine(StrRes.TERRAIN_ROOT_PATH, TERRAIN_NAME, "Tiles", "near_elev.pack"), _blueprints);
             _structureCollision = new StructureCollision(_structures);
+            _doors = new StructureDoors(_structures);   // 문 여닫기 (FormTerrain2.Door.cs)
             _piecePlacer = new PiecePlacer(_structures, zoneHeight);
             _piecePicker = new PiecePicker(_structures, zoneHeight);
             _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
@@ -475,6 +477,7 @@ namespace csgl3d
             DisposeBlueprints();
             _structures = null;
             _structureCollision = null;
+            _doors = null;
             _piecePlacer = null;
             _piecePicker = null;
             _pieceSnapper = null;

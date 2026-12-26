@@ -29,6 +29,7 @@ namespace Structures
 
         private readonly int[] _models;             // 부재마다의 모델 번호 (`PieceModel`)
         private readonly bool[] _isTurned;          // 부재마다 180도 돌려 그리는가
+        private readonly List<int> _doors = new List<int>();     // 여닫는 문의 부재 번호. 순서가 문 번호이다
 
         /// <summary>파일에 저장하는 번호 (1 부터)</summary>
         public int Id { get; }
@@ -38,6 +39,9 @@ namespace Structures
 
         /// <summary>부재. 자리와 높이는 도면 기준이다</summary>
         public IReadOnlyList<Piece> Pieces { get; }
+
+        /// <summary>여닫는 문의 부재 번호 (`Pieces` 의 번호). 이 목록의 순서가 건물이 기억하는 문 번호이다 (`Building.IsDoorOpen`)</summary>
+        public IReadOnlyList<int> Doors => _doors;
 
         /// <summary>회전 전 가로 (m, 처마는 뺀다)</summary>
         public float Width { get; }
@@ -82,7 +86,12 @@ namespace Structures
             Runs = PieceRunMerger.Merge(pieces);
             _models = new int[pieces.Count];
             _isTurned = new bool[pieces.Count];
-            for (int i = 0; i < pieces.Count; i++) _models[i] = PieceModel.Of(pieces[i], pieces, SPACE_SIZE, out _isTurned[i]);
+            for (int i = 0; i < pieces.Count; i++)
+            {
+                _models[i] = PieceModel.Of(pieces[i], pieces, SPACE_SIZE, out _isTurned[i]);
+                if (pieces[i].Kind.IsDoor) _doors.Add(i);
+                if (pieces[i].Kind == PieceKind.PaperDoor) _isTurned[i] = IsFacingIn(pieces[i]);
+            }
             Collision = new StructureCollision(_store);
             Picker = new PiecePicker(_store, (x, y) => null);
         }
@@ -94,6 +103,21 @@ namespace Structures
         {
             isTurned = _isTurned[index];
             return _models[index];
+        }
+
+        /// <summary>부재의 문 번호. 여닫는 문이 아니면 -1.</summary>
+        /// <param name="index">`Pieces` 의 번호</param>
+        internal int FindDoor(int index)
+        {
+            return Pieces[index].Kind.IsDoor ? _doors.IndexOf(index) : -1;
+        }
+
+        /// <summary>도면의 부재(`Pieces` 안의 것)의 문 번호. 없으면 -1.</summary>
+        internal int FindDoor(Piece piece)
+        {
+            for (int i = 0; i < _doors.Count; i++)
+                if (Pieces[_doors[i]] == piece) return i;
+            return -1;
         }
 
         /// <summary>번호와 이름을 새로 붙인 도면. 부재는 함께 쓴다.</summary>
@@ -119,6 +143,16 @@ namespace Structures
                 isUsed[match] = true;
             }
             return true;
+        }
+
+        /// <summary>
+        /// 창호문의 앞(-y)이 집의 가운데를 보는가. 창호문은 앞뒤가 같아 놓은 방향으로는 바깥을 알 수 없으므로, 문짝이 집의 가운데에서 먼 쪽으로 열리게 돌려 그린다
+        /// </summary>
+        private static bool IsFacingIn(Piece piece)
+        {
+            const float TOLERANCE = 0.01f;     // 가운데 줄에 선 문은 놓은 방향을 그대로 쓴다 (m)
+            double front = (piece.LocalX - ORIGIN) * Math.Sin(piece.Yaw) - (piece.LocalY - ORIGIN) * Math.Cos(piece.Yaw);
+            return front < -TOLERANCE;
         }
 
         /// <summary>도면 좌표에서 두 부재가 같은 것인가. (길이와 각도의 차이가 tolerance 안)</summary>

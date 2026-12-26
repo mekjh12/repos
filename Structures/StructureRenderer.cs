@@ -335,6 +335,17 @@ namespace Structures
             _hiZLevels = texture != 0 ? levels : 0;
         }
 
+        /// <summary>문 하나를 열린 만큼 그린다. 여닫는 동안 매 프레임 부른다 (`StructureDoors`). 아직 올라가지 않은 문이면 아무것도 하지 않는다.</summary>
+        /// <param name="door">문</param>
+        /// <param name="open">열린 정도 (0 = 닫힘, 1 = 활짝)</param>
+        public void SetDoorOpen(StructureDoor door, float open)
+        {
+            int index = door.Building == null ? _instances.FindIndex(door.Piece) : _instances.FindIndex(door.Building);
+            if (index < 0) return;
+
+            _instances.SetDoorOpen(door.Building == null ? index : index + door.Building.Blueprint.Doors[door.Index], open);
+        }
+
         /// <summary>
         /// 마지막으로 그린 조각과 삼각형의 수를 GPU 에서 읽는다 (확인용). `Render`, `RenderDepth`, `RenderShadow` 바로 뒤에 부른다.
         /// ! GPU 가 끝나기를 기다린다. 매 프레임 부르지 않는다
@@ -390,15 +401,16 @@ namespace Structures
         private void CreateVertexArray(float[] vertices, uint[] indices)
         {
             int stride = PieceMeshBuilder.FLOATS_PER_VERTEX * sizeof(float);
-            int[] sizes = { 3, 3, 3, 3, 3 };   // 위치, 색, 법선, 접선, 재질
+            int[] sizes = { 3, 3, 3, 3, 3, 3 };   // 위치, 색, 법선, 접선, 재질, 돌쩌귀
 
             Gl.BindVertexArray(_vao);
             Gl.BindBuffer(BufferTarget.ArrayBuffer, _vbo);
             StructureInstanceBuffer.SetData(BufferTarget.ArrayBuffer, vertices, vertices.Length * sizeof(float), BufferUsage.StaticDraw);
             for (int i = 0, offset = 0; i < sizes.Length; offset += sizes[i], i++)
             {
-                Gl.VertexAttribPointer((uint)i, sizes[i], VertexAttribType.Float, false, stride, (IntPtr)(offset * sizeof(float)));
-                Gl.EnableVertexAttribArray((uint)i);
+                uint location = i < 5 ? (uint)i : StructureInstancedShader.HINGE_LOCATION;     // 5 번은 그릴 조각 번호가 쓴다
+                Gl.VertexAttribPointer(location, sizes[i], VertexAttribType.Float, false, stride, (IntPtr)(offset * sizeof(float)));
+                Gl.EnableVertexAttribArray(location);
             }
 
             Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _ibo);     // VAO 에 기록된다
@@ -488,6 +500,7 @@ namespace Structures
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, StructureCullShader.BINDING_ZONES, _zoneBuffer);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, StructureCullShader.BINDING_MODELS, _modelBuffer);
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, StructureCullShader.BINDING_COMMANDS, _commandBuffer);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, StructureCullShader.BINDING_DOORS, _instances.DoorBuffer);
 
             _cullShader.Bind();
             _cullShader.LoadInstanceCount(_instances.End);
@@ -548,6 +561,7 @@ namespace Structures
         private void DrawPiece(Piece piece, int model, Vertex3f tint, bool isTurned = false)
         {
             _shader.LoadTint(tint, PREVIEW_TINT);
+            _shader.LoadDoorOpen(piece.Kind.IsDoor && piece.IsDoorOpen ? 1.0f : 0.0f);
             float turn = isTurned ? -1.0f : 1.0f;     // 가로와 세로를 함께 뒤집으면 180도 돌린 것과 같다
             Draw(_meshes[model], piece, 0.0f, 0.0f, piece.TopZ, turn, turn, 1.0f, PieceMeshBuilder.NO_LAYER);
 

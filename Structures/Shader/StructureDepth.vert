@@ -8,6 +8,7 @@
 // =====================================================================
 
 #include "inc_structure_ground.glsl"
+#include "inc_structure_door.glsl"
 
 layout(location = 0) in vec3 aPosition;     // 메시 좌표. 몸체는 윗면이 z = 0, 기초 상자는 -1 ~ 1
 layout(location = 5) in uint aVisible;      // 조각 번호 | LOD << LOD_SHIFT | 기초이면 맨 위 비트
@@ -46,12 +47,14 @@ ivec2 GetCount(float code) { return ivec2((int(code) >> 6) & 511, int(code) >> 1
 layout(std430, binding = 0) readonly buffer Instances { PieceInstance instances[]; };
 layout(std430, binding = 2) readonly buffer Zones     { ZoneSlot      zones[];     };
 layout(std430, binding = 3) readonly buffer Models    { PieceModel    models[];    };
+layout(std430, binding = 5) readonly buffer Doors     { float         doors[];     };    // 조각마다 문이 열린 정도
 
 out float vViewZ;           // 뷰 공간 깊이 (m). 섀도맵에서는 쓰지 않는다
 
 void main()
 {
-    PieceInstance piece = instances[aVisible & ((1u << LOD_SHIFT) - 1u)];
+    uint index = aVisible & ((1u << LOD_SHIFT) - 1u);
+    PieceInstance piece = instances[index];
     PieceModel model = models[GetModel(piece.turn.z)];
     ZoneSlot zone = zones[GetSlot(piece.turn.w)];
     bool isFoundation = (aVisible & FOUNDATION_BIT) != 0u;
@@ -71,7 +74,7 @@ void main()
         z = (bodyBottom + piece.place.w) * 0.5;
     }
     scale.xy *= vec2(GetCount(piece.turn.z));
-    vec3 meters = aPosition * scale;
+    vec3 meters = SwingPosition(aPosition * scale, isFoundation ? 0.0 : doors[index]);
 
     vec2 turned = vec2(piece.turn.x * meters.x - piece.turn.y * meters.y,
                        piece.turn.y * meters.x + piece.turn.x * meters.y);

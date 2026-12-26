@@ -7,12 +7,14 @@ namespace Structures
     /// 도면을 어느 자리에 놓은 것. 부재를 따로 갖지 않고 도면과 자리만 가진다. 항상 수평이다
     ///
     /// ---
-    /// > 놓은 뒤에는 값이 바뀌지 않는다. 일부만 고치려면 낱개 조각으로 푼다 (`StructureStore.SplitBuilding`)
+    /// > 놓은 뒤에는 문을 여닫는 것(`IsDoorOpen`)만 바뀐다. 일부만 고치려면 낱개 조각으로 푼다 (`StructureStore.SplitBuilding`)
     /// </summary>
     public sealed class Building
     {
         private const uint FLAG_GENERATED = 1;     // `Flags` 의 비트: 자동으로 놓은 집
 
+        private const int DOOR_SHIFT = 8;          // `Flags` 에서 문 번호 0 의 비트. 켜져 있으면 그 문이 처음과 반대이다
+        private const int MAX_DOORS = 24;          // 여닫은 것을 기억할 수 있는 문의 수. 이보다 뒤의 문은 여닫을 수 없다
         private const int LOOK_COUNT = 4096;       // 겉모습의 수 (셰이더가 12비트로 받는다)
 
         private readonly float _cos;    // cos(Yaw)
@@ -79,6 +81,26 @@ namespace Structures
             Look = MakeLook(zoneX, zoneY, localX, localY);
         }
 
+        /// <summary>문이 열려 있는가</summary>
+        /// <param name="door">문 번호 (`Blueprint.Doors` 의 순서)</param>
+        public bool IsDoorOpen(int door)
+        {
+            bool isFlipped = CanMoveDoor(door) && (Flags >> (DOOR_SHIFT + door) & 1) != 0;
+            return Blueprint.Pieces[Blueprint.Doors[door]].Kind.IsOpenAtFirst != isFlipped;
+        }
+
+        /// <summary>여닫을 수 있는 문인가. 문이 아주 많은 집에서는 뒤의 것을 기억할 자리가 없다</summary>
+        public static bool CanMoveDoor(int door)
+        {
+            return door >= 0 && door < MAX_DOORS;
+        }
+
+        /// <summary>문을 연 것이나 닫은 것으로 적는다. 저장과 그리기까지 하려면 `StructureDoors` 를 쓴다.</summary>
+        internal void SetDoorOpen(int door, bool isOpen)
+        {
+            if (IsDoorOpen(door) != isOpen && CanMoveDoor(door)) Flags ^= 1u << (DOOR_SHIFT + door);
+        }
+
         /// <summary>
         /// 도면의 부재 하나를 이 건물의 자리로 옮긴 조각. 부를 때마다 새로 만든다.
         /// > 주인 존은 건물의 존이다. 존 경계에 걸친 건물이면 자리가 존을 벗어날 수 있다
@@ -93,7 +115,10 @@ namespace Structures
 
             float topZ = BaseZ + source.TopZ;
             float bottomZ = source.IsGrounded ? Math.Min(topZ - source.Kind.Thickness, BottomZ) : BaseZ + source.BottomZ;
-            return new Piece(source.Kind, ZoneX, ZoneY, LocalX + x, LocalY + y, topZ, bottomZ, Yaw + source.Yaw, source.IsGrounded);
+            return new Piece(source.Kind, ZoneX, ZoneY, LocalX + x, LocalY + y, topZ, bottomZ, Yaw + source.Yaw, source.IsGrounded)
+            {
+                IsDoorFlipped = source.Kind.IsDoor && IsDoorOpen(Blueprint.FindDoor(index)) != source.Kind.IsOpenAtFirst
+            };
         }
 
         /// <summary>월드 위치를 도면 좌표로 바꾼다. (높이는 `BaseZ` 를 빼면 된다)</summary>

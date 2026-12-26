@@ -35,6 +35,7 @@ namespace Structures
         private int _locTint;               // uTint 위치
         private int _locTextureSpace;       // uTextureSpace 위치
         private int _locLayerOverride;      // uLayerOverride 위치
+        private int _locDoorOpen;           // uDoorOpen 위치
 
         /// <summary>
         /// 생성자 (GL 컨텍스트 필요)
@@ -56,6 +57,7 @@ namespace Structures
             BindAttribute(2, "aNormal");
             BindAttribute(3, "aTangent");
             BindAttribute(4, "aMaterial");
+            BindAttribute(StructureInstancedShader.HINGE_LOCATION, "aHinge");
         }
 
         protected override void GetAllUniformLocations()
@@ -67,6 +69,7 @@ namespace Structures
             _locTint = GetUniformLocation("uTint");
             _locTextureSpace = GetUniformLocation("uTextureSpace");
             _locLayerOverride = GetUniformLocation("uLayerOverride");
+            _locDoorOpen = GetUniformLocation("uDoorOpen");
         }
 
         /// <summary>투영 x 뷰 x 존 원점 이동 행렬</summary>
@@ -98,5 +101,8 @@ namespace Structures
 
         /// <summary>꼭짓점의 재질 번호 대신 쓸 번호. 음수이면 꼭짓점의 번호를 그대로 쓴다.</summary>
         public void LoadLayerOverride(float layer) => LoadUniform1f(_locLayerOverride, layer);
+
+        /// <summary>문이 열린 정도 (0 = 닫힘, 1 = 활짝)</summary>
+        public void LoadDoorOpen(float open) => LoadUniform1f(_locDoorOpen, open);
     }
 }

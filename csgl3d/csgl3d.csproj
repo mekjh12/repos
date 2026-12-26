@@ -124,6 +124,9 @@
     <Compile Include="FormTerrain2\FormTerrain2.Designer.cs">
       <DependentUpon>FormTerrain2.cs</DependentUpon>
     </Compile>
+    <Compile Include="FormTerrain2\FormTerrain2.Door.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="FormTerrain2\FormTerrain2.FootIKTest.cs">
       <SubType>Form</SubType>
     </Compile>

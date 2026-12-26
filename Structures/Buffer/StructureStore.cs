@@ -29,7 +29,7 @@ namespace Structures
             = new Dictionary<(int, int), StructureZone>();      // 조각이 있는 존
         private readonly List<Building> _floorBuildings = new List<Building>();   // 기단을 찾는 건물 (재사용)
 
-        /// <summary>조각을 놓거나 지워 존이 바뀌었다 (존 X, 존 Y). 파일에서 읽어 올린 것은 알리지 않는다</summary>
+        /// <summary>조각을 놓거나 지우거나 문을 여닫아 존이 바뀌었다 (존 X, 존 Y). 파일에서 읽어 올린 것은 알리지 않는다</summary>
         public event Action<int, int> ZoneChanged;
 
         /// <summary>올라와 있는 조각 수</summary>
@@ -124,6 +124,25 @@ namespace Structures
 
             for (int i = 0; i < building.Blueprint.Pieces.Count; i++) Add(ToOwnZone(building.ToPiece(i)));
             return true;
+        }
+
+        /// <summary>
+        /// 문을 연 것이나 닫은 것으로 바꾸고 저장하게 알린다. 조각의 자리는 그대로이므로 존의 버전은 바꾸지 않는다 (숲과 흙바닥을 다시 만들지 않는다).
+        /// </summary>
+        /// <param name="piece">낱개로 놓인 문</param>
+        public void SetDoorOpen(Piece piece, bool isOpen)
+        {
+            piece.IsDoorFlipped = piece.Kind.IsOpenAtFirst != isOpen;
+            ZoneChanged?.Invoke(piece.ZoneX, piece.ZoneY);
+        }
+
+        /// <summary>건물의 문을 연 것이나 닫은 것으로 바꾸고 저장하게 알린다.</summary>
+        /// <param name="building">건물</param>
+        /// <param name="door">문 번호 (`Blueprint.Doors` 의 순서)</param>
+        public void SetDoorOpen(Building building, int door, bool isOpen)
+        {
+            building.SetDoorOpen(door, isOpen);
+            ZoneChanged?.Invoke(building.ZoneX, building.ZoneY);
         }
 
         /// <summary>파일에서 읽은 존을 통째로 올린다. 같은 존이 이미 있으면 안 된다.</summary>
@@ -280,7 +299,7 @@ namespace Structures
 
             return new Piece(piece.Kind, piece.ZoneX + stepX, piece.ZoneY + stepY, piece.LocalX - stepX * _zoneSize, piece.LocalY - stepY * _zoneSize,
                 piece.TopZ, piece.BottomZ, piece.Yaw, piece.IsGrounded)
-            { IsGenerated = piece.IsGenerated };
+            { IsGenerated = piece.IsGenerated, IsDoorFlipped = piece.IsDoorFlipped };
         }
 
         private StructureZone GetOrAddZone(int zoneX, int zoneY)

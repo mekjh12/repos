@@ -22,6 +22,9 @@ namespace Structures
     /// | 4 ~ 7 | cos, sin, 모델 번호와 이은 수(`PackModel`), 존 자리 번호와 겉모습(`PackSlot`) |
     /// | 8 ~ 11 | 거친 땅까지 옮기는 거리, 묶음의 자리 X, Y, 거친 땅에서 기초를 더 내리는 깊이 (`StructureGround`) |
     ///
+    /// ## 문이 열린 정도
+    /// 조각마다 float 하나를 다른 버퍼(`DoorBuffer`)에 둔다. 문을 여닫는 동안에는 이것만 고친다 (`SetDoorOpen`). 존은 다시 올리지 않는다
+    ///
     /// > 모델 번호는 `PieceModel` 이 정한다. 지붕은 옆에 이어진 지붕에 따라 모델이 다르다. 존 자리 번호는 렌더러가 존마다의 행렬을 두는 자리이다
     /// </summary>
     internal sealed class StructureInstanceBuffer : IDisposable
@@ -57,7 +60,10 @@ namespace Structures
         private readonly List<IStructureContent> _slots = new List<IStructureContent>();    // 존 자리 번호 -> 존의 내용 (빈 자리는 null)
         private readonly int[] _counts = new int[PieceModel.Count];         // 모델마다의 전체 조각 수
         private float[] _scratch = new float[RANGE_STEP * FLOATS_PER_PIECE];    // 올릴 내용을 만드는 배열 (재사용)
+        private float[] _doorScratch = new float[RANGE_STEP];               // 올릴 문의 열린 정도를 만드는 배열 (재사용)
+        private readonly float[] _doorValue = new float[1];                 // 문 하나만 고칠 때 올릴 값 (재사용)
         private uint _buffer;                                               // SSBO
+        private uint _doorBuffer;                                           // 문이 열린 정도의 SSBO. 자리는 `_buffer` 와 같다
         private int _capacity;                                              // 버퍼의 자리 수
         private int _mark;                                                  // `Sync` 를 부른 횟수
         private StructureGround _ground;                                    // 화면에 그려지는 땅 (null = 옮기지 않는다)
@@ -66,6 +72,9 @@ namespace Structures
 
         /// <summary>SSBO 의 id</summary>
         public uint Buffer => _buffer;
+
+        /// <summary>문이 열린 정도(0 = 닫힘, 1 = 활짝)를 담은 SSBO 의 id. 자리 번호는 `Buffer` 와 같다</summary>
+        public uint DoorBuffer => _doorBuffer;
 
         /// <summary>살필 자리 수 (중간의 빈 자리 포함)</summary>
         public int End { get; private set; }
@@ -85,6 +94,7 @@ namespace Structures
         public StructureInstanceBuffer()
         {
             _buffer = Gl.GenBuffer();
+            _doorBuffer = Gl.GenBuffer();
         }
 
         /// <summary>그릴 존들과 맞춘다. 바뀐 존만 올린다. 하나라도 바뀌었으면 true.</summary>
@@ -143,11 +153,23 @@ namespace Structures
             return -1;
         }
 
+        /// <summary>조각 하나의 문이 열린 정도만 고친다.</summary>
+        /// <param name="index">자리 번호 (`FindIndex`)</param>
+        /// <param name="open">0 = 닫힘, 1 = 활짝</param>
+        public void SetDoorOpen(int index, float open)
+        {
+            _doorValue[0] = open;
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _doorBuffer);
+            SetSubData(BufferTarget.ShaderStorageBuffer, _doorValue, sizeof(float), index * sizeof(float));
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+        }
+
         /// <summary>GL 자원을 해제한다.</summary>
         public void Dispose()
         {
-            if (_buffer != 0) Gl.DeleteBuffers(_buffer);
+            if (_buffer != 0) Gl.DeleteBuffers(_buffer, _doorBuffer);
             _buffer = 0;
+            _doorBuffer = 0;
         }
 
         /// <summary>현재 묶인 버퍼에 배열을 통째로 올린다. (버퍼를 새로 잡는다)</summary>
@@ -295,6 +317,8 @@ namespace Structures
                 Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _buffer);
                 // StaticDraw: 매 프레임 GPU 가 읽고 CPU 는 가끔 고친다. DynamicDraw 이면 AMD 드라이버가 시스템 메모리에 둔다 (TreeForestRenderer 참고)
                 Gl.BufferData(BufferTarget.ShaderStorageBuffer, (uint)(_capacity * FLOATS_PER_PIECE * sizeof(float)), IntPtr.Zero, BufferUsage.StaticDraw);
+                Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _doorBuffer);
+                Gl.BufferData(BufferTarget.ShaderStorageBuffer, (uint)(_capacity * sizeof(float)), IntPtr.Zero, BufferUsage.StaticDraw);
                 Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
             }
 
@@ -337,6 +361,7 @@ namespace Structures
                     model = PieceModel.Of(piece, _near, _zoneSize, out isTurned);
                     range.HasLooseRoof = true;
                 }
+                if (piece.Kind.IsDoor && piece.IsDoorOpen) _doorScratch[next] = 1.0f;
                 WritePiece(next++, range, piece, model, isTurned, 0, GetPieceLift(zone, piece));
             }
             for (int i = 0; i < zone.Buildings.Count; i++)
@@ -349,6 +374,8 @@ namespace Structures
                     int model = building.Blueprint.GetModel(k, out bool isTurned);
                     WritePiece(next++, range, building.ToPiece(k), model, isTurned, building.Look, lift);
                 }
+                for (int k = 0; k < building.Blueprint.Doors.Count; k++)
+                    if (building.IsDoorOpen(k)) _doorScratch[next - building.Blueprint.Pieces.Count + building.Blueprint.Doors[k]] = 1.0f;
             }
         }
 
@@ -361,6 +388,7 @@ namespace Structures
             for (int i = 0; i < zone.Runs.Count; i++)
             {
                 PieceRun run = zone.Runs[i];
+                if (run.Kind.IsOpenAtFirst) _doorScratch[i] = 1.0f;     // 먼 문은 처음 모습으로 그린다
                 WriteInstance(i, range, PieceModel.Of(run.Kind), run.LocalX, run.LocalY, run.TopZ, run.BottomZ, run.Yaw, run.CountX, run.CountY,
                     zone.Groups[run.Group].Look, lifts[run.Group]);
             }
@@ -467,6 +495,8 @@ namespace Structures
         private void WriteEmpty(int first, int end)
         {
             if (_scratch.Length < end * FLOATS_PER_PIECE) _scratch = new float[end * FLOATS_PER_PIECE];
+            if (_doorScratch.Length < end) _doorScratch = new float[end];
+            Array.Clear(_doorScratch, 0, end);
 
             Array.Clear(_scratch, first * FLOATS_PER_PIECE, (end - first) * FLOATS_PER_PIECE);
             for (int i = first; i < end; i++) _scratch[i * FLOATS_PER_PIECE + 6] = EMPTY;
@@ -479,6 +509,8 @@ namespace Structures
             const int BYTES = FLOATS_PER_PIECE * sizeof(float);
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _buffer);
             SetSubData(BufferTarget.ShaderStorageBuffer, _scratch, count * BYTES, first * BYTES);
+            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _doorBuffer);
+            SetSubData(BufferTarget.ShaderStorageBuffer, _doorScratch, count * sizeof(float), first * sizeof(float));
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
         }
 

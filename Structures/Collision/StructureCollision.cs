@@ -15,7 +15,8 @@ namespace Structures
     ///
     /// - 윗면이 `발 높이 + 턱 높이` 이하이면 바닥이고, 그보다 높으면 벽이다. 조각 종류로 나누지 않는다
     /// - 건물은 그 자리에서 도면 좌표로 옮겨 도면의 부재와 검사한다. 건물이 늘어도 도면은 하나이다
-    /// - 문은 뚫린 곳(`OpeningWidth`)으로 지나갈 수 있다. 지붕은 옆을 막지도 받치지도 않고, 밑에서 뛰어오를 때만 머리를 막는다
+    /// - 문은 열려 있으면 뚫린 곳(`OpeningWidth`)으로 지나갈 수 있고, 닫혀 있으면 벽과 같다. 열린 문짝은 막지 않는다. 건물의 문은 건물마다 다르므로 도면을 검사할 때 건물에 묻는다
+    /// - 지붕은 옆을 막지도 받치지도 않고, 밑에서 뛰어오를 때만 머리를 막는다
     /// - 돌계단은 단마다 높이가 다른 바닥으로 본다. 올라설 수 없는 단부터 위쪽만 막는다
     ///
     /// ---
@@ -98,7 +99,7 @@ namespace Structures
 
             for (int iter = 0; iter < RESOLVE_ITERATIONS; iter++)
             {
-                if (!PushOutOnce(ref resolvedX, ref resolvedY, footZ, height, radius, stepHeight)) break;
+                if (!PushOutOnce(ref resolvedX, ref resolvedY, footZ, height, radius, stepHeight, null)) break;
                 hit = true;
             }
             return hit;
@@ -139,7 +140,8 @@ namespace Structures
         }
 
         /// <summary>원에 닿을 수 있는 조각과 건물마다 한 번씩 밀어낸다. 하나라도 밀었으면 true.</summary>
-        private bool PushOutOnce(ref float worldX, ref float worldY, float footZ, float height, float radius, float stepHeight)
+        /// <param name="owner">이 저장소가 도면의 것이면, 지금 검사하는 건물. 월드의 저장소이면 null</param>
+        private bool PushOutOnce(ref float worldX, ref float worldY, float footZ, float height, float radius, float stepHeight, Building owner)
         {
             _store.CollectNear(worldX, worldY, radius, radius, _near);
             bool moved = false;
@@ -153,7 +155,7 @@ namespace Structures
 
                 bool isPushed = piece.Kind.StepCount > 0
                     ? PushOutOfStairs(piece, footZ + stepHeight, radius, ref worldX, ref worldY)
-                    : PushOutOfPiece(piece, radius, ref worldX, ref worldY);
+                    : PushOutOfPiece(piece, IsPassable(piece, owner), radius, ref worldX, ref worldY);
                 if (isPushed) moved = true;
             }
 
@@ -171,7 +173,7 @@ namespace Structures
             building.ToBlueprintSpace(worldX, worldY, _store.ZoneSize, out float startX, out float startY);
             float x = startX;
             float y = startY;
-            if (!building.Blueprint.Collision.PushOutOnce(ref x, ref y, footZ - building.BaseZ, height, radius, stepHeight)) return false;
+            if (!building.Blueprint.Collision.PushOutOnce(ref x, ref y, footZ - building.BaseZ, height, radius, stepHeight, building)) return false;
 
             float pushX = x - startX;
             float pushY = y - startY;
@@ -181,13 +183,13 @@ namespace Structures
             return true;
         }
 
-        /// <summary>원을 조각 밖으로 민다. 문은 뚫린 곳 양옆의 두 토막으로 나눠 본다. 겹치지 않으면 false.</summary>
-        private bool PushOutOfPiece(Piece piece, float radius, ref float worldX, ref float worldY)
+        /// <summary>원을 조각 밖으로 민다. 지나갈 수 있으면 뚫린 곳 양옆의 두 토막으로 나눠 본다. 겹치지 않으면 false.</summary>
+        private bool PushOutOfPiece(Piece piece, bool isPassable, float radius, ref float worldX, ref float worldY)
         {
             float halfWidth = piece.Kind.Width * 0.5f;
             float halfOpening = piece.Kind.OpeningWidth * 0.5f;
             float halfDepth = piece.Kind.Depth * 0.5f;
-            if (halfOpening <= 0.0f) return PushOutOfRect(piece, 0.0f, halfWidth, 0.0f, halfDepth, radius, ref worldX, ref worldY);
+            if (!isPassable) return PushOutOfRect(piece, 0.0f, halfWidth, 0.0f, halfDepth, radius, ref worldX, ref worldY);
 
             float jambCenter = (halfWidth + halfOpening) * 0.5f;
             float jambHalf = (halfWidth - halfOpening) * 0.5f;
@@ -253,6 +255,14 @@ namespace Structures
             worldX += pushX * cos - pushY * sin;
             worldY += pushX * sin + pushY * cos;
             return true;
+        }
+
+        /// <summary>가운데로 지나갈 수 있는가. 뚫린 곳이 있고, 문이면 열려 있어야 한다</summary>
+        private static bool IsPassable(Piece piece, Building owner)
+        {
+            if (piece.Kind.OpeningWidth <= 0.0f) return false;
+            if (!piece.Kind.IsDoor) return true;
+            return owner != null ? owner.IsDoorOpen(owner.Blueprint.FindDoor(piece)) : piece.IsDoorOpen;
         }
 
         /// <summary>조각의 세로 자리 y 에서 디디는 높이. 돌계단만 자리마다 다르다</summary>

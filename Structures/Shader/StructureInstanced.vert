@@ -11,8 +11,9 @@
 #include "inc_structure.glsl"
 #include "inc_structure_ground.glsl"
 #include "inc_structure_look.glsl"
+#include "inc_structure_door.glsl"
 
-// ── per-vertex (PieceMeshBuilder 레이아웃, stride 15 float) ─────
+// ── per-vertex (PieceMeshBuilder 레이아웃, stride 18 float) ─────
 layout(location = 0) in vec3 aPosition;     // 메시 좌표. 몸체는 윗면이 z = 0, 기초 상자는 -1 ~ 1
 layout(location = 1) in vec3 aColor;        // 텍스처에 곱하는 색
 layout(location = 2) in vec3 aNormal;       // 바깥쪽
@@ -58,6 +59,7 @@ ivec2 GetCount(float code) { return ivec2((int(code) >> 6) & 511, int(code) >> 1
 layout(std430, binding = 0) readonly buffer Instances { PieceInstance instances[]; };
 layout(std430, binding = 2) readonly buffer Zones     { ZoneSlot      zones[];     };
 layout(std430, binding = 3) readonly buffer Models    { PieceModel    models[];    };
+layout(std430, binding = 5) readonly buffer Doors     { float         doors[];     };    // 조각마다 문이 열린 정도 (0 = 닫힘, 1 = 활짝)
 
 uniform int  uMarked = -1;                  // 색을 입힐 첫 조각 번호 (지울 조각, 건물이면 첫 부재). 없으면 -1
 uniform int  uMarkedCount = 0;              // 거기서부터 이어진 수
@@ -128,8 +130,9 @@ void main()
                     -piece.turn.y, piece.turn.x, 0.0,
                      0.0,          0.0,          1.0);
     vColor = aColor * GetLookTint(vLayer, GetLook(piece.turn.w));
-    vNormal = turn * aNormal;
-    vTangent = turn * aTangent;
+    float open = isFoundation ? 0.0 : doors[index];
+    vNormal = turn * SwingDirection(aNormal, open);
+    vTangent = turn * SwingDirection(aTangent, open);
     vTint = int(index) >= uMarked && int(index) < uMarked + uMarkedCount ? uMarkTint : vec4(0.0);
     if (uShowLod != 0 && vTint.a == 0.0)
     {
@@ -138,7 +141,7 @@ void main()
         vTint = vec4(lodColor, 0.5);
     }
 
-    vWorldPos = turn * meters + vec3(piece.place.xy, z);
+    vWorldPos = turn * SwingPosition(meters, open) + vec3(piece.place.xy, z);
     vToEye = zone.eye.xyz - vWorldPos;
     gl_Position = zone.viewProj * vec4(vWorldPos, 1.0);
     vViewZ = gl_Position.w;

@@ -18,6 +18,7 @@ namespace Structures
     public sealed class StructureInstancedShader : ShaderProgramBase
     {
         public const uint VISIBLE_LOCATION = 5;     // visible 버퍼를 읽는 정점 속성 (divisor 1)
+        public const uint HINGE_LOCATION = 6;       // 문짝의 돌쩌귀 자리와 각도 (inc_structure_door.glsl)
 
         private const string VERTEX_FILE = @"Structures\Shader\StructureInstanced.vert";     // 버텍스 셰이더 (프로젝트 폴더 기준)
         private const string FRAGMENT_FILE = @"Structures\Shader\Structure.frag";            // 프래그먼트 셰이더 (프로젝트 폴더 기준)
@@ -52,6 +53,7 @@ namespace Structures
             BindAttribute(3, "aTangent");
             BindAttribute(4, "aMaterial");
             BindAttribute(VISIBLE_LOCATION, "aVisible");
+            BindAttribute(HINGE_LOCATION, "aHinge");
         }
 
         protected override void GetAllUniformLocations()

@@ -45,6 +45,7 @@ namespace Structures
         {
             BindAttribute(0, "aPosition");
             BindAttribute(StructureInstancedShader.VISIBLE_LOCATION, "aVisible");
+            BindAttribute(StructureInstancedShader.HINGE_LOCATION, "aHinge");
         }
 
         protected override void GetAllUniformLocations()

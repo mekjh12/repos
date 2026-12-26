@@ -9,7 +9,7 @@
     /// - `TopZ`, `BottomZ` 는 월드 높이이다
     ///
     /// ---
-    /// > 놓은 뒤에는 값이 바뀌지 않는다. 땅을 파도 조각은 그대로 있다
+    /// > 놓은 뒤에는 자리가 바뀌지 않는다. 땅을 파도 조각은 그대로 있다. 문을 여닫는 것만 바뀐다 (`IsDoorOpen`)
     /// </summary>
     public sealed class Piece
     {
@@ -45,6 +45,12 @@
 
         /// <summary>자동으로 놓은 조각인가 (`VillageMaker`). 사용자가 놓은 것은 false</summary>
         public bool IsGenerated { get; internal set; }
+
+        /// <summary>문이 처음과 반대로 되어 있는가 (`PieceKind.IsOpenAtFirst`). `StructureStore.SetDoorOpen` 으로 바꾼다</summary>
+        public bool IsDoorFlipped { get; internal set; }
+
+        /// <summary>문이 열려 있는가. 문이 아니면 뜻이 없다</summary>
+        public bool IsDoorOpen => Kind.IsOpenAtFirst != IsDoorFlipped;
 
         /// <summary>수직축 회전 (라디안, 위에서 볼 때 반시계 방향)</summary>
         public float Yaw { get; }

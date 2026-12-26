@@ -12,7 +12,7 @@ namespace Structures
     /// - 가운데가 (0, 0), **윗면이 z = 0** 이고 아래로 내려간다. (`Piece.TopZ` 에 맞춘다)
     /// - x 는 가로(벽 방향, 도리 방향), y 는 세로(벽 두께, 지붕이 흘러내리는 방향)
     ///
-    /// ## 꼭짓점 (float 15개)
+    /// ## 꼭짓점 (float 18개)
     /// | 속성 | 값 |
     /// |---|---|
     /// | 위치 3 | 메시 좌표 (m) |
@@ -20,6 +20,7 @@ namespace Structures
     /// | 법선 3 | 바깥쪽 |
     /// | 접선 3 | 텍스처의 가로 방향 |
     /// | 재질 3 | 재질 번호, 텍스처를 미는 거리 가로, 세로 (m) |
+    /// | 돌쩌귀 3 | 문짝이 도는 축의 X, Y (m) 와 활짝 열린 각도 (라디안). 문짝이 아니면 0 (`PieceMeshBuilder.Door.cs`) |
     ///
     /// ## 재질
     /// - 재질 번호는 `MATERIALS` 의 순서이다. 텍스처가 없는 면은 `NO_LAYER`
@@ -43,7 +44,7 @@ namespace Structures
     /// </summary>
     public sealed partial class PieceMeshBuilder
     {
-        public const int FLOATS_PER_VERTEX = 15;       // 꼭짓점 하나의 float 수 (위치 3, 색 3, 법선 3, 접선 3, 재질 3)
+        public const int FLOATS_PER_VERTEX = 18;       // 꼭짓점 하나의 float 수 (위치 3, 색 3, 법선 3, 접선 3, 재질 3, 돌쩌귀 3)
         public const float NO_LAYER = -1.0f;           // 텍스처가 없는 면의 재질 번호
         public const float MIN_FOUNDATION = 0.01f;     // 이보다 얇은 기초는 그리지 않는다 (m). StructureCull.comp 와 같게
         public const int LOD_COUNT = 4;                // 종류마다 만드는 메시의 수
@@ -114,7 +115,7 @@ namespace Structures
         private static readonly Vertex3f WOOD_LIGHT = new Vertex3f(0.95f, 0.92f, 0.88f);   // 머름, 서까래 (밝은 나무)
         private static readonly Vertex3f WALL_FAR = new Vertex3f(0.865f, 0.834f, 0.815f);  // LOD2 회벽에 곱하는 색. 인방이 차지하는 넓이만큼 어둡다
         private static readonly Vertex3f WALL_MERGED = new Vertex3f(0.82f, 0.79f, 0.76f);  // LOD3 회벽에 곱하는 색. 먼 존에서는 벽 옆의 기둥도 빼므로 그만큼 더 어둡다
-        private static readonly Vertex3f DOOR_FAR = new Vertex3f(0.53f, 0.47f, 0.43f);     // LOD3 창호문에서 회벽 색에 곱하는 값. 창호, 나무, 열린 곳의 평균이다
+        private static readonly Vertex3f DOOR_FAR = new Vertex3f(0.61f, 0.55f, 0.50f);     // LOD3 창호문에서 회벽 색에 곱하는 값. 닫힌 문의 창호와 나무의 평균이다
         private static readonly Vertex3f RIDGE_FAR = new Vertex3f(0.40f, 0.41f, 0.43f);    // LOD3 용마루에서 회벽 색에 곱하는 값. 회줄과 적새의 평균이다
         private static readonly Vertex3f GATE_FAR = new Vertex3f(0.96f, 1.09f, 1.31f);     // LOD2 대문의 양옆에서 나무 색에 곱하는 값. 회벽, 기둥, 아랫돌의 평균이다
         private static readonly Vertex3f DECK_FAR = new Vertex3f(0.61f, 0.58f, 0.56f);     // LOD2 마루 옆면. 귀틀과 어두운 마루 밑의 평균이다
@@ -127,6 +128,7 @@ namespace Structures
         private readonly List<uint> _indices = new List<uint>(16384);         // 만드는 중인 인덱스 (삼각형 목록)
         private int _lod;                                                    // 만드는 중인 LOD
         private int _openEnds;                                               // 만드는 중인 지붕의 열린 끝 (`PieceModel`)
+        private Vertex3f _hinge;                                             // 만드는 중인 문짝의 돌쩌귀 자리 X, Y 와 활짝 열린 각도 (라디안). 문짝이 아니면 0
         private int _woodCount;                                              // 이 종류에서 지금까지 만든 나무 수. 나무마다 다른 결을 쓰게 한다
 
         /// <summary>지금까지 만든 꼭짓점 수</summary>
@@ -209,27 +211,37 @@ namespace Structures
         }
 
         /// <summary>
-        /// first 번째부터의 꼭짓점이 가운데 축에서 가장 멀리 떨어진 거리 (수평, m). 처마처럼 튀어나온 것까지 잰다.
+        /// first 번째부터의 꼭짓점이 가운데 축에서 가장 멀리 떨어진 거리 (수평, m). 처마처럼 튀어나온 것과 문짝이 도는 자리까지 잰다.
         /// </summary>
         public float GetRadius(int first)
         {
             float max = 0.0f;
             for (int i = first * FLOATS_PER_VERTEX; i < _vertices.Count; i += FLOATS_PER_VERTEX)
-                max = Math.Max(max, _vertices[i] * _vertices[i] + _vertices[i + 1] * _vertices[i + 1]);
+            {
+                for (int step = 0; step <= GetSwingSteps(i); step++)
+                {
+                    GetSwungPosition(i, step, out float x, out float y);
+                    max = Math.Max(max, x * x + y * y);
+                }
+            }
             return (float)Math.Sqrt(max);
         }
 
-        /// <summary>first 번째부터의 꼭짓점을 감싸는 상자 (메시 좌표). 꼭짓점이 없으면 원점의 점이다.</summary>
+        /// <summary>first 번째부터의 꼭짓점을 감싸는 상자 (메시 좌표). 문짝이 도는 자리까지 감싼다. 꼭짓점이 없으면 원점의 점이다.</summary>
         internal void GetBounds(int first, out Vertex3f min, out Vertex3f max)
         {
             min = new Vertex3f(0.0f, 0.0f, 0.0f);
             max = min;
             for (int i = first * FLOATS_PER_VERTEX; i < _vertices.Count; i += FLOATS_PER_VERTEX)
             {
-                bool isFirst = i == first * FLOATS_PER_VERTEX;
-                float x = _vertices[i], y = _vertices[i + 1], z = _vertices[i + 2];
-                min = isFirst ? new Vertex3f(x, y, z) : new Vertex3f(Math.Min(min.x, x), Math.Min(min.y, y), Math.Min(min.z, z));
-                max = isFirst ? new Vertex3f(x, y, z) : new Vertex3f(Math.Max(max.x, x), Math.Max(max.y, y), Math.Max(max.z, z));
+                for (int step = 0; step <= GetSwingSteps(i); step++)
+                {
+                    bool isFirst = i == first * FLOATS_PER_VERTEX && step == 0;
+                    float z = _vertices[i + 2];
+                    GetSwungPosition(i, step, out float x, out float y);
+                    min = isFirst ? new Vertex3f(x, y, z) : new Vertex3f(Math.Min(min.x, x), Math.Min(min.y, y), Math.Min(min.z, z));
+                    max = isFirst ? new Vertex3f(x, y, z) : new Vertex3f(Math.Max(max.x, x), Math.Max(max.y, y), Math.Max(max.z, z));
+                }
             }
         }
 
@@ -333,7 +345,7 @@ namespace Structures
             AddWood(-0.05f, 0.05f, -depth * 0.8f, depth * 0.8f, bottom, 0.0f, WOOD, faces);                      // 가운데 벽선
         }
 
-        /// <summary>창호문: 가운데는 열려 있고 양옆은 띠살 창호. 창살은 텍스처에 그려져 있다</summary>
+        /// <summary>창호문: 가운데는 여닫는 문짝, 양옆은 띠살 창호. 창살은 텍스처에 그려져 있다</summary>
         private void BuildPaperDoor(PieceKind kind)
         {
             const float LINTEL = 0.28f;
@@ -358,6 +370,7 @@ namespace Structures
                     AddPanel(x0, x1, 0.0f, bottom, bottom + SILL, Shade(WOOD_LIGHT, 0.95f), LAYER_WOOD);
                     AddPanel(x0, x1, 0.0f, bottom + SILL, -LINTEL, Shade(WHITE, 0.92f), LAYER_PAPER_DOOR);
                 }
+                AddPaperLeaves(kind, LINTEL);
                 return;
             }
             Faces faces = _lod == 0 ? Faces.All : Faces.Front | Faces.Back;
@@ -375,6 +388,7 @@ namespace Structures
                 AddWood(x0, x0 + 0.06f, -depth * 0.97f, depth * 0.97f, bottom, -LINTEL, WOOD, faces | (_lod == 0 ? Faces.All : Faces.Ends));     // 문설주
                 AddWood(x1 - 0.06f, x1, -depth * 0.97f, depth * 0.97f, bottom, -LINTEL, WOOD, faces | (_lod == 0 ? Faces.All : Faces.Ends));
             }
+            AddPaperLeaves(kind, LINTEL);
         }
 
         /// <summary>대청마루: 우물마루 윗면과 둘레의 귀틀</summary>
@@ -520,7 +534,7 @@ namespace Structures
             AddSmallRoof(half, depth + 0.16f, -CAP, 0.0f);
         }
 
-        /// <summary>대문: 양쪽 문설주와 벽, 안으로 열린 널문 두 짝, 작은 기와지붕</summary>
+        /// <summary>대문: 양쪽 문설주와 벽, 안으로 열리는 널문 두 짝, 작은 기와지붕</summary>
         private void BuildGate(PieceKind kind)
         {
             const float ROOF = 0.6f;
@@ -535,10 +549,8 @@ namespace Structures
                 for (int side = -1; side <= 1; side += 2)
                 {
                     AddPanel(side < 0 ? -half : open, side < 0 ? -open : half, 0.0f, bottom, -ROOF, GATE_FAR, LAYER_WOOD);
-                    float leaf = side * (open - LEAF * 0.5f);
-                    AddSheet(P(leaf, depth, bottom), P(leaf, depth + open, bottom), P(leaf, depth + open, -ROOF - 0.32f), P(leaf, depth, -ROOF - 0.32f),
-                        WHITE, LAYER_GATE_PLANK, AXIS_X, AXIS_Z);
                 }
+                AddPlankLeaves(kind, LEAF, -ROOF - 0.305f, 3, 0.75f);
                 AddPanel(-open, open, 0.0f, -ROOF - 0.3f, -ROOF, WOOD, LAYER_WOOD);
                 AddSmallRoof(half, depth + 0.5f, -ROOF, 0.0f);
                 return;
@@ -555,16 +567,8 @@ namespace Structures
                 AddWood(side < 0 ? -open - 0.18f : open, side < 0 ? -open : open + 0.18f, -depth, depth, bottom, -ROOF, WOOD, faces);      // 문설주
                 AddWood(side < 0 ? -half : half - 0.12f, side < 0 ? -half + 0.12f : half, -depth, depth, bottom, -ROOF, WOOD, faces);      // 바깥 기둥
                 AddBox(in0, in1, -depth * 0.8f, depth * 0.8f, bottom, bottom + 0.39f, WHITE, LAYER_STONE_BASE);                        // 아랫돌
-
-                // 안으로 활짝 열린 널문
-                float hinge = side * (open - LEAF * 0.5f);
-                AddBox(hinge - LEAF * 0.5f, hinge + LEAF * 0.5f, depth, depth + open, bottom + 0.06f, -ROOF - 0.32f, WHITE, LAYER_GATE_PLANK);
-                for (int k = 0; k < 3 && _lod == 0; k++)
-                {
-                    float z = bottom + 0.45f + k * 0.75f;
-                    AddWood(hinge - LEAF, hinge + LEAF, depth + 0.02f, depth + open - 0.02f, z - 0.05f, z + 0.05f, WOOD);
-                }
             }
+            AddPlankLeaves(kind, LEAF, -ROOF - 0.305f, 3, 0.75f);        // 안으로 열린다
             AddWood(-half, half, -depth * 1.03f, depth * 1.03f, -ROOF - 0.3f, -ROOF, WOOD);        // 문 위 인방
             AddSmallRoof(half, depth + 0.5f, -ROOF, 0.0f);
         }
@@ -759,6 +763,7 @@ namespace Structures
             AddVector(normal);
             AddVector(tangent);
             AddVector(material);
+            AddVector(_hinge);
         }
 
         private void AddVector(Vertex3f v)

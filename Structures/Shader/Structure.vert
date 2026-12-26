@@ -6,8 +6,9 @@
 // =====================================================================
 
 #include "inc_structure.glsl"
+#include "inc_structure_door.glsl"
 
-// ── per-vertex (PieceMeshBuilder 레이아웃, stride 15 float) ─────
+// ── per-vertex (PieceMeshBuilder 레이아웃, stride 18 float) ─────
 layout(location = 0) in vec3 aPosition;     // 메시 좌표. 윗면이 z = 0
 layout(location = 1) in vec3 aColor;        // 텍스처에 곱하는 색
 layout(location = 2) in vec3 aNormal;       // 바깥쪽
@@ -20,6 +21,7 @@ uniform vec4  uTextureSpace = vec4(1.0, 1.0, 1.0, 0.0);     // xyz = 메시 좌�
 uniform float uLayerOverride = -1.0;        // 0 이상이면 꼭짓점의 재질 번호 대신 쓴다 (기초)
 uniform vec3  uEye = vec3(0.0);             // 존 원점 기준 카메라 자리
 uniform vec4  uTint = vec4(0.0);            // 섞을 색, a = 섞는 비율
+uniform float uDoorOpen = 0.0;              // 문이 열린 정도 (0 = 닫힘, 1 = 활짝)
 
 out vec3 vWorldPos;                         // 존 원점 기준 위치 (화면 미분용)
 out vec3 vColor;
@@ -38,11 +40,11 @@ void main()
     vLayer = uLayerOverride >= 0.0 ? uLayerOverride : aMaterial.x;
 
     vColor = aColor;
-    vNormal = mat3(uModel) * aNormal;
-    vTangent = mat3(uModel) * aTangent;
+    vNormal = mat3(uModel) * SwingDirection(aNormal, uDoorOpen);
+    vTangent = mat3(uModel) * SwingDirection(aTangent, uDoorOpen);
     vTint = uTint;
 
-    vec4 world = uModel * vec4(aPosition, 1.0);
+    vec4 world = uModel * vec4(SwingPosition(aPosition, uDoorOpen), 1.0);
     vWorldPos = world.xyz;
     vToEye = uEye - vWorldPos;
     gl_Position = uViewProj * world;

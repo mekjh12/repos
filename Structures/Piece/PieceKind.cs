@@ -60,8 +60,8 @@ namespace Structures
         /// <summary>회벽</summary>
         public static readonly PieceKind PlasterWall = new PieceKind(3, "회벽", PieceRole.Wall, KAN, 0.12f, COLUMN_HEIGHT, COLUMN_HEIGHT, isCarrier: true);
 
-        /// <summary>창호문. 가운데 1.2 m 가 열려 있다</summary>
-        public static readonly PieceKind PaperDoor = new PieceKind(4, "창호문", PieceRole.Wall, KAN, 0.12f, COLUMN_HEIGHT, COLUMN_HEIGHT, openingWidth: 1.2f, isCarrier: true);
+        /// <summary>창호문. 가운데 1.2 m 에 띠살문 두 짝이 있다</summary>
+        public static readonly PieceKind PaperDoor = new PieceKind(4, "창호문", PieceRole.Wall, KAN, 0.12f, COLUMN_HEIGHT, COLUMN_HEIGHT, openingWidth: 1.2f, isCarrier: true, isDoor: true);
 
         /// <summary>대청마루. 기단 위로 0.35 m (캐릭터가 바로 올라설 수 있는 높이)</summary>
         public static readonly PieceKind WoodDeck = new PieceKind(5, "대청마루", PieceRole.Deck, KAN, KAN, 0.35f, 0.35f);
@@ -72,8 +72,8 @@ namespace Structures
         /// <summary>기와를 얹은 담장</summary>
         public static readonly PieceKind YardWall = new PieceKind(7, "담장", PieceRole.Wall, KAN, 0.36f, 1.7f, 1.7f, isFence: true);
 
-        /// <summary>대문. 가운데 1.6 m 가 열려 있다</summary>
-        public static readonly PieceKind Gate = new PieceKind(8, "대문", PieceRole.Wall, KAN, 0.3f, 3.1f, 3.1f, openingWidth: 1.6f, isFence: true, isSingle: true);
+        /// <summary>대문. 가운데 1.6 m 에 널문 두 짝이 있다. 처음에는 열려 있다</summary>
+        public static readonly PieceKind Gate = new PieceKind(8, "대문", PieceRole.Wall, KAN, 0.3f, 3.1f, 3.1f, openingWidth: 1.6f, isFence: true, isSingle: true, isDoor: true, isOpenAtFirst: true);
 
         /// <summary>팔작지붕의 끝 칸. 옆으로도 처마가 돌고, 위쪽에 세모난 합각이 남는다</summary>
         public static readonly PieceKind HipRoof = new PieceKind(9, "팔작지붕", PieceRole.Roof, KAN, KAN * 2.0f, 2.1f, 2.35f, isSingle: true, turnSymmetry: 1);
@@ -105,11 +105,11 @@ namespace Structures
         /// <summary>한지를 바른 작은 창(봉창)이 있는 흙벽. 막혀 있다</summary>
         public static readonly PieceKind MudWindow = new PieceKind(18, "봉창 흙벽", PieceRole.Wall, KAN, 0.14f, COLUMN_HEIGHT, COLUMN_HEIGHT, isCarrier: true);
 
-        /// <summary>띠살문이 밖으로 열린 흙벽. -y 쪽이 바깥이고 가운데 1.2 m 가 열려 있다</summary>
-        public static readonly PieceKind MudDoor = new PieceKind(19, "방문", PieceRole.Wall, KAN, 0.14f, COLUMN_HEIGHT, COLUMN_HEIGHT, openingWidth: 1.2f, isCarrier: true, turnSymmetry: 1);
+        /// <summary>띠살문이 밖으로 열리는 흙벽. -y 쪽이 바깥이고 가운데 1.2 m 가 문이다</summary>
+        public static readonly PieceKind MudDoor = new PieceKind(19, "방문", PieceRole.Wall, KAN, 0.14f, COLUMN_HEIGHT, COLUMN_HEIGHT, openingWidth: 1.2f, isCarrier: true, turnSymmetry: 1, isDoor: true);
 
-        /// <summary>널빤지 문이 안으로 열린 흙벽 (부엌, 헛간). -y 쪽이 바깥이고 가운데 1.2 m 가 열려 있다</summary>
-        public static readonly PieceKind PlankDoor = new PieceKind(20, "널문", PieceRole.Wall, KAN, 0.14f, COLUMN_HEIGHT, COLUMN_HEIGHT, openingWidth: 1.2f, isCarrier: true, turnSymmetry: 1);
+        /// <summary>널빤지 문이 안으로 열리는 흙벽 (부엌, 헛간). -y 쪽이 바깥이고 가운데 1.2 m 가 문이다</summary>
+        public static readonly PieceKind PlankDoor = new PieceKind(20, "널문", PieceRole.Wall, KAN, 0.14f, COLUMN_HEIGHT, COLUMN_HEIGHT, openingWidth: 1.2f, isCarrier: true, turnSymmetry: 1, isDoor: true);
 
         /// <summary>토방. 돌을 두르고 흙을 다진 기단. 기단과 크기가 같아 나란히 이을 수 있다</summary>
         public static readonly PieceKind EarthPlatform = new PieceKind(21, "토방", PieceRole.Floor, KAN, KAN, 0.3f, 0.3f);
@@ -117,8 +117,8 @@ namespace Structures
         /// <summary>싸리울. 넘어갈 수 없다</summary>
         public static readonly PieceKind BrushFence = new PieceKind(22, "싸리울", PieceRole.Wall, KAN, 0.12f, 1.5f, 1.5f, isFence: true);
 
-        /// <summary>사립문. 가운데 1.4 m 가 열려 있다</summary>
-        public static readonly PieceKind BrushGate = new PieceKind(23, "사립문", PieceRole.Wall, KAN, 0.12f, 1.7f, 1.7f, openingWidth: 1.4f, isFence: true, isSingle: true);
+        /// <summary>사립문. 가운데 1.4 m 에 싸리로 엮은 문짝 하나가 있다. 처음에는 열려 있다</summary>
+        public static readonly PieceKind BrushGate = new PieceKind(23, "사립문", PieceRole.Wall, KAN, 0.12f, 1.7f, 1.7f, openingWidth: 1.4f, isFence: true, isSingle: true, isDoor: true, isOpenAtFirst: true);
 
         /// <summary>장독대. 크고 작은 항아리 일곱. +y 쪽에 큰 것이 있다</summary>
         public static readonly PieceKind JarStand = new PieceKind(24, "장독대", PieceRole.Prop, 2.0f, 1.4f, 1.0f, 1.0f, isSingle: true, turnSymmetry: 1);
@@ -186,6 +186,12 @@ namespace Structures
         /// <summary>가운데에 지나갈 수 있게 뚫린 너비 (m). 0 이면 막혀 있다</summary>
         public float OpeningWidth { get; }
 
+        /// <summary>여닫는 문인가. 닫혀 있으면 뚫린 곳으로 지나갈 수 없다 (`StructureDoors`)</summary>
+        public bool IsDoor { get; }
+
+        /// <summary>놓았을 때 열려 있는 문인가. 방문은 닫혀 있고, 대문과 사립문은 열려 있다</summary>
+        public bool IsOpenAtFirst { get; }
+
         /// <summary>지붕을 받칠 수 있는가 (기둥, 벽, 창호문)</summary>
         public bool IsCarrier { get; }
 
@@ -212,7 +218,7 @@ namespace Structures
         /// </summary>
         private PieceKind(int id, string name, PieceRole role, float width, float depth, float rise, float thickness,
             float openingWidth = 0.0f, bool isCarrier = false, bool isFence = false, bool isSingle = false, int turnSymmetry = 0,
-            bool isThatched = false, int stepCount = 0)
+            bool isThatched = false, int stepCount = 0, bool isDoor = false, bool isOpenAtFirst = false)
         {
             Id = id;
             Name = name;
@@ -222,6 +228,8 @@ namespace Structures
             Rise = rise;
             Thickness = thickness;
             OpeningWidth = openingWidth;
+            IsDoor = isDoor;
+            IsOpenAtFirst = isOpenAtFirst;
             IsCarrier = isCarrier;
             IsFence = isFence;
             IsSingle = isSingle || role == PieceRole.Post;
