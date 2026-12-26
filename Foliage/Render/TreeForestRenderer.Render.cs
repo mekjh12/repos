@@ -83,7 +83,7 @@ namespace Foliage
         /// <param name="lodBias">거리로 고른 메시 LOD 에 더할 값 (0 = 추가 없음). 마지막 메시 LOD 에서 멈추므로 그림자가 빠지지는 않는다.</param>
         /// <param name="wind">false 면 이 캐스케이드의 그림자는 바람에 흔들리지 않는다 (정점 셰이더의 바람 계산을 건너뜀). 먼 캐스케이드용.</param>
         public void RenderShadow(Matrix4x4f lightVP, Vertex3f camPos, float time,
-            float windX, float windY, float windStrength,
+            Vertex4f windFlow, float windStrength,
             TreeShadowFilter filter = TreeShadowFilter.All, int groupCount = 1, int group = 0, int lodBias = 0,
             bool wind = true)
         {
@@ -106,7 +106,7 @@ namespace Foliage
             _barkShadowShader.UploadPass();
             _barkShadowShader.UploadVP(lightVP);
             _barkShadowShader.UploadTime(time);
-            _barkShadowShader.UploadWind(windX, windY, windStrength);
+            _barkShadowShader.UploadWind(windFlow, windStrength);
             _barkShadowShader.UploadWindLodMask(shadowWindMask);
             Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt,
                 IntPtr.Zero, _groupCount, cmdSize);
@@ -116,7 +116,7 @@ namespace Foliage
             _leafShadowShader.UploadPass();
             _leafShadowShader.UploadVP(lightVP);
             _leafShadowShader.UploadTime(time);
-            _leafShadowShader.UploadWind(windX, windY, windStrength);
+            _leafShadowShader.UploadWind(windFlow, windStrength);
             _leafShadowShader.UploadWindLodMask(shadowWindMask);
             _leafShadowShader.UploadMipAlphaScale(MIP_ALPHA_SCALE);
             Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt,
@@ -133,7 +133,7 @@ namespace Foliage
         /// 숲을 그린다. 상태: DepthTest 켬, Blend 끔, CullFace 끔 (호출 측에서 복구).
         /// </summary>
         public void Render(Matrix4x4f vp, Matrix4x4f view, Vertex3f camPos, float time,
-            float windX, float windY, float windStrength, Vertex3f sunDir)
+            Vertex4f windFlow, float windStrength, Vertex3f sunDir)
         {
             if (!_isReady) return;
 
@@ -174,14 +174,14 @@ namespace Foliage
 
             // 줄기 버킷: [0, G)
             _barkShader.Bind();
-            UploadCommon(_barkShader, vp, view, camPos, time, windX, windY, windStrength, sunDir, DebugLodColor);
+            UploadCommon(_barkShader, vp, view, camPos, time, windFlow, windStrength, sunDir, DebugLodColor);
             Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt,
                 IntPtr.Zero, _groupCount, cmdSize);
 
             // 잎 버킷: [G, 2G)
             if (AlphaToCoverage) Gl.Enable(SAMPLE_ALPHA_TO_COVERAGE);
             _leafShader.Bind();
-            UploadCommon(_leafShader, vp, view, camPos, time, windX, windY, windStrength, sunDir, DebugLodColor);
+            UploadCommon(_leafShader, vp, view, camPos, time, windFlow, windStrength, sunDir, DebugLodColor);
             _leafShader.UploadAlphaToCoverage(AlphaToCoverage);
             _leafShader.UploadMipAlphaScale(MIP_ALPHA_SCALE);
             Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt,
@@ -362,14 +362,14 @@ namespace Foliage
         }
 
         private void UploadCommon(TreeWindInstancedShader shader, Matrix4x4f vp, Matrix4x4f view, Vertex3f camPos, float time,
-            float windX, float windY, float windStrength, Vertex3f sunDir, bool debugLodColor)
+            Vertex4f windFlow, float windStrength, Vertex3f sunDir, bool debugLodColor)
         {
             shader.UploadPass();
             shader.UploadVP(vp);
             shader.UploadCamPos(camPos);
             shader.UploadView(view);
             shader.UploadTime(time);
-            shader.UploadWind(windX, windY, windStrength);
+            shader.UploadWind(windFlow, windStrength);
             shader.UploadSunDir(sunDir);
             shader.UploadDebugLodColor(debugLodColor);
             shader.UploadWindLodMask(WindLodMask);

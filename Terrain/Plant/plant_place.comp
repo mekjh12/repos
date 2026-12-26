@@ -18,7 +18,7 @@
 layout(local_size_x = 64) in;
 
 layout(std430, binding = 12) buffer Plants { Plant     plants[]; };
-layout(std430, binding = 13) coherent buffer Cells { PlantCell cells[];  };
+layout(std430, binding = 13) buffer Cells  { PlantCell cells[];  };
 
 const int   CANDIDATE_SIDE = 16;            // 셀 한 변의 후보 수
 const float ZONE_SIZE      = 256.0;         // Constants.TERRAIN_ZONE_SIZE
@@ -39,6 +39,8 @@ uniform float uFieldAmount  = 0.62;         // 이보다 큰 무늬에서 밭이
 uniform float uFieldHill    = 0.06;         // 완만한 비탈에서 밭이 더 잘 생기는 정도
 uniform float uFieldDensity = 0.90;         // 밭 안의 포기 수 (1 m² 에)
 uniform float uLooseDensity = 0.30;         // 밭 밖에서 드문드문 모여 나는 곳의 포기 수 (1 m² 에)
+
+shared uint sCount;                         // 지금까지 심은 포기 수. 버퍼에서 바로 세면 AMD 가 컴파일하지 못한다
 
 // 한 자리의 포기 수 (1 m² 에). tangent = 땅의 기울기 (올라간 높이 / 간 거리), grove = 모인 정도 (0 ~ 1)
 float GetSilverDensity(vec2 xy, float tangent, out float grove)
@@ -73,9 +75,9 @@ void main()
             high = max(high, z);
         }
         cells[uSlot].bounds = vec4(cellMin, low - 1.0, high + 1.0);
-        cells[uSlot].info   = uvec4(0u);
+        sCount = 0u;
     }
-    memoryBarrierBuffer();
+    memoryBarrierShared();
     barrier();
 
     for (int i = int(gl_LocalInvocationIndex); i < CANDIDATE_SIDE * CANDIDATE_SIDE; i += 64)
@@ -125,7 +127,7 @@ void main()
         for (int k = 0; k < uGrassClearCount && !isCovered; k++) isCovered = IsInClearRect(clearRects[k], xy);
         if (isCovered) continue;
 
-        uint index = atomicAdd(cells[uSlot].info.x, 1u);
+        uint index = atomicAdd(sCount, 1u);
         if (index >= PLANT_CELL_CAPACITY) continue;     // 후보가 256 개라 넘치지 않는다
 
         // 모인 곳의 가운데는 크고 가장자리는 작다
@@ -141,4 +143,9 @@ void main()
         plant.slope  = packSnorm2x16(clamp(-n.xy / n.z * 0.5, vec2(-1.0), vec2(1.0)));
         plants[uSlot * PLANT_CELL_CAPACITY + index] = plant;
     }
+
+    // 모두 심은 뒤에 수를 적는다
+    memoryBarrierShared();
+    barrier();
+    if (gl_LocalInvocationIndex == 0u) cells[uSlot].count = min(sCount, PLANT_CELL_CAPACITY);
 }

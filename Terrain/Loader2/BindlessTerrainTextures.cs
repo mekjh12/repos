@@ -209,6 +209,9 @@ namespace Terrain.Loader2
             if (texId == 0) return 0;
             if (_handleCache.TryGetValue(texId, out ulong cached)) return cached;
 
+            // 앞에서 남은 오류를 비운다. 두면 다른 곳의 오류(셰이더 컴파일 실패 등)를 이 텍스처의 실패로 잘못 안다
+            for (int i = 0; i < 16 && Gl.GetError() != ErrorCode.NoError; i++) { }
+
             ulong handle = Gl.GetTextureHandleARB(texId);
             if (handle == 0 || Gl.GetError() != ErrorCode.NoError)
             {

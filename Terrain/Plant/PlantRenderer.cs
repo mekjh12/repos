@@ -16,6 +16,7 @@ namespace Terrain.Plant
     /// 1. 새로 들어온 셀과 땅이 바뀐 셀에 심는다. 대개 심을 것이 없다
     /// 2. 컴퓨트가 셀을 거리, 화면, HiZ 로 거르고, 남은 셀의 포기를 LOD 와 모양마다 나누어 담는다
     /// 3. `MultiDrawElementsIndirect` 한 번으로 그린다. 명령은 LOD 3 x 모양 3 개이고, 가까운 LOD 가 앞이다
+    /// 4. 바람(`Wind`)과 밟힌 자리(`PlantTrample`)는 정점 셰이더가 그릴 때마다 눕힌다. 심은 것은 바뀌지 않는다
     ///
     /// ## 거리
     /// - 80 m 부터 가라앉아 100 m 에서 사라진다 (캐릭터에서)
@@ -26,6 +27,7 @@ namespace Terrain.Plant
     {
         private const uint BINDING_COMMANDS = 14;       // 간접 명령 (SSBO)
         private const uint BINDING_VISIBLE = 15;        // 고른 포기 번호 (SSBO)
+        private const uint BINDING_PRESSES = 14;        // 그릴 때의 눌린 자리 (SSBO). 고를 때의 간접 명령과 번갈아 쓴다
         private const int COMMAND_UINTS = 5;            // 간접 명령 하나의 uint 수
         private const int COMMAND_COUNT = PlantMeshBuilder.LOD_COUNT * PlantMeshBuilder.VARIANT_COUNT;      // 간접 명령 수
         private const int COMMAND_CAPACITY = 8192;      // 명령 하나가 그릴 수 있는 포기 수
@@ -33,6 +35,7 @@ namespace Terrain.Plant
         private readonly PlantField _field;             // 심은 포기
         private readonly PlantCullShader _cullShader;   // 고르는 셰이더
         private readonly PlantDrawShader _drawShader;   // 그리는 셰이더
+        private readonly PlantTrample _trample = new PlantTrample();     // 밟힌 자리
         private readonly HierarchyZBuffer _hiZ;         // 가려진 것을 거를 HiZ
         private readonly uint[] _commands = new uint[COMMAND_COUNT * COMMAND_UINTS];     // 수를 0 으로 되돌린 명령
         private uint _vao;                              // 메시와 포기 번호를 묶은 것
@@ -58,6 +61,12 @@ namespace Terrain.Plant
 
         /// <summary>솎기가 끝난 곳에 남는 비율 (1 = 솎지 않는다)</summary>
         public float Thin { get; set; } = 0.5f;
+
+        /// <summary>바람. null 이면 움직이지 않는다</summary>
+        public Wind Wind { get; set; }
+
+        /// <summary>캐릭터가 밟은 자리. 프레임마다 `Update` 와 `Press` 를 부른다</summary>
+        public PlantTrample Trample => _trample;
 
         /// <summary>집과 담이 덮은 자리를 알려 주는 것. null 이면 비우지 않는다</summary>
         public IGroundCover GroundCover
@@ -106,6 +115,7 @@ namespace Terrain.Plant
             if (_commandBuffer != 0) Gl.DeleteBuffers(_commandBuffer);
             _vao = _vertexBuffer = _indexBuffer = _visibleBuffer = _commandBuffer = 0;
             _field.Dispose();
+            _trample.Dispose();
             _cullShader.Dispose();
             _drawShader.Dispose();
         }
@@ -140,6 +150,7 @@ namespace Terrain.Plant
 
             _drawShader.Bind();
             _drawShader.LoadDistance(center, Fade, Thin);
+            _drawShader.LoadMotion(Wind != null ? Wind.Flow : new Vertex4f(1.0f, 0.0f, 0.0f, 0.0f), Wind != null ? Wind.PlantStrength : 0.0f, _trample.Upload(BINDING_PRESSES));
             Gl.BindVertexArray(_vao);
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _commandBuffer);
             Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt, IntPtr.Zero,

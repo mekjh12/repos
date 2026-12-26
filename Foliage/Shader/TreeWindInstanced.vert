@@ -1,5 +1,7 @@
 #version 430 core
 
+#include "./../../Terrain/GpuShader/inc_wind.glsl"     // uWindFlow, GetGust() — 풀과 함께 읽는 바람
+
 // =====================================================================
 //  TreeWindInstanced.vert — GPU-driven 숲용 버텍스 셰이더
 //
@@ -52,7 +54,6 @@ layout(std430, binding = 2) readonly buffer Species   { TreeSpecies  species[]; 
 // ── 유니폼 ──────────────────────────────────────────────────────
 uniform mat4  uVP;
 uniform float uTime;
-uniform vec2  uWindDir;         // 월드 기준
 uniform float uWindStrength;
 uniform int   uLeafPass;        // 0 = 줄기 버킷, 1 = 잎 버킷
 uniform int   uDebugLodColor;   // 1 = LOD별 색으로 물들임
@@ -147,13 +148,12 @@ void main()
 
     float treeHeight = max(spc.shape.x, 1e-3);
     float t          = uTime + inst.params.y;
-    float strength   = uWindStrength * inst.params.z;
 
     // Z축 회전 R(θ). 월드 → 로컬 바람은 R(-θ)
     float cr = cos(inst.params.x);
     float sr = sin(inst.params.x);
-    vec2  localWind = vec2( cr * uWindDir.x + sr * uWindDir.y,
-                           -sr * uWindDir.x + cr * uWindDir.y);
+    vec2  localWind = vec2( cr * uWindFlow.x + sr * uWindFlow.y,
+                           -sr * uWindFlow.x + cr * uWindFlow.y);
 
     // ── 바람 변형 (rest-pose 기준, 안쪽 → 바깥쪽) ────────────
     vec3  p  = aPosition;
@@ -161,6 +161,7 @@ void main()
 
     if (((uWindLodMask >> int(lod)) & 1) != 0)
     {
+        float strength = uWindStrength * inst.params.z * (0.45 + 1.6 * GetGust(inst.posScale.xy));     // 돌풍이 지나갈 때 크게 흔들린다
         p = LeafFlutter(p, t, strength);
         p = SubBranchSway(p, t, strength);
         p = BranchSway(p, t, strength);

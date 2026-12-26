@@ -88,6 +88,7 @@
     <Compile Include="Plant\PlantMeshBuilder.cs" />
     <Compile Include="Plant\PlantPlaceShader.cs" />
     <Compile Include="Plant\PlantRenderer.cs" />
+    <Compile Include="Plant\PlantTrample.cs" />
     <Compile Include="Renderer\FarTerrainRenderer.cs" />
     <Compile Include="Grass\GrassProfiler.cs" />
     <Compile Include="Grass\GrassRenderer.cs" />
@@ -165,6 +166,7 @@
   <ItemGroup>
     <None Include="app.config" />
     <Compile Include="Streamer\ZoneStreamer.ErrorMap.cs" />
+    <None Include="GpuShader\inc_wind.glsl" />
     <None Include="GpuShader\inc_yard_ground.glsl" />
     <None Include="GpuShader\terrain_shadow.frag" />
     <None Include="GpuShader\terrain_zone.tcs" />

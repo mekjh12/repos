@@ -107,6 +107,7 @@
     <Compile Include="Struct\DrawCommand.cs" />
     <Compile Include="Struct\Plane.cs" />
     <Compile Include="UboBindings.cs" />
+    <Compile Include="Wind.cs" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="Geometry\" />

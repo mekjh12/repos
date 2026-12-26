@@ -24,7 +24,8 @@ struct Plant
 struct PlantCell
 {
     vec4  bounds;       // xy = 셀의 원점 (월드), z = 가장 낮은 땅, w = 가장 높은 땅
-    uvec4 info;         // x = 심은 포기 수
+    uint  count;        // 심은 포기 수
+    uint  pad0, pad1, pad2;     // 32 B 로 맞춘다
 };
 
 // 포기의 모습을 푼 것

@@ -104,6 +104,7 @@ namespace csgl3d
 
         // ── 숲 (GPU-driven 나무, 스트리밍 슬롯) ──────────────────────
         // 수종 카탈로그와 경로는 Foliage 프로젝트의 ForestCatalog 에 있다.
+        private readonly Wind _wind = new Wind();   // 풀과 나무가 함께 읽는 바람
         private ForestRenderPass _forestPass;   // 숲 불러오기·갱신·렌더·HUD·통계를 맡는 패스 (null = 숲 없음)
 
         // 카메라 이동 속도 순환 (= 키, 숫자 0 의 오른쪽 두 번째. Space 는 점프)
@@ -308,6 +309,8 @@ namespace csgl3d
             _forestPass = ForestRenderPass.CreateDefault(
                 StrRes.PROJECT_PATH, Application.StartupPath,
                 _terrainStreamer, _glControl3.Width, _glControl3.Height);
+            if (_forestPass != null) _forestPass.Wind = _wind;
+            _terrainRenderer.Plants.Wind = _wind;
             if (_forestPass != null) _forestPass.GroundCover = _structureGroundCover;   // 집이 선 자리의 나무를 뺀다 (FormTerrain2.Structure.cs)
             ShowMissingTreeFiles();
             // _forestPass.StatsLog = true;   // 숲 통계 로그(굽기·높이 샘플·LOD)가 필요할 때
@@ -344,6 +347,7 @@ namespace csgl3d
             float worldX = camera.PivotPosition.x;
             float worldY = camera.PivotPosition.y;
 
+            _wind.Update(duration);
             _lightingManager.Update();
             using (new Probe("Update_Streamer"))
             {

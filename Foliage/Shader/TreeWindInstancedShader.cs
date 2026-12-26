@@ -32,7 +32,7 @@ namespace Foliage
 
         private int _locVP;
         private int _locTime;
-        private int _locWindDir;
+        private int _locWindFlow;
         private int _locWindStrength;
         private int _locSunDir;
         private int _locCamPos;
@@ -85,7 +85,7 @@ namespace Foliage
         {
             _locVP = GetUniformLocation("uVP");
             _locTime = GetUniformLocation("uTime");
-            _locWindDir = GetUniformLocation("uWindDir");
+            _locWindFlow = GetUniformLocation("uWindFlow");
             _locWindStrength = GetUniformLocation("uWindStrength");
             _locSunDir = GetUniformLocation("uSunDir");
             _locCamPos = GetUniformLocation("uCamPos");
@@ -103,10 +103,10 @@ namespace Foliage
 
         public void UploadTime(float time) => LoadUniform1f(_locTime, time);
 
-        /// <summary>월드 기준 바람 방향과 세기. 인스턴스 회전 보정은 셰이더가 한다.</summary>
-        public void UploadWind(float dx, float dy, float strength)
+        /// <summary>월드 기준 바람(`Wind.Flow`)과 세기. 인스턴스 회전 보정은 셰이더가 한다.</summary>
+        public void UploadWind(Vertex4f flow, float strength)
         {
-            LoadUniform2f(_locWindDir, new Vertex2f(dx, dy));
+            LoadUniform4f(_locWindFlow, flow);
             LoadUniform1f(_locWindStrength, strength);
         }
 

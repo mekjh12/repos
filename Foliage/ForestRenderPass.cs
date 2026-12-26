@@ -1,4 +1,5 @@
-﻿using Common.Abstractions;
+﻿using Common;
+using Common.Abstractions;
 using OpenGL;
 using System;
 using System.Collections.Generic;
@@ -21,9 +22,8 @@ namespace Foliage
         public float ClipNear { get; set; } = 0.1f;
         public float ClipFar { get; set; } = 10_000f;
 
-        public float WindDirX { get; set; } = 1f;
-        public float WindDirY { get; set; } = 0f;
-        public float WindStrength { get; set; } = 0.1f;
+        /// <summary>바람. 풀과 같은 것을 넘긴다</summary>
+        public Wind Wind { get; set; } = new Wind();
 
         /// <summary>바람을 받는 LOD 마스크 (비트 n = LOD n). 기본 3 = LOD 0, 1 만 흔들린다.</summary>
         public int WindLodMask
@@ -167,7 +167,7 @@ namespace Foliage
             int viewportHeight = camera.Height > 0 ? (int)camera.Height : fallbackViewportHeight;
             _forest.SetViewport(camera.FocalLength, viewportHeight);
             _forest.Render(vp, view, camera.Position, _time,
-                WindDirX, WindDirY, WindStrength, sunDirection);
+                Wind.Flow, Wind.TreeStrength, sunDirection);
 
             Gl.Enable(EnableCap.CullFace);   // 숲 렌더가 끈 컬링 복구
         }
@@ -187,7 +187,7 @@ namespace Foliage
         {
             if (!_forest.IsReady) return;
             Matrix4x4f lightVP = lightProj * lightView;
-            _forest.RenderShadow(lightVP, camera.Position, _time, WindDirX, WindDirY, WindStrength,
+            _forest.RenderShadow(lightVP, camera.Position, _time, Wind.Flow, Wind.TreeStrength,
                 filter, groupCount, group, lodBias, wind);
         }
 

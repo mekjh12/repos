@@ -17,6 +17,9 @@ namespace Terrain.Plant
         private int _locCenter;                     // uCenter 위치
         private int _locFade;                       // uPlantFade 위치
         private int _locThin;                       // uPlantThin 위치
+        private int _locWindFlow;                   // uWindFlow 위치
+        private int _locWindStrength;               // uWindStrength 위치
+        private int _locPressCount;                 // uPressCount 위치
 
         /// <summary>
         /// 생성자 (GL 컨텍스트 필요)
@@ -38,6 +41,9 @@ namespace Terrain.Plant
             _locCenter = GetUniformLocation("uCenter");
             _locFade = GetUniformLocation("uPlantFade");
             _locThin = GetUniformLocation("uPlantThin");
+            _locWindFlow = GetUniformLocation("uWindFlow");
+            _locWindStrength = GetUniformLocation("uWindStrength");
+            _locPressCount = GetUniformLocation("uPressCount");
         }
 
         /// <summary>거리에 따라 바뀌는 값. 고를 때와 같은 값이어야 한다</summary>
@@ -49,6 +55,17 @@ namespace Terrain.Plant
             LoadUniform3f(_locCenter, center);
             LoadUniform4f(_locFade, fade);
             LoadUniform1f(_locThin, thin);
+        }
+
+        /// <summary>바람과 밟힌 자리</summary>
+        /// <param name="flow">바람 (`Wind.Flow`)</param>
+        /// <param name="strength">바람에 눕는 세기</param>
+        /// <param name="pressCount">눌린 자리의 수</param>
+        public void LoadMotion(Vertex4f flow, float strength, int pressCount)
+        {
+            LoadUniform4f(_locWindFlow, flow);
+            LoadUniform1f(_locWindStrength, strength);
+            LoadUniform1i(_locPressCount, pressCount);
         }
     }
 }
