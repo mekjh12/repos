@@ -10,7 +10,7 @@ namespace csgl3d
     // 단축키의 표와 도움말. 표 하나가 누르는 키와 도움말을 함께 맡는다. 단축키를 더하거나 바꿀 때는 InitShortcuts 의 표만 고친다
     // - 기본 단축키(_playShortcuts) : 언제나 된다. 움직이기, 짓기, 창
     // - 개발자 키(_devShortcuts)    : 확인과 측정에 쓴다. F12 나 메뉴의 "개발자 키"를 켤 때만 된다. 켠 것은 다음에도 남는다
-    // 마을, 그림자, 풀, 태양처럼 가끔 쓰는 것은 단축키를 두지 않고 메뉴(Tab)에 둔다 (FormTerrain2.Ui.cs)
+    // 마을, 그림자, 풀처럼 가끔 쓰는 것은 단축키를 두지 않고 메뉴(Tab)에 둔다 (FormTerrain2.Ui.cs). 태양은 메뉴와 방향키로 모두 바꾼다
     // 도움말: Alt + Enter 를 누를 때마다 기본 단축키 -> 개발자 키(켰을 때만) -> 닫기
     // Run 이 null 인 줄은 설명만 있다. 누르고 있는 키(Space, Delete, Enter)와 숫자, 마우스는 저마다의 파일에서 처리한다
     public partial class FormTerrain2
@@ -25,6 +25,8 @@ namespace csgl3d
         private const float HELP_ROW_H = 0.0238f;    // 한 줄의 높이 (화면 비율)
         private const float HELP_PAD = 0.012f;       // 본문의 여백 (화면 비율)
         private const int HELP_CHARS = 64;           // 한 줄의 최대 글자 수
+        private const float SUN_KEY_AZIMUTH = 3f;    // 방향키를 한 번 누를 때 도는 태양의 방향 (도)
+        private const float SUN_KEY_ELEVATION = 0.6f;    // 방향키를 한 번 누를 때 바뀌는 태양의 고도 (도)
         private static readonly Vertex4f HELP_TITLE_COLOR = new Vertex4f(1.0f, 0.82f, 0.45f, 1f);   // 묶음 제목의 색
         private static readonly Vertex4f HELP_NAME_COLOR = new Vertex4f(0.62f, 0.82f, 1.0f, 1f);    // 키 이름의 색
 
@@ -35,15 +37,17 @@ namespace csgl3d
         {
             public Keys Key;        // 누르는 키 (Ctrl, Shift, Alt 포함). None = 설명만 있는 줄
             public string Name;     // 도움말에 쓰는 키의 이름. null = 묶음의 제목
-            public string Text;     // 하는 일
+            public string Text;     // 하는 일. null = 도움말에 넣지 않는다 (여러 키를 Note 한 줄로 설명할 때)
             public Action Run;      // 누르면 부르는 것. null = 다른 곳에서 처리한다
+            public bool IsRepeated; // 누르고 있는 동안 이어서 부르는가
 
-            public Shortcut(Keys key, string name, string text, Action run)
+            public Shortcut(Keys key, string name, string text, Action run, bool isRepeated = false)
             {
                 Key = key;
                 Name = name;
                 Text = text;
                 Run = run;
+                IsRepeated = isRepeated;
             }
         }
 
@@ -90,6 +94,14 @@ namespace csgl3d
                 Note("Delete", "겨눈 것 지우기 (떼면 지움)"),
                 Note("Shift + Delete", "겨눈 건물을 낱개로 풀기"),
                 Key(BLUEPRINT_SAVE_KEY, BLUEPRINT_SAVE_KEY_NAME, "겨눈 집을 도면으로 저장", RequestBlueprintSave),
+
+                Title("태양"),
+                Note("방향키 위, 아래", "태양의 고도 (0도보다 낮으면 밤)"),
+                Note("방향키 왼쪽, 오른쪽", "태양의 방향"),
+                HeldKey(Keys.Up, () => MoveSun(0f, SUN_KEY_ELEVATION)),
+                HeldKey(Keys.Down, () => MoveSun(0f, -SUN_KEY_ELEVATION)),
+                HeldKey(Keys.Left, () => MoveSun(SUN_KEY_AZIMUTH, 0f)),
+                HeldKey(Keys.Right, () => MoveSun(-SUN_KEY_AZIMUTH, 0f)),
 
                 Title("창"),
                 Note("Tab", "메뉴 (마을, 그림자, 풀, 태양)"),
@@ -163,14 +175,14 @@ namespace csgl3d
         /// <summary>표에 있는 단축키를 눌렀으면 부르고 true. 폼의 KeyDown 에서 부른다.</summary>
         private bool HandleShortcutKeyDown(KeyEventArgs e)
         {
-            if (e.KeyCode == _heldShortcut) return true;     // 누르고 있는 동안의 반복 입력
-
-            Action run = FindShortcut(_playShortcuts, e.KeyData) ?? (_isDevKeysOn && _isLoaded ? FindShortcut(_devShortcuts, e.KeyData) : null);
-            if (run == null) return false;
+            bool isFound = TryFindShortcut(_playShortcuts, e.KeyData, out Shortcut shortcut)
+                || (_isDevKeysOn && _isLoaded && TryFindShortcut(_devShortcuts, e.KeyData, out shortcut));
+            if (e.KeyCode == _heldShortcut && !(isFound && shortcut.IsRepeated)) return true;     // 누르고 있는 동안의 반복 입력
+            if (!isFound) return false;
 
             _heldShortcut = e.KeyCode;
             e.SuppressKeyPress = true;     // Alt + Enter 의 경고음과 F10 의 창 메뉴를 막는다
-            run();
+            shortcut.Run();
             return true;
         }
 
@@ -233,17 +245,31 @@ namespace csgl3d
             return new Shortcut(key, name, text, run);
         }
 
-        /// <summary>누른 키(Ctrl, Shift, Alt 포함)와 꼭 맞는 단축키의 동작. 없으면 null.</summary>
-        private static Action FindShortcut(Shortcut[] shortcuts, Keys keyData)
+        /// <summary>누르고 있는 동안 run 을 이어서 부르는 단축키. 도움말에는 나오지 않으므로 Note 로 설명한다</summary>
+        private static Shortcut HeldKey(Keys key, Action run)
+        {
+            return new Shortcut(key, null, null, run, true);
+        }
+
+        /// <summary>누른 키(Ctrl, Shift, Alt 포함)와 꼭 맞는 단축키를 찾는다. 없으면 false.</summary>
+        private static bool TryFindShortcut(Shortcut[] shortcuts, Keys keyData, out Shortcut found)
         {
             for (int i = 0; i < shortcuts.Length; i++)
-                if (shortcuts[i].Run != null && shortcuts[i].Key == keyData) return shortcuts[i].Run;
-            return null;
+            {
+                if (shortcuts[i].Run == null || shortcuts[i].Key != keyData) continue;
+
+                found = shortcuts[i];
+                return true;
+            }
+            found = default(Shortcut);
+            return false;
         }
 
         /// <summary>표를 읽어 도움말 창을 만든다. 높이는 줄 수로 정한다. 여러 열이면 묶음의 제목에서 열을 바꾼다.</summary>
         private static Window CreateHelpWindow(UiRoot ui, string name, string title, Shortcut[] rows, int columns, float x, float textWidth)
         {
+            rows = Array.FindAll(rows, r => r.Text != null);
+
             // 열마다의 첫 줄. 줄 수가 고르게 되는 제목에서 나눈다
             int split = rows.Length;
             if (columns == 2)

@@ -243,13 +243,13 @@ namespace csgl3d
             AddMenuCaption("capSun", "태양 고도(도)");
             _uiSunSlider = _uiMenu.AddSlider("sldSun", NextRowRect(1),
                 SUN_ELEVATION_MIN, SUN_ELEVATION_MAX, (float)_sunLight.Elevation, 1f, showValue: true);
-            _uiSunSlider.TooltipText = "드래그하거나 휠로 태양의 높이를 바꿉니다. 0 보다 낮으면 밤입니다";
+            _uiSunSlider.TooltipText = "드래그하거나 휠로 태양의 높이를 바꿉니다. 0 보다 낮으면 밤입니다 (방향키 위, 아래)";
             _uiSunSlider.ValueChanged += s => SetSunElevation(s.Value);
 
             // ── 오른쪽 열: 태양 방향 슬라이더 ──
             AddMenuCaption("capAzimuth", "태양 방향(도)");
             _uiSunAzimuthSlider = _uiMenu.AddSlider("sldAzimuth", NextRowRect(1), 0f, SUN_AZIMUTH_MAX, _sunLight.Azimuth, 1f, showValue: true);
-            _uiSunAzimuthSlider.TooltipText = "드래그하거나 휠로 태양이 있는 쪽을 바꿉니다";
+            _uiSunAzimuthSlider.TooltipText = "드래그하거나 휠로 태양이 있는 쪽을 바꿉니다 (방향키 왼쪽, 오른쪽)";
             _uiSunAzimuthSlider.ValueChanged += s => SetSunAzimuth(s.Value);
 
             // ── 오른쪽 열: 그늘 밝기 슬라이더 ──
@@ -640,7 +640,7 @@ namespace csgl3d
 
             _sunLight.SetDeltaElevation(delta);
             ApplySunToLighting();
-            _hudGroup.SetText("culled", $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도");
+            ShowSunAngles();
         }
 
         /// <summary>태양 방향을 target(도)로 맞춘다.</summary>
@@ -650,7 +650,26 @@ namespace csgl3d
 
             _sunLight.SetAzimuth(Math.Min(target, SUN_AZIMUTH_MAX - 0.01f));   // 360 은 0 으로 돌아가 슬라이더가 반대쪽 끝으로 튄다
             ApplySunToLighting();
-            _hudGroup.SetText("culled", $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도");
+            ShowSunAngles();
+        }
+
+        /// <summary>태양을 옮긴다 (방향키).</summary>
+        /// <param name="azimuth">방향에 더하는 각도 (도). 양수 = 해를 보고 섰을 때 왼쪽</param>
+        /// <param name="elevation">고도에 더하는 각도 (도)</param>
+        private void MoveSun(float azimuth, float elevation)
+        {
+            if (_lightingManager == null) return;
+
+            _sunLight.SetDeltaAzimuth(azimuth);
+            _sunLight.SetDeltaElevation(elevation);
+            ApplySunToLighting();
+            ShowSunAngles();
+        }
+
+        /// <summary>태양의 방향과 고도를 HUD 에 표시.</summary>
+        private void ShowSunAngles()
+        {
+            _hudGroup.SetText("culled", $"태양각: 방위각 {_sunLight.Azimuth:F0}도, 고도각 {_sunLight.Elevation:F1}도");
         }
 
         /// <summary>그늘 밝기를 percent(%)로 맞춘다. 창을 닫을 때 저장하고 다음에 켤 때 다시 쓴다.</summary>
