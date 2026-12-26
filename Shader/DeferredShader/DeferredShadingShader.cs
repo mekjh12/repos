@@ -17,6 +17,7 @@ namespace Shader
         private int loc_gDepth;
         private int loc_gCascadeShadowMap;
         private int loc_uShadowDebug;
+        private int loc_uFoliageShadowCascades;
         private int loc_uSunDirection;
         private int loc_uSunColor;
         private int loc_uSunIntensity;
@@ -94,6 +95,7 @@ namespace Shader
             loc_gDepth = GetUniformLocation("gDepth");
             loc_gCascadeShadowMap = GetUniformLocation("gCascadeShadowMap");
             loc_uShadowDebug = GetUniformLocation("uShadowDebug");
+            loc_uFoliageShadowCascades = GetUniformLocation("uFoliageShadowCascades");
             loc_uSunDirection = GetUniformLocation("uSunDirection");
             loc_uSunColor = GetUniformLocation("uSunColor");
             loc_uSunIntensity = GetUniformLocation("uSunIntensity");
@@ -127,6 +129,10 @@ namespace Shader
             base.LoadUniform3f(loc_uFogParams, new Vertex3f(density, falloff, maxDist));
             base.LoadUniform3f(loc_uFogColor, color);
         }
+
+        /// <summary>나무를 섀도맵에 그리는 캐스케이드의 수. 그보다 먼 나무는 자기 잎에 가려지는 만큼을 어림해서 어둡게 한다.</summary>
+        public void LoadFoliageShadowCascades(int count)
+            => LoadUniform1i(loc_uFoliageShadowCascades, count);
 
         /// <summary>
         /// G-버퍼 3장을 텍스처 유닛 0~2 에 바인딩한다. (위치 텍스처는 없다 — 필요하면 깊이로 복원)

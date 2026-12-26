@@ -2,7 +2,7 @@
 //  inc_gbuffer.glsl — G-버퍼 인코딩 (기록하는 셰이더와 디퍼드가 함께 쓴다)
 //
 //  G-버퍼 레이아웃 (픽셀당 12B)
-//    location 0 : RGBA8     gAlbedo   RGB = 알베도, A = 예비
+//    location 0 : RGBA8     gAlbedo   RGB = 알베도, A = 식생이면 스스로 가리고 남는 햇빛의 비율 (풀 = 1), 나머지는 예비
 //    location 1 : RGB10A2   gNormal   RG = 팔면체 법선 (각 10비트)
 //                                     B  = 모델별 값 (10비트, 0~1)   식생 = 투과 세기
 //                                     A  = 셰이딩 모델 (2비트, 값 = 모델 / 3)

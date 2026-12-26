@@ -15,6 +15,7 @@
 // =====================================================================
 
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"
+#include "inc_crown_light.glsl"
 
 in vec3  vWorldNormal;
 in vec3  vWorldPos;
@@ -97,9 +98,10 @@ void main()
     float ml = length(Nm);
     N = ml > 1e-3 ? Nm / ml : Ns;         // 둘이 정반대면 구형 노말
 
+    float crownLight = GetCrownLight(N, normalize(uSunDir));               // 섀도맵에 나무가 없는 거리에서 디퍼드가 쓴다
     N = ApplyLeafTransmission(N, normalize(uSunDir), LEAF_TRANSLUCENCY);
 
-    gAlbedo = vec4(baseColor, 1.0);
+    gAlbedo = vec4(baseColor, crownLight);
     gNormal = GBufPackNormal(N, GM_FOLIAGE, LEAF_TRANSLUCENCY);
     gDepth  = clamp(GBufEncodeDepth((uView * vec4(vWorldPos, 1.0)).z), 0.0, 1.0);
 }

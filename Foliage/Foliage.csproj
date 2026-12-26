@@ -88,6 +88,7 @@
     <None Include="app.config" />
     <Compile Include="Stream\ForestTileBinder.Debug.cs" />
     <None Include="packages.config" />
+    <None Include="Shader\inc_crown_light.glsl" />
     <None Include="Shader\TreeForestCull.comp" />
     <None Include="Shader\TreeImpostor.frag" />
     <None Include="Shader\TreeImpostor.vert" />

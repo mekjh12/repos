@@ -13,6 +13,9 @@ uniform sampler2DArrayShadow gCascadeShadowMap;
 // 그림자 디버그 : 0 = 끔, 1 = 캐스케이드 색 (꺼져 있으면 자홍), 2 = 그림자 값만, 3 = UBO·위치 점검
 uniform int uShadowDebug = 0;
 
+// 나무를 섀도맵에 그리는 캐스케이드의 수. 그보다 먼 식생은 섀도맵 대신 G-버퍼 알베도의 A (스스로 가리고 남는 햇빛)를 쓴다
+uniform int uFoliageShadowCascades = 2;
+
 // ── 스카이 LUT ───────────────────────────────────────────────
 // 128×64 RGBA16F, 산란된 빛의 적분값 (위상함수를 곱하기 전). 디스패치는 SkyLutShader.Dispatch() 가 담당.
 uniform sampler2D uSkyLut;
@@ -177,6 +180,15 @@ float ComputeShadow(vec3 p, vec3 n, float viewZ, out int cascade)
     return mix(1.0, s, fade);
 }
 
+/// 나무가 섀도맵에 없는 거리인가 (0 = 있음, 1 = 없음). 섀도맵이 다음 캐스케이드로 넘어가는 구간에서 함께 넘어간다.
+///   p : 카메라 상대 위치
+float GetFoliageShadowLoss(vec3 p)
+{
+    int k = uFoliageShadowCascades;
+    if (shadowU.sparams0.x < 0.5 || k < 1 || k >= int(shadowU.sparams0.y + 0.5)) return 0.0;
+    return clamp(dot(shadowU.cblend[k].xyz, p) + shadowU.cblend[k].w, 0.0, 1.0);
+}
+
 // ════════════════════════════════════════════════════════════
 //  스카이 LUT 샘플링
 // ════════════════════════════════════════════════════════════
@@ -317,6 +329,10 @@ void main()
         vec3 relPos = ReconstructRelativePos(ViewRayWorld(TexCoord), depth);
         // 식생 법선은 믿을 수 없으므로 태양 쪽으로 민다
         shadow = ComputeShadow(relPos, isFoliage ? lightDir : normal, GBufDecodeDepth(depth), cascade);
+
+        // 먼 나무는 섀도맵에 없으므로 자기 잎에 가려지는 만큼을 따로 곱한다
+        if (isFoliage)
+            shadow *= mix(1.0, albedo.a, GetFoliageShadowLoss(relPos));
     }
 
     // 명암 경계 근처부터만 그림자를 적용한다 (식생은 하프 램버트라 태양 반대편에도 빛이 닿으므로 항상 적용)

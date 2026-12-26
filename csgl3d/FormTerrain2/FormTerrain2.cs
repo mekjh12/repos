@@ -606,6 +606,7 @@ namespace csgl3d
                     _deferredShadingShader.LoadSkyLut(_skyLutShader.LutTexture);
                     _cloudRenderer?.Bind(_deferredShadingShader);
                     _shadow.Bind(_deferredShadingShader, _shadowDebugMode);
+                    _deferredShadingShader.LoadFoliageShadowCascades(TREE_SHADOW_CASCADE_COUNT);
                     _deferredShadingShader.Unbind();
 
                     _deferredRenderer.Render(w, h);
@@ -884,6 +885,7 @@ namespace csgl3d
         private static readonly bool[] TREE_SHADOW_WIND = { true, false, false, false };
 
         // 나무 그림자를 만드는 캐스케이드 수 (0부터). 2 = 캐스케이드 0·1 (카메라 ~120m) 까지만 그린다.
+        // 그보다 먼 나무는 자기 잎에 가려지는 만큼을 셰이더가 어림한다 (inc_crown_light.glsl, deferred_shading.frag).
         // 먼 캐스케이드는 LOD 거리 컷 때문에 어차피 나무가 거의 안 남으므로, 컬링 컴퓨트·드로우 호출째 건너뛴다.
         private const int TREE_SHADOW_CASCADE_COUNT = 2;
 
