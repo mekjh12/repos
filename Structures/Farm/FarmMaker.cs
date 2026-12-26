@@ -228,7 +228,7 @@ namespace Structures
         private static bool HasFarmNear(Farmland[] farms, double x, double y)
         {
             for (int i = 0; i < farms.Length; i++)
-                if (GetSquared(farms[i].X - x, farms[i].Y - y) < FARM_GAP * FARM_GAP) return true;
+                if (!farms[i].IsHandMade && GetSquared(farms[i].X - x, farms[i].Y - y) < FARM_GAP * FARM_GAP) return true;
             return false;
         }
 

@@ -137,6 +137,14 @@ namespace Terrain.Farm
             return (float)Math.Sqrt(nearest);
         }
 
+        /// <summary>넓이 (m²)</summary>
+        public float GetArea()
+        {
+            double sum = 0.0;
+            for (int i = 0, k = _points.Length - 2; i < _points.Length; k = i, i += 2) sum += (double)_points[k] * _points[i + 1] - (double)_points[i] * _points[k + 1];
+            return (float)(Math.Abs(sum) * 0.5 / (POINT_SCALE * POINT_SCALE));
+        }
+
         /// <summary>배미의 안이거나 둘레에서 margin 안인가</summary>
         public bool IsNear(double worldX, double worldY, float margin)
         {

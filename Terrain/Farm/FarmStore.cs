@@ -41,7 +41,7 @@ namespace Terrain.Farm
             = new ConcurrentDictionary<(int, int), ZoneFarm>();         // 존 -> 닿는 배미
         private int _lastVersion;                           // 마지막에 준 버전
 
-        /// <summary>논밭의 수 (마을의 수)</summary>
+        /// <summary>논밭의 수. 손으로 놓은 배미는 하나씩 센다</summary>
         public int Count => _farms.Count;
 
         /// <summary>모든 논밭</summary>
@@ -56,6 +56,7 @@ namespace Terrain.Farm
             if (string.IsNullOrEmpty(folder)) throw new ArgumentException("저장 폴더가 없습니다", nameof(folder));
 
             _folder = folder;
+            List<FarmPlot> all = new List<FarmPlot>();
             if (!Directory.Exists(folder)) return;
             foreach (string path in Directory.GetFiles(folder, PREFIX + "*" + EXTENSION))
             {
@@ -68,7 +69,8 @@ namespace Terrain.Farm
                     Console.WriteLine($"[Farm] 읽지 못함: {path}  {ex.Message}");
                 }
             }
-            RebuildZones(_farms);
+            foreach (Farmland farm in _farms) all.AddRange(farm.Plots);
+            RebuildZones(all);
         }
 
         /// <summary>존에 닿는 배미. 논밭이 닿은 적이 없으면 null. 어느 스레드에서 불러도 된다.</summary>
@@ -80,15 +82,16 @@ namespace Terrain.Farm
         /// <summary>존의 논밭이 바뀔 때마다 달라지는 값. 닿은 적이 없으면 0</summary>
         public int GetVersion(int zoneX, int zoneY) => Find(zoneX, zoneY)?.Version ?? 0;
 
-        /// <summary>distance 안에 가운데가 있는 논밭이 있는가</summary>
-        public bool HasFarmNear(double worldX, double worldY, double distance)
+        /// <summary>그 자리의 배미. 없으면 null</summary>
+        /// <param name="margin">둘레에서 이만큼 밖까지 배미로 본다 (m). `FarmGround.SHAPE_REACH` 보다 작아야 한다</param>
+        public FarmPlot FindPlot(double worldX, double worldY, float margin = 0.0f)
         {
-            for (int i = 0; i < _farms.Count; i++)
-            {
-                double dx = _farms[i].X - worldX, dy = _farms[i].Y - worldY;
-                if (dx * dx + dy * dy < distance * distance) return true;
-            }
-            return false;
+            ZoneFarm zone = Find(ToZone(worldX), ToZone(worldY));
+            if (zone == null) return null;
+
+            for (int i = 0; i < zone.Plots.Length; i++)
+                if (zone.Plots[i].IsNear(worldX, worldY, margin)) return zone.Plots[i];
+            return null;
         }
 
         /// <summary>논밭을 더하고 저장한다.</summary>
@@ -97,7 +100,53 @@ namespace Terrain.Farm
             if (farm == null) throw new ArgumentNullException(nameof(farm));
 
             _farms.Add(farm);
-            RebuildZones(new[] { farm });
+            RebuildZones(farm.Plots);
+            Save(farm);
+        }
+
+        /// <summary>마을의 논밭을 지우고 지운 수를 돌려준다. 파일도 지운다. 손으로 놓은 배미는 남는다.</summary>
+        /// <param name="isTarget">가운데가 이 존에 있는 논밭을 지울 것인가. null 이면 모두</param>
+        public int Remove(Func<int, int, bool> isTarget)
+        {
+            List<Farmland> removed = _farms.FindAll(farm => !farm.IsHandMade && (isTarget == null || isTarget(ToZone(farm.X), ToZone(farm.Y))));
+            List<FarmPlot> plots = new List<FarmPlot>();
+            foreach (Farmland farm in removed)
+            {
+                _farms.Remove(farm);
+                plots.AddRange(farm.Plots);
+                Delete(farm);
+            }
+            RebuildZones(plots);
+            return removed.Count;
+        }
+
+        /// <summary>배미 하나를 지운다. 마을의 논밭에 든 것이면 나머지는 남는다. 없는 배미면 false.</summary>
+        public bool RemovePlot(FarmPlot plot)
+        {
+            for (int i = 0; i < _farms.Count; i++)
+            {
+                Farmland farm = _farms[i];
+                List<FarmPlot> plots = new List<FarmPlot>(farm.Plots);
+                if (!plots.Remove(plot)) continue;
+
+                if (plots.Count == 0)
+                {
+                    _farms.RemoveAt(i);
+                    Delete(farm);
+                }
+                else
+                {
+                    _farms[i] = new Farmland(farm.X, farm.Y, plots.ToArray(), farm.IsHandMade);
+                    Save(_farms[i]);
+                }
+                RebuildZones(new[] { plot });
+                return true;
+            }
+            return false;
+        }
+
+        private void Save(Farmland farm)
+        {
             try
             {
                 Directory.CreateDirectory(_folder);
@@ -109,33 +158,23 @@ namespace Terrain.Farm
             }
         }
 
-        /// <summary>논밭을 지우고 지운 수를 돌려준다. 파일도 지운다.</summary>
-        /// <param name="isTarget">가운데가 이 존에 있는 논밭을 지울 것인가. null 이면 모두</param>
-        public int Remove(Func<int, int, bool> isTarget)
+        private void Delete(Farmland farm)
         {
-            List<Farmland> removed = _farms.FindAll(farm => isTarget == null || isTarget(ToZone(farm.X), ToZone(farm.Y)));
-            _farms.RemoveAll(removed.Contains);
-            RebuildZones(removed);
-            foreach (Farmland farm in removed)
+            try
             {
-                try
-                {
-                    File.Delete(GetPath(farm));
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-                {
-                    Console.WriteLine($"[Farm] 지우지 못함: {GetPath(farm)}  {ex.Message}");
-                }
+                File.Delete(GetPath(farm));
             }
-            return removed.Count;
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[Farm] 지우지 못함: {GetPath(farm)}  {ex.Message}");
+            }
         }
 
-        /// <summary>바뀐 논밭이 닿는 존의 목록을 새로 만든다.</summary>
-        private void RebuildZones(IEnumerable<Farmland> changed)
+        /// <summary>더하거나 지운 배미가 닿는 존의 목록을 새로 만든다.</summary>
+        private void RebuildZones(IEnumerable<FarmPlot> changed)
         {
             HashSet<(int, int)> touched = new HashSet<(int, int)>();
-            foreach (Farmland farm in changed)
-                foreach (FarmPlot plot in farm.Plots) CollectZones(plot, touched);
+            foreach (FarmPlot plot in changed) CollectZones(plot, touched);
 
             Dictionary<(int, int), List<FarmPlot>> plots = new Dictionary<(int, int), List<FarmPlot>>();
             HashSet<(int, int)> zones = new HashSet<(int, int)>();

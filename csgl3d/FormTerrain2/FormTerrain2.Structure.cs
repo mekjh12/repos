@@ -93,9 +93,9 @@ namespace csgl3d
             _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
             _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
             _villageMaker = new VillageMaker(_structures, _buildingPlacer, _piecePlacer, new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded));
-            InitFarms();   // 논밭 (FormTerrain2.Farm.cs)
-            _worldVillages = new WorldVillageMaker(_structures, _structureStreamer, _terrainStreamer);
             _structureGroundCover = new StructureGroundCover(_structures);
+            InitFarms();   // 논밭 (FormTerrain2.Farm.cs). 월드 마을이 닦은 땅을 보므로 먼저 만든다
+            _worldVillages = new WorldVillageMaker(_structures, _structureStreamer, _terrainStreamer);
             InitTrees();   // 나무 심기와 베기 (FormTerrain2.Tree.cs)
             _terrainStreamer.NearZoneStreamer.GroundCover = _structureGroundCover;   // 마당과 고샅의 흙바닥
             _terrainRenderer.Plants.GroundCover = _structureGroundCover;   // 나무는 숲을 만든 뒤에 잇는다 (Start)
@@ -141,13 +141,13 @@ namespace csgl3d
         }
 
         /// <summary>
-        /// 핫바에서 구조물이나 도면을 골랐고 Ctrl 을 누르고 있으면 휠로 놓을 방향을 돌리고(나무와 터이면 크기를 바꾸고) true (줌을 하지 않는다).
-        /// 터의 방향은 Ctrl + Shift 를 누르고 돌린다. 집을 놓을 방향과 같은 값이다.
+        /// 핫바에서 구조물이나 도면을 골랐고 Ctrl 을 누르고 있으면 휠로 놓을 방향을 돌리고(나무, 터, 논밭이면 크기를 바꾸고) true (줌을 하지 않는다).
+        /// 터와 논밭의 방향은 Ctrl + Shift 를 누르고 돌린다. 집을 놓을 방향과 같은 값이다.
         /// 아니면 false (평소처럼 줌).
         /// </summary>
         private bool HandleStructureWheel(int delta)
         {
-            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && GetSelectedTreeSpecies() < 0)) return false;
+            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && GetSelectedTreeSpecies() < 0)) return false;
             if ((ModifierKeys & Keys.Control) == 0) return false;
 
             // 한 칸(120)보다 잘게 오는 휠은 모았다가 한 칸이 되면 돌린다
@@ -164,6 +164,11 @@ namespace csgl3d
             if (IsPadSelected() && (ModifierKeys & Keys.Shift) == 0)
             {
                 ChangePadSize(notches);
+                return true;
+            }
+            if (IsFarmSelected() && (ModifierKeys & Keys.Shift) == 0)
+            {
+                ChangeFarmSize(notches);
                 return true;
             }
             _structureYawDegree = ((_structureYawDegree + notches * STRUCTURE_YAW_STEP) % 360 + 360) % 360;
@@ -198,6 +203,13 @@ namespace csgl3d
             if (IsPadSelected())
             {
                 UpdatePadLeveling(camera, (ModifierKeys & Keys.Shift) != 0 ? PadMode.Restore : PadMode.Level, isPlaceRequested);
+                return;
+            }
+
+            if (IsFarmSelected())
+            {
+                if ((ModifierKeys & Keys.Shift) != 0) UpdateFarmRemoving(camera, isPlaceRequested);   // FormTerrain2.Farm.cs
+                else UpdateFarmPlacing(camera, isPlaceRequested);
                 return;
             }
 

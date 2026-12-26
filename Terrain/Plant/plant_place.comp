@@ -231,7 +231,7 @@ void main()
         if (IsValid(uFarmHandle))
         {
             vec4 pic = textureLod(sampler2D(uFarmHandle), FarmUV(uv), 0.0);
-            density *= uLayer == 0 ? 1.0 - smoothstep(0.0, 0.5, pic.g + pic.b) : 1.0 - FarmSoil(pic, xy, 0.0, length(n.xy) / n.z);
+            density *= uLayer == 0 ? 1.0 - smoothstep(0.0, 0.5, pic.g + pic.b) : 1.0 - FarmSoil(pic, xy, 0.0);
             if (uLayer == 0) density *= smoothstep(1.0, 3.0, pic.r * FARM_EDGE_RANGE);       // 둑의 바깥도 베어 둔다
             if (pick > density) continue;
         }

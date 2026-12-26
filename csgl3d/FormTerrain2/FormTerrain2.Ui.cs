@@ -66,6 +66,8 @@ namespace csgl3d
         private const int ITEM_STRUCTURE = 2;       // 아이템 번호: 첫 구조물. 그 뒤로 PieceKind.All 의 순서대로 이어진다
         private const int ITEM_BLUEPRINT = 100;     // 아이템 번호: 도면 (고른 도면은 FormTerrain2.Blueprint.cs 가 기억한다)
         private const int ITEM_PAD = 101;           // 아이템 번호: 터 닦기 (FormTerrain2.Pad.cs)
+        private const int ITEM_PADDY = 102;         // 아이템 번호: 논 놓기 (FormTerrain2.Farm.cs)
+        private const int ITEM_FIELD = 103;         // 아이템 번호: 밭 놓기
         private const int ITEM_THROW = 110;         // 아이템 번호: 첫 던지는 물체. THROW_KEYS 의 순서대로 이어진다
         private const int ITEM_TREE = 120;          // 아이템 번호: 첫 나무. TREE_NAMES 의 순서대로 이어진다
         private static readonly string[] TREE_NAMES = { "은행나무", "수양버들", "은행나무", "수양버들", "소나무", "느티나무", "대나무", "감나무", "매화", "참나무", "단풍나무", "회화나무", "뽕나무", "배롱나무" };       // 나무의 데이터 수종 번호 → 이름 (Foliage 의 ForestCatalog.DataSpeciesToCatalog 와 같은 순서)
@@ -76,6 +78,8 @@ namespace csgl3d
         private static readonly string[] THROW_LABELS = { "공", "상", "원", "뿔" };                      // THROW_KEYS 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f PICKAXE_COLOR = new Vertex4f(0.55f, 0.38f, 0.20f, 1f);         // 곡괭이의 아이콘 색
         private static readonly Vertex4f PAD_COLOR = new Vertex4f(0.66f, 0.50f, 0.30f, 1f);             // 터 닦기의 아이콘 색
+        private static readonly Vertex4f PADDY_COLOR = new Vertex4f(0.72f, 0.60f, 0.22f, 1f);           // 논의 아이콘 색
+        private static readonly Vertex4f FIELD_COLOR = new Vertex4f(0.42f, 0.29f, 0.18f, 1f);           // 밭의 아이콘 색
         private static readonly Vertex4f THROW_COLOR = new Vertex4f(0.36f, 0.42f, 0.30f, 1f);           // 던지는 물체의 아이콘 색
         private static readonly Vertex4f BLUEPRINT_COLOR = new Vertex4f(0.25f, 0.45f, 0.62f, 1f);       // 도면의 아이콘 색
         private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문", "팔", "모", "사", "난", "홍", "초", "끝", "꺾", "흙", "봉", "방", "널", "토", "싸", "립",
@@ -118,7 +122,7 @@ namespace csgl3d
         };
         private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다
         {
-            new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3),
+            new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3, ITEM_PADDY, ITEM_FIELD),
             new HotbarGroup("바닥", PieceKind.Platform, PieceKind.EarthPlatform, PieceKind.WoodDeck, PieceKind.Railing, PieceKind.StoneStairs),
             new HotbarGroup("기둥과 벽", PieceKind.Column, PieceKind.PlasterWall, PieceKind.MudWall, PieceKind.MudWindow),
             new HotbarGroup("문", PieceKind.PaperDoor, PieceKind.MudDoor, PieceKind.PlankDoor),
@@ -217,7 +221,7 @@ namespace csgl3d
             AddMenuButton("btnWorldClear", "월드 마을 지우기", () => Confirm("월드에 자동으로 놓은 마을을 모두 지울까요?", StartWorldVillageRemoval), "월드에 자동으로 놓은 마을을 모두 지웁니다");
             Rect farmRow = NextRowRect(0);
             AddMenuButton("btnFarm", "논밭 만들기", RequestFarms, "월드의 마을 둘레에 논과 밭을 만듭니다. 이미 있는 마을은 건너뜁니다. 만드는 중에 누르면 멈춥니다", SplitRow(farmRow, 0, 2));
-            AddMenuButton("btnFarmClear", "논밭 지우기", () => Confirm("월드의 논밭을 모두 지울까요?", RemoveFarms), "논밭을 모두 지웁니다. 땅은 원래대로 돌아갑니다", SplitRow(farmRow, 1, 2));
+            AddMenuButton("btnFarmClear", "논밭 지우기", () => Confirm("마을의 논밭을 모두 지울까요?", RemoveFarms), "마을에 자동으로 만든 논밭을 모두 지웁니다. 땅은 원래대로 돌아갑니다. 손으로 놓은 것은 남습니다", SplitRow(farmRow, 1, 2));
             AddMenuButton("btnClear", "던진 물체 지우기", () => Confirm("던진 물체를 모두 지울까요?", ClearThrown), "던진 물체를 모두 지웁니다");
             Rect npcRow = NextRowRect(0);
             AddMenuButton("btnNpc", "NPC 세우기", () => _physicsRequest = Keys.Z, "캐릭터 둘레에 시험용 사람을 세웁니다", SplitRow(npcRow, 0, 2));
@@ -498,6 +502,11 @@ namespace csgl3d
                 content.IconLabel = "터";
                 content.IconColor = PAD_COLOR;
             }
+            else if (itemId == ITEM_PADDY || itemId == ITEM_FIELD)
+            {
+                content.IconLabel = itemId == ITEM_PADDY ? "논" : "밭";
+                content.IconColor = itemId == ITEM_PADDY ? PADDY_COLOR : FIELD_COLOR;
+            }
             else if (itemId >= ITEM_TREE)
             {
                 content.IconLabel = TREE_LABELS[itemId - ITEM_TREE];
@@ -521,6 +530,7 @@ namespace csgl3d
         {
             if (itemId == ITEM_BLUEPRINT) return "도면";
             if (itemId == ITEM_PAD) return "터 닦기";
+            if (itemId == ITEM_PADDY || itemId == ITEM_FIELD) return itemId == ITEM_PADDY ? "논 놓기" : "밭 놓기";
             if (itemId >= ITEM_TREE && itemId < ITEM_TREE + TREE_NAMES.Length) return TREE_NAMES[itemId - ITEM_TREE];
             if (itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_NAMES.Length) return THROW_NAMES[itemId - ITEM_THROW];
             return itemId == ITEM_PICKAXE ? "곡괭이" : GetPieceKind(itemId)?.Name ?? "";

@@ -4,7 +4,7 @@ using UiText2;
 namespace csgl3d
 {
     // 왼쪽 클릭. 고른 도구와 앞에 있는 것을 보고 할 일을 하나 정한다 (GetLeftClickAction)
-    // 1. 부재, 도면, 터, 나무를 골라 미리보기가 보이면 = 놓기. 문 옆에 벽을 세울 때 문이 열리지 않게 가장 먼저 본다
+    // 1. 부재, 도면, 터, 논밭, 나무를 골라 미리보기가 보이면 = 놓기. 문 옆에 벽을 세울 때 문이 열리지 않게 가장 먼저 본다
     // 2. 문 앞에서 문을 보고 있으면 = 여닫기 (FormTerrain2.Door.cs)
     // 3. 곡괭이를 골랐으면 = 땅 파기, 던질 것을 골랐으면 = 던지기
     // 4. 고른 것이 없고 앞에도 아무것도 없으면 = 아무것도 하지 않는다. 켰을 때와 Esc 를 눌렀을 때 고른 것이 없다
@@ -17,7 +17,7 @@ namespace csgl3d
         private enum LeftClickAction
         {
             None,       // 할 것이 없음
-            Place,      // 부재, 도면, 터, 나무 놓기
+            Place,      // 부재, 도면, 터, 논밭, 나무 놓기
             Door,       // 앞에 있는 문 여닫기
             Dig,        // 땅 파기 (누르고 있으면 반복)
             Throw       // 물체 던지기
@@ -59,7 +59,7 @@ namespace csgl3d
         private LeftClickAction GetLeftClickAction()
         {
             int itemId = GetSelectedItem();
-            if (GetPieceKind(itemId) != null || itemId == ITEM_BLUEPRINT || itemId == ITEM_PAD || GetSelectedTreeSpecies() >= 0) return LeftClickAction.Place;
+            if (GetPieceKind(itemId) != null || itemId == ITEM_BLUEPRINT || itemId == ITEM_PAD || IsFarmSelected() || GetSelectedTreeSpecies() >= 0) return LeftClickAction.Place;
             if (_nearDoor.IsFound) return LeftClickAction.Door;
             if (itemId == ITEM_PICKAXE) return LeftClickAction.Dig;
             return itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_KEYS.Length ? LeftClickAction.Throw : LeftClickAction.None;

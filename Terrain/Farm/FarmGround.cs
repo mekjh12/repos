@@ -11,7 +11,7 @@ namespace Terrain.Farm
     /// ## 땅의 높이
     /// | 자리 | 높이 |
     /// |---|---|
-    /// | 배미의 안 | 제 바닥. 더 높은 이웃이 있으면 이웃의 둘레에서 `BANK_SLOPE` 로 내려온다 |
+    /// | 배미의 안 | 제 바닥. 논은 둑에서 멀어지면 `PADDY_SINK` 만큼 더 낮다. 더 높은 이웃이 있으면 이웃의 둘레에서 `BANK_SLOPE` 로 내려온다 |
     /// | 배미의 밖 | 원래 땅. 둘레에서 `BANK_SLOPE` 보다 가파르지 않게 깎거나 돋운다 |
     /// | 논의 둘레 | 위의 높이에 둑을 더한다 |
     ///
@@ -20,7 +20,7 @@ namespace Terrain.Farm
     ///
     /// ## 논밭 그림 (RGBA8, 0.5 m 간격, 코너 정렬)
     /// - R : 가장 가까운 둘레까지의 거리 (0 ~ `EDGE_RANGE`)
-    /// - G : 논이면 1,  B : 밭이면 1
+    /// - G : 논이면 1,  B : 밭이면 1. 배미의 안이라도 윗배미에서 내려온 비탈이면 둘 다 0 이다 (풀이 덮는다)
     /// - A : 이랑의 방향 (위 5 비트), 땅빛 (아래 3 비트)
     /// </summary>
     public static class FarmGround
@@ -32,12 +32,17 @@ namespace Terrain.Farm
 
         private const int HEIGHT_PIXELS = Constants.TERRAIN_ZONE_SIZE + 1;      // 고도 한 변의 텍셀 수 (1 m 간격)
         private const float BANK_ROUND = 0.45f;         // 비탈의 발치를 둥글리는 높이 (m). 고도가 1 m 간격이라 꺾인 채로 두면 톱니가 보인다
-        private const float RIDGE_HEIGHT = 0.24f;       // 논둑의 높이 (m)
-        private const float RIDGE_REACH = 1.15f;        // 논둑이 솟는 거리 (m). 고도가 1 m 간격이라 이보다 좁으면 끊어져 보인다
+        private const float RIDGE_HEIGHT = 0.26f;       // 논둑이 배미의 높이에서 솟는 높이 (m)
+        private const float RIDGE_TOP = 0.35f;          // 논둑의 마루 폭의 절반 (m)
+        private const float RIDGE_REACH = 1.30f;        // 논둑이 끝나고 논바닥이 시작하는 거리 (m). 고도가 1 m 간격이라 이보다 좁으면 둑이 끊어져 보인다
+        private const float PADDY_SINK = 0.24f;         // 논바닥이 배미의 높이보다 낮은 깊이 (m). 둑의 높이와 더한 것이 눈에 보이는 둑의 높이이다
+        private const float BANK_COVER = 0.06f;         // 비탈이 제 바닥보다 이만큼 높은 곳부터 풀이 덮는다 (m)
 
         [ThreadStatic] private static float[] _low;     // 이보다 낮을 수 없는 높이 (스레드마다 하나, 재사용)
         [ThreadStatic] private static float[] _high;    // 이보다 높을 수 없는 높이. 배미의 안은 NaN
         [ThreadStatic] private static float[] _ridge;   // 둑의 높이
+        [ThreadStatic] private static float[] _floors;  // 그림의 텍셀마다 제 바닥의 높이
+        [ThreadStatic] private static float[] _banks;   // 그림의 텍셀마다 이웃에서 내려온 비탈의 높이
 
         /// <summary>존의 고도를 배미에 맞춰 닦고, 바뀐 범위를 돌려준다. 배미가 없으면 비어 있다.</summary>
         /// <param name="heights">고도 (257 x 257, 1 m 간격, 코너 정렬)</param>
@@ -84,15 +89,12 @@ namespace Terrain.Farm
                         if (!isInside && edge > SHAPE_REACH) continue;
 
                         int i = y * HEIGHT_PIXELS + x;
-                        float floor = plot.GetHeight(dx, dy), drop = isInside ? 0.0f : edge * BANK_SLOPE;
+                        float floor = GetFloor(plot, dx, dy, edge, isInside), drop = isInside ? 0.0f : edge * BANK_SLOPE;
                         low[i] = low[i] == float.MinValue ? floor - drop : GetRoundMax(low[i], floor - drop);
                         if (isInside) high[i] = float.NaN;
                         else if (floor + drop < high[i]) high[i] = floor + drop;       // NaN 은 그대로 남는다
                         if (plot.Kind == FarmKind.Paddy && edge < RIDGE_REACH)
-                        {
-                            float share = 1.0f - edge * edge / (RIDGE_REACH * RIDGE_REACH);
-                            ridge[i] = Math.Max(ridge[i], RIDGE_HEIGHT * share * share);
-                        }
+                            ridge[i] = Math.Max(ridge[i], RIDGE_HEIGHT * (1.0f - GetRidgeFall(edge)));
                     }
             }
             if (right < left) return new TexelRect(0, 0, -1, -1);
@@ -106,6 +108,20 @@ namespace Terrain.Farm
                     heights[i] = height + ridge[i];
                 }
             return new TexelRect(left, bottom, right, top);
+        }
+
+        /// <summary>배미의 바닥 높이 (m). 논은 둑의 안쪽이 낮다</summary>
+        private static float GetFloor(FarmPlot plot, float dx, float dy, float edge, bool isInside)
+        {
+            float height = plot.GetHeight(dx, dy);
+            return isInside && plot.Kind == FarmKind.Paddy ? height - PADDY_SINK * GetRidgeFall(edge) : height;
+        }
+
+        /// <summary>둑의 마루에서 논바닥까지 내려온 정도 (0 = 마루, 1 = 바닥)</summary>
+        private static float GetRidgeFall(float edge)
+        {
+            float t = Math.Max(0.0f, Math.Min(1.0f, (edge - RIDGE_TOP) / (RIDGE_REACH - RIDGE_TOP)));
+            return t * t * (3.0f - 2.0f * t);
         }
 
         /// <summary>둘 가운데 큰 값. 비슷하면 조금 더 커서, 만나는 곳이 둥글다.</summary>
@@ -123,6 +139,7 @@ namespace Terrain.Farm
         {
             const float SPACING = 0.5f;     // 텍셀 간격 (m)
             byte[] picture = null;
+            float[] floors = null, banks = null;     // 제 바닥의 높이와, 이웃에서 내려온 비탈의 높이
             foreach (FarmPlot plot in plots)
             {
                 float originX = (float)(plot.X - zoneX * (double)Constants.TERRAIN_ZONE_SIZE);
@@ -135,22 +152,44 @@ namespace Terrain.Farm
                 {
                     picture = new byte[PICTURE_PIXELS * PICTURE_PIXELS * 4];
                     for (int i = 0; i < picture.Length; i += 4) picture[i] = 255;
+                    if (_floors == null)
+                    {
+                        _floors = new float[PICTURE_PIXELS * PICTURE_PIXELS];
+                        _banks = new float[PICTURE_PIXELS * PICTURE_PIXELS];
+                    }
+                    floors = _floors;
+                    banks = _banks;
+                    for (int i = 0; i < floors.Length; i++)
+                    {
+                        floors[i] = float.MaxValue;
+                        banks[i] = float.MinValue;
+                    }
                 }
                 byte look = (byte)(plot.Direction << 3 | plot.Tone);
                 for (int y = y0; y <= y1; y++)
                     for (int x = x0; x <= x1; x++)
                     {
-                        float edge = plot.GetEdgeDistance(x * SPACING - originX, y * SPACING - originY, out bool isInside);
-                        int i = (y * PICTURE_PIXELS + x) * 4;
+                        float dx = x * SPACING - originX, dy = y * SPACING - originY;
+                        float edge = plot.GetEdgeDistance(dx, dy, out bool isInside);
+                        int texel = y * PICTURE_PIXELS + x, i = texel * 4;
                         byte distance = (byte)(Math.Min(edge / EDGE_RANGE, 1.0f) * 255.0f + 0.5f);
                         if (distance < picture[i]) picture[i] = distance;
-                        if (!isInside) continue;
+                        if (!isInside)
+                        {
+                            banks[texel] = Math.Max(banks[texel], plot.GetHeight(dx, dy) - edge * BANK_SLOPE);
+                            continue;
+                        }
 
+                        floors[texel] = GetFloor(plot, dx, dy, edge, true);
                         picture[i + 1] = plot.Kind == FarmKind.Paddy ? (byte)255 : (byte)0;
                         picture[i + 2] = plot.Kind == FarmKind.Dry ? (byte)255 : (byte)0;
                         picture[i + 3] = look;
                     }
             }
+            if (picture == null) return null;
+
+            for (int texel = 0; texel < floors.Length; texel++)
+                if (banks[texel] > floors[texel] + BANK_COVER) picture[texel * 4 + 1] = picture[texel * 4 + 2] = 0;
             return picture;
         }
     }

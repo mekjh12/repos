@@ -145,7 +145,7 @@ void main()
     {
         float soft = max(length(turfDx), length(turfDy));           // 한 화소의 크기 (m)
         vec4  pic  = textureGrad(sampler2D(uFarmHandle), FarmUV(uv), turfDx / NEAR_ZONE_SIZE, turfDy / NEAR_ZONE_SIZE);
-        FarmPoint farm = GetFarmPoint(pic, uv, worldPos.xy, soft, length(normal.xy) / max(normal.z, 0.05));
+        FarmPoint farm = GetFarmPoint(pic, uv, worldPos.xy, soft);
         farm.cover *= frag_in.hiWeight;
         color.rgb   = mix(color.rgb, farm.color, farm.cover);
         farmSlope   = farm.slope * farm.cover;
