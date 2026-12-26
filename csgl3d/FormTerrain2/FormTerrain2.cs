@@ -197,8 +197,7 @@ namespace csgl3d
                 initialText: $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도",
                 x: 0.7f, y: 0.92f, fontSize: 0.8f);
             _hudGroup.AddText("village", x: 0.01f, y: 0.05f, fontSize: 0.8f, maxChars: 100, initialText: " ");   // 월드 마을의 진행 (FormTerrain2.Blueprint.cs)
-            _hudGroup.AddText("missingTrees", x: 0.01f, y: 0.08f, fontSize: 0.8f, maxChars: 200);     // 불러오지 못한 나무 파일 (FormTerrain2.Tree.cs)
-            ShowMissingTreeFiles();   // 숲은 앞서 Init3d 에서 불러왔다
+            _hudGroup.AddText("missingTrees", x: 0.01f, y: 0.08f, fontSize: 0.8f, maxChars: 200, initialText: " ");   // 불러오지 못한 나무 파일 (FormTerrain2.Tree.cs)
             _hudGroup.AddText("camPos", x: 0.6f, y: 0.95f, fontSize: 0.8f, maxChars: 100);
             _hudGroup.AddText("trees", x: 0.26f, y: 0.92f, fontSize: 0.7f, maxChars: 100, color: new Vertex4f(1, 0, 1, 1),
                 initialText: "나무 통계 OFF (T 로 켜기)");   // StatsEnabled 기본값이 꺼짐이라 초기 문구로 바로 보여준다
@@ -306,6 +305,7 @@ namespace csgl3d
                 StrRes.PROJECT_PATH, Application.StartupPath,
                 _terrainStreamer, _glControl3.Width, _glControl3.Height);
             if (_forestPass != null) _forestPass.GroundCover = _structureGroundCover;   // 집이 선 자리의 나무를 뺀다 (FormTerrain2.Structure.cs)
+            ShowMissingTreeFiles();
             // _forestPass.StatsLog = true;   // 숲 통계 로그(굽기·높이 샘플·LOD)가 필요할 때
 
             RegisterShadowCasters();
@@ -874,8 +874,9 @@ namespace csgl3d
         // 캐스케이드(ShadowManager.SPLITS = {40, 120, 350, 1000}m)별 나무 그림자 LOD 가산치.
         // 그림자는 화면보다 거칠어도 되므로, 먼 캐스케이드일수록 크게 줘서 삼각형 수를 줄인다.
         // 마지막 메시 LOD 에서 멈추므로 그림자 거리는 줄지 않는다 (TreeForestCull.comp).
+        // LOD0 은 실제 잎과 가지(나무 하나에 삼각형 3~10만)라서 가장 가까운 캐스케이드도 LOD1 로 그린다. 잎이 덮는 면적은 두 단계가 같다.
         // 배열 길이가 캐스케이드 수보다 적으면 마지막 값을 그 뒤로도 그대로 쓴다.
-        private static readonly int[] TREE_SHADOW_LOD_BIAS = { 0, 1, 1, 2 };
+        private static readonly int[] TREE_SHADOW_LOD_BIAS = { 1, 1, 1, 2 };
 
         // 캐스케이드별 나무 그림자 바람 여부. 40m 밖(C1~)은 1024 섀도맵에서 흔들림이 안 보이므로 바람 계산을 건너뛴다.
         private static readonly bool[] TREE_SHADOW_WIND = { true, false, false, false };

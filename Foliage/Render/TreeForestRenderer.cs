@@ -259,9 +259,10 @@ namespace Foliage
         /// <summary>
         /// LOD 전환 기준: 나무가 화면에서 이 높이(px)보다 작아지면 다음 LOD로.
         /// [0] = LOD0→1, [1] = LOD1→2, [2] = LOD2→3. 0 이하 = 전환 없음.
-        /// 값을 바꾸면 다음 SetViewport 에서 다시 계산된다.
+        /// 값을 바꾸면 다음 SetViewport 에서 다시 계산된다. 작게 할수록 그 LOD 를 더 멀리까지 쓴다 (전환 거리는 이 값에 반비례).
+        /// [0] 은 실제 잎과 가지인 LOD0 의 거리다. 200 까지는 바뀔 때의 잎 면적이 맞는다. 더 낮추면 잎이 픽셀보다 작아져 깜빡이고 무거워진다.
         /// </summary>
-        public float[] LodScreenPixels { get; } = { 400f, 150f, 60f };
+        public float[] LodScreenPixels { get; } = { 250f, 150f, 60f };
 
         /// <summary>첫 수종의 현재 전환 거리 [m] (스케일 1 기준). [0] = LOD0→1, [1] = 1→2, [2] = 2→3. 전환 없음 = +∞.</summary>
         public float[] LodSwitchDistances { get; } = { float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity };

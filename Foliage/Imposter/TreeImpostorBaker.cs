@@ -18,8 +18,8 @@ namespace Foliage
         /// <summary>잎 알파 테스트 기준 (숲 렌더러 TreeSpeciesSource.AlphaCutoff 와 같게).</summary>
         public const float LEAF_ALPHA_CUTOFF = 0.15f;
 
-        /// <summary>굽는 방식이 바뀌면 올린다 → 캐시 키가 바뀌어 예전 캐시를 쓰지 않는다. (cpu1 = CPU 굽기, cpu2 = 잎 텍스처의 투명한 곳을 잎 색으로 채움)</summary>
-        private const string BAKE_VERSION = "cpu2";
+        /// <summary>굽는 방식이 바뀌면 올린다 → 캐시 키가 바뀌어 예전 캐시를 쓰지 않는다. (cpu1 = CPU 굽기, cpu2 = 잎 텍스처의 투명한 곳을 잎 색으로 채움, cpu3 = 잎 그림의 위아래를 숲과 같게)</summary>
+        private const string BAKE_VERSION = "cpu3";
 
         private readonly TreeImpostorBakeShader _shader;
 

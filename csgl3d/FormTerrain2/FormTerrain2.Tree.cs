@@ -42,10 +42,10 @@ namespace csgl3d
             _terrainStreamer.NearTreeStreamer?.OpenEdits(Path.Combine(StrRes.PROJECT_PATH, STRUCTURE_SAVE_FOLDER, TERRAIN_NAME, TREE_SAVE_FOLDER));
         }
 
-        /// <summary>불러오지 못한 나무 파일을 화면 왼쪽 위에 알린다. Init2d 에서 안내 칸을 만든 뒤에 한 번 부른다 (Init3d 가 먼저 불린다).</summary>
+        /// <summary>불러오지 못한 나무 파일을 화면 왼쪽 위에 알린다. 숲을 불러온 뒤 Start 에서 한 번 부른다 (안내 칸은 앞서 Init2d 에서 만든다).</summary>
         private void ShowMissingTreeFiles()
         {
-            string text = string.Empty;     // 빠진 것이 없으면 비운다. 그대로 두면 칸의 이름이 화면에 보인다
+            string text = " ";     // 빠진 것이 없으면 빈칸. 비우면 칸의 이름이 화면에 보인다
             if (_forestPass == null) text = "숲을 불러오지 못함. 출력 창의 [Forest] 줄을 볼 것";
             else
             {

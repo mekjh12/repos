@@ -177,11 +177,12 @@ namespace Foliage
                 float z0 = sc[i0 * 4 + 2], z1 = sc[i1 * 4 + 2], z2 = sc[i2 * 4 + 2];
                 float d0 = sc[i0 * 4 + 3], d1 = sc[i1 * 4 + 3], d2 = sc[i2 * 4 + 3];
 
-                // UV (줄기: 높이 정규화 × 타일, 잎: 그대로) — TreeImpostorBake.vert 와 같다
+                // UV (줄기: 높이 정규화 × 타일, 잎: 위아래 뒤집기) — 픽셀의 첫 행이 그림의 위쪽이라 숲 셰이더(TreeWindInstanced.vert)와 같이 뒤집는다
                 float u0 = _uv[i0 * 2], w0v = _uv[i0 * 2 + 1];
                 float u1 = _uv[i1 * 2], w1v = _uv[i1 * 2 + 1];
                 float u2 = _uv[i2 * 2], w2v = _uv[i2 * 2 + 1];
-                if (!leaf)
+                if (leaf) { w0v = 1f - w0v; w1v = 1f - w1v; w2v = 1f - w2v; }
+                else
                 {
                     float vs = _barkTileV / Math.Max(_treeHeight, 1e-3f);
                     u0 *= _barkTileU; u1 *= _barkTileU; u2 *= _barkTileU;
