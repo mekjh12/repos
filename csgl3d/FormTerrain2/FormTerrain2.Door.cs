@@ -6,14 +6,14 @@ using System.Windows.Forms;
 namespace csgl3d
 {
     // 여닫는 문의 폼 쪽 연결. 찾기, 상태, 문짝의 움직임은 Structures 의 StructureDoors.cs 에 있다
-    // 문 앞(1.9 m 안)에 서면 화면 아래에 안내가 나온다. 가운데 마우스 단추나 Enter = 여닫기
+    // 문 앞(1.9 m 안)에 서면 화면 아래에 안내가 나온다. 왼쪽 클릭(FormTerrain2.Interact.cs)이나 Enter = 여닫기. 부재나 나무를 놓는 중에는 Enter 만 된다
     // 방문(창호문, 방문, 널문)은 처음에 닫혀 있고, 대문과 사립문은 열려 있다. 닫힌 문은 지나갈 수 없다
     // 여닫은 것은 구조물과 함께 저장된다. 문 사이에 서 있으면 닫을 수 없다
     public partial class FormTerrain2
     {
         // ── 상수 ─────────────────────────────────────────────────────
-        private const Keys DOOR_KEY = Keys.Enter;                       // 문을 여닫는 키. 가운데 마우스 단추도 같다. 바꾸면 아래 이름도 바꾼다
-        private const string DOOR_KEY_NAME = "가운데 단추 / Enter";     // 안내 글에 쓰는 이름
+        private const Keys DOOR_KEY = Keys.Enter;                       // 문을 여닫는 키. 바꾸면 아래 이름도 바꾼다
+        private const string DOOR_KEY_NAME = "Enter";                   // 안내 글에 쓰는 키의 이름
 
         // ── 멤버변수 ─────────────────────────────────────────────────
         private StructureDoors _doors;                          // 문 찾기와 여닫기
@@ -43,15 +43,6 @@ namespace csgl3d
             return true;
         }
 
-        /// <summary>가운데 마우스 단추를 누르면 여닫기를 요청하고 true. 폼의 MouseDown 에서 부른다.</summary>
-        private bool HandleDoorMouseDown(MouseEventArgs e)
-        {
-            if (e.Button != MouseButtons.Middle) return false;
-
-            _doorToggleRequested = true;
-            return true;
-        }
-
         /// <summary>앞에 있는 문을 찾아 안내하고, 요청이 있으면 여닫고, 도는 문짝을 움직인다. 캐릭터 자리가 정해진 뒤에 매 프레임 부른다.</summary>
         private void UpdateDoors(float duration, Camera camera)
         {
@@ -69,7 +60,8 @@ namespace csgl3d
             else if (isRequested && !_doors.Toggle(_nearDoor, pivot.x, pivot.y, ACTOR_COLLISION_RADIUS)) _hudGroup.SetText("culled", "문 사이에 서 있어 닫을 수 없음");
             _doors.Update(duration, _structureRenderer.SetDoorOpen);
 
-            string hint = !_nearDoor.IsFound || _glControl3.IsUi2dMode ? " " : $"{_nearDoor.Kind.Name} {(_nearDoor.IsOpen ? "닫기" : "열기")} ({DOOR_KEY_NAME})";
+            string hint = !_nearDoor.IsFound || _glControl3.IsUi2dMode ? " "
+                : $"{(GetLeftClickAction() == LeftClickAction.Door ? "왼쪽 클릭" : DOOR_KEY_NAME)} : {_nearDoor.Kind.Name} {(_nearDoor.IsOpen ? "닫기" : "열기")}";
             if (hint == _doorHint) return;
 
             _doorHint = hint;

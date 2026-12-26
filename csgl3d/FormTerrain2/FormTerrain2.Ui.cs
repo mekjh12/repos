@@ -22,6 +22,7 @@ namespace csgl3d
     /// 버튼·체크박스에는 툴팁이 있고, "물체 삭제"는 확인 대화상자(모달)를 거친다.
     /// "도움말 창"은 끌어서 옮길 수 있는 창이다.
     /// 화면 하단 핫바(SlotBar): 1 도구, 2 바닥, 3 기둥과 벽, 4 문, 5 기와지붕, 6 초가지붕, 7 담장과 대문, 8 마당과 마을, 9 나무, 0 도면 (HOTBAR_GROUPS).
+    /// 처음에는 도구 칸의 맨손이 골라져 있다. 왼쪽 클릭이 하는 일은 FormTerrain2.Interact.cs 에 있다.
     /// 숫자 키로 칸을 고르면 그 위에 세부 칸이 펼쳐지고, 다시 숫자를 누르면 그 아이템이 칸에 들어간다. 세부 칸 수보다 큰 숫자는 다른 칸을 고른다.
     /// 세부 칸은 고르거나, 왼쪽 클릭으로 사용하거나, 잠시(SUBBAR_CLOSE_MS) 지나면 닫힌다. 닫혀도 칸에 든 아이템은 그대로 쓸 수 있다.
     /// UI 모드(Tab)에서 칸을 끌어 다른 칸에 놓으면 아이템이 이동(빈 칸)하거나 맞바뀐다(차 있는 칸).
@@ -61,6 +62,7 @@ namespace csgl3d
         private const int ITEM_STRUCTURE = 2;       // 아이템 번호: 첫 구조물. 그 뒤로 PieceKind.All 의 순서대로 이어진다
         private const int ITEM_BLUEPRINT = 100;     // 아이템 번호: 도면 (고른 도면은 FormTerrain2.Blueprint.cs 가 기억한다)
         private const int ITEM_PAD = 101;           // 아이템 번호: 터 닦기 (FormTerrain2.Pad.cs)
+        private const int ITEM_HAND = 102;          // 아이템 번호: 맨손. 앞에 있는 것을 다룬다 (FormTerrain2.Interact.cs)
         private const int ITEM_THROW = 110;         // 아이템 번호: 첫 던지는 물체. THROW_KEYS 의 순서대로 이어진다
         private const int ITEM_TREE = 120;          // 아이템 번호: 첫 나무. TREE_NAMES 의 순서대로 이어진다
         private static readonly string[] TREE_NAMES = { "은행나무", "수양버들", "은행나무", "수양버들", "소나무", "느티나무", "대나무", "감나무", "매화", "참나무", "단풍나무", "회화나무", "뽕나무", "배롱나무" };       // 나무의 데이터 수종 번호 → 이름 (Foliage 의 ForestCatalog.DataSpeciesToCatalog 와 같은 순서)
@@ -70,6 +72,7 @@ namespace csgl3d
         private static readonly string[] THROW_NAMES = { "공 던지기", "상자 던지기", "원기둥 던지기", "원뿔 던지기" };   // THROW_KEYS 의 순서 → 이름
         private static readonly string[] THROW_LABELS = { "공", "상", "원", "뿔" };                      // THROW_KEYS 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f PICKAXE_COLOR = new Vertex4f(0.55f, 0.38f, 0.20f, 1f);         // 곡괭이의 아이콘 색
+        private static readonly Vertex4f HAND_COLOR = new Vertex4f(0.78f, 0.62f, 0.48f, 1f);            // 맨손의 아이콘 색
         private static readonly Vertex4f PAD_COLOR = new Vertex4f(0.66f, 0.50f, 0.30f, 1f);             // 터 닦기의 아이콘 색
         private static readonly Vertex4f THROW_COLOR = new Vertex4f(0.36f, 0.42f, 0.30f, 1f);           // 던지는 물체의 아이콘 색
         private static readonly Vertex4f BLUEPRINT_COLOR = new Vertex4f(0.25f, 0.45f, 0.62f, 1f);       // 도면의 아이콘 색
@@ -113,7 +116,7 @@ namespace csgl3d
         };
         private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다
         {
-            new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3),
+            new HotbarGroup("도구", ITEM_HAND, ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3),
             new HotbarGroup("바닥", PieceKind.Platform, PieceKind.EarthPlatform, PieceKind.WoodDeck, PieceKind.Railing, PieceKind.StoneStairs),
             new HotbarGroup("기둥과 벽", PieceKind.Column, PieceKind.PlasterWall, PieceKind.MudWall, PieceKind.MudWindow),
             new HotbarGroup("문", PieceKind.PaperDoor, PieceKind.MudDoor, PieceKind.PlankDoor),
@@ -305,7 +308,7 @@ namespace csgl3d
             ShowSubPage();
 
             if (slot.ItemId == ITEM_BLUEPRINT) SelectBlueprint(_blueprintIndex);
-            else _hudGroup.SetText("culled", $"{HOTBAR_GROUPS[group].Name}: {GetItemName(slot.ItemId)} (왼쪽 클릭으로 사용)");
+            else _hudGroup.SetText("culled", $"{HOTBAR_GROUPS[group].Name}: {GetItemName(slot.ItemId)} ({GetItemUse(slot.ItemId)})");
         }
 
         /// <summary>펼친 세부 칸 하나를 고른다. 그 아이템이 핫바의 칸에 들어가고 세부 칸은 닫힌다.</summary>
@@ -321,7 +324,7 @@ namespace csgl3d
             CloseSubBar();
 
             if (itemId == ITEM_BLUEPRINT) SelectBlueprint(index);
-            else _hudGroup.SetText("culled", $"{GetItemName(itemId)} (왼쪽 클릭으로 사용)");
+            else _hudGroup.SetText("culled", $"{GetItemName(itemId)} ({GetItemUse(itemId)})");
         }
 
         /// <summary>세부 칸의 다음 쪽을 보인다. 마지막 쪽에서는 처음으로 돌아간다. 닫혀 있으면 아무것도 하지 않는다.</summary>
@@ -341,33 +344,6 @@ namespace csgl3d
 
             _uiSubBar.IsVisible = false;
             _uiSubCaption.IsVisible = false;
-        }
-
-        /// <summary>
-        /// 왼쪽 마우스를 눌렀으면 고른 칸의 아이템을 사용하고 true. 폼의 MouseDown 에서 부른다.
-        /// 칸 번호가 아니라 칸 안의 ItemId 로 동작을 정하므로 드래그로 칸을 옮겨도 아이콘과 동작이 같이 간다.
-        /// 곡괭이는 누르고 있으면 반복하고, 나머지는 한 번 누를 때 한 번 사용한다. 빈 칸이면 아무것도 하지 않는다.
-        /// </summary>
-        private bool HandleItemMouseDown(MouseEventArgs e)
-        {
-            if (e.Button != MouseButtons.Left || _uiHotbar == null) return false;
-
-            ItemSlot slot = _uiHotbar.GetSlot(_uiHotbar.SelectedIndex);
-            if (slot == null) return false;
-
-            CloseSubBar();   // 고르지 않고 쓰면 칸에 들어 있던 아이템을 쓴다
-            if (slot.ItemId == ITEM_PICKAXE) return HandleActorMouseDown(e);
-
-            int throwIndex = slot.ItemId - ITEM_THROW;
-            if (throwIndex >= 0 && throwIndex < THROW_KEYS.Length)
-            {
-                RequestThrow(THROW_KEYS[throwIndex]);
-                return true;
-            }
-            if (GetPieceKind(slot.ItemId) == null && slot.ItemId != ITEM_BLUEPRINT && slot.ItemId != ITEM_PAD && GetSelectedTreeSpecies() < 0) return false;
-
-            RequestPlaceStructure();
-            return true;
         }
 
         /// <summary>핫바에서 고른 칸이 구조물이면 그 종류, 아니면 null.</summary>
@@ -414,6 +390,11 @@ namespace csgl3d
                 content.IconLabel = "곡";
                 content.IconColor = PICKAXE_COLOR;
             }
+            else if (itemId == ITEM_HAND)
+            {
+                content.IconLabel = "손";
+                content.IconColor = HAND_COLOR;
+            }
             else if (itemId == ITEM_BLUEPRINT)
             {
                 content.IconLabel = "집";
@@ -447,9 +428,16 @@ namespace csgl3d
         {
             if (itemId == ITEM_BLUEPRINT) return "도면";
             if (itemId == ITEM_PAD) return "터 닦기";
+            if (itemId == ITEM_HAND) return "맨손";
             if (itemId >= ITEM_TREE && itemId < ITEM_TREE + TREE_NAMES.Length) return TREE_NAMES[itemId - ITEM_TREE];
             if (itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_NAMES.Length) return THROW_NAMES[itemId - ITEM_THROW];
             return itemId == ITEM_PICKAXE ? "곡괭이" : GetPieceKind(itemId)?.Name ?? "";
+        }
+
+        /// <summary>아이템을 고른 뒤 왼쪽 클릭이 하는 일 (HUD 문구)</summary>
+        private static string GetItemUse(int itemId)
+        {
+            return itemId == ITEM_HAND ? "앞에 있는 것을 왼쪽 클릭" : "왼쪽 클릭으로 사용";
         }
 
         /// <summary>숫자 키 1~9, 0 을 넘긴다. 세부 칸이 펼쳐져 있고 그 번호가 있으면 세부 칸, 아니면 핫바의 칸을 고른다. 처리했으면 true (Ctrl/Alt/Shift 와 함께 누른 건 무시).</summary>
@@ -736,9 +724,10 @@ namespace csgl3d
                 "Shift+클릭 : 붙지 않고 놓기, 기단 쌓기",
                 "터 닦기 Shift+클릭 : 땅 되돌리기  Ctrl+Shift+휠 : 터 회전",
                 "도면 Shift+클릭 : 터를 닦고 놓기",
-                "가운데 단추, Enter : 앞에 있는 문 여닫기",
+                "왼쪽 클릭 : 문 앞이면 여닫기, 아니면 고른 도구 (1 : 도구 고르기)",
+                "Enter : 짓는 중에도 앞에 있는 문 여닫기",
                 "Delete : 겨눈 구조물이나 나무 지우기 (떼면 지움)",
-                "1~9, 0 : 핫바 칸 펼치기  왼쪽 클릭 : 사용",
+                "1~9, 0 : 핫바 칸 펼치기",
                 "펼친 뒤 숫자 : 세부 칸에서 고르기",
                 "0 : 도면 펼치기  - : 도면의 다음 쪽",
                 BLUEPRINT_SAVE_KEY_NAME + " : 겨눈 집을 도면으로 저장",

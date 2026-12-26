@@ -133,6 +133,9 @@
     <Compile Include="FormTerrain2\FormTerrain2.IkTest.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormTerrain2\FormTerrain2.Interact.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="FormTerrain2\FormTerrain2.Pad.cs">
       <SubType>Form</SubType>
     </Compile>

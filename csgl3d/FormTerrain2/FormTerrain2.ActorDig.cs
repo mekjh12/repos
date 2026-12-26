@@ -4,7 +4,7 @@ using Terrain.Edit;
 
 namespace csgl3d
 {
-    // 캐릭터 곡괭이질. 핫바에서 곡괭이를 고르고 왼쪽 마우스를 누르면 곡괭이질 동작을 시작하고,
+    // 캐릭터 곡괭이질. 핫바의 도구에서 곡괭이를 고르고 (처음에는 맨손이다) 왼쪽 마우스를 누르면 곡괭이질 동작을 시작하고,
     // 곡괭이가 땅에 닿는 시점에 캐릭터 바로 앞 지형을 판다. 누르고 있으면 반복한다.
     public partial class FormTerrain2
     {
@@ -24,7 +24,7 @@ namespace csgl3d
         // ── 공개 함수 ────────────────────────────────────────────────
         /// <summary>
         /// 왼쪽 마우스를 눌렀으면 곡괭이질을 시작하고 true. 
-        /// 핫바에서 곡괭이를 골랐을 때 HandleItemMouseDown (FormTerrain2.Ui.cs) 이 부른다.
+        /// 핫바에서 곡괭이를 골랐을 때 HandleLeftMouseDown (FormTerrain2.Interact.cs) 이 부른다.
         /// </summary>
         private bool HandleActorMouseDown(MouseEventArgs e)
         {

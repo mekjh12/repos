@@ -800,8 +800,7 @@ namespace csgl3d
                 return;
             }
 
-            if (HandleDoorMouseDown(e)) return;   // 가운데 단추: 문 여닫기 (FormTerrain2.Door.cs)
-            if (HandleItemMouseDown(e)) return;   // 왼쪽 클릭: 핫바에서 고른 아이템 사용 (FormTerrain2.Ui.cs)
+            if (HandleLeftMouseDown(e)) return;   // 왼쪽 클릭: 문 여닫기, 고른 도구 쓰기 (FormTerrain2.Interact.cs)
 
             if (e.Button == MouseButtons.Right)
                 _glControl3.MouseMode = GlControl3.MOUSE_GAME_MODE.CAMERA_ROUND_ROT;
