@@ -1,5 +1,6 @@
 ﻿using Common;
 using GlWindow;
+using Light;
 using OpenGL;
 using System;
 using System.Windows.Forms;
@@ -15,7 +16,7 @@ namespace csgl3d
     /// <summary>
     /// FormTerrain2 의 새 UI(UiText2) 테스트 메뉴. Tab(UI 모드)에서만 보인다.
     /// 왼쪽 열: 던지기·삭제·풀·성능 HUD·도움말 창 버튼 + 그림자·나무·월드축·그리드 체크박스.
-    /// 오른쪽 열: 이동 속도 라디오 4개 + 태양 고도 슬라이더 + 끝내기 버튼(Esc 와 같은 종료 확인 창).
+    /// 오른쪽 열: 이동 속도 라디오 4개 + 태양 고도, 그늘 밝기 슬라이더 + 끝내기 버튼(Esc 와 같은 종료 확인 창).
     /// 단축키와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
     /// 버튼·체크박스에는 툴팁이 있고, "물체 삭제"는 확인 대화상자(모달)를 거친다.
@@ -40,6 +41,9 @@ namespace csgl3d
         private const float UI_CAPTION_FONT = 20f;   // 설명 글자 FontSize (= 0.6 / LINE_HEIGHT(0.03), 줄 높이의 60%)
         private const float SUN_ELEVATION_MIN = 0f;  // 태양 고도 슬라이더 최소(도)
         private const float SUN_ELEVATION_MAX = 90f; // 태양 고도 슬라이더 최대(도)
+        private const float SHADE_MIN = 50f;         // 그늘 밝기 슬라이더 최소(%)
+        private const float SHADE_MAX = 300f;        // 그늘 밝기 슬라이더 최대(%)
+        private const float SHADE_STEP = 10f;        // 그늘 밝기 슬라이더 한 칸(%)
         private const float UI_HELP_X = 0.40f;       // 도움말 창 왼쪽 위치 (화면 비율)
         private const float UI_HELP_Y = 0.15f;       // 도움말 창 위쪽 위치 (화면 비율)
         private const float UI_HELP_W = 0.30f;       // 도움말 창 너비 (화면 비율)
@@ -154,6 +158,7 @@ namespace csgl3d
         private UiCheckBox _uiChkCloud;              // 구름 체크박스
         private RadioGroup _uiMoveGroup;             // 이동 속도 라디오 그룹 (번호 = MOVE_SPEEDS 번호)
         private Slider _uiSunSlider;                 // 태양 고도 슬라이더
+        private Slider _uiShadeSlider;               // 그늘 밝기 슬라이더
         private Window _uiHelpWindow;                // 도움말 창
         private bool _uiHelpOpen;                    // 사용자가 도움말 창을 열어 둔 상태인가 (UI 모드가 꺼져도 유지)
         private Action<UiDialogResult> _uiOnClearConfirm;   // "물체 삭제" 확인 결과 처리 (한 번만 만든다)
@@ -223,6 +228,13 @@ namespace csgl3d
             _uiSunSlider.TooltipText = "드래그하거나 휠로 태양 고도를 바꿉니다 (방향키 위/아래)";
             _uiSunSlider.ValueChanged += s => SetSunElevation(s.Value);
 
+            // ── 오른쪽 열: 그늘 밝기 슬라이더 ──
+            AddMenuCaption("capShade", "그늘 밝기(%)");
+            _uiShadeSlider = _uiMenu.AddSlider("sldShade", NextRowRect(1),
+                SHADE_MIN, SHADE_MAX, SceneLighting.DEFAULT_SHADE_BRIGHTNESS * 100f, SHADE_STEP, showValue: true);   // 실제 값은 UpdateUi 가 맞춘다. 조명은 아직 만들지 않았을 수 있다
+            _uiShadeSlider.TooltipText = "그림자 밑과 해를 등진 면의 밝기를 바꿉니다. 하늘과 밤의 밝기는 그대로입니다";
+            _uiShadeSlider.ValueChanged += s => SetShadeBrightness(s.Value);
+
             // ── 오른쪽 열: 구름 (왼쪽 열은 줄이 다 찼다) ──
             _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기", 1);
 
@@ -257,6 +269,8 @@ namespace csgl3d
 
             if (!_uiSunSlider.IsDragging)   // 드래그 중에는 사용자 입력을 우선
                 _uiSunSlider.Value = (float)_sunLight.Elevation;
+            if (!_uiShadeSlider.IsDragging && _lightingManager != null)
+                _uiShadeSlider.Value = _lightingManager.Lighting.ShadeBrightness * 100f;
         }
 
         // ── 동작 (단축키와 UI 가 같이 쓴다) ──────────────────────────
@@ -551,6 +565,16 @@ namespace csgl3d
             _sunLight.SetDeltaElevation(delta);
             ApplySunToLighting();
             _hudGroup.SetText("culled", $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도");
+        }
+
+        /// <summary>그늘 밝기를 percent(%)로 맞춘다. 창을 닫을 때 저장하고 다음에 켤 때 다시 쓴다.</summary>
+        private void SetShadeBrightness(float percent)
+        {
+            if (_lightingManager == null) return;
+
+            _lightingManager.Lighting.ShadeBrightness = percent / 100f;
+            _lightingManager.SetDirty();
+            _hudGroup.SetText("culled", $"그늘 밝기 {percent:F0}%");
         }
 
         /// <summary>도움말 창 열기/닫기. 열려 있으면 닫고, 닫혀 있으면 열어서 맨 앞으로 가져온다.</summary>
