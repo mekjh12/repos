@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using AutoGenEnums;
+using Common;
 
 namespace csgl3d
 {
@@ -21,6 +23,14 @@ namespace csgl3d
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+
+            // 행렬 곱셈이 거꾸로이면 화면이 검게 나온다. 까닭을 알리고 끝낸다
+            if (!Common.MatrixOrder.IsCorrect())
+            {
+                MessageBox.Show("행렬 곱셈의 앞뒤가 바뀌어 화면을 그릴 수 없습니다.\n" +
+                    "실행 폴더의 csgl3d.exe.config 에 <useLegacyJit enabled=\"1\" /> 이 있는지 확인하세요.", "게임엔진");
+                return;
+            }
 
             //Application.Run(new FormTilePack());          // 타일팩커
             Application.Run(new FormTerrain2());

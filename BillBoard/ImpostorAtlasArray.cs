@@ -1,3 +1,4 @@
+using Common;
 using OpenGL;
 using System;
 using System.Collections.Generic;
@@ -63,6 +64,7 @@ namespace BillBoard
             _albedo = CreateArray(valid, levels, InternalFormat.CompressedRgbaS3tcDxt5Ext, ImpostorBlockCompressor.COLOR_ALPHA_BLOCK, d => d.AlbedoBlocks);
             _normal = CreateArray(valid, levels, InternalFormat.CompressedRgbS3tcDxt1Ext, ImpostorBlockCompressor.COLOR_BLOCK, d => d.NormalBlocks);
             for (int i = 0; i < valid.Count; i++) GpuBytes += valid[i].GpuBytes;
+            GlErrorLog.Check("임포스터 배열");
             Console.WriteLine($"[Impostor] 배열 {LayerCount}장 {Width}x{Height}, 압축 {GpuBytes / 1048576.0:F0} MB");
             return layers;
         }

@@ -248,6 +248,8 @@ namespace csgl3d
                 [TerrainTextureSlot.WaterNormal] = Path.Combine(EXE_PATH, @"Res\water339_normal.png"),
             }.WithGrounds(StrRes.TERRAIN_BIOM_TOLEDO_TEXTURES));
 
+            GlErrorLog.Check("지형 텍스처");
+
             foreach (var missing in _terrainRenderer.BindlessTerrainTextures.GetMissingSlots())
                 Console.WriteLine($"[경고] 지형 텍스처 누락: {missing}");
 
@@ -265,6 +267,7 @@ namespace csgl3d
                 _cloudNoise = new CloudNoiseGenerator();
                 _cloudNoise.BakeAndUpload(cloudCacheDir);
                 _cloudRenderer = new CloudMapRenderer(StrRes.PROJECT_PATH, _cloudNoise);
+                GlErrorLog.Check("구름");
             }
 
             CharacterTextureAtlas.Initialize();
@@ -281,9 +284,13 @@ namespace csgl3d
 
             _shadow = new ShadowManager();   // 캐스터는 Start() 에서 등록한다
 
+            GlErrorLog.Check("셰이더와 섀도맵");
+
             InitActor();   // 캐릭터 (FormTerrain2.Actor.cs)
             InitPhysics(); // 물리 (FormTerrain2.Physics.cs)
+            GlErrorLog.Check("캐릭터와 물리");
             InitStructures(); // 구조물 (FormTerrain2.Structure.cs)
+            GlErrorLog.Check("구조물");
 
             _isLoaded = true;
         }
@@ -310,6 +317,7 @@ namespace csgl3d
             _forestPass = ForestRenderPass.CreateDefault(
                 StrRes.PROJECT_PATH, Application.StartupPath,
                 _terrainStreamer, _glControl3.Width, _glControl3.Height);
+            GlErrorLog.Check("숲");
             if (_forestPass != null) _forestPass.Wind = _wind;
             _terrainRenderer.Plants.Wind = _wind;
             _terrainRenderer.Plants.Density = IniFile.GetPrivateProfileFloat("plant", "Density", 1f);
@@ -318,6 +326,7 @@ namespace csgl3d
             // _forestPass.StatsLog = true;   // 숲 통계 로그(굽기·높이 샘플·LOD)가 필요할 때
 
             RegisterShadowCasters();
+            PrintMemory();   // FormTerrain2.Debug.cs
 
             _terrainRenderer.IsRenderFarTerrain
                 = IniFile.GetPrivateProfileString("render_zone", "far", "True") == "True";
@@ -639,6 +648,8 @@ namespace csgl3d
                     RenderSmoke(deltaTime * 0.001f, camera, w, h);
                 }
             }
+
+            CheckScreen(w, h);   // 요청이 있을 때만 (FormTerrain2.Debug.cs)
 
             if (_isVisibleWorldAxis)
                 _worldAxisRenderer.Render(camera.VPMatrix);

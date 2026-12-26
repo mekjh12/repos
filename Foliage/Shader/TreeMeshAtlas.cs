@@ -1,4 +1,5 @@
-﻿using Foliage.LSystem;
+﻿using Common;
+using Foliage.LSystem;
 using OpenGL;
 using System;
 using System.Collections.Generic;
@@ -85,6 +86,7 @@ namespace Foliage
             _ibo = Gl.GenBuffer();
             Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _ibo);     // VAO 에 기록됨
             GlBuffers.Allocate(BufferTarget.ElementArrayBuffer, totalI * sizeof(uint), BufferUsage.StaticDraw);
+            GlErrorLog.Check($"나무 메시 버퍼 잡기 ({(totalV * (long)strideBytes + totalI * sizeof(uint)) / 1048576} MB)");
 
             // ── ③ 메시를 하나씩 제자리에 올리기 (인덱스는 메시 로컬 그대로, baseVertex 로 보정) ─
             int vOff = 0, iOff = 0;
@@ -117,6 +119,7 @@ namespace Foliage
                 iOff += m.Indices.Length;
             }
 
+            GlErrorLog.Check("나무 메시 올리기");
             TotalVertexCount = totalV;
             TotalIndexCount = totalI;
 

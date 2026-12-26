@@ -1,4 +1,5 @@
-﻿using BillBoard;
+﻿using Common;
+using BillBoard;
 using Foliage.LSystem;
 using OpenGL;
 using System;
@@ -374,6 +375,8 @@ namespace Foliage
             GlBuffers.Allocate(ssbo, (int)Math.Max(1u, visibleOffset) * sizeof(uint), BufferUsage.DynamicCopy);
 
             Gl.BindBuffer(ssbo, 0);
+
+            GlErrorLog.Check($"나무 인스턴스 버퍼 (visible {visibleOffset * sizeof(uint) / 1048576} MB)");
 
             VisibleCount = 0;
             Array.Clear(LodVisibleCounts, 0, LodVisibleCounts.Length);

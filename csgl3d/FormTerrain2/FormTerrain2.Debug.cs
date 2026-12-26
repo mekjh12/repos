@@ -1,10 +1,12 @@
-﻿using Common.Abstractions;
+﻿using Common;
+using Common.Abstractions;
 using GlWindow;
 using Occlusion;
 using OpenGL;
 using Physics;
 using Structures;
 using System;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Terrain;
 using ZetaExt;
@@ -18,6 +20,8 @@ namespace csgl3d
     /// </summary>
     public partial class FormTerrain2
     {
+        private const float GBUFFER_DEPTH_SCALE = 100000.0f;     // G-버퍼 깊이의 배율. inc_gbuffer.glsl 의 GBUF_DEPTH_SCALE 과 같은 값
+
         // ── 디버그 뷰 상태 ─────────────────────────────────────────
         private bool _isVisibleHiZDepthBuffer = false;          // HiZ 깊이 버퍼 가시화 여부
         private bool _isVisibleGbuffer = false;                 // G-버퍼 가시화 여부
@@ -25,6 +29,7 @@ namespace csgl3d
         private int _shadowDebugMode = 0;                       // 0 끔, 1 캐스케이드 색, 2 그림자 값, 3 점검
         private GlControl3.GBufferDebugMode _gBufferDebugMode = GlControl3.GBufferDebugMode.Split4;   // G-버퍼 디버그 모드
         private int _hiZLevel = 0;                              // 보고 있는 HiZ 밉 레벨
+        private bool _isScreenCheckRequested;                   // 이번에 그린 화면의 값을 콘솔에 쓸 것인가 (F7)
         private bool _isTreeCountRequested;                     // 이번에 그린 나무의 수를 HUD 에 보여 줄 것인가 (HiZ 확인용)
 
         // ── G-버퍼 렌더 해상도 실험 (F4) ───────────────────────────
@@ -69,6 +74,71 @@ namespace csgl3d
             }
 
             return false;
+        }
+
+        /// <summary>GPU 시간과 메모리를 콘솔에 쓰고, 이번 프레임의 화면 점검을 요청한다. (F7)</summary>
+        private void PrintMeasurements()
+        {
+            GpuTimerManager.PrintAll();
+            PrintMemory();
+            _isScreenCheckRequested = true;
+        }
+
+        /// <summary>이 프로그램이 쓰는 메모리를 콘솔에 쓴다. 32비트에서는 주소 공간이 2 ~ 4 GB 라 그 근처에서 메모리 부족이 난다.</summary>
+        private static void PrintMemory()
+        {
+            using (System.Diagnostics.Process process = System.Diagnostics.Process.GetCurrentProcess())
+            {
+                Console.WriteLine($"[메모리] {(Environment.Is64BitProcess ? 64 : 32)}비트  쓰는 메모리 {process.PrivateMemorySize64 / 1048576:N0} MB" +
+                    (Environment.Is64BitProcess ? "" : $"  주소 공간 {process.VirtualMemorySize64 / 1048576:N0} MB"));
+            }
+        }
+
+        /// <summary>
+        /// 요청이 있으면 화면 가운데와 그 아래의 값을 콘솔에 쓴다. 화면이 검을 때 어디까지 그려졌는지 알아보는 데 쓴다.
+        /// 디퍼드와 연기를 그린 바로 뒤, 프레임버퍼 0 이 붙어 있을 때 부른다.
+        /// </summary>
+        private void CheckScreen(int w, int h)
+        {
+            if (!_isScreenCheckRequested) return;
+            _isScreenCheckRequested = false;
+
+            GlErrorLog.Check("이번 프레임");
+            CheckPixel("가운데", w / 2, h / 2);
+            CheckPixel("아래쪽", w / 2, h / 5);
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+            GlErrorLog.Check("화면 점검");
+        }
+
+        /// <summary>픽셀 하나의 G-버퍼 색과 깊이, 화면에 나온 색을 콘솔에 쓴다.</summary>
+        /// <param name="y">아래에서 잰 픽셀</param>
+        private void CheckPixel(string place, int x, int y)
+        {
+            Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _gbuffer.FramebufferId);
+            float[] albedo = ReadPixel(ReadBufferMode.ColorAttachment0, x, y);
+            float[] normal = ReadPixel(ReadBufferMode.ColorAttachment1, x, y);
+            float[] depth = ReadPixel(ReadBufferMode.ColorAttachment2, x, y);
+            Gl.ReadBuffer(ReadBufferMode.ColorAttachment0);
+
+            Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, 0);
+            float[] screen = ReadPixel(ReadBufferMode.Back, x, y);
+
+            Console.WriteLine($"[화면 점검] {place}: 색 {albedo[0]:F2} {albedo[1]:F2} {albedo[2]:F2}  종류 {normal[3] * 3.0f:F0}  " +
+                $"깊이 {depth[0] * GBUFFER_DEPTH_SCALE:F1} m  -> 화면 {screen[0]:F2} {screen[1]:F2} {screen[2]:F2}");
+        }
+
+        /// <summary>붙어 있는 읽기 프레임버퍼에서 픽셀 하나를 읽는다. GPU 를 기다린다.</summary>
+        private static float[] ReadPixel(ReadBufferMode source, int x, int y)
+        {
+            float[] rgba = new float[4];
+            GCHandle handle = GCHandle.Alloc(rgba, GCHandleType.Pinned);
+            try
+            {
+                Gl.ReadBuffer(source);
+                Gl.ReadPixels(x, y, 1, 1, PixelFormat.Rgba, PixelType.Float, handle.AddrOfPinnedObject());
+            }
+            finally { handle.Free(); }
+            return rgba;
         }
 
         /// <summary>요청이 있으면 방금 그린 나무의 수를 HUD 에 한 번 보여 준다. 나무를 그린 바로 뒤에 부른다.</summary>

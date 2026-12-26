@@ -144,7 +144,7 @@ namespace csgl3d
                 Title("재기와 진단"),
                 Key(Keys.F4, "F4", "그리는 픽셀 줄이기", CycleRenderScale),
                 Key(Keys.F6, "F6", "캐스케이드의 정보", () => _hudGroup.SetText("culled", _shadow.DumpCascades(_sunLight.Elevation))),
-                Key(Keys.F7, "F7", "GPU 시간 (콘솔)", GpuTimerManager.PrintAll),
+                Key(Keys.F7, "F7", "GPU 시간, 메모리, 화면 점검 (콘솔)", PrintMeasurements),
                 Key(Keys.Shift | Keys.F8, "Shift + F8", "구간 측정", ToggleProbe),
                 Key(Keys.PageUp, "Page Up", "중거리 지형 진단", ReportMidTerrain),
                 Key(Keys.Shift | Keys.B, "Shift + B", "지형 스트리밍 표시", () => _hudGroup.SetText("culled", _terrainRenderer.ToggleDebugOverlay())),

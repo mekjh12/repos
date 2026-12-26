@@ -1,4 +1,5 @@
-﻿using OpenGL;
+﻿using Common;
+using OpenGL;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -99,6 +100,7 @@ namespace Foliage
             Gl.TexParameter(TextureTarget.Texture2dArray, TextureParameterName.TextureWrapS, wrap);
             Gl.TexParameter(TextureTarget.Texture2dArray, TextureParameterName.TextureWrapT, wrap);
             Gl.BindTexture(TextureTarget.Texture2dArray, 0);
+            GlErrorLog.Check($"나무 텍스처 배열 ({pixels.Count}장)");
 
             return layers;
         }

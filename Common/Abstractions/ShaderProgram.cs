@@ -12,8 +12,6 @@ namespace Common
     public abstract class ShaderProgram<TEnum> : UniformLoader<TEnum>, IShaderProgram where TEnum : Enum
     {
         const string ERROR_COMPILE_PATH = "쉐이더를 사용하기 위해서는 실행 위치의 \\Shader\\{PATH}\\에 소스 코드를 넣어주세요.";
-        // 바이너리 셰이더 저장 폴더
-        private const string SHADER_BINARY_FOLDER = "ShaderBinaries";
 
         protected string _name;
         protected uint _programID;
@@ -23,7 +21,7 @@ namespace Common
         private uint _tcsShaderID;
         private uint _tesShaderID;
         private uint _computeShaderID;
-        
+
         protected string _vertFilename = "";
         protected string _geomFilename = "";
         protected string _tcsFilename = "";
@@ -36,10 +34,10 @@ namespace Common
         private bool _isInitialized = false;
 
         // 각 셰이더마다 하나의 재사용 버퍼
-        private float[] _matrixBuffer = new float[16]; 
+        private float[] _matrixBuffer = new float[16];
 
         public string Name => _name;
-        
+
         public uint ProgramID => _programID;
 
         public string ComputeFileName
@@ -195,13 +193,13 @@ namespace Common
         public virtual void InitCompileShader()
         {
             string shaderName = _name;
-                        
+
             // 이미 초기화되었고 파일이 변경되지 않았다면 컴파일하지 않음
             if (_isInitialized && !AnyShaderFileModified())
             {
                 Console.WriteLine($"[재컴파일을 생략] {_name}");
                 return;
-            }   
+            }
 
             // 기존 프로그램 정리
             if (_isInitialized)
@@ -314,7 +312,7 @@ namespace Common
 
             // **[추가] 셰이더 링크 오류 확인**
             int linkStatus;
-            Gl.GetProgram(_programID,  ProgramProperty.LinkStatus, out linkStatus);
+            Gl.GetProgram(_programID, ProgramProperty.LinkStatus, out linkStatus);
             if (linkStatus == 0)
             {
                 StringBuilder stringBuilder = new StringBuilder(256);
@@ -437,7 +435,7 @@ namespace Common
             {
                 txt = txt.Replace(@"#include", "").Replace("\"", "").Trim();
                 string includeFileName = dir + "\\" + txt;
-                
+
                 // 인클루드 파일이 있으면
                 if (File.Exists(includeFileName))
                 {
@@ -450,7 +448,7 @@ namespace Common
                     if (a >= 0)
                     {
                         b = inc.IndexOf('\n', a);
-                        inc = inc.Replace(inc.Substring(a, b-a), "").Trim();
+                        inc = inc.Replace(inc.Substring(a, b - a), "").Trim();
                     }
 
                     // 구조체를 모두 찾아서 제거한다.
@@ -466,7 +464,7 @@ namespace Common
                             {
                                 string stc = inc.Substring(start, end - start + 1).Replace("  ", "");
                                 string delText = stc.Replace("struct", "delete");
-                                inc = inc.Substring(0,start) + delText + inc.Substring(start + stc.Length);
+                                inc = inc.Substring(0, start) + delText + inc.Substring(start + stc.Length);
                                 structs.Add(delText + ";");
                             }
                             else
@@ -494,7 +492,7 @@ namespace Common
                             string funcDeclared = line.Replace("{", "").Trim();
                             if (funcDeclared != "") funcs.Add(funcDeclared.Replace("  ", "") + ";");
                         }
-                    }                    
+                    }
                 }
                 else
                 {
@@ -521,7 +519,7 @@ namespace Common
             sw.WriteLine(source);
             sw.Close();
         }
-        
+
         private uint LoadShader(string fileName, ShaderType type, bool debugWrite = true)
         {
             if (!File.Exists(fileName)) return 0;
@@ -628,6 +626,12 @@ namespace Common
             return modified;
         }
 
+        /// <summary>셰이더 파일의 지문. 저장한 바이너리가 지금 파일로 만든 것인지 알아보는 데 쓴다.</summary>
+        private string MakeSourceStamp()
+        {
+            return ShaderBinaryCache.MakeStamp(new[] { _vertFilename, _fragFilename, _geomFilename, _tcsFilename, _tesFilename, _compFilename });
+        }
+
         /// <summary>
         /// 컴파일된 셰이더 바이너리를 파일로 저장
         /// </summary>
@@ -635,34 +639,8 @@ namespace Common
         /// <param name="programID">셰이더 프로그램 ID</param>
         private void SaveCompiledShaderBinary(string shaderName, uint programID)
         {
-            try
-            {
-                // 저장 디렉토리 생성
-                Directory.CreateDirectory(SHADER_BINARY_FOLDER);
-
-                // 바이너리 크기 확인
-                Gl.GetProgram(programID, ProgramProperty.ProgramBinaryLength,out int length);
-
-                if (length > 0)
-                {
-                    // 바이너리 데이터 가져오기
-                    byte[] binary = new byte[length];
-                    Gl.GetProgramBinary(programID, length, out int len, out int binaryFormat, binary);
-
-                    // 파일로 저장
-                    string binaryFile = Path.Combine(SHADER_BINARY_FOLDER, shaderName + ".bin");
-                    File.WriteAllBytes(binaryFile, binary);
-
-                    // 포맷 정보 저장
-                    File.WriteAllText(binaryFile + ".format", binaryFormat.ToString());
-
-                    ShaderManager.AddCompileMessage($"셰이더 바이너리 저장 완료: {shaderName}");
-                }
-            }
-            catch (Exception ex)
-            {
-                ShaderManager.AddCompileMessage($"셰이더 바이너리 저장 실패: {ex.Message}");
-            }
+            ShaderManager.AddCompileMessage(ShaderBinaryCache.TrySave(shaderName, MakeSourceStamp(), programID, out string reason)
+                ? $"셰이더 바이너리 저장 완료: {shaderName}" : $"셰이더 바이너리 저장 실패: {shaderName}  {reason}");
         }
 
         /// <summary>
@@ -672,46 +650,15 @@ namespace Common
         /// <returns>로드 성공 여부</returns>
         private bool LoadCompiledShaderBinary(string shaderName)
         {
-            string binaryFile = Path.Combine(SHADER_BINARY_FOLDER, shaderName + ".bin");
-            string formatFile = binaryFile + ".format";
-
-            // 바이너리와 포맷 파일이 모두 존재하는지 확인
-            if (!File.Exists(binaryFile) || !File.Exists(formatFile))
-                return false;
-
-            try
+            if (ShaderBinaryCache.TryLoad(shaderName, MakeSourceStamp(), out uint program, out string reason))
             {
-                // 바이너리와 포맷 로드
-                byte[] binary = File.ReadAllBytes(binaryFile);
-                int format = int.Parse(File.ReadAllText(formatFile));
-
-                // 프로그램 생성 및 바이너리 로드
-                _programID = Gl.CreateProgram();
-                Gl.ProgramBinary(_programID, format, binary, binary.Length);
-
-                // 링크 상태 확인
-                int status;
-                Gl.GetProgram(_programID, ProgramProperty.LinkStatus, out status);
-
-                if (status == Gl.TRUE)
-                {
-                    ShaderManager.AddCompileMessage($"* 셰이더 바이너리 로드 성공: {_name}");
-                    return true;
-                }
-                else
-                {
-                    StringBuilder infoLog = new StringBuilder(256);
-                    Gl.GetProgramInfoLog(_programID, 256, out int len, infoLog);
-                    ShaderManager.AddCompileMessage($"! 셰이더 바이너리 로드 실패: {infoLog.ToString()}");
-                    return false;
-                }
+                _programID = program;
+                ShaderManager.AddCompileMessage($"* 셰이더 바이너리 로드 성공: {_name}");
+                return true;
             }
-            catch (Exception ex)
-            {
-                ShaderManager.AddCompileMessage($"! 셰이더 바이너리 로드 오류: {ex.Message}");
-                return false;
-            }
+
+            if (reason != null) ShaderManager.AddCompileMessage($"! 저장한 바이너리를 쓰지 않음: {_name}  {reason}");
+            return false;
         }
-
     }
 }

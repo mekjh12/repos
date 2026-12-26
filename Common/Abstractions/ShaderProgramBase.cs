@@ -15,7 +15,6 @@ namespace Common
     public abstract class ShaderProgramBase : IShaderProgram, IDisposable
     {
         const string ERROR_COMPILE_PATH = "쉐이더를 사용하기 위해서는 실행 위치의 \\Shader\\{PATH}\\에 소스 코드를 넣어주세요.";
-        private const string SHADER_BINARY_FOLDER = "ShaderBinaries";
 
         /// <summary>glGetUniformLocation 실패값. 이 값으로 Uniform* 호출 시 드라이버/래퍼에 따라 크래시.</summary>
         protected const int INVALID_UNIFORM_LOCATION = -1;
@@ -777,70 +776,36 @@ namespace Common
             return modified;
         }
 
+        /// <summary>셰이더 파일과 그것이 include 하는 파일의 지문. 저장한 바이너리가 지금 파일로 만든 것인지 알아보는 데 쓴다.</summary>
+        private string MakeSourceStamp()
+        {
+            HashSet<string> files = new HashSet<string>();
+            foreach (string file in new[] { _vertFilename, _fragFilename, _geomFilename, _tcsFilename, _tesFilename, _compFilename })
+            {
+                if (string.IsNullOrEmpty(file)) continue;
+                files.Add(file);
+                files.UnionWith(CollectIncludeFiles(file));
+            }
+            return ShaderBinaryCache.MakeStamp(files);
+        }
+
         private void SaveCompiledShaderBinary(string shaderName, uint programID)
         {
-            try
-            {
-                Directory.CreateDirectory(SHADER_BINARY_FOLDER);
-
-                Gl.GetProgram(programID, ProgramProperty.ProgramBinaryLength, out int length);
-
-                if (length > 0)
-                {
-                    byte[] binary = new byte[length];
-                    Gl.GetProgramBinary(programID, length, out int len, out int binaryFormat, binary);
-
-                    string binaryFile = Path.Combine(SHADER_BINARY_FOLDER, shaderName + ".bin");
-                    File.WriteAllBytes(binaryFile, binary);
-
-                    File.WriteAllText(binaryFile + ".format", binaryFormat.ToString());
-
-                    Console.WriteLine($"셰이더 바이너리 저장 완료: {shaderName}");
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"셰이더 바이너리 저장 실패: {ex.Message}");
-            }
+            Console.WriteLine(ShaderBinaryCache.TrySave(shaderName, MakeSourceStamp(), programID, out string reason)
+                ? $"셰이더 바이너리 저장 완료: {shaderName}" : $"셰이더 바이너리 저장 실패: {shaderName}  {reason}");
         }
 
         private bool LoadCompiledShaderBinary(string shaderName)
         {
-            string binaryFile = Path.Combine(SHADER_BINARY_FOLDER, shaderName + ".bin");
-            string formatFile = binaryFile + ".format";
-
-            if (!File.Exists(binaryFile) || !File.Exists(formatFile))
-                return false;
-
-            try
+            if (ShaderBinaryCache.TryLoad(shaderName, MakeSourceStamp(), out uint program, out string reason))
             {
-                byte[] binary = File.ReadAllBytes(binaryFile);
-                int format = int.Parse(File.ReadAllText(formatFile));
-
-                _programID = Gl.CreateProgram();
-                Gl.ProgramBinary(_programID, format, binary, binary.Length);
-
-                int status;
-                Gl.GetProgram(_programID, ProgramProperty.LinkStatus, out status);
-
-                if (status == Gl.TRUE)
-                {
-                    ShaderManager.AddCompileMessage($"* 셰이더 바이너리 로드 성공: {_name}");
-                    return true;
-                }
-                else
-                {
-                    StringBuilder infoLog = new StringBuilder(256);
-                    Gl.GetProgramInfoLog(_programID, 256, out int len, infoLog);
-                    ShaderManager.AddCompileMessage($"! 셰이더 바이너리 로드 실패: {infoLog.ToString()}");
-                    return false;
-                }
+                _programID = program;
+                ShaderManager.AddCompileMessage($"* 셰이더 바이너리 로드 성공: {_name}");
+                return true;
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"! 셰이더 바이너리 로드 오류: {ex.Message}");
-                return false;
-            }
+
+            if (reason != null) ShaderManager.AddCompileMessage($"! 저장한 바이너리를 쓰지 않음: {_name}  {reason}");
+            return false;
         }
 
         public virtual void Dispose()

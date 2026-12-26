@@ -220,6 +220,7 @@ namespace GlWindow
                 string vendor = Gl.GetString(StringName.Vendor);
                 string renderer = Gl.GetString(StringName.Renderer);
                 string version = Gl.GetString(StringName.Version);
+                Console.WriteLine($"*** 실행: {(Environment.Is64BitProcess ? 64 : 32)}비트");
                 Console.WriteLine($"*** GPU 제조사: {vendor}");
                 Console.WriteLine($"\t- 렌더러: {renderer}");
                 Console.WriteLine($"\t- OpenGL 버전: {version}");
