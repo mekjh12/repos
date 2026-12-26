@@ -2,6 +2,8 @@
 using Common;
 using Common.Abstractions;
 using OpenGL;
+using System.IO;
+using Terrain.Grass;
 using Terrain.Loader2;
 using Terrain.Streamer;
 
@@ -49,6 +51,7 @@ namespace Terrain
         // ── 외부 참조 ────────────────────────────────────────────────
         private readonly TerrainStreamingManager2 _streamingManager;
         private readonly BindlessTerrainTextures _bindlessTerrainTextures;
+        private readonly GrassTurfTexture _turf;    // 가까운 땅의 풀 무늬
 
         // ── 프레임 상태 ──────────────────────────────────────────────
         private Plane[] _frustumPlanes;
@@ -73,6 +76,7 @@ namespace Terrain
 
             _zoneShader = new TerrainZoneShader(StrRes.PROJECT_PATH);
             _zoneShadowShader = new TerrainZoneShader(StrRes.PROJECT_PATH, depthOnly: true);
+            _turf = new GrassTurfTexture(Path.Combine(StrRes.PROJECT_PATH, "Res", "Grass"));
         }
 
         // ── 공개 메서드 / 속성 ───────────────────────────────────────
@@ -84,6 +88,9 @@ namespace Terrain
             get => _enableCellCulling;
             set => _enableCellCulling = value;
         }
+
+        /// <summary>가까운 땅에 풀 무늬를 깔 것인가</summary>
+        public bool IsTurfShown { get; set; } = true;
 
         public bool ToggleCellCulling()
         {
@@ -136,6 +143,7 @@ namespace Terrain
                 (px + R + 1) * zs, (py + R + 1) * zs);
             shader.LoadWindowLerp(t);
             shader.LoadOuterBlendWidth(OUTER_BLEND_WIDTH);
+            shader.LoadTurf(IsTurfShown ? _turf.ColorHandle : 0, IsTurfShown ? _turf.NormalHandle : 0);
 
             _lowTileValid = false;  // 패스마다 mid 타일 캐시 무효화 (셰이더 프로그램이 다르다)
 
@@ -256,6 +264,7 @@ namespace Terrain
         {
             _zoneShader?.Dispose();
             _zoneShadowShader?.Dispose();
+            _turf?.Dispose();
         }
     }
 }

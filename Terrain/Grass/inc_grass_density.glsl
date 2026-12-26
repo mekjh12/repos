@@ -140,12 +140,18 @@ float GrassGroundCover(vec2 xy, float z, vec3 n, FeatureMasks m, float xyDist, f
 }
 
 // 텍스처 명암은 살리고 색만 풀밭 쪽으로 옮긴다
-vec3 ApplyGrassGround(vec3 color, float cover)
+// ratio : 풀밭 색에 곱하는 무늬 (평균 1. inc_grass_turf.glsl). 무늬가 없으면 1
+vec3 ApplyGrassGround(vec3 color, float cover, vec3 ratio)
 {
     if (cover <= 0.0) return color;
     float lum  = dot(color, vec3(0.299, 0.587, 0.114));
     vec3  grass = gGrassGround.rgb * (0.5 + 1.4 * lum);   // 평균 지형 명도(≈0.35)에서 배율 ≈ 1
-    return mix(color, grass, clamp(cover, 0.0, 1.0));
+    return mix(color, grass * ratio, clamp(cover, 0.0, 1.0));
+}
+
+vec3 ApplyGrassGround(vec3 color, float cover)
+{
+    return ApplyGrassGround(color, cover, vec3(1.0));
 }
 
 #endif // INC_GRASS_DENSITY_GLSL

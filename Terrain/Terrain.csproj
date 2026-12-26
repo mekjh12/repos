@@ -77,6 +77,7 @@
     <Compile Include="Grass\GrassDepthShader.cs" />
     <Compile Include="Grass\GrassDrawShader.cs" />
     <Compile Include="Grass\GrassMaskBlock.cs" />
+    <Compile Include="Grass\GrassTurfTexture.cs" />
     <Compile Include="Loader2\HeightmapPyramidBuilder2.Debug.cs" />
     <Compile Include="Packer\TilePackHeader.cs" />
     <Compile Include="Packer\TilePackReader.cs" />
@@ -211,6 +212,7 @@
     <None Include="GpuShader\terrain_near.tcs" />
     <None Include="GpuShader\terrain_near.tes" />
     <None Include="GpuShader\terrain_near.vert" />
+    <None Include="Grass\inc_grass_turf.glsl" />
     <None Include="packages.config" />
     <None Include="GpuShader\terrain_far.tes" />
     <None Include="GpuShader\terrain_far.tcs" />

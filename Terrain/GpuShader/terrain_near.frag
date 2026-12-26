@@ -10,6 +10,7 @@
 #include "inc_water_normal.glsl"    // ApplyWaterNormal()
 #include "inc_terrain_debug.glsl"   // DebugAlbedo(), IndexColor()
 #include "./../Grass/inc_grass_density.glsl"   // GrassGroundCover(), ApplyGrassGround() — 풀잎 생성과 같은 밀도
+#include "./../Grass/inc_grass_turf.glsl"      // SampleTurf(), ApplyTurfNormal() — 가까운 땅의 풀 무늬
 #include "inc_yard_ground.glsl"     // YardWeight(), YardSoilColor() — 마당과 고샅의 흙바닥
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 인코딩 (팔면체 법선, 셰이딩 모델, 깊이)
 
@@ -21,6 +22,7 @@
 //  색상 : TerrainBaseColor(micro/macro) → 텍스처 피처 오버레이 → 풀밭 지면색 → 마당 흙 → 편집한 흙 → 디테일맵
 //  풀밭 : 풀잎 컴퓨트와 같은 밀도 함수(inc_grass_density.glsl)로 지면을 풀 색으로 칠한다.
 //         풀잎 사이 빈틈을 채우고, 풀잎이 가라앉는 먼 곳에서 풀밭 모양을 이어받는다.
+//         60 m 안에서는 그 위에 잔풀의 무늬와 법선을 입힌다 (inc_grass_turf.glsl).
 //  공통 파라미터는 TerrainParamBlock UBO(binding 3), 공통 텍스처는 binding 7
 //
 //  G-버퍼 (inc_gbuffer.glsl)
@@ -103,9 +105,18 @@ void main()
     // ── 풀밭 지면색 ──────────────────────────────────────────
     // 도로·수면은 밀도 0 이라 오버레이 위에 칠해도 그대로 남는다.
     // mid 지형(terrain_mid.frag)도 같은 식으로 칠하므로 near 윈도우 경계에서 줄이지 않는다.
+    vec2  turfPlace = uv * NEAR_ZONE_SIZE;                            // 존 안의 자리 (m)
+    vec2  turfDx = dFdx(turfPlace), turfDy = dFdy(turfPlace);         // 미분은 분기 밖에서 구한다
     float grassCover = GrassGroundCover(worldPos.xy, worldPos.z, normal, masks,
                                         distance(worldPos.xy, cameraPos.xy), 1.0);
-    color.rgb = ApplyGrassGround(color.rgb, grassCover);
+    GrassTurf turf = FlatTurf();
+    float turfDetail = GetTurfDetail(distance(worldPos, cameraPos));
+    if (grassCover > 0.0 && turfDetail > 0.0)
+    {
+        turf       = SampleTurf(turfPlace, worldPos.xy, turfDx, turfDy, turfDetail);
+        grassCover = BlendTurfCover(grassCover, turf.height);
+    }
+    color.rgb = ApplyGrassGround(color.rgb, grassCover, turf.ratio);
 
     // ── 마당과 고샅 = 다져진 흙 ──────────────────────────────────
     // 길과 물은 덮지 않는다. 근거리 존에만 있으므로 mid 지형과 섞이는 바깥에서 함께 옅어진다.
@@ -115,6 +126,7 @@ void main()
         float yard = YardWeight(texture(sampler2D(uYardMaskHandle), maskUV).r, worldPos.xy);
         yard *= (1.0 - masks.water) * (1.0 - masks.motorway) * (1.0 - masks.road) * frag_in.hiWeight;
         if (yard > 0.0) color.rgb = mix(color.rgb, YardSoilColor(worldPos.xy, distance(worldPos, cameraPos)), yard);
+        grassCover *= 1.0 - yard;
     }
 
     // ── 편집한 땅 = 흙색 ─────────────────────────────────────────
@@ -123,12 +135,16 @@ void main()
     {
         float dug    = smoothstep(0.0, 0.6, texture(sampler2D(uEditMaskHandle), maskUV).r);
         color.rgb    = mix(color.rgb, EDIT_SOIL_COLOR, dug);
+        grassCover  *= 1.0 - dug;
     }
 
     color = ApplyDetailMap(color, worldPos);
 
     vec3 albedo = color.rgb;
     if (any(isnan(albedo)) || any(isinf(albedo))) albedo = MISSING_TEX.rgb;
+
+    // 풀 무늬의 요철은 풀이 드러난 곳에만
+    if (turfDetail > 0.0) normal = ApplyTurfNormal(normal, turf.slope, grassCover);
 
     // ── G-Buffer ─────────────────────────────────────────────
     WriteGBuffer(albedo, normal);

@@ -191,6 +191,9 @@ namespace Terrain
         public bool ToggleHiZCulling() => _midRenderer.ToggleHiZCulling();
         public bool ToggleNearCellCulling() => _nearRenderer.ToggleCellCulling();
 
+        /// <summary>가까운 땅의 풀 무늬를 켜고 끈다. 켜졌으면 true.</summary>
+        public bool ToggleTurf() => _nearRenderer.IsTurfShown = !_nearRenderer.IsTurfShown;
+
         /// <summary>윈도우 이동과 무관하게 현재 49개 타일을 다시 업로드한다.</summary>
         public void ForceReuploadAabbs()
             => _tileWindowUploader.UploadAabbs(isWindowChange: false);
@@ -287,6 +290,7 @@ namespace Terrain
             // 지형 공통 파라미터 UBO (변경분만 업로드) + 바인딩
             SyncTerrainParams();
             _terrainParams.Rebind();
+            _grassRenderer.PrepareFrame();   // 땅의 풀밭 색. 풀을 꺼 두어도 근거리와 중거리 지형이 읽는다
 
             // ── 패스 0: 원거리 → 깊이만 지운다 ───────────────────────
             //   원거리 클립(500m~)의 깊이가 근거리 클립(0.1~10km) 깊이와 섞이지 않도록, 그린 뒤 깊이를 지운다.
@@ -325,7 +329,9 @@ namespace Terrain
 
                 // 존 CPU 컬링도 근거리 패스 클립으로 만든 프러스텀을 쓴다
                 _nearRenderer.SetFrustumPlanes(ViewFrustum.BuildFrustumPolyhedron(camera).Planes);
-                _nearRenderer.Render(camera, cameraUBO);
+                GpuTimerManager.Begin("NearTerrain");
+                using (PerfTimer.Measure("NearTerrain")) _nearRenderer.Render(camera, cameraUBO);
+                GpuTimerManager.End("NearTerrain");
             }
 
             // ── 패스 2: 중거리 → HIGH 비트 없는 곳만, LOW 비트 쓰기 ─

@@ -67,6 +67,9 @@ namespace ZetaExt
             public int TargetFpsHigh = 140;      // 5번째 줄·그래프 노란 가로선
             public int TargetFpsLow = 60;        // 6번째 줄·그래프 빨간 가로선
 
+            public string[] DetailTimers = new string[0];   // 따로 보여 줄 타이머의 이름 (Render 의 합계 안에 이미 들어 있는 것)
+            public string[] DetailLabels = new string[0];   // 그 타이머를 화면에 쓰는 이름 (DetailTimers 와 같은 수)
+
             public string IdPrefix = "perf_";    // HUD 텍스트 id 접두사 (다른 텍스트와 겹치지 않게)
         }
 
@@ -91,6 +94,7 @@ namespace ZetaExt
         // HUD 텍스트 id
         private readonly string _idUpdate, _idRender, _idBlit, _idTotal, _idHigh, _idLow;
         private readonly string _idCpuTitle, _idGpuTitle, _idGcTitle, _idMemTitle, _idProcTitle;
+        private readonly string[] _detailIds;        // 따로 보여 주는 타이머의 줄 (Settings.DetailTimers 의 순서)
         private readonly string[] _legendIds = new string[LEGEND_COUNT];
         private readonly string[] _legendTexts = new string[LEGEND_COUNT];
 
@@ -163,8 +167,16 @@ namespace ZetaExt
             for (int i = 0; i < lineIds.Length; i++)
                 addText(lineIds[i], _s.Left, _s.Top + i * _s.LineStep, _s.FontSize, _s.MaxChars, null);
 
+            // ── 따로 보여 주는 타이머
+            _detailIds = new string[_s.DetailTimers.Length];
+            for (int i = 0; i < _detailIds.Length; i++)
+            {
+                _detailIds[i] = p + "detail" + i;
+                addText(_detailIds[i], _s.Left, _s.Top + (lineIds.Length + i) * _s.LineStep, _s.FontSize, _s.MaxChars, null);
+            }
+
             // ── 그래프: CPU 가 위, GPU 가 그 아래. 각 그래프 위에 제목 줄이 있다.
-            float afterLines = _s.Top + lineIds.Length * _s.LineStep;
+            float afterLines = _s.Top + (lineIds.Length + _detailIds.Length) * _s.LineStep;
 
             float cpuTitleY = afterLines + 0.005f;
             float cpuTop = afterLines + _s.TitleSpace;
@@ -319,6 +331,10 @@ namespace ZetaExt
             SetBudgetLine(_idHigh, _s.TargetFpsHigh, _budgetHighMs, ready, worst);
             SetBudgetLine(_idLow, _s.TargetFpsLow, _budgetLowMs, ready, worst);
 
+            for (int i = 0; i < _detailIds.Length; i++)
+                Set(_detailIds[i], GpuTimerManager.TryGet(_s.DetailTimers[i], out double cpu, out double gpu)
+                    ? $"- {_s.DetailLabels[i]}  CPU {cpu:F2}ms  GPU {gpu:F2}ms" : $"- {_s.DetailLabels[i]}  (쉼)");
+
             // 세 구간이 모두 수집됐을 때만 그래프에 한 점 추가 (수집 중이면 건너뜀)
             if (ready)
             {
@@ -426,6 +442,7 @@ namespace ZetaExt
             Set(_idGcTitle, "");
             Set(_idMemTitle, "");
             Set(_idProcTitle, "");
+            for (int i = 0; i < _detailIds.Length; i++) Set(_detailIds[i], "");
 
             for (int i = 0; i < LEGEND_COUNT; i++)
                 Set(_legendIds[i], "");

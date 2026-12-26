@@ -63,7 +63,7 @@ namespace Terrain.Grass
         // ══════════════════════════════════════════════════════════════
 
         // ── 기본 ─────────────────────────────────────────────────────
-        public bool Enabled { get; set; } = true;
+        public bool Enabled { get; set; } = false;           // 옛 방식의 풀잎. 새 풀(들판)을 만드는 동안 꺼 둔다. 땅의 풀밭 색은 이것과 상관없이 칠한다
         public bool FrustumCull { get; set; } = true;
         public float MaxDistance { get; set; } = 25.0f;
         public int PerCellSide { get; set; } = 128;           // 셀(16m)당 한 변 풀잎 수 → 40² = 1600장/셀
@@ -102,7 +102,7 @@ namespace Terrain.Grass
         // ── 풀밭 지면색 (near·mid 지형이 칠한다) ──────────────────────
         public bool GroundTint { get; set; } = true;
         public Vertex3f GroundColor { get; set; } = new Vertex3f(0.17f, 0.27f, 0.06f);
-        public float GroundNear { get; set; } = 0.6f;        // 풀잎 있는 거리의 칠 강도
+        public float GroundNear { get; set; } = 0.6f;        // 풀잎 있는 거리의 칠 강도 (풀잎을 끄면 GroundFar 를 쓴다)
         public float GroundFar { get; set; } = 1.0f;         // 풀잎 사라진 뒤 칠 강도
         public float GroundFadeStart { get; set; } = 800f;   // 이 거리부터 칠 빼기 (m)
         public float GroundFadeEnd { get; set; } = 2000f;    // 이 거리에서 칠 없음 (m)
@@ -276,7 +276,7 @@ namespace Terrain.Grass
             _maskBlock.SetMask(LayerWeights, MinZ, SlopeShift, BankClear,
                                PathKeep, ClumpScale, ClumpStrength, FeatureJitter);
             _maskBlock.SetGround(GroundTint, GroundColor.x, GroundColor.y, GroundColor.z,
-                                 GroundNear, GroundFar, MaxDistance, ShrinkStart,
+                                 Enabled ? GroundNear : GroundFar, GroundFar, MaxDistance, ShrinkStart,
                                  GroundFadeStart, GroundFadeEnd);
             _maskBlock.SetCenter(_center.x, _center.y);
             _maskBlock.Upload();   // 바뀐 경우만 올린다

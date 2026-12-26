@@ -203,7 +203,7 @@ namespace csgl3d
             // ── 왼쪽 열: 체크박스 ──
             _uiChkShadow = AddMenuCheck("chkShadow", "그림자", ToggleShadow, "그림자 켜기/끄기");
             _uiChkTrees = AddMenuCheck("chkTrees", "나무", ToggleTrees, "나무 켜기/끄기");
-            _uiChkGrass = AddMenuCheck("chkGrass", "풀", ToggleGrass, "풀 켜기/끄기");
+            _uiChkGrass = AddMenuCheck("chkGrass", "옛 풀잎", ToggleGrass, "예전 방식의 풀잎 켜기/끄기. 새 풀을 만드는 동안 꺼 둡니다");
             _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기");
             _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다");
 
@@ -500,7 +500,13 @@ namespace csgl3d
         {
             if (_terrainRenderer == null) return;
 
-            _hudGroup.SetText("culled", $"풀 {(_terrainRenderer.Grass.ToggleEnabled() ? "ON" : "OFF")}");
+            _hudGroup.SetText("culled", $"옛 풀잎 {(_terrainRenderer.Grass.ToggleEnabled() ? "ON" : "OFF")}");
+        }
+
+        /// <summary>가까운 땅의 풀 무늬 켜기/끄기. 결과를 HUD 에 표시.</summary>
+        private void ToggleTurf()
+        {
+            _hudGroup.SetText("culled", $"땅의 풀 무늬 {(_terrainRenderer.ToggleTurf() ? "ON" : "OFF")}");
         }
 
         /// <summary>나무 렌더링 켜기/끄기. 결과를 HUD 에 표시.</summary>
