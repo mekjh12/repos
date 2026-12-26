@@ -10,6 +10,7 @@ namespace Terrain.Plant
     /// | `SILVER` 큰 풀 (억새, 갈대) | 100 m | 0.6 ~ 2.6 m |
     /// | `MEADOW` 들꽃 (강아지풀, 쑥부쟁이, 산국) | 60 m | 0.3 ~ 0.7 m |
     /// | `WEED` 낮은 잡초 | 40 m | 0.1 ~ 0.4 m |
+    /// | `CROP` 작물 (벼, 볏단) | 75 m | 0.2 ~ 1.0 m |
     /// </summary>
     public sealed class PlantLayer
     {
@@ -71,6 +72,26 @@ namespace Terrain.Plant
             WindScale = 0.9f,
         };
 
+        /// <summary>논의 작물. 모양 0 ~ 1 벼 (한 포기가 0.5 m 네모의 네 포기), 2 볏단</summary>
+        public static readonly PlantLayer CROP = new PlantLayer
+        {
+            Index = 3,
+            TimerName = "Plant_Crop",
+            VariantCount = 3,
+            CellReach = 5,
+            CandidateSide = 48,
+            StructureReach = 0.5f,
+            CommandCapacity = 16384,
+            Lod1Distance = 7.0f,
+            Lod2Distance = 20.0f,
+            Fade = new Vertex4f(58.0f, 75.0f, 16.0f, 55.0f),
+            Thin = 0.35f,
+            Top = 0.95f,
+            Reach = 0.80f,
+            WindScale = 0.55f,
+            IsCrop = true,
+        };
+
         /// <summary>층의 번호. 셰이더와 메시가 이 번호로 층을 나눈다</summary>
         public int Index { get; private set; }
 
@@ -115,6 +136,9 @@ namespace Terrain.Plant
 
         /// <summary>그림자를 드리우는가. 키가 작은 층은 섀도맵의 한 칸(약 5 cm)보다 가늘어 넣지 않는다</summary>
         public bool IsShadowed { get; private set; }
+
+        /// <summary>사람이 심은 작물인가. 줄 맞춰 심고(`crop_place.comp`), 절기에 따라 모습이 바뀌며, 메뉴의 풀 밀도를 따르지 않는다</summary>
+        public bool IsCrop { get; private set; }
 
         /// <summary>한 변의 셀 수</summary>
         public int CellSide => CellReach * 2 + 1;

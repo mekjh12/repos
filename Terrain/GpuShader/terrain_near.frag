@@ -158,7 +158,7 @@ void main()
     vec2 farmSlope = vec2(0.0);
     if (farmCover > 0.0)
     {
-        FarmPoint farm = GetFarmPoint(farmCover, farmPic, uv, worldPos.xy, turfDx, turfDy, farmSoft);
+        FarmPoint farm = GetFarmPoint(farmCover, farmPic, uv, worldPos.xy, turfDx, turfDy, farmSoft, distance(worldPos, cameraPos));
         color.rgb   = mix(color.rgb, farm.color, farm.cover);
         farmSlope   = farm.slope * farm.cover;
         grassCover *= 1.0 - farm.cover;

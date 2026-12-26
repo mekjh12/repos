@@ -152,6 +152,13 @@ namespace Terrain
         /// <summary>포기로 심는 풀 (억새, 갈대, 들꽃, 잡초)</summary>
         public PlantRenderer Plants => _plantRenderer;
 
+        /// <summary>때 (절기). 논의 땅색과 작물이 함께 읽는다</summary>
+        public WorldClock Clock
+        {
+            get => _plantRenderer.Clock;
+            set => _plantRenderer.Clock = _nearRenderer.Clock = value;
+        }
+
         /// <summary>지형 공통 파라미터 UBO. 디버그 모드·높이 구간 등은 여기서 바꾼다.</summary>
         public TerrainParamBlock TerrainParams => _terrainParams;
 

@@ -13,10 +13,11 @@
 #include "./../GpuShader/inc_camera.glsl"
 #include "./../GpuShader/inc_wind.glsl"
 #include "./../Plant/inc_plant.glsl"
+#include "./../Plant/inc_crop.glsl"      // GetRiceStage() — 작물의 때
 
 layout(location = 0) in vec3 aPosition;     // 메시 좌표 (m). 뿌리가 z = 0
 layout(location = 1) in vec3 aNormal;       // 잎의 법선
-layout(location = 2) in vec4 aParam;        // x = 뿌리에서 끝까지의 비율, y = 밝기, z = 부분 (plant.frag 의 PART_*), w = 잎마다의 난수
+layout(location = 2) in vec4 aParam;        // x = 뿌리에서 끝까지의 비율, y = 밝기, z = 부분 (plant.frag 의 PART_*), w = 잎마다의 난수 (벼는 (포기 번호 + 난수) / 4)
 layout(location = 3) in uint aVisible;      // 포기 번호 (divisor 1)
 
 layout(std430, binding = 12) readonly buffer Plants { Plant     plants[]; };
@@ -47,8 +48,8 @@ struct PlantPose
     float gust;         // 돌풍의 세기 (0 ~ 1)
     float rise;         // 뿌리에서 끝까지 (0 ~ 1)
     float pressed;      // 밟힌 정도 (0 ~ 1)
-    float dry;          // 마른 정도 (0 ~ 1)
-    float field;        // 억새밭인 정도 (0 ~ 1)
+    float dry;          // 마른 정도 (0 ~ 1). 작물은 익은 정도 (-1 = 어린 모, 1 = 다 익음)
+    float field;        // 억새밭인 정도 (0 ~ 1). 작물은 배미의 땅빛 번호 / 15
 };
 
 // 밟힌 만큼 눕는 쪽과 정도 (길이 0 ~ 1). 발에서 멀어지는 쪽으로 눕고, 가던 방향으로 조금 쏠린다
@@ -95,7 +96,21 @@ PlantPose GetPlantPose(vec2 shrink)
     size.y *= smoothstep(0.5, 1.6, distance(cameraPos, root + vec3(0.0, 0.0, look.scale)));     // 카메라를 덮는 포기는 줄인다
 
     float c = cos(look.yaw), s = sin(look.yaw);
-    vec3 p = aPosition * vec3(size.x, size.x, size.y);
+    vec3 p = aPosition;
+    bool isCrop = uCropTerm >= 0.0, isSheaf = isCrop && look.variant == CROP_SHEAF;
+    if (isCrop && !isSheaf)
+    {
+        // 벼 : 절기에 맞는 키와 폭. 폭은 네 포기가 저마다의 뿌리에서 벌어진다
+        RiceStage stage = GetRiceStage(look.field * 15.0, uCropTerm);
+        int  hill   = int(aParam.w * 4.0);
+        vec2 center = vec2((hill & 1) != 0 ? RICE_HILL : -RICE_HILL, (hill & 2) != 0 ? RICE_HILL : -RICE_HILL);
+        p.xy  = center + (p.xy - center) * stage.spread;
+        p.z  *= stage.height;
+        if (stage.eared < 0.5 && aParam.z > 9.5) p = vec3(center, 0.0);         // 아직 패지 않은 이삭
+        look.dry = clamp(stage.dry + (look.dry - 0.5) * 0.12, -1.0, 1.0);       // 포기마다 조금 이르고 늦다
+    }
+    if (isSheaf) look.dry = 1.0;
+    p *= vec3(size.x, size.x, size.y);
     p.xy = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
     vec3 n = vec3(c * aNormal.x - s * aNormal.y, s * aNormal.x + c * aNormal.y, aNormal.z);
 
@@ -114,10 +129,10 @@ PlantPose GetPlantPose(vec2 shrink)
         float flutter = sin(clock * (5.0 + 3.0 * aParam.w) + aParam.w * 40.0 + phase) * (0.015 + 0.07 * gust);
         bend += flank * (flutter * aParam.x * (1.0 - eyeDistance / FLUTTER_DISTANCE));
     }
-    bend *= uWindStrength;
+    bend *= isSheaf ? 0.0 : uWindStrength;
 
     // ── 밟힘 ─────────────────────────────────────────────────
-    vec2  press   = eyeDistance < PRESS_DISTANCE ? GetPress(root, vec2(c, s)) : vec2(0.0);
+    vec2  press   = eyeDistance < PRESS_DISTANCE && !isSheaf ? GetPress(root, vec2(c, s)) : vec2(0.0);
     float pressed = length(press);
     bend = bend * (1.0 - pressed) + press * PRESS_ANGLE;
 

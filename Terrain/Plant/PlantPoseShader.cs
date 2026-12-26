@@ -19,6 +19,7 @@ namespace Terrain.Plant
         private int _locDensity;                    // uPlantDensity 위치
         private int _locCellCapacity;               // uPlantCapacity 위치
         private int _locTop;                        // uPlantTop 위치
+        private int _locCropTerm;                   // uCropTerm 위치
         private int _locWindFlow;                   // uWindFlow 위치
         private int _locWindStrength;               // uWindStrength 위치
         private int _locPressCount;                 // uPressCount 위치
@@ -27,7 +28,8 @@ namespace Terrain.Plant
         /// <param name="layer">풀의 층</param>
         /// <param name="center">캐릭터 (월드)</param>
         /// <param name="density">그리는 비율 (0 ~ 1)</param>
-        public void LoadLayer(PlantLayer layer, Vertex3f center, float density)
+        /// <param name="term">절기 (0 ~ 24). 작물의 층만 쓴다</param>
+        public void LoadLayer(PlantLayer layer, Vertex3f center, float density, float term)
         {
             if (_locCellCapacity >= 0) Gl.Uniform1ui(_locCellCapacity, 1, (uint)layer.CellCapacity);
             LoadUniform3f(_locCenter, center);
@@ -35,6 +37,7 @@ namespace Terrain.Plant
             LoadUniform1f(_locThin, layer.Thin);
             LoadUniform1f(_locDensity, density);
             LoadUniform1f(_locTop, layer.Top);
+            LoadUniform1f(_locCropTerm, layer.IsCrop ? term : -1.0f);
         }
 
         /// <summary>바람과 밟힌 자리</summary>
@@ -58,6 +61,7 @@ namespace Terrain.Plant
             _locDensity = GetUniformLocation("uPlantDensity");
             _locCellCapacity = GetUniformLocation("uPlantCapacity");
             _locTop = GetUniformLocation("uPlantTop");
+            _locCropTerm = GetUniformLocation("uCropTerm");
             _locWindFlow = GetUniformLocation("uWindFlow");
             _locWindStrength = GetUniformLocation("uWindStrength");
             _locPressCount = GetUniformLocation("uPressCount");

@@ -75,7 +75,7 @@ namespace Terrain.Plant
         /// 생성자 (GL 컨텍스트 필요)
         /// </summary>
         /// <param name="streamer">지형 스트리머</param>
-        /// <param name="shader">심는 셰이더. 없애는 것은 부른 쪽이 한다</param>
+        /// <param name="shader">층에 맞는 심는 셰이더. 없애는 것은 부른 쪽이 한다</param>
         /// <param name="layer">풀의 층</param>
         public PlantField(TerrainStreamingManager2 streamer, PlantPlaceShader shader, PlantLayer layer)
         {

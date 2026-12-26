@@ -42,8 +42,9 @@ namespace Terrain.Plant
         /// <param name="shader">고르는 셰이더</param>
         /// <param name="center">캐릭터 (월드)</param>
         /// <param name="density">그리는 비율 (0 ~ 1)</param>
+        /// <param name="term">절기 (0 ~ 24). 작물의 층만 쓴다</param>
         /// <param name="hiZ">HiZ. null 이면 가려진 것을 거르지 않는다</param>
-        public void Cull(PlantCullShader shader, Vertex3f center, float density, HierarchyZBuffer hiZ)
+        public void Cull(PlantCullShader shader, Vertex3f center, float density, float term, HierarchyZBuffer hiZ)
         {
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _commandBuffer);
             Gl.BufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, (uint)(_commands.Length * sizeof(uint)), _commands);
@@ -52,7 +53,7 @@ namespace Terrain.Plant
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_VISIBLE, _visibleBuffer);
 
             shader.Bind();
-            shader.LoadLayer(_layer, center, density);
+            shader.LoadLayer(_layer, center, density, term);
             if (hiZ != null) shader.LoadHiZ(hiZ.MipChain, hiZ.Levels);
             else shader.LoadHiZ(0, 0);
             Gl.DispatchCompute((uint)_layer.CellCount, 1, 1);

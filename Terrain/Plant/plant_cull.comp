@@ -3,12 +3,14 @@
 #include "./../GpuShader/inc_camera.glsl"
 #include "./../../Shader/HzmShader/inc_hiz_test.glsl"
 #include "./../Plant/inc_plant.glsl"
+#include "./../Plant/inc_crop.glsl"         // GetRiceStage() — 작물의 때
 
 // ══════════════════════════════════════════════════════════════
 //  plant_cull.comp — 심은 포기 가운데 보이는 것을 고르고 LOD 를 정한다. 작업 그룹 하나 = 셀 하나
 //
 //    1) 셀을 거리, 화면, HiZ 로 거른다 (한 번)
 //    2) 남은 셀의 포기를 하나씩 거리와 화면으로 거른다
+//       작물은 절기에 맞는 것만 남긴다 : 벼가 서 있는 논이면 벼, 갓 벤 논이면 볏단
 //    3) 고른 포기의 번호를 LOD 와 모양마다의 구간에 담고, 간접 명령의 수를 늘린다
 //  명령은 LOD 의 순서로 놓인다. 가까운 것을 먼저 그려 뒤의 픽셀을 아낀다
 //  뒤쪽 절반의 명령은 섀도맵에 그릴 때 쓴다. 같은 구간을 읽고 메시만 한 단계 낮다. C# : PlantBatch
@@ -85,6 +87,11 @@ void main()
         uint  index = slot * uPlantCapacity + i;
         Plant plant = plants[index];
         PlantLook look = UnpackPlantLook(plant.look);
+        if (uCropTerm >= 0.0)
+        {
+            RiceStage stage = GetRiceStage(look.field * 15.0, uCropTerm);
+            if (look.variant == CROP_SHEAF ? stage.sheaf < 0.5 : stage.cut > 0.5) continue;
+        }
         vec3  root = vec3(origin + unpackUnorm2x16(plant.place) * PLANT_CELL_SIZE, plant.height);
 
         float hash = GetPlantHash(plant.place);

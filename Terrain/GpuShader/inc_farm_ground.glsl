@@ -7,18 +7,22 @@
 //    - 그루터기와 이랑은 미리 그린 무늬(FarmSoilTexture)를 배미의 방향으로 돌려 한 번 읽는다
 //    - R, G, B 는 밉이 있어 멀어지면 저절로 고른 색이 된다. A 는 언제나 첫 밉에서 가장 가까운 텍셀을 읽는다
 //
-//  지금은 가을걷이가 끝난 땅이다. 작물은 이 위에 따로 심는다
+//  논의 모습은 절기를 따른다 (inc_crop.glsl). 벼가 서 있으면 그루터기를 지우고, 심은 벼가 사라지는 먼 곳은 벼의 색으로 칠한다
+//  밭은 아직 가을걷이가 끝난 땅이다
 // ══════════════════════════════════════════════════════════════
 #ifndef INC_FARM_GROUND_GLSL
 #define INC_FARM_GROUND_GLSL
 
 #include "./../Grass/inc_grass_noise.glsl"      // GNoise()
+#include "./../Plant/inc_crop.glsl"             // GetRiceStage() — 논의 때와 벼의 색
 
 uniform uvec2 uFarmHandle;                      // 존 논밭 그림 (없으면 0)
 uniform uvec2 uFarmSoilHandle;                  // 흙 무늬 (그루터기의 줄, 밭이랑). FarmSoilTexture
 uniform float uPaddyRidge   = 0.42;             // 논둑 폭의 절반 (m)
 uniform float uFieldRidge   = 0.30;             // 밭둑 폭의 절반 (m)
 uniform float uRidgeShade   = 0.38;             // 논둑의 안쪽과 발치를 어둡게 하는 세기
+uniform vec2  uCropBlend    = vec2(5.0, 45.0); // 땅을 벼의 색으로 칠하기 시작하는 거리와 다 칠하는 거리 (m). PlantLayer.CROP 의 솎는 거리에 맞춘다
+uniform float uCropShade    = 0.80;             // 먼 논의 밝기. 벼 사이의 그늘이 섞인 만큼 잎의 색보다 어둡다
 uniform float uFurrowNormal = 0.55;             // 밭이랑의 요철이 법선을 기울이는 세기
 
 const float FARM_EDGE_RANGE = 4.0;              // 그림에 적은 가장 먼 거리 (m). FarmGround.EDGE_RANGE 와 같게
@@ -46,6 +50,13 @@ vec2 FarmUV(vec2 zoneUV)
     return zoneUV * ((FARM_PIXELS - 1.0) / FARM_PIXELS) + 0.5 / FARM_PIXELS;
 }
 
+// 배미의 모습 번호 (이랑의 방향 5 비트, 땅빛 3 비트). 섞이면 안 되므로 가장 가까운 텍셀을 읽는다
+int FetchFarmLook(vec2 zoneUV)
+{
+    ivec2 texel = ivec2(clamp(zoneUV * (FARM_PIXELS - 1.0) + 0.5, vec2(0.0), vec2(FARM_PIXELS - 1.0)));
+    return int(texelFetch(sampler2D(uFarmHandle), texel, 0).a * 255.0 + 0.5);
+}
+
 // 흙이 드러난 정도. pic = 그림의 값, soft = 한 화소의 크기 (m)
 float FarmSoil(vec4 pic, vec2 xy, float soft)
 {
@@ -59,11 +70,10 @@ float FarmSoil(vec4 pic, vec2 xy, float soft)
 }
 
 // 논밭의 흙. cover = FarmSoil (0 보다 클 때만 부른다)
-//   pic = 그림의 값, zoneUV = 존 안의 자리, xy = 월드 위치, dx, dy = 월드 위치의 화면 미분 (분기 밖에서 구한 것), soft = 한 화소의 크기 (m)
-FarmPoint GetFarmPoint(float cover, vec4 pic, vec2 zoneUV, vec2 xy, vec2 dx, vec2 dy, float soft)
+//   pic = 그림의 값, zoneUV = 존 안의 자리, xy = 월드 위치, dx, dy = 월드 위치의 화면 미분 (분기 밖에서 구한 것), soft = 한 화소의 크기 (m), eye = 카메라까지의 거리 (m)
+FarmPoint GetFarmPoint(float cover, vec4 pic, vec2 zoneUV, vec2 xy, vec2 dx, vec2 dy, float soft, float eye)
 {
-    ivec2 texel = ivec2(clamp(zoneUV * (FARM_PIXELS - 1.0) + 0.5, vec2(0.0), vec2(FARM_PIXELS - 1.0)));
-    int   look  = int(texelFetch(sampler2D(uFarmHandle), texel, 0).a * 255.0 + 0.5);
+    int   look  = FetchFarmLook(zoneUV);
     float angle = float(look >> 3) * (3.14159265 / 32.0);
     float tone  = float(look & 7) / 7.0;                            // 배미마다의 땅빛
     vec2  along = vec2(cos(angle), sin(angle)), across = vec2(-along.y, along.x);
@@ -78,12 +88,21 @@ FarmPoint GetFarmPoint(float cover, vec4 pic, vec2 zoneUV, vec2 xy, vec2 dx, vec
     FarmPoint p = FarmPoint(cover, vec3(0.0), vec2(0.0));
     if (pic.g >= pic.b)
     {
-        // 논 : 젖은 흙에 그루터기의 줄. 그루터기는 논바닥에만 있다
+        // 논 : 젖은 흙에 그루터기의 줄. 그루터기는 벤 논의 바닥에만 있다
+        RiceStage stage = GetRiceStage(float(look & 7), uCropTerm);
         float edge  = pic.r * FARM_EDGE_RANGE;
         float level = smoothstep(1.0, 1.4, edge);
         vec3  mud   = PADDY_MUD * (0.78 + 0.46 * patches) * mix(1.0, soil.g * 2.0, 0.4 + 0.6 * level);
-        p.color  = mix(mud, PADDY_STUBBLE * (0.85 + 0.3 * tone), soil.r * mix(0.25, 1.0, level) * (0.65 + 0.35 * patches));
+        p.color  = mix(mud, PADDY_STUBBLE * (0.85 + 0.3 * tone), soil.r * mix(0.25, 1.0, level) * (0.65 + 0.35 * patches) * stage.stubble);
         p.color *= 1.0 - uRidgeShade * (1.0 - smoothstep(uPaddyRidge, 1.9, edge));      // 둑의 안쪽 비탈과 발치는 축축하고 그늘이 진다
+        if (stage.cut < 0.5)
+        {
+            // 벼 사이의 땅은 물기가 있고 그늘이 진다. 멀어지면 솎이고 사라지는 벼를 대신해 벼의 색이 된다
+            float full = stage.spread * smoothstep(0.70, 1.10, edge);
+            vec3  crop = mix(GetRiceLeafColor(stage.dry), GetRiceEarColor(stage.dry), 0.45 * stage.eared) * uCropShade * (0.86 + 0.30 * soil.r + 0.18 * (patches - 0.5));
+            vec3  under = mix(p.color * mix(0.75, 0.45, full), crop * 0.42, 0.6 * full);         // 아랫잎이 가린 땅
+            p.color = mix(under, crop, full * smoothstep(uCropBlend.x, uCropBlend.y, eye));
+        }
     }
     else
     {
@@ -92,7 +111,7 @@ FarmPoint GetFarmPoint(float cover, vec4 pic, vec2 zoneUV, vec2 xy, vec2 dx, vec
         float show = 1.0 - smoothstep(0.25, 0.6, soft / FARM_FURROW);
         if (show > 0.0) p.slope = across * sin(side * (6.2831853 / FARM_FURROW)) * show * uFurrowNormal;       // 등에서 고랑 쪽으로 기운다
     }
-    p.color *= 0.90 + 0.20 * tone;
+    p.color *= GetCropTone(float(look & 7));
     return p;
 }
 

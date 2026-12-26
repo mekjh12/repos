@@ -5,11 +5,14 @@ namespace Terrain.Plant
 {
     /// <summary>
     /// # 포기 심기 셰이더 (PlantPlaceShader)
-    /// `plant_place.comp`. 셀 하나에 포기를 심는다. 셀마다 한 번 부른다
+    /// 셀 하나에 포기를 심는다. 셀마다 한 번 부른다
+    /// - `plant_place.comp` : 풀. 난수로 흩어 심는다
+    /// - `crop_place.comp` : 작물. 배미의 방향으로 줄 맞춰 심는다. 쓰지 않는 값은 올려도 무시된다
     /// </summary>
     public sealed class PlantPlaceShader : ShaderProgramBase
     {
-        private const string COMPUTE_FILE = @"\Terrain\Plant\plant_place.comp";     // 컴퓨트 셰이더 (프로젝트 폴더 기준)
+        private const string PLANT_FILE = @"\Terrain\Plant\plant_place.comp";       // 풀을 심는 컴퓨트 셰이더 (프로젝트 폴더 기준)
+        private const string CROP_FILE = @"\Terrain\Plant\crop_place.comp";         // 작물을 심는 컴퓨트 셰이더 (프로젝트 폴더 기준)
 
         private int _locCell;               // uCell 위치
         private int _locSlot;               // uSlot 위치
@@ -28,10 +31,11 @@ namespace Terrain.Plant
         /// 생성자 (GL 컨텍스트 필요)
         /// </summary>
         /// <param name="projectPath">프로젝트 폴더 (`StrRes.PROJECT_PATH`)</param>
-        public PlantPlaceShader(string projectPath)
+        /// <param name="isCrop">작물을 심는가</param>
+        public PlantPlaceShader(string projectPath, bool isCrop = false)
         {
-            _name = nameof(PlantPlaceShader);
-            ComputeFileName = projectPath + COMPUTE_FILE;
+            _name = isCrop ? "CropPlaceShader" : nameof(PlantPlaceShader);       // 셰이더 바이너리의 이름이 되므로 서로 달라야 한다
+            ComputeFileName = projectPath + (isCrop ? CROP_FILE : PLANT_FILE);
 
             InitCompileShader();
         }

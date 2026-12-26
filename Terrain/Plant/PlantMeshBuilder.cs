@@ -10,6 +10,7 @@ namespace Terrain.Plant
     /// - 큰 풀: 억새 (이 파일), 갈대 (`.Reed.cs`)
     /// - 낮은 잡초: 잡초, 질경이 (`.Weed.cs`)
     /// - 들꽃: 강아지풀, 쑥부쟁이, 산국 (`.Meadow.cs`)
+    /// - 작물: 벼, 볏단 (`.Rice.cs`)
     ///
     /// ## LOD
     /// | 단계 | 억새 | 삼각형 | 잡초 | 삼각형 |
@@ -57,6 +58,7 @@ namespace Terrain.Plant
         private readonly List<float> _vertices = new List<float>();     // 정점
         private readonly List<uint> _indices = new List<uint>();        // 인덱스
         private readonly MeshRange[] _ranges;                             // 메시마다의 자리
+        private Vertex3f _origin;                                       // 지금 만드는 포기의 뿌리. 정점의 자리에 더한다 (벼는 한 묶음에 네 포기)
 
         /// <summary>
         /// 생성자. 층의 모든 LOD 와 모양을 만든다
@@ -74,6 +76,7 @@ namespace Terrain.Plant
                     int first = _indices.Count;
                     if (layer.Index == PlantLayer.WEED.Index) AddWeedLayer(lod, variant);
                     else if (layer.Index == PlantLayer.MEADOW.Index) AddMeadowLayer(lod, variant);
+                    else if (layer.Index == PlantLayer.CROP.Index) AddCropLayer(lod, variant);
                     else if (variant < SILVER_VARIANTS) AddSilverGrass(lod, variant);
                     else AddReed(lod, variant - SILVER_VARIANTS);
                     _ranges[lod * _variantCount + variant] = new MeshRange { First = first, Count = _indices.Count - first };
@@ -252,9 +255,9 @@ namespace Terrain.Plant
         private uint AddVertex(Vertex3f p, Vertex3f normal, float part, float shade, float random)
         {
             uint index = (uint)(_vertices.Count / FLOATS_PER_VERTEX);
-            _vertices.Add(p.x);
-            _vertices.Add(p.y);
-            _vertices.Add(p.z);
+            _vertices.Add(p.x + _origin.x);
+            _vertices.Add(p.y + _origin.y);
+            _vertices.Add(p.z + _origin.z);
             _vertices.Add(normal.x);
             _vertices.Add(normal.y);
             _vertices.Add(normal.z);

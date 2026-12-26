@@ -23,6 +23,7 @@ namespace Terrain.Plant
         private int _locCellCapacity;           // uPlantCapacity 위치
         private int _locTop;                    // uPlantTop 위치
         private int _locReach;                  // uPlantReach 위치
+        private int _locCropTerm;               // uCropTerm 위치
         private int _locHiZ;                    // uHiZ 위치
         private int _locHiZLevels;              // uHiZLevels 위치
 
@@ -53,6 +54,7 @@ namespace Terrain.Plant
             _locCellCapacity = GetUniformLocation("uPlantCapacity");
             _locTop = GetUniformLocation("uPlantTop");
             _locReach = GetUniformLocation("uPlantReach");
+            _locCropTerm = GetUniformLocation("uCropTerm");
             _locHiZ = GetUniformLocation("uHiZ");
             _locHiZLevels = GetUniformLocation("uHiZLevels");
         }
@@ -61,7 +63,8 @@ namespace Terrain.Plant
         /// <param name="layer">풀의 층</param>
         /// <param name="center">캐릭터 (월드)</param>
         /// <param name="density">그리는 비율 (0 ~ 1)</param>
-        public void LoadLayer(PlantLayer layer, Vertex3f center, float density)
+        /// <param name="term">절기 (0 ~ 24). 작물의 층만 쓴다</param>
+        public void LoadLayer(PlantLayer layer, Vertex3f center, float density, float term)
         {
             if (_locVariantCount >= 0) Gl.Uniform1ui(_locVariantCount, 1, (uint)layer.VariantCount);
             if (_locCapacity >= 0) Gl.Uniform1ui(_locCapacity, 1, (uint)layer.CommandCapacity);
@@ -74,6 +77,7 @@ namespace Terrain.Plant
             LoadUniformBool(_locIsShadowed, layer.IsShadowed);
             LoadUniform1f(_locTop, layer.Top);
             LoadUniform1f(_locReach, layer.Reach);
+            LoadUniform1f(_locCropTerm, layer.IsCrop ? term : -1.0f);
         }
 
         /// <summary>가려진 셀을 거를 HiZ. levels 가 0 이면 거르지 않는다</summary>

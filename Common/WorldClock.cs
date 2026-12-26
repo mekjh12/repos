@@ -57,6 +57,9 @@ namespace Common
             set => Year = (float)value / TERM_COUNT;
         }
 
+        /// <summary>절기로 센 때 (0 이상 24 미만, 17.5 = 상강과 입동의 가운데). 작물이 이 값으로 자란다</summary>
+        public float TermTime => _year * TERM_COUNT;
+
         /// <summary>관측하는 곳의 위도 (도). 기본값은 한국의 가운데이다. 지형은 구이린이지만 마을과 절기가 한국의 것이라 해도 그것을 따른다.</summary>
         public float Latitude { get; set; } = 37.0f;
 

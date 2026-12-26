@@ -5,12 +5,14 @@
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 쓰기
 #include "./../Grass/inc_grass_density.glsl"                // gGrassGround (풀밭 색) — 뿌리의 색
 #include "./../Grass/inc_grass_place.glsl"                  // GetFieldTint() — 억새밭의 땅색
+#include "./../Plant/inc_crop.glsl"                         // GetRiceLeafColor() — 벼의 색
 
 // ══════════════════════════════════════════════════════════════
 //  plant.frag — 포기의 색을 G-버퍼에 쓴다. 텍스처와 알파 테스트를 쓰지 않는다
 //
 //    뿌리는 땅의 풀밭 색에서 시작하고, 마른 정도에 따라 푸른 잎과 마른 잎을 섞는다
 //    낮은 잡초는 끝까지 땅의 색을 닮는다. 색이 다르면 땅에서 떠 보인다
+//    벼는 뿌리가 어둡고, 절기에 따라 잎은 연두 -> 초록 -> 황금, 이삭은 초록 -> 황금이 된다
 //    음영은 식생 모델(GM_FOLIAGE)이고, 이삭과 꽃잎은 빛이 잘 비친다
 // ══════════════════════════════════════════════════════════════
 
@@ -21,8 +23,8 @@ layout(location = 2) out float gDepth;
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec4 vParam;             // x = 뿌리에서 끝까지의 비율, y = 밝기, z = 부분 (PART_*), w = 잎마다의 난수
-in float vDry;
-in float vField;            // 억새밭인 정도 (0 ~ 1)
+in float vDry;              // 마른 정도 (0 ~ 1). 벼는 익은 정도 (-1 ~ 1)
+in float vField;            // 억새밭인 정도 (0 ~ 1). 작물은 배미의 땅빛 번호 / 15
 in float vViewDepth;
 
 // 부분 번호. C# : PlantMeshBuilder.PART_*
@@ -35,6 +37,9 @@ const int PART_FOXTAIL = 5;     // 강아지풀의 이삭
 const int PART_ASTER   = 6;     // 쑥부쟁이의 꽃잎
 const int PART_YELLOW  = 7;     // 산국의 꽃, 쑥부쟁이의 꽃술
 const int PART_HERB    = 8;     // 꽃이 피는 풀의 잎과 대
+const int PART_RICE    = 9;     // 벼의 잎과 대
+const int PART_EAR     = 10;    // 벼의 이삭
+const int PART_STRAW   = 11;    // 볏단
 
 uniform vec3  uLeafColor  = vec3(0.27, 0.33, 0.11);     // 푸른 잎
 uniform vec3  uDryColor   = vec3(0.50, 0.41, 0.19);     // 마른 잎
@@ -49,23 +54,36 @@ uniform vec3  uHerbColor    = vec3(0.19, 0.27, 0.09);   // 꽃이 피는 풀의 
 uniform vec3  uWeedTint   = vec3(1.45, 1.38, 1.15);     // 잡초의 잎끝이 땅의 풀밭 색보다 밝은 정도
 uniform float uWeedDry    = 0.45;                       // 마른 포기의 잎끝이 마른 색이 되는 정도
 uniform float uWeedUp     = 0.90;                       // 잡초의 법선을 위로 섞는 비율. 땅과 같은 빛을 받게 한다
+uniform vec3  uStrawColor = vec3(0.585, 0.490, 0.285);   // 볏단의 볏짚
+uniform float uCropUp     = 0.65;                       // 벼의 법선을 위로 섞는 비율. 논 전체가 한 면처럼 빛을 받게 한다
 uniform float uNormalUp   = 0.5;                        // 법선을 위로 섞는 비율. 서 있는 잎이 땅보다 어두워지지 않게 한다
 
 void main()
 {
     int  part   = int(vParam.z + 0.5);
     bool isWeed = part == PART_WEED;
+    bool isRice = part == PART_RICE || part == PART_EAR;
     bool isHead = part >= PART_PLUME && part <= PART_YELLOW && !isWeed;        // 이삭이나 꽃
 
     vec3 N = normalize(vNormal);
     if (dot(N, cameraPos - vWorldPos) < 0.0) N = -N;    // 양면
-    N = normalize(mix(N, vec3(0.0, 0.0, 1.0), isWeed ? uWeedUp : uNormalUp));
+    N = normalize(mix(N, vec3(0.0, 0.0, 1.0), isWeed ? uWeedUp : isRice ? uCropUp : uNormalUp));
 
     float dry   = clamp(vDry * 0.8 + vParam.w * 0.35 + vParam.x * 0.15, 0.0, 1.0);
     vec3  ground = gGrassGround.rgb * GetFieldTint(vField, vWorldPos.xy, distance(vWorldPos, cameraPos));
     float shade  = vParam.y * mix(0.88, 1.12, vParam.w);
     vec3  color;
-    if (isWeed)
+    if (part >= PART_RICE)
+    {
+        // 벼와 볏단. 뿌리 쪽은 빽빽한 포기에 가려 어둡다
+        float luck = part == PART_STRAW ? vParam.w : fract(vParam.w * 4.0);
+        color  = part == PART_RICE ? GetRiceLeafColor(vDry + (luck - 0.5) * 0.30 * step(0.0, vDry) - 0.15 * (1.0 - vParam.x) * max(vDry, 0.0))     // 아랫잎이 늦게 마른다
+               : part == PART_EAR  ? GetRiceEarColor(vDry) : uStrawColor;
+        if (part == PART_STRAW) color *= 0.62 + 0.62 * GNoise(vec2(atan(vNormal.y, vNormal.x) * 9.0 + 40.0, vWorldPos.z * 2.5));      // 세로로 선 볏짚의 결
+        color *= vParam.y * mix(0.86, 1.14, luck) * GetCropTone(vField * 15.0);
+        color *= part == PART_STRAW ? mix(0.70, 1.0, smoothstep(0.0, 0.25, vParam.x)) : mix(0.36, 1.0, smoothstep(0.0, 0.62, vParam.x));
+    }
+    else if (isWeed)
     {
         // 낮은 잡초. 땅 무늬의 푸르고 마른 얼룩(inc_grass_turf.glsl)을 같이 따라간다
         float patchTone = GNoise(vWorldPos.xy * 0.27 + 9.1) * 2.0 - 1.0;
@@ -93,7 +111,7 @@ void main()
         }
     }
 
-    float translucency = part == PART_PLUME || part == PART_FOXTAIL ? 0.75 : isHead ? 0.40 : isWeed ? 0.18 * vParam.x : 0.5 * smoothstep(0.1, 0.7, vParam.x);
+    float translucency = part == PART_PLUME || part == PART_FOXTAIL ? 0.75 : part == PART_EAR ? 0.45 : part == PART_STRAW ? 0.15 : isHead ? 0.40 : isWeed ? 0.18 * vParam.x : 0.5 * smoothstep(0.1, 0.7, vParam.x);
     gAlbedo = vec4(color, 1.0);
     gNormal = GBufPackNormal(N, GM_FOLIAGE, translucency);
     gDepth  = GBufEncodeDepth(vViewDepth);

@@ -92,6 +92,9 @@ namespace Terrain
             set => _enableCellCulling = value;
         }
 
+        /// <summary>때. 논의 땅색이 이 절기의 벼를 따른다. null 이면 처음의 절기(`WorldClock.DEFAULT_TERM`)이다</summary>
+        public WorldClock Clock { get; set; }
+
         /// <summary>가까운 땅에 풀 무늬를 깔 것인가</summary>
         public bool IsTurfShown { get; set; } = true;
 
@@ -148,6 +151,7 @@ namespace Terrain
             shader.LoadOuterBlendWidth(OUTER_BLEND_WIDTH);
             shader.LoadTurf(IsTurfShown ? _turf.Handle : 0);
             shader.LoadFarmSoil(_farmSoil.Handle);
+            shader.LoadCropTerm(Clock?.TermTime ?? WorldClock.DEFAULT_TERM);
 
             _lowTileValid = false;  // 패스마다 mid 타일 캐시 무효화 (셰이더 프로그램이 다르다)
 

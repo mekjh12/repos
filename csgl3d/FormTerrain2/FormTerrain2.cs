@@ -219,7 +219,7 @@ namespace csgl3d
                         _hudGroup.AddText(id, x: x, y: y, fontSize: fontSize, maxChars: maxChars);
                 },
                 setText: (id, text) => _hudGroup.SetText(id, text),
-                settings: new PerfHud.Settings { DetailTimers = new[] { "Plant_Silver", "Plant_Meadow", "Plant_Weed", "NearTerrain" }, DetailLabels = new[] { "큰 풀", "들꽃", "낮은 잡초", "가까운 땅" } });
+                settings: new PerfHud.Settings { DetailTimers = new[] { "Plant_Silver", "Plant_Crop", "Plant_Meadow", "Plant_Weed", "NearTerrain" }, DetailLabels = new[] { "큰 풀", "작물", "들꽃", "낮은 잡초", "가까운 땅" } });
 
             _perfHud.Hide();
 
@@ -326,6 +326,7 @@ namespace csgl3d
             GlErrorLog.Check("숲");
             if (_forestPass != null) _forestPass.Wind = _wind;
             _terrainRenderer.Plants.Wind = _wind;
+            _terrainRenderer.Clock = _clock;
             _terrainRenderer.Plants.Density = IniFile.GetPrivateProfileFloat("plant", "Density", 1f);
             if (_forestPass != null) _forestPass.GroundCover = _structureGroundCover;   // 집이 선 자리의 나무를 뺀다 (FormTerrain2.Structure.cs)
             ShowMissingTreeFiles();
