@@ -18,7 +18,7 @@ namespace csgl3d
         // ── 상수 ─────────────────────────────────────────────────────
         private const float HELP_X = 0.36f;          // 도움말 창 왼쪽 위치 (화면 비율)
         private const float HELP_DEV_X = 0.33f;      // 개발자 키 창 왼쪽 위치 (화면 비율)
-        private const float HELP_Y = 0.07f;          // 두 창의 위쪽 위치 (화면 비율)
+        private const float HELP_Y = 0.05f;          // 두 창의 위쪽 위치 (화면 비율)
         private const float HELP_NAME_W = 0.13f;     // 키 이름이 차지하는 폭 (화면 비율)
         private const float HELP_TEXT_W = 0.30f;     // 도움말 설명의 폭 (화면 비율)
         private const float HELP_DEV_TEXT_W = 0.17f; // 개발자 키 설명의 폭 (화면 비율)
@@ -104,7 +104,7 @@ namespace csgl3d
                 HeldKey(Keys.Right, () => MoveSun(-SUN_KEY_AZIMUTH, 0f)),
 
                 Title("창"),
-                Note("Tab", "메뉴 (마을, 그림자, 풀, 태양)"),
+                Note("Tab", "메뉴 (마을, 절기와 시각, 그림자, 풀)"),
                 Key(Keys.F1, "F1", "전체 화면", _glControl3.ToggleFullScreen),
                 Key(Keys.Alt | Keys.Enter, "Alt + Enter", "도움말", ShowNextHelp),
                 Key(Keys.F12, "F12", "개발자 키 켜기, 끄기", ToggleDevKeys),

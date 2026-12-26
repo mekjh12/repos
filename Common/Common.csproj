@@ -111,6 +111,7 @@
     <Compile Include="Struct\Plane.cs" />
     <Compile Include="UboBindings.cs" />
     <Compile Include="Wind.cs" />
+    <Compile Include="WorldClock.cs" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="Geometry\" />

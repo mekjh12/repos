@@ -1,6 +1,7 @@
 ﻿using Common;
 using GlWindow;
 using Light;
+using Lights;
 using OpenGL;
 using System;
 using System.Windows.Forms;
@@ -16,8 +17,8 @@ namespace csgl3d
 {
     /// <summary>
     /// FormTerrain2 의 새 UI(UiText2) 테스트 메뉴. Tab(UI 모드)에서만 보인다.
-    /// 왼쪽 열: 도움말, 마을 만들기와 지우기, 던진 물체와 시험 NPC 버튼 + 그림자와 그리드(한 줄에 둘)·계단 줄이기·감마 변환·나무와 들풀(한 줄에 둘)·구름과 연기(한 줄에 둘)·성능 체크박스.
-    /// 오른쪽 열: 이동 속도 라디오 4개(한 줄에 둘) + 태양 고도, 태양 방향, 그늘 밝기, 공기의 흐림, 풀 밀도 슬라이더 + 그리드·개발자 키 체크박스 + 끝내기 버튼(Esc 와 같은 종료 확인 창).
+    /// 왼쪽 열: 도움말, 마을 만들기와 지우기, 던진 물체와 시험 NPC 버튼 + 그림자와 그리드(한 줄에 둘)·계단 줄이기·감마 변환·나무와 들풀(한 줄에 둘)·구름과 연기(한 줄에 둘)·성능·개발자 키 체크박스 + 끝내기 버튼(Esc 와 같은 종료 확인 창).
+    /// 오른쪽 열: 이동 속도 라디오 4개(한 줄에 둘) + 절기, 시각, 태양 고도, 태양 방향, 그늘 밝기, 공기의 흐림, 풀 밀도 슬라이더.
     /// 단축키(FormTerrain2.Keys.cs)와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
     /// 버튼·체크박스에는 툴팁이 있고, 지우는 버튼은 확인 대화상자(모달)를 거친다.
@@ -34,13 +35,15 @@ namespace csgl3d
         private const float UI_MENU_X = 0.01f;       // 메뉴 패널 왼쪽 위치 (화면 비율)
         private const float UI_MENU_Y = 0.10f;       // 메뉴 패널 위쪽 위치 (화면 비율)
         private const float UI_MENU_W = 0.30f;       // 메뉴 패널 너비 (화면 비율)
-        private const float UI_MENU_H = 0.72f;       // 메뉴 패널 높이 (화면 비율)
+        private const float UI_MENU_H = 0.80f;       // 메뉴 패널 높이 (화면 비율)
         private const float UI_MENU_PAD = 0.03f;     // 패널 안쪽 여백 (패널 대비 비율)
         private const float UI_MENU_GAP = 0.015f;    // 줄 사이 간격 (패널 대비 비율)
         private const float UI_MENU_COL_GAP = 0.04f; // 두 열 사이 간격 (패널 대비 비율)
-        private const int UI_MENU_ROWS = 15;         // 한 열의 줄 수
+        private const int UI_MENU_ROWS = 17;         // 한 열의 줄 수
         private const float UI_CAPTION_FONT = 20f;   // 설명 글자 FontSize (= 0.6 / LINE_HEIGHT(0.03), 줄 높이의 60%)
         private const float SUN_ELEVATION_MIN = -20f;    // 태양 고도 슬라이더 최소(도). 0 보다 낮으면 밤
+        private const float SUN_ELEVATION_NIGHT = -29f;  // 시계로 옮길 때 가장 낮은 태양 고도(도). 방향키의 한계와 같다. 더 낮아도 똑같은 밤이다
+        private const float HOUR_STEP = 0.25f;       // 시각 슬라이더 한 칸 (시간)
         private const float SUN_ELEVATION_MAX = 90f; // 태양 고도 슬라이더 최대(도)
         private const float SUN_AZIMUTH_MAX = 360f;  // 태양 방향 슬라이더 최대(도)
         private const float SHADE_MIN = 50f;         // 그늘 밝기 슬라이더 최소(%)
@@ -164,6 +167,12 @@ namespace csgl3d
         private UiCheckBox _uiChkCloud;              // 구름 체크박스
         private UiCheckBox _uiChkSmoke;              // 연기 체크박스
         private RadioGroup _uiMoveGroup;             // 이동 속도 라디오 그룹 (번호 = MOVE_SPEEDS 번호)
+        private TextControl _uiTermCaption;          // 절기의 이름을 적는 줄
+        private Slider _uiTermSlider;                // 절기 슬라이더
+        private TextControl _uiHourCaption;          // 시각을 적는 줄
+        private Slider _uiHourSlider;                // 시각 슬라이더
+        private int _shownTerm = -1;                 // 설명 글자에 적은 절기 (-1 = 아직 적지 않음)
+        private float _shownHour = -1f;              // 설명 글자에 적은 시각 (-1 = 아직 적지 않음)
         private Slider _uiSunSlider;                 // 태양 고도 슬라이더
         private Slider _uiSunAzimuthSlider;          // 태양 방향 슬라이더
         private Slider _uiShadeSlider;               // 그늘 밝기 슬라이더
@@ -224,6 +233,11 @@ namespace csgl3d
             _uiChkSmoke = AddMenuCheck("chkSmoke", "연기", ToggleSmoke, "굴뚝의 연기 켜기/끄기", SplitRow(skyRow, 1, 2));
             _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다");
 
+            _uiChkDevKeys = AddMenuCheck("chkDevKeys", "개발자 키", ToggleDevKeys, "확인과 측정에 쓰는 단축키를 켭니다 (F12). 도움말에 목록이 나옵니다");
+
+            // ── 왼쪽 열: 끝내기 ──
+            AddMenuButton("btnExit", "끝내기", () => _glControl3.RequestExit(), "프로그램을 종료합니다 (Esc)");
+
             // ── 오른쪽 열: 이동 속도 라디오 ──
             AddMenuCaption("capMove", "이동 속도(m/s)");
             _uiMoveGroup = new RadioGroup();
@@ -238,6 +252,17 @@ namespace csgl3d
                 radio.TooltipText = "이동 속도 (= 키로 차례로 바뀝니다)";
             }
             _uiMoveGroup.Changed += (g, index) => SetMoveSpeed(index);
+
+            // ── 오른쪽 열: 절기와 시각 슬라이더. 설명 글자는 UpdateClockUi 가 채운다 ──
+            _uiTermCaption = AddMenuCaption("capTerm", "절기");
+            _uiTermSlider = _uiMenu.AddSlider("sldTerm", NextRowRect(1), 0f, WorldClock.TERM_COUNT - 1, _clock.Term, 1f, showValue: false);
+            _uiTermSlider.TooltipText = "드래그하거나 휠로 절기를 바꿉니다. 왼쪽 끝이 입춘입니다. 해가 그때의 자리로 갑니다";
+            _uiTermSlider.ValueChanged += s => SetTerm((int)Math.Round(s.Value));
+
+            _uiHourCaption = AddMenuCaption("capHour", "시각");
+            _uiHourSlider = _uiMenu.AddSlider("sldHour", NextRowRect(1), 0f, 24f, _clock.Hour, HOUR_STEP, showValue: false);
+            _uiHourSlider.TooltipText = "드래그하거나 휠로 시각을 바꿉니다. 해가 그때의 자리로 갑니다";
+            _uiHourSlider.ValueChanged += s => SetHour(s.Value);
 
             // ── 오른쪽 열: 태양 고도 슬라이더 ──
             AddMenuCaption("capSun", "태양 고도(도)");
@@ -271,12 +296,6 @@ namespace csgl3d
             _uiPlantSlider.TooltipText = "억새, 갈대, 들꽃, 잡초를 얼마나 촘촘히 그릴지 바꿉니다. 줄이면 빨라집니다";
             _uiPlantSlider.ValueChanged += s => SetPlantDensity(s.Value);
 
-            // ── 오른쪽 열: 체크박스 ──
-            _uiChkDevKeys = AddMenuCheck("chkDevKeys", "개발자 키", ToggleDevKeys, "확인과 측정에 쓰는 단축키를 켭니다 (F12). 도움말에 목록이 나옵니다", 1);
-
-            // ── 오른쪽 열: 끝내기 ──
-            AddMenuButton("btnExit", "끝내기", () => _glControl3.RequestExit(), "프로그램을 종료합니다 (Esc)", 1);
-
             InitHelpWindows(ui);
         }
 
@@ -308,6 +327,7 @@ namespace csgl3d
 
             _uiMoveGroup.SelectedIndex = _moveSpeedIndex;
 
+            UpdateClockUi();
             if (!_uiSunSlider.IsDragging)   // 드래그 중에는 사용자 입력을 우선
                 _uiSunSlider.Value = (float)_sunLight.Elevation;
             if (!_uiSunAzimuthSlider.IsDragging)
@@ -318,6 +338,24 @@ namespace csgl3d
                 _uiAirSlider.Value = _lightingManager.Lighting.AirDensity / SceneLighting.DEFAULT_AIR_DENSITY * 100f;
             if (!_uiPlantSlider.IsDragging && _terrainRenderer != null)
                 _uiPlantSlider.Value = _terrainRenderer.Plants.Density * 100f;
+        }
+
+        /// <summary>절기와 시각의 슬라이더와 설명 글자를 시계에 맞춘다. 글자는 바뀔 때만 새로 만든다.</summary>
+        private void UpdateClockUi()
+        {
+            if (!_uiTermSlider.IsDragging) _uiTermSlider.Value = _clock.Term;
+            if (!_uiHourSlider.IsDragging) _uiHourSlider.Value = _clock.Hour;
+
+            if (_shownTerm != _clock.Term)
+            {
+                _shownTerm = _clock.Term;
+                _uiTermCaption.SetText($"절기: {_clock.TermName} ({_clock.SeasonName})");
+            }
+            if (_shownHour != _clock.Hour)
+            {
+                _shownHour = _clock.Hour;
+                _uiHourCaption.SetText($"시각: {_clock.HourName}");
+            }
         }
 
         // ── 동작 (단축키와 UI 가 같이 쓴다) ──────────────────────────
@@ -653,7 +691,34 @@ namespace csgl3d
             ShowSunAngles();
         }
 
-        /// <summary>태양을 옮긴다 (방향키).</summary>
+        /// <summary>절기를 바꾸고 해를 그때의 자리로 옮긴다.</summary>
+        private void SetTerm(int term)
+        {
+            if (term == _clock.Term) return;
+
+            _clock.Term = term;
+            MoveSunToClock();
+        }
+
+        /// <summary>시각을 바꾸고 해를 그때의 자리로 옮긴다.</summary>
+        private void SetHour(float hour)
+        {
+            if (Math.Abs(hour - _clock.Hour) < 0.001f) return;
+
+            _clock.Hour = Math.Min(hour, 24f - 0.01f);   // 24 는 0 으로 돌아가 슬라이더가 반대쪽 끝으로 튄다
+            MoveSunToClock();
+        }
+
+        /// <summary>해를 시계가 가리키는 자리로 옮긴다. 방향키와 태양 슬라이더로 옮긴 것은 지워진다.</summary>
+        private void MoveSunToClock()
+        {
+            _clock.GetSun(out float azimuth, out float elevation);
+            _sunLight.SetSolarAngles(new SunLight.SolarAngles(azimuth, Math.Max(elevation, SUN_ELEVATION_NIGHT)));
+            ApplySunToLighting();
+            _hudGroup.SetText("culled", $"{_clock.SeasonName} ({_clock.TermName}) {_clock.HourName}, 고도각 {_sunLight.Elevation:F1}도");
+        }
+
+        /// <summary>태양을 옮긴다 (방향키). 시계는 그대로 둔다.</summary>
         /// <param name="azimuth">방향에 더하는 각도 (도). 양수 = 해를 보고 섰을 때 왼쪽</param>
         /// <param name="elevation">고도에 더하는 각도 (도)</param>
         private void MoveSun(float azimuth, float elevation)

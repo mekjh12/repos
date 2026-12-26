@@ -106,6 +106,7 @@ namespace csgl3d
         // ── 숲 (GPU-driven 나무, 스트리밍 슬롯) ──────────────────────
         // 수종 카탈로그와 경로는 Foliage 프로젝트의 ForestCatalog 에 있다.
         private readonly Wind _wind = new Wind();   // 풀과 나무가 함께 읽는 바람
+        private readonly WorldClock _clock = new WorldClock();   // 절기와 시각. 메뉴에서 바꾸면 해가 그때의 자리로 간다 (FormTerrain2.Ui.cs)
         private ForestRenderPass _forestPass;   // 숲 불러오기·갱신·렌더·HUD·통계를 맡는 패스 (null = 숲 없음)
 
         // 카메라 이동 속도 순환 (= 키, 숫자 0 의 오른쪽 두 번째. Space 는 점프)
@@ -160,7 +161,9 @@ namespace csgl3d
             // 태양은 Init2d / Init3d 가 모두 쓰므로 가장 먼저 만든다
             float azimuth = IniFile.GetPrivateProfileFloat("sunlight", "Azimuth", 0f);
             float elevation = IniFile.GetPrivateProfileFloat("sunlight", "elevation", 30f);
-            _sunLight = new SunLight(azimuth, elevation);
+            _sunLight = new SunLight(azimuth, elevation);   // 방향키로도 옮기므로 시계에서 구하지 않고 저장한 자리를 쓴다
+            _clock.Term = (int)IniFile.GetPrivateProfileFloat("time", "Term", WorldClock.DEFAULT_TERM);
+            _clock.Hour = IniFile.GetPrivateProfileFloat("time", "Hour", WorldClock.DEFAULT_HOUR);
 
             ShaderManager.Instance.AddShader(new ColorShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new DeferredShadingShader(StrRes.PROJECT_PATH));
@@ -799,6 +802,8 @@ namespace csgl3d
             {
                 IniFile.WritePrivateProfileString("sunlight", "Azimuth", _sunLight.Azimuth);
                 IniFile.WritePrivateProfileString("sunlight", "Elevation", _sunLight.Elevation);
+                IniFile.WritePrivateProfileString("time", "Term", _clock.Term);
+                IniFile.WritePrivateProfileString("time", "Hour", _clock.Hour);
             }
             if (_lightingManager != null)
             {
