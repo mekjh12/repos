@@ -55,11 +55,10 @@ namespace Terrain.Plant
 
         /// <summary>고를 층</summary>
         /// <param name="layer">풀의 층</param>
-        /// <param name="variantCount">모양의 수</param>
         /// <param name="center">캐릭터 (월드)</param>
-        public void LoadLayer(PlantLayer layer, uint variantCount, Vertex3f center)
+        public void LoadLayer(PlantLayer layer, Vertex3f center)
         {
-            if (_locVariantCount >= 0) Gl.Uniform1ui(_locVariantCount, 1, variantCount);
+            if (_locVariantCount >= 0) Gl.Uniform1ui(_locVariantCount, 1, (uint)layer.VariantCount);
             if (_locCapacity >= 0) Gl.Uniform1ui(_locCapacity, 1, (uint)layer.CommandCapacity);
             if (_locCellCapacity >= 0) Gl.Uniform1ui(_locCellCapacity, 1, (uint)layer.CellCapacity);
             LoadUniform3f(_locCenter, center);

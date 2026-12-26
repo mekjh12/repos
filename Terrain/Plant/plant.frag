@@ -11,7 +11,7 @@
 //
 //    뿌리는 땅의 풀밭 색에서 시작하고, 마른 정도에 따라 푸른 잎과 마른 잎을 섞는다
 //    낮은 잡초는 끝까지 땅의 색을 닮는다. 색이 다르면 땅에서 떠 보인다
-//    음영은 식생 모델(GM_FOLIAGE)이고, 이삭은 빛이 잘 비친다
+//    음영은 식생 모델(GM_FOLIAGE)이고, 이삭과 꽃잎은 빛이 잘 비친다
 // ══════════════════════════════════════════════════════════════
 
 layout(location = 0) out vec4  gAlbedo;
@@ -20,15 +20,32 @@ layout(location = 2) out float gDepth;
 
 in vec3 vWorldPos;
 in vec3 vNormal;
-in vec4 vParam;             // x = 뿌리에서 끝까지의 비율, y = 밝기, z = 부분 (0 잎, 1 대, 2 이삭, 3 잡초), w = 잎마다의 난수
+in vec4 vParam;             // x = 뿌리에서 끝까지의 비율, y = 밝기, z = 부분 (PART_*), w = 잎마다의 난수
 in float vDry;
 in float vField;            // 억새밭인 정도 (0 ~ 1)
 in float vViewDepth;
+
+// 부분 번호. C# : PlantMeshBuilder.PART_*
+const int PART_LEAF    = 0;     // 잎
+const int PART_STEM    = 1;     // 대
+const int PART_PLUME   = 2;     // 억새의 이삭
+const int PART_WEED    = 3;     // 낮은 잡초의 잎
+const int PART_REED    = 4;     // 갈대의 이삭
+const int PART_FOXTAIL = 5;     // 강아지풀의 이삭
+const int PART_ASTER   = 6;     // 쑥부쟁이의 꽃잎
+const int PART_YELLOW  = 7;     // 산국의 꽃, 쑥부쟁이의 꽃술
+const int PART_HERB    = 8;     // 꽃이 피는 풀의 잎과 대
 
 uniform vec3  uLeafColor  = vec3(0.27, 0.33, 0.11);     // 푸른 잎
 uniform vec3  uDryColor   = vec3(0.50, 0.41, 0.19);     // 마른 잎
 uniform vec3  uStemColor  = vec3(0.45, 0.38, 0.19);     // 대
 uniform vec3  uPlumeColor = vec3(0.70, 0.63, 0.50);     // 이삭 (은빛)
+uniform vec3  uReedColor    = vec3(0.46, 0.36, 0.26);   // 갈대의 이삭 (갈색)
+uniform vec3  uFoxtailColor = vec3(0.60, 0.54, 0.29);   // 강아지풀의 이삭
+uniform vec3  uAsterColor   = vec3(0.47, 0.37, 0.70);   // 쑥부쟁이의 꽃잎 (연보라)
+uniform vec3  uAsterPale    = vec3(0.68, 0.62, 0.78);   // 포기에 따라 옅어지는 꽃잎
+uniform vec3  uYellowColor  = vec3(0.80, 0.67, 0.06);   // 산국의 꽃과 쑥부쟁이의 꽃술
+uniform vec3  uHerbColor    = vec3(0.19, 0.27, 0.09);   // 꽃이 피는 풀의 잎과 대
 uniform vec3  uWeedTint   = vec3(1.45, 1.38, 1.15);     // 잡초의 잎끝이 땅의 풀밭 색보다 밝은 정도
 uniform float uWeedDry    = 0.45;                       // 마른 포기의 잎끝이 마른 색이 되는 정도
 uniform float uWeedUp     = 0.90;                       // 잡초의 법선을 위로 섞는 비율. 땅과 같은 빛을 받게 한다
@@ -36,15 +53,19 @@ uniform float uNormalUp   = 0.5;                        // 법선을 위로 섞�
 
 void main()
 {
+    int  part   = int(vParam.z + 0.5);
+    bool isWeed = part == PART_WEED;
+    bool isHead = part >= PART_PLUME && part <= PART_YELLOW && !isWeed;        // 이삭이나 꽃
+
     vec3 N = normalize(vNormal);
     if (dot(N, cameraPos - vWorldPos) < 0.0) N = -N;    // 양면
-    N = normalize(mix(N, vec3(0.0, 0.0, 1.0), vParam.z > 2.5 ? uWeedUp : uNormalUp));
+    N = normalize(mix(N, vec3(0.0, 0.0, 1.0), isWeed ? uWeedUp : uNormalUp));
 
     float dry   = clamp(vDry * 0.8 + vParam.w * 0.35 + vParam.x * 0.15, 0.0, 1.0);
     vec3  ground = (gGrassRange.w > 0.5 ? gGrassGround.rgb : uLeafColor) * GetFieldTint(vField, vWorldPos.xy, distance(vWorldPos, cameraPos));
     float shade  = vParam.y * mix(0.88, 1.12, vParam.w);
     vec3  color;
-    if (vParam.z > 2.5)
+    if (isWeed)
     {
         // 낮은 잡초. 땅 무늬의 푸르고 마른 얼룩(inc_grass_turf.glsl)을 같이 따라간다
         float patchTone = GNoise(vWorldPos.xy * 0.27 + 9.1) * 2.0 - 1.0;
@@ -55,16 +76,24 @@ void main()
     }
     else
     {
-        color = vParam.z < 0.5 ? mix(uLeafColor, uDryColor, dry) : vParam.z < 1.5 ? uStemColor : uPlumeColor;
+        color = part == PART_LEAF    ? mix(uLeafColor, uDryColor, dry)
+              : part == PART_HERB    ? mix(uHerbColor, uDryColor, dry * 0.45)
+              : part == PART_STEM    ? uStemColor
+              : part == PART_PLUME   ? uPlumeColor
+              : part == PART_REED    ? uReedColor
+              : part == PART_FOXTAIL ? uFoxtailColor
+              : part == PART_ASTER   ? mix(uAsterColor, uAsterPale, smoothstep(0.15, 0.50, vDry)) : uYellowColor;
         color *= shade;
 
-        // 뿌리 : 땅의 색을 물려받고, 둘레의 잎에 가려 어둡다
-        color  = mix(ground, color, smoothstep(0.0, 0.30, vParam.x));
-        color *= mix(0.45, 1.0, smoothstep(0.0, 0.45, vParam.x));
+        if (!isHead)
+        {
+            // 뿌리 : 땅의 색을 물려받고, 둘레의 잎에 가려 어둡다
+            color  = mix(ground, color, smoothstep(0.0, 0.30, vParam.x));
+            color *= mix(0.45, 1.0, smoothstep(0.0, 0.45, vParam.x));
+        }
     }
 
-    bool  isPlume = vParam.z > 1.5 && vParam.z < 2.5;
-    float translucency = isPlume ? 0.75 : vParam.z > 2.5 ? 0.18 * vParam.x : 0.5 * smoothstep(0.1, 0.7, vParam.x);
+    float translucency = part == PART_PLUME || part == PART_FOXTAIL ? 0.75 : isHead ? 0.40 : isWeed ? 0.18 * vParam.x : 0.5 * smoothstep(0.1, 0.7, vParam.x);
     gAlbedo = vec4(color, 1.0);
     gNormal = GBufPackNormal(N, GM_FOLIAGE, translucency);
     gDepth  = GBufEncodeDepth(vViewDepth);

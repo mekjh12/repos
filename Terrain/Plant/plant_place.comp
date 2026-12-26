@@ -13,15 +13,15 @@
 //
 //  셀이 들어올 때와 땅이나 집이 바뀔 때만 부른다 (PlantField). 매 프레임 부르지 않는다
 //  셀을 바둑판으로 나눈 칸마다 후보가 하나씩 있고, 월드의 칸 번호로 난수를 정하므로 같은 자리에는 언제나 같은 포기가 난다
-//  층(uLayer)에 따라 나는 자리와 크기를 정하는 식만 다르다. 0 = 큰 풀(억새), 1 = 낮은 잡초
+//  층(uLayer)에 따라 나는 자리와 크기를 정하는 식만 다르다. 0 = 큰 풀(억새, 갈대), 1 = 낮은 잡초, 2 = 들꽃
 //  거르는 순서 : 장소의 밀도 -> 길과 물 -> 판 땅 -> 마당 -> 높이 -> 기울기 -> 구조물
 //
-//  장소 | 큰 풀(억새)                | 낮은 잡초
-//  들판 | 드문 무더기                | 우거진 곳과 성긴 곳
-//  억새밭 | 빽빽하다                 | 적고 마른 색
-//  집과 담 둘레 | 4 m 안에는 없고 14 m 까지 드물다 | 짧고 잎이 넓다
-//  길가 | 없다                       | 짧고 잎이 넓다
-//  물가 | 들판과 같다 (갈대는 아직 없다) | 길고 푸르다
+//  장소 | 큰 풀                      | 들꽃                    | 낮은 잡초
+//  들판 | 억새가 드문 무더기로       | 강아지풀, 쑥부쟁이, 산국의 무더기 | 우거진 곳과 성긴 곳
+//  억새밭 | 억새가 빽빽하다          | 드물다                  | 적고 마른 색
+//  집과 담 둘레 | 4 m 안에는 없고 14 m 까지 드물다 | 0.8 m 안에는 없다 | 짧다. 질경이가 많다
+//  길가 | 없다                       | 들판과 같다             | 짧다. 질경이가 많다
+//  물가 | 갈대의 무더기              | 드물다                  | 길고 푸르다
 // ══════════════════════════════════════════════════════════════
 
 layout(local_size_x = 64) in;
@@ -31,11 +31,17 @@ layout(std430, binding = 13) buffer Cells  { PlantCell cells[];  };
 
 const float ZONE_SIZE = 256.0;              // Constants.TERRAIN_ZONE_SIZE
 
+// ── 모양 번호의 시작과 수. C# : PlantLayer.VariantCount, PlantMeshBuilder 와 같게 ──
+const uvec2 VARIANT_SILVER   = uvec2(0u, 3u);       // 큰 풀 : 억새
+const uvec2 VARIANT_REED     = uvec2(3u, 2u);       // 큰 풀 : 갈대
+const uvec2 VARIANT_WEED     = uvec2(0u, 3u);       // 잡초 : 잡초
+const uvec2 VARIANT_PLANTAIN = uvec2(3u, 1u);       // 잡초 : 질경이
+const uint  MEADOW_VARIANTS  = 2u;                  // 들꽃 : 풀마다의 모양 수. 차례는 강아지풀, 쑥부쟁이, 산국
+
 uniform ivec2 uCell;                        // 셀 좌표 (월드 / 16 m)
 uniform uint  uSlot;                        // 셀의 자리 번호
-uniform int   uLayer = 0;                   // 층 (0 = 큰 풀, 1 = 낮은 잡초)
+uniform int   uLayer = 0;                   // 층 (0 = 큰 풀, 1 = 낮은 잡초, 2 = 들꽃)
 uniform int   uCandidateSide = 16;          // 셀 한 변의 후보 수
-uniform uint  uVariantCount = 3u;           // 모양의 수
 uniform uvec2 uHeightHandle;                // 존 고도맵
 uniform uvec2 uNormalHandle;                // 존 법선맵 (없으면 0)
 uniform uvec2 uZoneFeatureHandle;           // 존 피처맵 (길, 물)
@@ -47,6 +53,17 @@ uniform float uSink = 0.05;                 // 뿌리를 묻는 깊이 (m, 크�
 uniform float uFieldDensity = 0.90;         // 밭 안의 포기 수 (1 m² 에)
 uniform float uLooseDensity = 0.30;         // 밭 밖에서 드문드문 모여 나는 곳의 포기 수 (1 m² 에)
 
+// ── 갈대가 날 자리 ───────────────────────────────────────────
+uniform float uReedDensity  = 0.95;         // 갈대 무더기 안의 포기 수 (1 m² 에)
+uniform float uReedAmount   = 0.44;         // 이보다 큰 무늬에서 갈대가 난다. 작을수록 물가에 갈대가 많다
+uniform vec2  uReedReach    = vec2(5.0, 9.0);       // 물에서 이 거리까지 온전히 나고, 여기서 끝난다 (피처맵의 물 거리)
+
+// ── 들꽃이 날 자리 (강아지풀, 쑥부쟁이, 산국) ────────────────
+uniform vec3  uMeadowDensity = vec3(1.90, 1.90, 1.70);      // 무더기 안의 포기 수 (1 m² 에)
+uniform vec3  uMeadowAmount  = vec3(0.59, 0.63, 0.64);      // 이보다 큰 무늬에서 무더기가 된다. 작을수록 무더기가 많다
+uniform float uMeadowStray   = 0.025;       // 무더기 밖에 한 포기씩 나는 수 (1 m² 에)
+uniform float uMeadowInField = 0.12;        // 억새밭 안에 남는 비율
+
 // ── 낮은 잡초가 날 자리 ──────────────────────────────────────
 uniform float uWeedDensity  = 8.50;         // 우거진 곳의 포기 수 (1 m² 에)
 uniform float uWeedSparse   = 0.12;         // 성긴 곳에 남는 비율
@@ -55,9 +72,11 @@ uniform float uWeedInField  = 0.45;         // 억새밭 안에 남는 비율. �
 // ── 장소 ─────────────────────────────────────────────────────
 uniform vec2  uWallTall     = vec2(4.0, 14.0);      // 집과 담에서 이 거리까지 큰 풀이 없고, 여기서부터 온전히 난다 (m)
 uniform vec2  uWallShort    = vec2(0.5, 3.5);       // 집과 담에서 이 거리까지 잡초가 짧고, 여기서부터 보통이다 (m)
+uniform vec2  uWallMeadow   = vec2(0.8, 3.0);       // 집과 담에서 이 거리까지 들꽃이 없고, 여기서부터 온전히 난다 (m)
 uniform float uRoadReach    = 2.5;                  // 길가로 보는 거리 (m)
 uniform float uShortScale   = 0.60;                 // 담 밑과 길가의 잡초 크기 (배)
 uniform float uWetScale     = 1.35;                 // 물가의 잡초 크기 (배)
+uniform float uPlantain     = 0.55;                 // 담 밑과 길가의 잡초 가운데 질경이의 비율
 
 shared uint sCount;                         // 지금까지 심은 포기 수. 버퍼에서 바로 세면 AMD 가 컴파일하지 못한다
 
@@ -77,6 +96,20 @@ float GetWeedDensity(vec2 xy, float field, out float grove)
     return uWeedDensity * mix(uWeedSparse, 1.0, grove) * mix(1.0, uWeedInField, field);
 }
 
+// 들꽃의 포기 수 (1 m² 에). kind = 풀 (0 강아지풀, 1 쑥부쟁이, 2 산국), grove = 무더기의 가운데인 정도 (0 ~ 1)
+//   풀마다 무더기의 무늬가 다르고, 한 자리에는 무늬가 가장 센 풀이 난다. 경계에서는 섞인다
+float GetMeadowDensity(vec2 xy, float field, float stray, out uint kind, out float grove)
+{
+    vec3 shape = vec3(GNoise(xy * 0.071 + 110.3), GNoise(xy * 0.063 + 140.7), GNoise(xy * 0.067 + 171.9)) * 0.72
+               + vec3(GNoise(xy * 0.37 + 12.9), GNoise(xy * 0.41 + 47.1), GNoise(xy * 0.39 + 83.5)) * 0.28;
+    vec3 share = smoothstep(uMeadowAmount, uMeadowAmount + 0.10, shape);
+    vec3 mixed = share * (0.75 + 0.5 * fract(stray * vec3(7.0, 13.0, 29.0)));
+    kind  = mixed.y > max(mixed.x, mixed.z) ? 1u : mixed.z > mixed.x ? 2u : 0u;
+    grove = share[kind];
+    if (grove <= 0.0) kind = min(uint(stray * 3.0), 2u);       // 무더기 밖의 외톨이
+    return max(grove * uMeadowDensity[kind], uMeadowStray) * mix(1.0, uMeadowInField, field);
+}
+
 // 길가이면 1, 아니면 0. 네 방향을 살펴 하나라도 길에 닿으면 길가이다. 살피는 자리가 조금씩 흔들려 경계가 들쭉날쭉하다
 float GetRoadShare(usampler2D featureMap, vec2 uv, vec2 xy)
 {
@@ -88,6 +121,15 @@ float GetRoadShare(usampler2D featureMap, vec2 uv, vec2 xy)
         if ((bits & 0x06u) != 0u) return 1.0;
     }
     return 0.0;
+}
+
+// 갈대가 나는 정도 (0 ~ 1). 물가를 따라 끊어졌다 이어진다. 물 위는 0
+float GetReedShare(uint bits, vec2 xy)
+{
+    uint d = (bits >> 4u) & 0x0Fu;
+    if ((bits & 0x0Eu) != 0u || d == 0u) return 0.0;
+    float shape = GNoise(xy * 0.050 + 70.1) * 0.75 + GNoise(xy * 0.33 + 25.7) * 0.25;
+    return smoothstep(uReedAmount, uReedAmount + 0.10, shape) * (1.0 - smoothstep(uReedReach.x, uReedReach.y, float(d)));
 }
 
 // 물에 가까운 정도 (0 ~ 1). 물 위는 0
@@ -132,7 +174,7 @@ void main()
         vec2 local = (vec2(step2) + GHash22(grid * 0.731 + 4.7 + seed)) * spacing;
         vec2 xy    = cellMin + local;
         vec2 uv    = zoneUV0 + local / ZONE_SIZE;
-        float pick = GHash12(grid * 1.317 + 9.1 + seed) / (spacing * spacing);     // 1 m² 의 포기 수와 견준다
+        float pick = max(GHash12(grid * 1.317 + 9.1 + seed), 1.0e-4) / (spacing * spacing);     // 1 m² 의 포기 수와 견준다. 난수가 0 이면 밀도가 0 인 곳에도 나므로 0 을 피한다
 
         // 기울기 (지형 셰이더와 같은 세기)
         vec3 n = vec3(0.0, 0.0, 1.0);
@@ -142,24 +184,37 @@ void main()
             n = normalize(vec3(n.xy, max(n.z, 0.05)));
         }
 
+        vec2  r     = GHash22(grid * 2.113 + 31.7 + seed);
+        vec2  r2    = GHash22(grid * 3.371 + 11.9 + seed);
         float grove;
+        uint  kind    = 0u;                     // 들꽃의 풀
+        bool  isReed  = false;                  // 갈대인가
         float field   = GetFieldShare(xy, length(n.xy) / n.z);
-        float density = uLayer == 0 ? GetSilverDensity(xy, field, grove) : GetWeedDensity(xy, field, grove);
-        if (pick > density) continue;
+        float density = uLayer == 0 ? GetSilverDensity(xy, field, grove)
+                      : uLayer == 1 ? GetWeedDensity(xy, field, grove) : GetMeadowDensity(xy, field, r2.y, kind, grove);
+        if (uLayer != 0 && pick > density) continue;        // 큰 풀은 물가를 본 뒤에 거른다. 갈대가 날 수 있다
 
         float wet = 0.0, road = 0.0;            // 물가와 길가인 정도
         if (IsValid(uZoneFeatureHandle))
         {
             usampler2D featureMap = usampler2D(uZoneFeatureHandle);
             uint bits = FetchFeatureBits(featureMap, textureSize(featureMap, 0), uv, vec2(ZONE_SIZE), xy);
-            density *= GrassFeatureDensityBits(bits);
+            float reed = uLayer == 0 ? GetReedShare(bits, xy) : 0.0;
+            isReed = pick < reed * uReedDensity;
+            if (isReed)
+            {
+                density = reed * uReedDensity;
+                grove   = reed;
+            }
+            else density *= GrassFeatureDensityBits(bits) * (1.0 - reed);
             if (pick > density) continue;
 
             wet  = GetWetShare(bits);
             road = GetRoadShare(featureMap, uv, xy);
             if (uLayer == 0) density *= 1.0 - road;
-            if (pick > density) continue;
+            if (uLayer == 2) density *= 1.0 - 0.8 * wet;
         }
+        if (pick > density) continue;
         if (IsValid(uEditMaskHandle))
         {
             density *= 1.0 - smoothstep(0.0, 0.6, SampleElevFast(sampler2D(uEditMaskHandle), uv, vec2(textureSize(sampler2D(uEditMaskHandle), 0))));
@@ -180,31 +235,39 @@ void main()
         float wall = 1.0e9;
         for (int k = 0; k < uGrassClearCount; k++) wall = min(wall, GetClearRectDistance(clearRects[k], xy));
         if (wall <= 0.0) continue;
-        if (uLayer == 0) density *= smoothstep(uWallTall.x, uWallTall.y, wall);
+        if (uLayer != 1) density *= uLayer == 0 ? smoothstep(uWallTall.x, uWallTall.y, wall) : smoothstep(uWallMeadow.x, uWallMeadow.y, wall);
         if (pick > density) continue;
 
         uint index = atomicAdd(sCount, 1u);
         if (index >= uPlantCapacity) continue;      // 칸의 수가 후보의 수와 같아 넘치지 않는다
 
         // 모인 곳의 가운데는 크고 가장자리는 작다
-        vec2  r     = GHash22(grid * 2.113 + 31.7 + seed);
-        vec2  r2    = GHash22(grid * 3.371 + 11.9 + seed);
-        float scale = uLayer == 0 ? mix(0.62, 1.0, grove) * mix(0.80, 1.15, r.x) : mix(0.55, 1.05, grove) * mix(0.70, 1.25, r.x);
+        float scale = uLayer == 0 ? mix(0.62, 1.0, grove) * mix(0.80, 1.15, r.x)
+                    : uLayer == 1 ? mix(0.55, 1.05, grove) * mix(0.70, 1.25, r.x) : mix(0.72, 1.0, grove) * mix(0.75, 1.20, r.x);
         float dry   = clamp(GNoise(xy * 0.05 + 40.0) * 0.7 + r2.y * 0.5 - 0.1, 0.0, 1.0);
         float form  = r2.x;                     // 모양 (0 ~ 1)
+        uvec2 range = isReed ? VARIANT_REED : VARIANT_SILVER;       // 모양 번호의 시작과 수
+        if (isReed) dry *= 0.75;                                    // 물가라 억새보다 푸르다
+        if (uLayer == 2)
+        {
+            range = uvec2(kind * MEADOW_VARIANTS, MEADOW_VARIANTS);
+            if (kind != 0u) dry *= 0.55;                            // 꽃이 핀 풀은 잎이 아직 푸르다. 쑥부쟁이는 꽃빛도 이 값을 따른다
+        }
         if (uLayer == 1)
         {
             float edge = max(1.0 - smoothstep(uWallShort.x, uWallShort.y, wall), road);         // 담 밑과 길가
             scale *= mix(1.0, uShortScale, edge) * mix(1.0, uWetScale, wet);
             dry    = clamp(dry * 0.7 + field * 0.4, 0.0, 1.0) * (1.0 - wet);                    // 억새밭은 마르고 물가는 푸르다
             form   = clamp((GNoise(xy * 0.31 + 90.0) - 0.5) * 1.9 + 0.5 + (r2.x - 0.5) * 0.6, 0.0, 1.0);    // 같은 모양끼리 모여 난다
-            if (r2.y < edge * 0.8) form = 0.5;                                                  // 밟히는 곳에는 넓은 잎이 낮게 퍼진 것이 많다
+            range  = VARIANT_WEED;
+            if (r2.y < edge * uPlantain) range = VARIANT_PLANTAIN;                              // 밟히는 곳에는 질경이와
+            else if (r2.y < edge * 0.85) form = 0.5;                                            // 넓은 잎이 낮게 퍼진 것이 많다
         }
 
         Plant plant;
         plant.place  = packUnorm2x16(local / PLANT_CELL_SIZE);
-        plant.height = z - (uLayer == 0 ? uSink : uSink * 0.3) * scale;       // 낮은 잡초를 깊이 묻으면 누운 잎이 땅에 잠긴다
-        plant.look   = PackPlantLook(r.y, scale, dry, uint(form * 0.9999 * float(uVariantCount)), field);
+        plant.height = z - uSink * (uLayer == 0 ? 1.0 : uLayer == 1 ? 0.3 : 0.6) * scale;      // 낮은 잡초를 깊이 묻으면 누운 잎이 땅에 잠긴다
+        plant.look   = PackPlantLook(r.y, scale, dry, range.x + uint(form * 0.9999 * float(range.y)), field);
         plant.slope  = packSnorm2x16(clamp(-n.xy / n.z * 0.5, vec2(-1.0), vec2(1.0)));
         plants[uSlot * uPlantCapacity + index] = plant;
     }

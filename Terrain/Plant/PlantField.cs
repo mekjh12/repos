@@ -177,7 +177,7 @@ namespace Terrain.Plant
         {
             Bind();
             _shader.Bind();
-            _shader.LoadLayer(_layer, PlantMeshBuilder.VARIANT_COUNT);
+            _shader.LoadLayer(_layer);
         }
 
         private void Place(int slot, int x, int y, int zoneX, int zoneY)

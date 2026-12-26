@@ -13,7 +13,7 @@
 
 layout(location = 0) in vec3 aPosition;     // 메시 좌표 (m). 뿌리가 z = 0
 layout(location = 1) in vec3 aNormal;       // 잎의 법선
-layout(location = 2) in vec4 aParam;        // x = 뿌리에서 끝까지의 비율, y = 밝기, z = 부분 (0 잎, 1 대, 2 이삭, 3 잡초), w = 잎마다의 난수
+layout(location = 2) in vec4 aParam;        // x = 뿌리에서 끝까지의 비율, y = 밝기, z = 부분 (plant.frag 의 PART_*), w = 잎마다의 난수
 layout(location = 3) in uint aVisible;      // 포기 번호 (divisor 1)
 
 layout(std430, binding = 12) readonly buffer Plants { Plant     plants[]; };

@@ -7,16 +7,18 @@ namespace Terrain.Plant
     /// 함께 심고 함께 그리는 풀의 값. 층마다 셀의 수, 촘촘함, 그리는 거리가 다르다
     /// | 층 | 거리 | 키 |
     /// |---|---|---|
-    /// | `SILVER` 큰 풀 (억새) | 100 m | 0.6 ~ 2 m |
+    /// | `SILVER` 큰 풀 (억새, 갈대) | 100 m | 0.6 ~ 2.6 m |
+    /// | `MEADOW` 들꽃 (강아지풀, 쑥부쟁이, 산국) | 60 m | 0.3 ~ 0.7 m |
     /// | `WEED` 낮은 잡초 | 40 m | 0.1 ~ 0.4 m |
     /// </summary>
     public sealed class PlantLayer
     {
-        /// <summary>큰 풀. 지금은 억새 한 종이다</summary>
+        /// <summary>큰 풀. 모양 0 ~ 2 억새, 3 ~ 4 갈대</summary>
         public static readonly PlantLayer SILVER = new PlantLayer
         {
             Index = 0,
             TimerName = "Plant_Silver",
+            VariantCount = 5,
             CellReach = 7,
             CandidateSide = 16,
             StructureReach = 14.0f,
@@ -26,15 +28,16 @@ namespace Terrain.Plant
             Fade = new Vertex4f(80.0f, 100.0f, 45.0f, 90.0f),
             Thin = 0.5f,
             Top = 1.9f,
-            Reach = 2.1f,
+            Reach = 2.6f,
             WindScale = 1.0f,
         };
 
-        /// <summary>낮은 잡초. 발밑의 빈 곳을 채운다</summary>
+        /// <summary>낮은 잡초. 발밑의 빈 곳을 채운다. 모양 0 ~ 2 잡초, 3 질경이</summary>
         public static readonly PlantLayer WEED = new PlantLayer
         {
             Index = 1,
             TimerName = "Plant_Weed",
+            VariantCount = 4,
             CellReach = 3,
             CandidateSide = 48,
             StructureReach = 3.5f,
@@ -48,11 +51,33 @@ namespace Terrain.Plant
             WindScale = 0.7f,
         };
 
+        /// <summary>들꽃. 들판에 무더기로 난다. 모양 0 ~ 1 강아지풀, 2 ~ 3 쑥부쟁이, 4 ~ 5 산국</summary>
+        public static readonly PlantLayer MEADOW = new PlantLayer
+        {
+            Index = 2,
+            TimerName = "Plant_Meadow",
+            VariantCount = 6,
+            CellReach = 4,
+            CandidateSide = 32,
+            StructureReach = 3.0f,
+            CommandCapacity = 4096,
+            Lod1Distance = 8.0f,
+            Lod2Distance = 20.0f,
+            Fade = new Vertex4f(45.0f, 60.0f, 18.0f, 45.0f),
+            Thin = 0.5f,
+            Top = 0.62f,
+            Reach = 0.75f,
+            WindScale = 0.9f,
+        };
+
         /// <summary>층의 번호. 셰이더와 메시가 이 번호로 층을 나눈다</summary>
         public int Index { get; private set; }
 
         /// <summary>GPU 시간의 이름</summary>
         public string TimerName { get; private set; }
+
+        /// <summary>메시의 모양 수 (LOD 마다). 번호의 뜻은 `plant_place.comp` 의 `VARIANT_*` 와 같게</summary>
+        public int VariantCount { get; private set; }
 
         /// <summary>캐릭터의 셀에서 한쪽으로 심는 셀 수. (이 수 x 16 m) 까지 심으므로 사라지는 거리보다 커야 한다</summary>
         public int CellReach { get; private set; }
@@ -60,7 +85,7 @@ namespace Terrain.Plant
         /// <summary>셀 한 변의 후보 수. 셀 하나에 (이 수의 제곱) 포기까지 심는다</summary>
         public int CandidateSide { get; private set; }
 
-        /// <summary>집과 담이 이 거리 안에 있으면 풀이 달라진다 (m). `plant_place.comp` 의 `uWallTall`, `uWallShort` 의 끝 거리와 같게</summary>
+        /// <summary>집과 담이 이 거리 안에 있으면 풀이 달라진다 (m). `plant_place.comp` 의 `uWallTall`, `uWallShort`, `uWallMeadow` 의 끝 거리와 같게</summary>
         public float StructureReach { get; private set; }
 
         /// <summary>간접 명령 하나가 그릴 수 있는 포기 수</summary>

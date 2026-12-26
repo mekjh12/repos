@@ -6,7 +6,10 @@ namespace Terrain.Plant
 {
     /// <summary>
     /// # 포기 메시 만들기 (PlantMeshBuilder)
-    /// 한 층(`PlantLayer`)의 포기를 모두 만든다. 억새는 잎과 대와 이삭, 낮은 잡초는 잎뿐이다. 텍스처 없이 삼각형만 쓴다
+    /// 한 층(`PlantLayer`)의 포기를 모두 만든다. 텍스처 없이 삼각형만 쓴다
+    /// - 큰 풀: 억새 (이 파일), 갈대 (`.Reed.cs`)
+    /// - 낮은 잡초: 잡초, 질경이 (`.Weed.cs`)
+    /// - 들꽃: 강아지풀, 쑥부쟁이, 산국 (`.Meadow.cs`)
     ///
     /// ## LOD
     /// | 단계 | 억새 | 삼각형 | 잡초 | 삼각형 |
@@ -22,7 +25,6 @@ namespace Terrain.Plant
     public sealed partial class PlantMeshBuilder
     {
         public const int LOD_COUNT = 3;                 // LOD 수
-        public const int VARIANT_COUNT = 3;             // 모양 수
         public const int FLOATS_PER_VERTEX = 10;        // 정점 하나의 float 수
 
         private const int LEAF_COUNT = 18;              // 잎 수 (LOD 0)
@@ -35,7 +37,8 @@ namespace Terrain.Plant
 
         private const float PART_LEAF = 0.0f;           // 부분: 잎
         private const float PART_STEM = 1.0f;           // 부분: 대
-        private const float PART_PLUME = 2.0f;          // 부분: 이삭
+        private const float PART_PLUME = 2.0f;          // 부분: 억새의 이삭
+        private const int SILVER_VARIANTS = 3;          // 큰 풀의 모양 가운데 억새의 수. 나머지는 갈대이다
 
         private static readonly int[] LEAF_COUNTS = { LEAF_COUNT, 10, 5 };          // LOD 마다의 잎 수
         private static readonly int[] LEAF_SEGMENTS = { 4, 2, 1 };                  // LOD 마다의 잎 마디 수
@@ -50,9 +53,10 @@ namespace Terrain.Plant
         }
 
         private readonly float _top;                                    // 비율 1 이 되는 높이 (m)
+        private readonly int _variantCount;                             // 모양 수
         private readonly List<float> _vertices = new List<float>();     // 정점
         private readonly List<uint> _indices = new List<uint>();        // 인덱스
-        private readonly MeshRange[] _ranges = new MeshRange[LOD_COUNT * VARIANT_COUNT];    // 메시마다의 자리
+        private readonly MeshRange[] _ranges;                             // 메시마다의 자리
 
         /// <summary>
         /// 생성자. 층의 모든 LOD 와 모양을 만든다
@@ -60,15 +64,19 @@ namespace Terrain.Plant
         /// <param name="layer">풀의 층</param>
         public PlantMeshBuilder(PlantLayer layer)
         {
-            _top = layer.Top;
+            _top = layer.Index == PlantLayer.MEADOW.Index ? layer.Top * 0.5f : layer.Top;       // 들꽃은 성겨서 뿌리의 그늘이 낮은 곳에만 있다
+            _variantCount = layer.VariantCount;
+            _ranges = new MeshRange[LOD_COUNT * _variantCount];
             for (int lod = 0; lod < LOD_COUNT; lod++)
             {
-                for (int variant = 0; variant < VARIANT_COUNT; variant++)
+                for (int variant = 0; variant < _variantCount; variant++)
                 {
                     int first = _indices.Count;
-                    if (layer.Index == PlantLayer.WEED.Index) AddWeed(lod, variant);
-                    else AddSilverGrass(lod, variant);
-                    _ranges[lod * VARIANT_COUNT + variant] = new MeshRange { First = first, Count = _indices.Count - first };
+                    if (layer.Index == PlantLayer.WEED.Index) AddWeedLayer(lod, variant);
+                    else if (layer.Index == PlantLayer.MEADOW.Index) AddMeadowLayer(lod, variant);
+                    else if (variant < SILVER_VARIANTS) AddSilverGrass(lod, variant);
+                    else AddReed(lod, variant - SILVER_VARIANTS);
+                    _ranges[lod * _variantCount + variant] = new MeshRange { First = first, Count = _indices.Count - first };
                 }
             }
         }
@@ -82,7 +90,7 @@ namespace Terrain.Plant
         /// <summary>메시 하나의 자리</summary>
         /// <param name="lod">LOD</param>
         /// <param name="variant">모양 번호</param>
-        public MeshRange GetRange(int lod, int variant) => _ranges[lod * VARIANT_COUNT + variant];
+        public MeshRange GetRange(int lod, int variant) => _ranges[lod * _variantCount + variant];
 
         /// <summary>억새 한 포기. 잎은 둥글게 휘어 늘어지고, 대는 곧게 서서 은빛 이삭을 단다.</summary>
         private void AddSilverGrass(int lod, int variant)
@@ -187,7 +195,7 @@ namespace Terrain.Plant
                 Vertex3f tip = root + new Vertex3f(c * length * (fan + 0.30f), s * length * (fan + 0.30f), length * (0.98f - fan * 0.5f));
                 float twist = yaw + 1.5708f + (i % 2 == 0 ? 0.6f : -0.6f);
                 Vertex3f side = new Vertex3f((float)Math.Cos(twist), (float)Math.Sin(twist), 0.0f);
-                AddSpindle(root, middle, tip, side, STRAND_WIDTH * wide, segments, tone, value);
+                AddSpindle(root, middle, tip, side, STRAND_WIDTH * wide, segments, PART_PLUME, tone, value);
             }
         }
 
@@ -215,20 +223,20 @@ namespace Terrain.Plant
             AddTriangle(left, right, AddVertex(p2, Normalize(Cross(side, GetTangent(p0, p1, p2, 1.0f))), part, shade, random));
         }
 
-        /// <summary>가운데가 넓고 양 끝이 뾰족한 띠. 이삭의 가닥에 쓴다. 마디가 하나이면 삼각형 두 개이다.</summary>
-        private void AddSpindle(Vertex3f p0, Vertex3f p1, Vertex3f p2, Vertex3f side, float width, int segments, float shade, float random)
+        /// <summary>가운데가 넓고 양 끝이 뾰족한 띠. 이삭의 가닥과 둥근 잎에 쓴다. 마디가 하나이면 삼각형 두 개이다.</summary>
+        private void AddSpindle(Vertex3f p0, Vertex3f p1, Vertex3f p2, Vertex3f side, float width, int segments, float part, float shade, float random)
         {
             Vertex3f normal = Normalize(Cross(side, p2 - p0));
-            uint root = AddVertex(p0, normal, PART_PLUME, shade, random);
-            uint tip = AddVertex(p2, normal, PART_PLUME, shade, random);
+            uint root = AddVertex(p0, normal, part, shade, random);
+            uint tip = AddVertex(p2, normal, part, shade, random);
             uint left = root, right = root;
             for (int i = 1; i <= segments; i++)
             {
                 float t = segments == 1 ? 0.45f : i == 1 ? 0.30f : 0.68f;
                 float half = width * (segments == 1 || i == 1 ? 0.5f : 0.42f);
                 Vertex3f p = GetCurve(p0, p1, p2, t);
-                uint a = AddVertex(p - side * half, normal, PART_PLUME, shade, random);
-                uint b = AddVertex(p + side * half, normal, PART_PLUME, shade, random);
+                uint a = AddVertex(p - side * half, normal, part, shade, random);
+                uint b = AddVertex(p + side * half, normal, part, shade, random);
                 if (i == 1) AddTriangle(root, b, a);
                 else
                 {

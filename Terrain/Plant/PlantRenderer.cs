@@ -11,7 +11,7 @@ namespace Terrain.Plant
 {
     /// <summary>
     /// # 포기 그리기 (PlantRenderer)
-    /// 심은 포기 가운데 보이는 것을 GPU 에서 골라 그린다. 층(`PlantLayer`)은 큰 풀(억새)과 낮은 잡초 둘이다
+    /// 심은 포기 가운데 보이는 것을 GPU 에서 골라 그린다. 층(`PlantLayer`)은 큰 풀(억새, 갈대), 들꽃, 낮은 잡초 셋이다
     ///
     /// ## 한 프레임 (층마다)
     /// 1. 새로 들어온 셀과 땅이 바뀐 셀에 심는다 (`PlantField`). 대개 심을 것이 없다
@@ -19,14 +19,14 @@ namespace Terrain.Plant
     /// 3. `MultiDrawElementsIndirect` 한 번으로 그린다 (`PlantBatch.Draw`)
     /// 4. 바람(`Wind`)과 밟힌 자리(`PlantTrample`)는 정점 셰이더가 그릴 때마다 눕힌다. 심은 것은 바뀌지 않는다
     ///
-    /// > 시간은 층마다 따로 잰다: `Plant_Silver`, `Plant_Weed`
+    /// > 시간은 층마다 따로 잰다: `Plant_Silver`, `Plant_Meadow`, `Plant_Weed`
     /// ! G-버퍼가 묶여 있고 카메라 UBO 가 근거리 클립으로 올라가 있을 때 부른다
     /// </summary>
     public sealed class PlantRenderer : IDisposable
     {
         private const uint BINDING_PRESSES = 14;        // 그릴 때의 눌린 자리 (SSBO). 고를 때의 간접 명령과 번갈아 쓴다
 
-        private static readonly PlantLayer[] LAYERS = { PlantLayer.SILVER, PlantLayer.WEED };       // 그리는 차례. 키가 큰 것을 먼저 그려 뒤의 픽셀을 아낀다
+        private static readonly PlantLayer[] LAYERS = { PlantLayer.SILVER, PlantLayer.MEADOW, PlantLayer.WEED };       // 그리는 차례. 키가 큰 것을 먼저 그려 뒤의 픽셀을 아낀다
 
         private readonly PlantField[] _fields = new PlantField[LAYERS.Length];      // 층마다 심은 포기
         private readonly PlantBatch[] _batches = new PlantBatch[LAYERS.Length];     // 층마다의 메시와 명령

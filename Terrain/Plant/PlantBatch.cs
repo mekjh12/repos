@@ -7,7 +7,7 @@ namespace Terrain.Plant
     /// <summary>
     /// # 한 층의 묶음 (PlantBatch)
     /// 한 층(`PlantLayer`)의 메시와 간접 명령을 갖고, 보이는 포기를 골라 한 번에 그린다
-    /// 명령은 LOD 3 x 모양 3 개이고, 가까운 LOD 가 앞이다
+    /// 명령은 LOD 3 x 모양 수(`PlantLayer.VariantCount`) 개이고, 가까운 LOD 가 앞이다
     /// ! 심은 포기(`PlantField.Bind`)가 묶여 있어야 한다
     /// </summary>
     public sealed class PlantBatch : IDisposable
@@ -15,10 +15,10 @@ namespace Terrain.Plant
         private const uint BINDING_COMMANDS = 14;       // 간접 명령 (SSBO)
         private const uint BINDING_VISIBLE = 15;        // 고른 포기 번호 (SSBO)
         private const int COMMAND_UINTS = 5;            // 간접 명령 하나의 uint 수
-        private const int COMMAND_COUNT = PlantMeshBuilder.LOD_COUNT * PlantMeshBuilder.VARIANT_COUNT;      // 간접 명령 수
 
         private readonly PlantLayer _layer;             // 풀의 층
-        private readonly uint[] _commands = new uint[COMMAND_COUNT * COMMAND_UINTS];     // 수를 0 으로 되돌린 명령
+        private readonly int _commandCount;             // 간접 명령 수
+        private readonly uint[] _commands;              // 수를 0 으로 되돌린 명령
         private uint _vao;                              // 메시와 포기 번호를 묶은 것
         private uint _vertexBuffer;                     // 메시의 정점
         private uint _indexBuffer;                      // 메시의 인덱스
@@ -32,6 +32,8 @@ namespace Terrain.Plant
         public PlantBatch(PlantLayer layer)
         {
             _layer = layer;
+            _commandCount = PlantMeshBuilder.LOD_COUNT * layer.VariantCount;
+            _commands = new uint[_commandCount * COMMAND_UINTS];
             CreateMesh(new PlantMeshBuilder(layer));
         }
 
@@ -48,7 +50,7 @@ namespace Terrain.Plant
             Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_VISIBLE, _visibleBuffer);
 
             shader.Bind();
-            shader.LoadLayer(_layer, PlantMeshBuilder.VARIANT_COUNT, center);
+            shader.LoadLayer(_layer, center);
             if (hiZ != null) shader.LoadHiZ(hiZ.MipChain, hiZ.Levels);
             else shader.LoadHiZ(0, 0);
             Gl.DispatchCompute((uint)_layer.CellCount, 1, 1);
@@ -65,7 +67,7 @@ namespace Terrain.Plant
             Gl.BindVertexArray(_vao);
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, _commandBuffer);
             Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt, IntPtr.Zero,
-                COMMAND_COUNT, COMMAND_UINTS * sizeof(uint));
+                _commandCount, COMMAND_UINTS * sizeof(uint));
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
             Gl.BindVertexArray(0);
         }
@@ -108,7 +110,7 @@ namespace Terrain.Plant
 
             // 고른 포기 번호. 간접 명령의 baseInstance 가 구간의 시작이 된다
             Gl.BindBuffer(BufferTarget.ArrayBuffer, _visibleBuffer);
-            Gl.BufferData(BufferTarget.ArrayBuffer, (uint)(COMMAND_COUNT * _layer.CommandCapacity * sizeof(uint)), IntPtr.Zero, BufferUsage.DynamicCopy);
+            Gl.BufferData(BufferTarget.ArrayBuffer, (uint)(_commandCount * _layer.CommandCapacity * sizeof(uint)), IntPtr.Zero, BufferUsage.DynamicCopy);
             Gl.VertexAttribIPointer(PlantDrawShader.VISIBLE_LOCATION, 1, VertexAttribType.UnsignedInt, sizeof(uint), IntPtr.Zero);
             Gl.EnableVertexAttribArray(PlantDrawShader.VISIBLE_LOCATION);
             Gl.VertexAttribDivisor(PlantDrawShader.VISIBLE_LOCATION, 1);
@@ -118,9 +120,9 @@ namespace Terrain.Plant
 
             for (int lod = 0; lod < PlantMeshBuilder.LOD_COUNT; lod++)
             {
-                for (int variant = 0; variant < PlantMeshBuilder.VARIANT_COUNT; variant++)
+                for (int variant = 0; variant < _layer.VariantCount; variant++)
                 {
-                    int command = lod * PlantMeshBuilder.VARIANT_COUNT + variant;
+                    int command = lod * _layer.VariantCount + variant;
                     PlantMeshBuilder.MeshRange range = mesh.GetRange(lod, variant);
                     _commands[command * COMMAND_UINTS] = (uint)range.Count;
                     _commands[command * COMMAND_UINTS + 2] = (uint)range.First;

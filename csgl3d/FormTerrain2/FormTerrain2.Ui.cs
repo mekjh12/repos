@@ -204,7 +204,7 @@ namespace csgl3d
             // ── 왼쪽 열: 체크박스 ──
             _uiChkShadow = AddMenuCheck("chkShadow", "그림자", ToggleShadow, "그림자 켜기/끄기");
             _uiChkTrees = AddMenuCheck("chkTrees", "나무", ToggleTrees, "나무 켜기/끄기");
-            _uiChkPlants = AddMenuCheck("chkPlants", "들풀", TogglePlants, "억새와 낮은 잡초 켜기/끄기");
+            _uiChkPlants = AddMenuCheck("chkPlants", "들풀", TogglePlants, "억새, 갈대, 들꽃, 잡초 켜기/끄기");
             _uiChkGrass = AddMenuCheck("chkGrass", "옛 풀잎", ToggleGrass, "예전 방식의 풀잎 켜기/끄기. 새 풀을 만드는 동안 꺼 둡니다");
             _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기");
             _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다");

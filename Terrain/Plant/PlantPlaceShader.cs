@@ -16,7 +16,6 @@ namespace Terrain.Plant
         private int _locLayer;              // uLayer 위치
         private int _locCandidateSide;      // uCandidateSide 위치
         private int _locCapacity;           // uPlantCapacity 위치
-        private int _locVariantCount;       // uVariantCount 위치
         private int _locHeightHandle;       // uHeightHandle 위치
         private int _locNormalHandle;       // uNormalHandle 위치
         private int _locFeatureHandle;      // uZoneFeatureHandle 위치
@@ -45,7 +44,6 @@ namespace Terrain.Plant
             _locLayer = GetUniformLocation("uLayer");
             _locCandidateSide = GetUniformLocation("uCandidateSide");
             _locCapacity = GetUniformLocation("uPlantCapacity");
-            _locVariantCount = GetUniformLocation("uVariantCount");
             _locHeightHandle = GetUniformLocation("uHeightHandle");
             _locNormalHandle = GetUniformLocation("uNormalHandle");
             _locFeatureHandle = GetUniformLocation("uZoneFeatureHandle");
@@ -56,13 +54,11 @@ namespace Terrain.Plant
 
         /// <summary>심을 층</summary>
         /// <param name="layer">풀의 층</param>
-        /// <param name="variantCount">모양의 수</param>
-        public void LoadLayer(PlantLayer layer, uint variantCount)
+        public void LoadLayer(PlantLayer layer)
         {
             LoadUniform1i(_locLayer, layer.Index);
             LoadUniform1i(_locCandidateSide, layer.CandidateSide);
             if (_locCapacity >= 0) Gl.Uniform1ui(_locCapacity, 1, (uint)layer.CellCapacity);
-            if (_locVariantCount >= 0) Gl.Uniform1ui(_locVariantCount, 1, variantCount);
         }
 
         /// <summary>심을 셀</summary>

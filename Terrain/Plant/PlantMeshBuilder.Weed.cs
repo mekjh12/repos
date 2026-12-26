@@ -11,11 +11,15 @@ namespace Terrain.Plant
     /// | 0 | 가는 잎이 둥글게 퍼진다 |
     /// | 1 | 넓은 잎이 낮게 퍼진다 |
     /// | 2 | 가는 잎이 드문드문 높이 선다 |
+    /// | 3 | 질경이. 둥근 잎이 땅에 붙어 퍼지고 가는 꽃대가 선다 |
     /// </summary>
     public sealed partial class PlantMeshBuilder
     {
         private const float PART_WEED = 3.0f;           // 부분: 잡초의 잎
         private const int WEED_LONG_STEP = 3;           // 잎 몇 개마다 긴 잎 하나인가
+
+        private const int PLANTAIN_VARIANT = 3;         // 질경이의 모양 번호
+        private const float PLANTAIN_WIDTH = 0.060f;    // 질경이 잎의 폭 (m)
 
         private static readonly int[] WEED_BLADES = { 20, 11, 8 };      // LOD 마다의 잎 수
         private static readonly int[] WEED_SEGMENTS = { 3, 2, 1 };      // LOD 마다의 잎 마디 수
@@ -24,6 +28,54 @@ namespace Terrain.Plant
         private static readonly float[] WEED_WIDTH = { 0.0100f, 0.0170f, 0.0090f }; // 모양마다의 잎 폭 (m)
         private static readonly float[] WEED_UPRIGHT = { 0.10f, 0.35f, 0.04f };     // 모양마다 가장 곧은 잎이 기운 각도 (라디안)
         private static readonly float[] WEED_LYING = { 1.15f, 1.25f, 1.00f };       // 모양마다 가장 누운 잎이 기운 각도 (라디안)
+
+        private static readonly int[] PLANTAIN_LEAVES = { 8, 6, 5 };    // LOD 마다의 질경이 잎 수
+        private static readonly int[] PLANTAIN_SPIKES = { 3, 2, 0 };    // LOD 마다의 질경이 꽃대 수
+
+        private void AddWeedLayer(int lod, int variant)
+        {
+            if (variant == PLANTAIN_VARIANT) AddPlantain(lod);
+            else AddWeed(lod, variant);
+        }
+
+        /// <summary>질경이 한 포기. 담 밑과 길가에서 작게 줄여 쓰므로 실제보다 크게 만든다.</summary>
+        private void AddPlantain(int lod)
+        {
+            Random random = new Random(3907);
+            int leafCount = PLANTAIN_LEAVES[lod];
+            float width = PLANTAIN_WIDTH * GetWiden(PLANTAIN_LEAVES[0], leafCount) * (lod == 0 ? 1.0f : lod == 1 ? 1.08f : 1.35f);
+            for (int i = 0; i < PLANTAIN_LEAVES[0]; i++)
+            {
+                float yaw = i * 2.39996f + Range(random, -0.25f, 0.25f);
+                float length = Range(random, 0.13f, 0.20f);
+                float rise = Range(random, 0.10f, 0.42f);       // 안쪽 잎은 조금 들린다
+                float shade = Range(random, 1.08f, 1.34f);
+                float value = (float)random.NextDouble();
+                if (i >= leafCount) continue;
+
+                float c = (float)Math.Cos(yaw), s = (float)Math.Sin(yaw);
+                Vertex3f root = new Vertex3f(c * 0.012f, s * 0.012f, 0.012f);
+                Vertex3f middle = root + new Vertex3f(c * length * 0.5f, s * length * 0.5f, length * (0.22f + rise));
+                Vertex3f tip = root + new Vertex3f(c * length, s * length, length * rise * 0.7f + 0.012f);
+                AddSpindle(root, middle, tip, new Vertex3f(-s, c, 0.0f), width, lod == 2 ? 1 : 2, PART_WEED, shade, value);
+            }
+
+            for (int i = 0; i < PLANTAIN_SPIKES[0]; i++)
+            {
+                float yaw = 1.1f + i * 2.39996f;
+                float height = Range(random, 0.21f, 0.30f);
+                float value = (float)random.NextDouble();
+                if (i >= PLANTAIN_SPIKES[lod]) continue;
+
+                float c = (float)Math.Cos(yaw), s = (float)Math.Sin(yaw);
+                Vertex3f side = new Vertex3f(-s, c, 0.0f);
+                Vertex3f root = new Vertex3f(c * 0.01f, s * 0.01f, 0.0f);
+                Vertex3f neck = new Vertex3f(c * height * 0.22f, s * height * 0.22f, height * 0.55f);
+                Vertex3f top = new Vertex3f(c * height * 0.30f, s * height * 0.30f, height);
+                AddStrand(root, (root + neck) * 0.5f, neck, side, 0.006f, 1, PART_STEM, 0.8f, value);
+                AddSpindle(neck, (neck + top) * 0.5f, top, side, 0.013f, 1, PART_STEM, 0.75f, value);
+            }
+        }
 
         /// <summary>낮은 잡초 한 포기. LOD 가 달라도 앞쪽의 잎은 같은 자리에 난다.</summary>
         private void AddWeed(int lod, int variant)
