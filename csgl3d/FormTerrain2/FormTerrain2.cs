@@ -67,6 +67,7 @@ namespace csgl3d
         // 렌더러
         private WorldAxisRenderer _worldAxisRenderer;
         private DeferredRenderer _deferredRenderer;
+        private AntiAliasing _antiAliasing;                 // 계단 줄이기 (FXAA). 디퍼드와 연기를 그린 화면에 쓴다
         private GBuffer _gbuffer;
 
         // 셰이더
@@ -283,6 +284,7 @@ namespace csgl3d
             _deferredShadingShader.Unbind();
 
             _shadow = new ShadowManager();   // 캐스터는 Start() 에서 등록한다
+            _antiAliasing = new AntiAliasing(StrRes.PROJECT_PATH);
 
             GlErrorLog.Check("셰이더와 섀도맵");
 
@@ -611,6 +613,8 @@ namespace csgl3d
                     }
                 }
 
+                _antiAliasing.Begin(w, h);   // 켜져 있으면 여기부터 End 까지 텍스처에 그린다
+
                 using (new Probe("Blit_Deferred"))
                 {
                     // 하늘 LUT 는 태양이 바뀌었거나 고도가 눈에 띄게 달라졌을 때만 다시 계산한다
@@ -631,6 +635,18 @@ namespace csgl3d
                     _deferredRenderer.Render(w, h);
                 }
 
+                // 굴뚝 연기 (FormTerrain2.Structure.cs): 반투명이라 G-버퍼에 넣지 않고 디퍼드 위에 덮는다
+                using (new Probe("Blit_Smoke"))
+                {
+                    RenderSmoke(deltaTime * 0.001f, camera, w, h);
+                }
+
+                // 계단을 줄이며 화면(프레임버퍼 0)으로 옮긴다. 글자와 메뉴는 이 뒤에 그리므로 흐려지지 않는다
+                using (new Probe("Blit_Antialias"))
+                {
+                    _antiAliasing.End();
+                }
+
                 using (new Probe("Blit_DepthCopy"))
                 {
                     Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _gbuffer.FramebufferId);
@@ -640,12 +656,6 @@ namespace csgl3d
                     int rh = Math.Max(16, (int)(h * _renderScale));
                     Gl.BlitFramebuffer(0, 0, rw, rh, 0, 0, w, h, ClearBufferMask.DepthBufferBit, BlitFramebufferFilter.Nearest);
                     Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
-                }
-
-                // 굴뚝 연기 (FormTerrain2.Structure.cs): 반투명이라 G-버퍼에 넣지 않고 디퍼드 위에 덮는다
-                using (new Probe("Blit_Smoke"))
-                {
-                    RenderSmoke(deltaTime * 0.001f, camera, w, h);
                 }
             }
 
@@ -804,6 +814,7 @@ namespace csgl3d
 
             DisposePhysics();
             DisposeStructures();
+            _antiAliasing?.Dispose();
             _cloudRenderer?.Dispose();
             _cloudNoise?.Dispose();
             _forestPass?.Dispose();

@@ -57,6 +57,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="AABBRenderer.cs" />
+    <Compile Include="AntiAliasing.cs" />
     <Compile Include="Atmosphere\AtmosphereDataBuilder.cs" />
     <Compile Include="Atmosphere\CloudMapRenderer.cs" />
     <Compile Include="Atmosphere\CloudMapShader.cs" />

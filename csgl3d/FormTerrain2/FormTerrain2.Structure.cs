@@ -373,7 +373,7 @@ namespace csgl3d
             ShowStructureCount();
         }
 
-        /// <summary>굴뚝의 연기를 그린다. 디퍼드로 그린 화면(프레임버퍼 0) 위에 덮으므로 디퍼드 뒤, UI 앞에 부른다.</summary>
+        /// <summary>굴뚝의 연기를 그린다. 디퍼드로 그린 화면 위에 덮으므로 디퍼드 뒤, 계단 줄이기(`_antiAliasing.End`) 앞에 부른다.</summary>
         /// <param name="duration">이번 프레임 시간 (초)</param>
         /// <param name="width">화면 너비 (픽셀)</param>
         /// <param name="height">화면 높이 (픽셀)</param>

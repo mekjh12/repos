@@ -16,7 +16,7 @@ namespace csgl3d
 {
     /// <summary>
     /// FormTerrain2 의 새 UI(UiText2) 테스트 메뉴. Tab(UI 모드)에서만 보인다.
-    /// 왼쪽 열: 도움말, 마을 만들기와 지우기, 던진 물체와 시험 NPC 버튼 + 그림자·나무·풀·구름과 연기(한 줄에 둘)·성능 체크박스.
+    /// 왼쪽 열: 도움말, 마을 만들기와 지우기, 던진 물체와 시험 NPC 버튼 + 그림자·계단 줄이기·나무와 들풀(한 줄에 둘)·구름과 연기(한 줄에 둘)·성능·그리드 체크박스.
     /// 오른쪽 열: 이동 속도 라디오 4개(한 줄에 둘) + 태양 고도, 태양 방향, 그늘 밝기, 공기의 흐림, 풀 밀도 슬라이더 + 그리드·개발자 키 체크박스 + 끝내기 버튼(Esc 와 같은 종료 확인 창).
     /// 단축키(FormTerrain2.Keys.cs)와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
@@ -154,6 +154,7 @@ namespace csgl3d
         private int _uiRowLeft;                      // 왼쪽 열 다음 줄 번호 (InitUi 중에만 사용)
         private int _uiRowRight;                     // 오른쪽 열 다음 줄 번호 (InitUi 중에만 사용)
         private UiCheckBox _uiChkShadow;             // 그림자 체크박스
+        private UiCheckBox _uiChkAntiAlias;          // 계단 줄이기 체크박스
         private UiCheckBox _uiChkTrees;              // 나무 체크박스
         private UiCheckBox _uiChkPlants;             // 들풀 체크박스
         private UiCheckBox _uiChkPerf;               // 성능 표시 체크박스
@@ -210,8 +211,10 @@ namespace csgl3d
 
             // ── 왼쪽 열: 체크박스 ──
             _uiChkShadow = AddMenuCheck("chkShadow", "그림자", ToggleShadow, "그림자 켜기/끄기");
-            _uiChkTrees = AddMenuCheck("chkTrees", "나무", ToggleTrees, "나무 켜기/끄기");
-            _uiChkPlants = AddMenuCheck("chkPlants", "들풀", TogglePlants, "억새, 갈대, 들꽃, 잡초 켜기/끄기");
+            _uiChkAntiAlias = AddMenuCheck("chkAntiAlias", "계단 줄이기", ToggleAntiAliasing, "지붕과 나뭇가지의 울퉁불퉁한 가장자리를 부드럽게 합니다");
+            Rect greenRow = NextRowRect(0);
+            _uiChkTrees = AddMenuCheck("chkTrees", "나무", ToggleTrees, "나무 켜기/끄기", SplitRow(greenRow, 0, 2));
+            _uiChkPlants = AddMenuCheck("chkPlants", "들풀", TogglePlants, "억새, 갈대, 들꽃, 잡초 켜기/끄기", SplitRow(greenRow, 1, 2));
             Rect skyRow = NextRowRect(0);
             _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기", SplitRow(skyRow, 0, 2));
             _uiChkSmoke = AddMenuCheck("chkSmoke", "연기", ToggleSmoke, "굴뚝의 연기 켜기/끄기", SplitRow(skyRow, 1, 2));
@@ -290,6 +293,7 @@ namespace csgl3d
             if (!visible) return;
 
             _uiChkShadow.IsChecked = _shadow != null && _shadow.Enabled;
+            _uiChkAntiAlias.IsChecked = _antiAliasing != null && _antiAliasing.IsEnabled;
             _uiChkTrees.IsChecked = _isVisibleTrees;
             _uiChkPlants.IsChecked = _terrainRenderer != null && _terrainRenderer.Plants.IsEnabled;
             _uiChkPerf.IsChecked = _perfHud != null && _perfHud.Visible;
@@ -553,6 +557,15 @@ namespace csgl3d
         {
             _isVisibleTrees = !_isVisibleTrees;
             _hudGroup.SetText("culled", $"나무렌더링 {(_isVisibleTrees ? "ON" : "OFF")}");
+        }
+
+        /// <summary>계단 줄이기(FXAA) 켜기/끄기 (메뉴의 체크박스). 결과를 HUD 에 표시.</summary>
+        private void ToggleAntiAliasing()
+        {
+            if (_antiAliasing == null) return;
+
+            _antiAliasing.IsEnabled = !_antiAliasing.IsEnabled;
+            _hudGroup.SetText("culled", $"계단 줄이기 {(_antiAliasing.IsEnabled ? "ON" : "OFF")}");
         }
 
         /// <summary>구름 켜기/끄기 (메뉴의 체크박스). 결과를 HUD 에 표시.</summary>

@@ -61,6 +61,7 @@
     <Compile Include="ColorShader\ColorShader.cs" />
     <Compile Include="CrossBillboardShader\CrossBillboardShader.cs" />
     <Compile Include="DeferredShader\DeferredShadingShader.cs" />
+    <Compile Include="DeferredShader\FxaaShader.cs" />
     <Compile Include="DeferredShader\ShadowCombineShader.cs" />
     <Compile Include="DeferredShader\ShadowMapDebugShader.cs" />
     <Compile Include="DeferredShader\SkyLutShader.cs" />
@@ -112,6 +113,7 @@
     <None Include="CrossBillboardShader\crossBillboard.vert" />
     <None Include="DeferredShader\deferred_shading.frag" />
     <None Include="DeferredShader\dummy.vert" />
+    <None Include="DeferredShader\fxaa.frag" />
     <None Include="DeferredShader\inc_aerial.glsl" />
     <None Include="DeferredShader\inc_gbuffer.glsl" />
     <None Include="DeferredShader\post.gs.glsl" />
