@@ -194,6 +194,7 @@ namespace Terrain.Streamer
             // 3. 근거리 지형 비동기 업데이트
             _nearZoneStreamer.Update(_currentTime, duration, x, y);
             _nearZoneStreamer.UpdateEdits();
+            _nearZoneStreamer.UpdateFarms();       // 논밭의 땅과 그림 (ZoneStreamer.Farm.cs)
             _nearZoneStreamer.UpdateYardMasks();   // 구조물 둘레의 흙바닥 (ZoneStreamer.YardMask.cs)
 
             // 4. 근거리 나무 비동기 업데이트
@@ -255,7 +256,7 @@ namespace Terrain.Streamer
         public bool ApplyTerrainBrush(float worldX, float worldY, TerrainBrush brush)
             => _nearZoneStreamer.ApplyBrush(worldX, worldY, brush);
 
-        /// <summary>존의 땅이 바뀌고 멈출 때마다 달라지는 값. 고친 적이 없으면 0. 나무 높이를 다시 맞출 때를 아는 데 쓴다.</summary>
+        /// <summary>존의 땅이 바뀌고 멈출 때마다 달라지는 값. 고친 적도 논밭도 없으면 0. 나무 높이를 다시 맞출 때를 아는 데 쓴다.</summary>
         public int GetZoneEditVersion(int zx, int zy)
             => _nearZoneStreamer.GetEditVersion(zx, zy);
 

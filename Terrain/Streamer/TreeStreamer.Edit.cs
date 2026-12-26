@@ -133,6 +133,22 @@ namespace Terrain.Streamer
             return planted;
         }
 
+        /// <summary>손이나 마을이 심은 나무의 자리(월드)를 모두 담는다. 월드 전체의 편집 파일을 읽는다.</summary>
+        public void CollectPlanted(List<(double x, double y)> output)
+        {
+            if (_edits == null) return;
+
+            _zones.Clear();
+            _edits.CollectZones(_zones);
+            for (int i = 0; i < _zones.Count; i++)
+            {
+                TreeZoneEdit edit = _edits.Find(_zones[i].Item1, _zones[i].Item2);
+                if (edit == null) continue;
+                foreach (ulong record in edit.Planted)
+                    output.Add(((_zones[i].Item1 + (record & 0xFFFF) / 65536.0) * _worldTileSizeF, (_zones[i].Item2 + ((record >> 16) & 0xFFFF) / 65536.0) * _worldTileSizeF));
+            }
+        }
+
         /// <summary>마을이 심은 나무를 지우기 시작한다. 여러 프레임에 나눠 지운다. 손으로 심은 나무는 남는다.</summary>
         /// <param name="isTarget">그 존의 것을 지울 것인가. null 이면 월드의 모든 존</param>
         public void RemoveGenerated(Func<int, int, bool> isTarget)

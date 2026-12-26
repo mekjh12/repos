@@ -64,12 +64,14 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"만들 마을: {(_villageCharacterIndex < 0 ? "땅을 보고 정함" : VillageCharacter.All[_villageCharacterIndex].Name)}");
         }
 
-        /// <summary>둘레에서 자동으로 놓은 집과 울타리, 살림, 나무를 지운다. (메뉴)</summary>
+        /// <summary>둘레에서 자동으로 놓은 집과 울타리, 살림, 나무, 논밭을 지운다. (메뉴)</summary>
         private void RemoveVillages()
         {
             if (_villageMaker == null) return;
 
             StopWorldVillages();
+            StopFarms();
+            _farms.Remove(_structureStreamer.IsLoaded);     // 가운데가 둘레에 있는 논밭
             _terrainStreamer.NearTreeStreamer?.RemoveGenerated(_structureStreamer.IsLoaded);    // 집을 지우는 존의 마을 나무만 지운다
             _hudGroup.SetText("culled", $"마을: 자동으로 놓은 집 {_villageMaker.RemoveAll()}채와 울타리, 살림, 나무를 지움 (둘레에 건물 {_structures.BuildingCount}채). 멀리 남은 집은 메뉴의 월드 마을 지우기로 지운다");
         }
@@ -181,6 +183,7 @@ namespace csgl3d
                     return;
                 }
 
+                StopFarms();
                 StopWorldVillages();   // 두 가지를 함께 하면 같은 자리에 겹쳐 놓을 수 있다
                 Vertex3f pivot = camera.PivotPosition;
                 VillageCharacter character = _villageCharacterIndex < 0 ? null : VillageCharacter.All[_villageCharacterIndex];
@@ -196,6 +199,7 @@ namespace csgl3d
             {
                 _villageTreeCount = _terrainStreamer.NearTreeStreamer?.PlantGenerated(_villageMaker.Trees) ?? 0;     // 나무는 집을 다 놓은 뒤에 심는다
                 ShowVillageResult(_villageMaker.PlacedCount < _villageMaker.TargetCount ? "놓을 자리가 모자람" : "다 놓음");
+                StartFarms(camera);     // 새 마을의 논밭 (FormTerrain2.Farm.cs)
             }
         }
 
@@ -207,6 +211,7 @@ namespace csgl3d
             if (_worldVillageToggleRequested)
             {
                 _worldVillageToggleRequested = false;
+                StopFarms();
                 _villageMaker.Stop();
                 if (wasRunning) _worldVillages.Stop();
                 else if (!_worldVillages.Start(_blueprints.All, pivot.x, pivot.y))
@@ -228,6 +233,7 @@ namespace csgl3d
             }
             _hudGroup.SetText("village", "");
             _hudGroup.SetText("culled", $"{title}: {(_worldVillages.DoneCount < _worldVillages.TotalCount ? "멈춤" : "다 함")}. {state}");
+            if (!_worldVillages.IsRemoving && _worldVillages.DoneCount >= _worldVillages.TotalCount) StartFarms(camera);     // 새 마을의 논밭 (FormTerrain2.Farm.cs)
         }
 
         /// <summary>월드 마을을 멈추고 진행 줄을 지운다.</summary>
@@ -243,6 +249,8 @@ namespace csgl3d
             if (_worldVillages == null) return;
 
             _villageMaker.Stop();
+            StopFarms();
+            _farms.Remove(null);
             _worldVillages.StartRemoval();
         }
 

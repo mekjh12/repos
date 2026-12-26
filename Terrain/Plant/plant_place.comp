@@ -6,6 +6,7 @@
 #include "./../Grass/inc_grass_ground.glsl"     // 존 그림 읽기, 구조물 자리
 #include "./../Grass/inc_grass_place.glsl"      // GetFieldShare() — 억새밭 (지형의 땅색과 같은 식)
 #include "./../GpuShader/inc_yard_ground.glsl"  // YardWeight()
+#include "./../GpuShader/inc_farm_ground.glsl"  // FarmSoil() — 논밭
 #include "./../Plant/inc_plant.glsl"
 
 // ══════════════════════════════════════════════════════════════
@@ -14,13 +15,14 @@
 //  셀이 들어올 때와 땅이나 집이 바뀔 때만 부른다 (PlantField). 매 프레임 부르지 않는다
 //  셀을 바둑판으로 나눈 칸마다 후보가 하나씩 있고, 월드의 칸 번호로 난수를 정하므로 같은 자리에는 언제나 같은 포기가 난다
 //  층(uLayer)에 따라 나는 자리와 크기를 정하는 식만 다르다. 0 = 큰 풀(억새, 갈대), 1 = 낮은 잡초, 2 = 들꽃
-//  거르는 순서 : 장소의 밀도 -> 길과 물 -> 판 땅 -> 마당 -> 높이 -> 기울기 -> 구조물
+//  거르는 순서 : 장소의 밀도 -> 길과 물 -> 판 땅 -> 마당 -> 논밭 -> 높이 -> 기울기 -> 구조물
 //
 //  장소 | 큰 풀                      | 들꽃                    | 낮은 잡초
 //  들판 | 억새가 드문 무더기로       | 강아지풀, 쑥부쟁이, 산국의 무더기 | 우거진 곳과 성긴 곳
 //  억새밭 | 억새가 빽빽하다          | 드물다                  | 적고 마른 색
 //  집과 담 둘레 | 4 m 안에는 없고 14 m 까지 드물다 | 0.8 m 안에는 없다 | 짧다. 질경이가 많다
 //  길가 | 없다                       | 들판과 같다             | 짧다. 질경이가 많다
+//  논밭 | 없다. 둑에도 없다        | 둑에만                  | 둑에만
 //  물가 | 갈대의 무더기              | 드물다                  | 길고 푸르다
 // ══════════════════════════════════════════════════════════════
 
@@ -223,6 +225,14 @@ void main()
         if (IsValid(uYardMaskHandle))
         {
             density *= 1.0 - YardWeight(SampleElevFast(sampler2D(uYardMaskHandle), uv, vec2(textureSize(sampler2D(uYardMaskHandle), 0))), xy);
+            if (pick > density) continue;
+        }
+
+        if (IsValid(uFarmHandle))
+        {
+            vec4 pic = textureLod(sampler2D(uFarmHandle), FarmUV(uv), 0.0);
+            density *= uLayer == 0 ? 1.0 - smoothstep(0.0, 0.5, pic.g + pic.b) : 1.0 - FarmSoil(pic, xy, 0.0, length(n.xy) / n.z);
+            if (uLayer == 0) density *= smoothstep(1.0, 3.0, pic.r * FARM_EDGE_RANGE);       // 둑의 바깥도 베어 둔다
             if (pick > density) continue;
         }
 

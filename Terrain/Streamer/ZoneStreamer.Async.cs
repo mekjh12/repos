@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Terrain.Edit;
 using Terrain.Loader2;
 
 namespace Terrain.Streamer
@@ -31,6 +32,10 @@ namespace Terrain.Streamer
             // ── CPU 보관용 ────────────────────────────────────────────
             public float[] ElevCpuData;       // 고도 배열 → _cache 에 보관
             public AABB3f AABB;              // 높이 범위 → _cache 에 보관
+
+            // ── 논밭 ──────────────────────────────────────────────────
+            public int FarmVersion;          // 땅을 닦은 논밭의 버전 (0 = 논밭 없음)
+            public TexelRect FarmRect;       // 닦은 범위
         }
 
         // ── 백그라운드 테스트 ──────────────────────────
@@ -107,6 +112,10 @@ namespace Terrain.Streamer
             var elevCpuData = new float[elevSize / 4];
             System.Buffer.BlockCopy(elevBuf, 0, elevCpuData, 0, elevSize);
 
+            // 논밭이 있으면 배미에 맞춰 닦는다 (ZoneStreamer.Farm.cs)
+            TexelRect farmRect = ShapeFarm(zx, zy, elevCpuData, out int farmVersion);
+            if (!farmRect.IsEmpty) System.Buffer.BlockCopy(elevCpuData, 0, elevBuf, 0, elevSize);
+
             // normal / feature 읽기 (없으면 null)
             byte[] normalBuf = ReadPackOptional(_normalPackReader, zx, zy);
             byte[] featureBuf = ReadPackOptional(_featurePackReader, zx, zy);
@@ -125,6 +134,8 @@ namespace Terrain.Streamer
                 FeatureBuf = featureBuf,
                 ElevCpuData = elevCpuData,
                 AABB = aabb,
+                FarmVersion = farmVersion,
+                FarmRect = farmRect,
             };
 
             if (priority == ZonePriority.High)
@@ -230,6 +241,7 @@ namespace Terrain.Streamer
                 FadeSpeed = payload.Priority == ZonePriority.High ? 2.0f : 1.0f,
             };
 
+            RegisterFarm(payload.Zx, payload.Zy, _cache[key], payload.FarmVersion, payload.FarmRect);   // 닦은 논밭의 법선 (ZoneStreamer.Farm.cs)
             ApplyEditsOnLoad(payload.Zx, payload.Zy, _cache[key], null);   // 저장된 지형 편집 반영 (ZoneStreamer.Edit.cs)
             PatchSharedEdgesOnLoad(payload.Zx, payload.Zy, _cache[key]);   // 이웃 편집이 닿은 가장자리 법선 (ZoneStreamer.NormalPatch.cs)
 

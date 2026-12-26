@@ -21,6 +21,7 @@ namespace Terrain.Plant
         private int _locFeatureHandle;      // uZoneFeatureHandle 위치
         private int _locEditMaskHandle;     // uEditMaskHandle 위치
         private int _locYardMaskHandle;     // uYardMaskHandle 위치
+        private int _locFarmHandle;         // uFarmHandle 위치
         private int _locClearCount;         // uGrassClearCount 위치
 
         /// <summary>
@@ -49,6 +50,7 @@ namespace Terrain.Plant
             _locFeatureHandle = GetUniformLocation("uZoneFeatureHandle");
             _locEditMaskHandle = GetUniformLocation("uEditMaskHandle");
             _locYardMaskHandle = GetUniformLocation("uYardMaskHandle");
+            _locFarmHandle = GetUniformLocation("uFarmHandle");
             _locClearCount = GetUniformLocation("uGrassClearCount");
         }
 
@@ -72,13 +74,14 @@ namespace Terrain.Plant
         }
 
         /// <summary>셀이 든 존의 그림. 없는 것은 0 이다</summary>
-        public void LoadZone(ulong height, ulong normal, ulong feature, ulong editMask, ulong yardMask)
+        public void LoadZone(ulong height, ulong normal, ulong feature, ulong editMask, ulong yardMask, ulong farm)
         {
             LoadUniformHandle(_locHeightHandle, height);
             LoadUniformHandle(_locNormalHandle, normal);
             LoadUniformHandle(_locFeatureHandle, feature);
             LoadUniformHandle(_locEditMaskHandle, editMask);
             LoadUniformHandle(_locYardMaskHandle, yardMask);
+            LoadUniformHandle(_locFarmHandle, farm);
         }
 
         /// <summary>비울 구조물 자리의 수</summary>

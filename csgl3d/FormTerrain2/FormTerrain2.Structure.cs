@@ -93,6 +93,7 @@ namespace csgl3d
             _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
             _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
             _villageMaker = new VillageMaker(_structures, _buildingPlacer, _piecePlacer, new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded));
+            InitFarms();   // 논밭 (FormTerrain2.Farm.cs)
             _worldVillages = new WorldVillageMaker(_structures, _structureStreamer, _terrainStreamer);
             _structureGroundCover = new StructureGroundCover(_structures);
             InitTrees();   // 나무 심기와 베기 (FormTerrain2.Tree.cs)
@@ -185,6 +186,7 @@ namespace csgl3d
             UpdateBlueprintSaving(camera);
             UpdateVillage(camera);
             UpdateWorldVillages(camera);
+            UpdateFarms(camera);
             if (UpdateErasing(camera)) return;   // 지우는 동안에는 놓지 않는다
 
             if (IsBlueprintSelected())
@@ -480,6 +482,7 @@ namespace csgl3d
         {
             _worldVillages?.Dispose();   // 백그라운드에서 존 파일과 지형 파일을 읽으므로 가장 먼저 멈춘다
             _worldVillages = null;
+            DisposeFarms();
             _terrainStreamer?.NearTreeStreamer?.SaveEdits();
             _structureStreamer?.Dispose();
             _structureStreamer = null;

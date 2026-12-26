@@ -65,6 +65,9 @@
     <Compile Include="Blueprint\BuildingPlacer.cs" />
     <Compile Include="Blueprint\Footprint.cs" />
     <Compile Include="Blueprint\StructureDoors.cs" />
+    <Compile Include="Farm\FarmMaker.cs" />
+    <Compile Include="Farm\FarmOutline.cs" />
+    <Compile Include="Farm\FarmPlanner.cs" />
     <Compile Include="Render\ChimneySmoke.cs" />
     <Compile Include="Shader\ChimneySmokeShader.cs" />
     <Compile Include="Zone\Chimney.cs" />

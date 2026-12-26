@@ -1,6 +1,7 @@
 ﻿using Common;
 using System;
 using System.Threading;
+using Terrain.Farm;
 using Terrain.Streamer;
 
 namespace Structures
@@ -32,9 +33,10 @@ namespace Structures
         /// <param name="nearElevation">`near_elev.pack`</param>
         /// <param name="midElevation">`mid_elev_low.pack`. 없으면 null</param>
         /// <param name="midFeature">`mid_feature.pack`. 없으면 null</param>
-        public PackVillageGround(TilePackReader nearElevation, TilePackReader midElevation, TilePackReader midFeature)
+        /// <param name="farms">땅을 닦은 논밭. 없으면 null</param>
+        public PackVillageGround(TilePackReader nearElevation, TilePackReader midElevation, TilePackReader midFeature, FarmStore farms)
         {
-            _heights = new PackHeightField(nearElevation, Constants.TERRAIN_ZONE_SIZE, ZONE_PIXELS, true);
+            _heights = new PackHeightField(nearElevation, Constants.TERRAIN_ZONE_SIZE, ZONE_PIXELS, true, farms);
             _coarse = midElevation == null ? _heights : new PackHeightField(midElevation, Constants.TERRAIN_TILE_SIZE_LOW, COARSE_PIXELS, false);
             _features = new FeatureField(midFeature, true);
         }

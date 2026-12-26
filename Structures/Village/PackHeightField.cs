@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using Terrain.Edit;
+using Terrain.Farm;
 using Terrain.Streamer;
 
 namespace Structures
@@ -12,7 +13,7 @@ namespace Structures
     /// 고도 pack 의 타일을 필요할 때 읽어 높이를 준다. 지형이 화면에 올라오지 않은 먼 곳에도 마을을 놓기 위한 것이다
     ///
     /// - 존(`near_elev.pack`)과 중거리 타일(`mid_elev_low.pack`)에 함께 쓴다
-    /// - 존은 곡괭이로 판 곳(`.edit`)도 더한다
+    /// - 존은 논밭에 맞춰 닦고(`FarmGround`), 곡괭이로 판 곳(`.edit`)도 더한다
     ///
     /// ! 높이를 섞는 방법은 `ZoneStreamer.SampleHeight` 와 같아야 한다. 다르면 집이 뜨거나 묻힌다
     /// > 한 번에 한 스레드에서만 쓴다
@@ -24,6 +25,7 @@ namespace Structures
         private readonly TilePackReader _pack;          // 고도 (R32f)
         private readonly int _tileSize;                 // 타일 한 변 (m)
         private readonly int _pixels;                   // 타일 한 변의 텍셀 수
+        private readonly FarmStore _farms;              // 논밭 (null = 닦지 않는다)
         private readonly string _editFolder;            // 지형 편집 폴더 (null = 편집을 보지 않는다)
         private readonly Dictionary<(int, int), float[]> _tiles
             = new Dictionary<(int, int), float[]>();    // 읽은 타일. 없는 타일은 null 로 적어 둔다
@@ -36,11 +38,13 @@ namespace Structures
         /// <param name="tileSize">타일 한 변의 길이 (m)</param>
         /// <param name="pixels">타일 한 변의 텍셀 수</param>
         /// <param name="hasEdits">pack 과 같은 폴더의 지형 편집을 더하는가 (존만)</param>
-        public PackHeightField(TilePackReader pack, int tileSize, int pixels, bool hasEdits)
+        /// <param name="farms">땅을 닦을 논밭 (존만). 없으면 null</param>
+        public PackHeightField(TilePackReader pack, int tileSize, int pixels, bool hasEdits, FarmStore farms = null)
         {
             _pack = pack ?? throw new ArgumentNullException(nameof(pack));
             _tileSize = tileSize;
             _pixels = pixels;
+            _farms = farms;
             if (!hasEdits) return;
 
             string folder = ZoneEditFile.GetFolderPath(Path.GetDirectoryName(pack.PackPath));
@@ -97,6 +101,8 @@ namespace Structures
 
                 float[] heights = _free.Count > 0 ? _free.Pop() : new float[_pixels * _pixels];
                 Buffer.BlockCopy(bytes, 0, heights, 0, byteCount);
+                ZoneFarm farm = _farms?.Find(tileX, tileY);
+                if (farm != null) FarmGround.Shape(heights, tileX, tileY, farm.Plots);
                 AddEdits(tileX, tileY, heights);
                 return heights;
             }

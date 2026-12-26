@@ -74,10 +74,12 @@ namespace Terrain.Streamer
             EnqueueIdleEditSaves(); // 편집이 멈춘 존을 파일에 저장 요청
         }
 
-        /// <summary>존의 땅이 바뀌고 멈출 때마다 달라지는 값. 고친 적이 없으면 0.</summary>
+        /// <summary>존의 땅이 바뀌고 멈출 때마다 달라지는 값. 고친 적도 논밭도 없으면 0.</summary>
         public int GetEditVersion(int zx, int zy)
         {
-            return _editStore != null && _editStore.TryGet(zx, zy, out ZoneEditData data) ? data.Version : 0;
+            int edits = _editStore != null && _editStore.TryGet(zx, zy, out ZoneEditData data) ? data.Version : 0;
+            int farm = TryGetZone((zx, zy), out ZoneCachedTile tile) && _farmStates.TryGetValue(tile, out ZoneFarmState state) ? state.GroundVersion : 0;
+            return unchecked(edits + farm * 1000003);       // 논밭을 만들거나 지워 땅이 바뀌어도 달라진다 (ZoneStreamer.Farm.cs)
         }
 
         // ── 비공개 함수 ──────────────────────────────────────────────

@@ -1,0 +1,157 @@
+﻿using Common;
+using System;
+using Terrain.Edit;
+
+namespace Terrain.Farm
+{
+    /// <summary>
+    /// # 배미에 맞춰 땅 닦기 (FarmGround)
+    /// 존 하나의 고도를 배미의 바닥에 맞추고, 땅 셰이더가 읽을 논밭 그림을 만든다. 어느 스레드에서 불러도 된다
+    ///
+    /// ## 땅의 높이
+    /// | 자리 | 높이 |
+    /// |---|---|
+    /// | 배미의 안 | 제 바닥. 더 높은 이웃이 있으면 이웃의 둘레에서 `BANK_SLOPE` 로 내려온다 |
+    /// | 배미의 밖 | 원래 땅. 둘레에서 `BANK_SLOPE` 보다 가파르지 않게 깎거나 돋운다 |
+    /// | 논의 둘레 | 위의 높이에 둑을 더한다 |
+    ///
+    /// - 어느 자리든 그 자리와 배미만 보고 정한다 -> 존마다 따로 닦아도 경계가 맞는다
+    /// ! 같은 원본에는 언제나 같은 결과가 나와야 한다. 화면(`ZoneStreamer`)과 마을 놓기(`PackHeightField`)가 이 함수를 함께 쓴다
+    ///
+    /// ## 논밭 그림 (RGBA8, 0.5 m 간격, 코너 정렬)
+    /// - R : 가장 가까운 둘레까지의 거리 (0 ~ `EDGE_RANGE`)
+    /// - G : 논이면 1,  B : 밭이면 1
+    /// - A : 이랑의 방향 (위 5 비트), 땅빛 (아래 3 비트)
+    /// </summary>
+    public static class FarmGround
+    {
+        public const int PICTURE_PIXELS = Constants.TERRAIN_ZONE_SIZE * 2 + 1;  // 논밭 그림 한 변의 텍셀 수
+        public const float SHAPE_REACH = 5.0f;          // 배미의 밖으로 땅이 바뀌는 거리 (m)
+        public const float BANK_SLOPE = 0.7f;           // 배미 사이와 둘레의 비탈 (1 m 에 이만큼 오르내린다)
+        public const float EDGE_RANGE = 4.0f;           // 그림에 적는 가장 먼 거리 (m). inc_farm_ground.glsl 과 같게
+
+        private const int HEIGHT_PIXELS = Constants.TERRAIN_ZONE_SIZE + 1;      // 고도 한 변의 텍셀 수 (1 m 간격)
+        private const float BANK_ROUND = 0.45f;         // 비탈의 발치를 둥글리는 높이 (m). 고도가 1 m 간격이라 꺾인 채로 두면 톱니가 보인다
+        private const float RIDGE_HEIGHT = 0.24f;       // 논둑의 높이 (m)
+        private const float RIDGE_REACH = 1.15f;        // 논둑이 솟는 거리 (m). 고도가 1 m 간격이라 이보다 좁으면 끊어져 보인다
+
+        [ThreadStatic] private static float[] _low;     // 이보다 낮을 수 없는 높이 (스레드마다 하나, 재사용)
+        [ThreadStatic] private static float[] _high;    // 이보다 높을 수 없는 높이. 배미의 안은 NaN
+        [ThreadStatic] private static float[] _ridge;   // 둑의 높이
+
+        /// <summary>존의 고도를 배미에 맞춰 닦고, 바뀐 범위를 돌려준다. 배미가 없으면 비어 있다.</summary>
+        /// <param name="heights">고도 (257 x 257, 1 m 간격, 코너 정렬)</param>
+        /// <param name="zoneX">존 X</param>
+        /// <param name="zoneY">존 Y</param>
+        /// <param name="plots">존에 닿는 배미</param>
+        public static TexelRect Shape(float[] heights, int zoneX, int zoneY, FarmPlot[] plots)
+        {
+            const int COUNT = HEIGHT_PIXELS * HEIGHT_PIXELS;
+            if (heights == null || heights.Length != COUNT) throw new ArgumentException("고도의 크기가 다릅니다", nameof(heights));
+
+            if (_low == null)
+            {
+                _low = new float[COUNT];
+                _high = new float[COUNT];
+                _ridge = new float[COUNT];
+            }
+            float[] low = _low, high = _high, ridge = _ridge;
+            for (int i = 0; i < COUNT; i++)
+            {
+                low[i] = float.MinValue;
+                high[i] = float.MaxValue;
+                ridge[i] = 0.0f;
+            }
+
+            int left = HEIGHT_PIXELS, bottom = HEIGHT_PIXELS, right = -1, top = -1;
+            foreach (FarmPlot plot in plots)
+            {
+                float originX = (float)(plot.X - zoneX * (double)Constants.TERRAIN_ZONE_SIZE);
+                float originY = (float)(plot.Y - zoneY * (double)Constants.TERRAIN_ZONE_SIZE);
+                int x0 = Math.Max(0, (int)Math.Ceiling(originX + plot.MinX - SHAPE_REACH)), x1 = Math.Min(HEIGHT_PIXELS - 1, (int)Math.Floor(originX + plot.MaxX + SHAPE_REACH));
+                int y0 = Math.Max(0, (int)Math.Ceiling(originY + plot.MinY - SHAPE_REACH)), y1 = Math.Min(HEIGHT_PIXELS - 1, (int)Math.Floor(originY + plot.MaxY + SHAPE_REACH));
+                if (x0 > x1 || y0 > y1) continue;
+
+                left = Math.Min(left, x0);
+                right = Math.Max(right, x1);
+                bottom = Math.Min(bottom, y0);
+                top = Math.Max(top, y1);
+                for (int y = y0; y <= y1; y++)
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        float dx = x - originX, dy = y - originY;
+                        float edge = plot.GetEdgeDistance(dx, dy, out bool isInside);
+                        if (!isInside && edge > SHAPE_REACH) continue;
+
+                        int i = y * HEIGHT_PIXELS + x;
+                        float floor = plot.GetHeight(dx, dy), drop = isInside ? 0.0f : edge * BANK_SLOPE;
+                        low[i] = low[i] == float.MinValue ? floor - drop : GetRoundMax(low[i], floor - drop);
+                        if (isInside) high[i] = float.NaN;
+                        else if (floor + drop < high[i]) high[i] = floor + drop;       // NaN 은 그대로 남는다
+                        if (plot.Kind == FarmKind.Paddy && edge < RIDGE_REACH)
+                        {
+                            float share = 1.0f - edge * edge / (RIDGE_REACH * RIDGE_REACH);
+                            ridge[i] = Math.Max(ridge[i], RIDGE_HEIGHT * share * share);
+                        }
+                    }
+            }
+            if (right < left) return new TexelRect(0, 0, -1, -1);
+
+            for (int y = bottom; y <= top; y++)
+                for (int x = left; x <= right; x++)
+                {
+                    int i = y * HEIGHT_PIXELS + x;
+                    if (low[i] == float.MinValue) continue;
+                    float height = float.IsNaN(high[i]) ? low[i] : Math.Max(low[i], Math.Min(heights[i], high[i]));
+                    heights[i] = height + ridge[i];
+                }
+            return new TexelRect(left, bottom, right, top);
+        }
+
+        /// <summary>둘 가운데 큰 값. 비슷하면 조금 더 커서, 만나는 곳이 둥글다.</summary>
+        private static float GetRoundMax(float a, float b)
+        {
+            float near = Math.Max(BANK_ROUND - Math.Abs(a - b), 0.0f) / BANK_ROUND;
+            return Math.Max(a, b) + near * near * BANK_ROUND * 0.25f;
+        }
+
+        /// <summary>존 하나의 논밭 그림을 만든다. 배미가 하나도 닿지 않으면 null.</summary>
+        /// <param name="zoneX">존 X</param>
+        /// <param name="zoneY">존 Y</param>
+        /// <param name="plots">존에 닿는 배미</param>
+        public static byte[] DrawPicture(int zoneX, int zoneY, FarmPlot[] plots)
+        {
+            const float SPACING = 0.5f;     // 텍셀 간격 (m)
+            byte[] picture = null;
+            foreach (FarmPlot plot in plots)
+            {
+                float originX = (float)(plot.X - zoneX * (double)Constants.TERRAIN_ZONE_SIZE);
+                float originY = (float)(plot.Y - zoneY * (double)Constants.TERRAIN_ZONE_SIZE);
+                int x0 = Math.Max(0, (int)Math.Ceiling((originX + plot.MinX - EDGE_RANGE) / SPACING)), x1 = Math.Min(PICTURE_PIXELS - 1, (int)Math.Floor((originX + plot.MaxX + EDGE_RANGE) / SPACING));
+                int y0 = Math.Max(0, (int)Math.Ceiling((originY + plot.MinY - EDGE_RANGE) / SPACING)), y1 = Math.Min(PICTURE_PIXELS - 1, (int)Math.Floor((originY + plot.MaxY + EDGE_RANGE) / SPACING));
+                if (x0 > x1 || y0 > y1) continue;
+
+                if (picture == null)
+                {
+                    picture = new byte[PICTURE_PIXELS * PICTURE_PIXELS * 4];
+                    for (int i = 0; i < picture.Length; i += 4) picture[i] = 255;
+                }
+                byte look = (byte)(plot.Direction << 3 | plot.Tone);
+                for (int y = y0; y <= y1; y++)
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        float edge = plot.GetEdgeDistance(x * SPACING - originX, y * SPACING - originY, out bool isInside);
+                        int i = (y * PICTURE_PIXELS + x) * 4;
+                        byte distance = (byte)(Math.Min(edge / EDGE_RANGE, 1.0f) * 255.0f + 0.5f);
+                        if (distance < picture[i]) picture[i] = distance;
+                        if (!isInside) continue;
+
+                        picture[i + 1] = plot.Kind == FarmKind.Paddy ? (byte)255 : (byte)0;
+                        picture[i + 2] = plot.Kind == FarmKind.Dry ? (byte)255 : (byte)0;
+                        picture[i + 3] = look;
+                    }
+            }
+            return picture;
+        }
+    }
+}

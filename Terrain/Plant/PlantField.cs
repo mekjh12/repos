@@ -15,6 +15,7 @@ namespace Terrain.Plant
     /// - 캐릭터가 셀을 넘어 새 셀이 들어올 때
     /// - 땅을 파거나 터를 닦고 잠시 뒤
     /// - 집, 담, 마을을 놓거나 지워 흙바닥이 다시 그려진 뒤
+    /// - 논밭을 만들거나 지운 뒤
     /// - 존의 그림이 새로 올라왔을 때
     ///
     /// ## 자리
@@ -166,6 +167,7 @@ namespace Terrain.Plant
             {
                 int version = zones.GetEditVersion(zoneX, zoneY);
                 version = version * 31 + zones.GetYardVersion(zoneX, zoneY);
+                version = version * 31 + zones.GetFarmVersion(zoneX, zoneY);
                 version = version * 31 + height.GetHashCode();
                 version = version * 31 + _streamer.GetZoneNormalHandle(zoneX, zoneY).GetHashCode();
                 version = version * 31 + zones.GetFeatureHandle(zoneX, zoneY).GetHashCode();
@@ -184,7 +186,8 @@ namespace Terrain.Plant
         {
             ZoneStreamer zones = _streamer.NearZoneStreamer;
             _shader.LoadZone(_streamer.GetZoneElevHandle(zoneX, zoneY), _streamer.GetZoneNormalHandle(zoneX, zoneY),
-                zones.GetFeatureHandle(zoneX, zoneY), zones.GetEditMaskHandle(zoneX, zoneY), zones.GetYardMaskHandle(zoneX, zoneY));
+                zones.GetFeatureHandle(zoneX, zoneY), zones.GetEditMaskHandle(zoneX, zoneY), zones.GetYardMaskHandle(zoneX, zoneY),
+                zones.GetFarmHandle(zoneX, zoneY));
             _shader.LoadCell(x, y, (uint)slot);
             _shader.LoadClearCount(UploadClears(x, y));
             Gl.DispatchCompute(1, 1, 1);
