@@ -54,9 +54,8 @@ namespace Foliage
                 opt.BarkTexture = 0;       // GL 텍스처 ID 는 파일에 없음 → 아래에서 새로 만든다
                 opt.LeafTexture = 0;
 
-                // ── LOD0: 저장된 메시 그대로 (임포스터 굽기용 VAO 도 필요) ──
+                // ── LOD0: 저장된 메시 그대로. GPU 에는 숲 렌더러(TreeMeshAtlas)가 모든 수종을 한 번에 올린다 ──
                 TreeMeshData mesh0 = data.Mesh;
-                RawModel3d model0 = TreeMeshUploader.Upload(mesh0);
 
                 // ── LOD1~: 파일에 저장된 LOD 만 쓴다 (웹 편집기가 LOD0·1·2 를 한 파일에 저장) ──
                 //   없는 LOD 에서 멈춘다 (렌더러는 연속된 LOD 만 받음). LOD 가 모자라면 웹에서 다시 저장할 것.
@@ -157,7 +156,7 @@ namespace Foliage
                     string name = $"ftree_{Path.GetFileNameWithoutExtension(ftreePath)}_{data.Mesh.VertexCount}";
                     try
                     {
-                        imp = baker.BakeOrLoad(name, data.Mesh, model0.VAO,
+                        imp = baker.BakeOrLoad(name, data.Mesh, 0,       // VAO 는 쓰지 않는다 (굽기가 메시로 직접 만든다)
                             opt.BarkTexture, opt.LeafTexture, barkPath, leafPath,
                             opt.BarkURepeat, opt.BarkVRepeat, out bool fromCache);
                     }

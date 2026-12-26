@@ -33,6 +33,9 @@ namespace Foliage
     /// VAO 속성
     ///   0~7 : TreeLoader 레이아웃 (stride 26 float, 인터리브)
     ///   8   : 인스턴스 번호 — visible 버퍼를 divisor 1 로 읽음 (정수 속성, uint)
+    ///
+    /// ! 합친 크기의 배열을 CPU 에 만들지 않는다. 버퍼를 먼저 잡고 메시를 하나씩 올린다.
+    /// > LOD0 이 실제 잎과 가지라서 12종을 합치면 정점만 약 144 MB 이고, 이어진 빈자리가 없으면 메모리 부족 예외가 났다
     /// </summary>
     public sealed class TreeMeshAtlas : IDisposable
     {
@@ -69,15 +72,27 @@ namespace Foliage
                 totalI += m.Indices.Length;
             }
 
-            // ── ② 합치기 (인덱스는 메시 로컬 그대로, baseVertex 로 보정) ─
-            float[] verts = new float[totalV * STRIDE_FLOATS];
-            uint[] indices = new uint[totalI];
+            // ── ② 빈 버퍼 잡기 ──────────────────────────────────────
+            int strideBytes = STRIDE_FLOATS * sizeof(float);
+
+            _vao = Gl.GenVertexArray();
+            Gl.BindVertexArray(_vao);
+
+            _vbo = Gl.GenBuffer();
+            Gl.BindBuffer(BufferTarget.ArrayBuffer, _vbo);
+            GlBuffers.Allocate(BufferTarget.ArrayBuffer, totalV * strideBytes, BufferUsage.StaticDraw);
+
+            _ibo = Gl.GenBuffer();
+            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _ibo);     // VAO 에 기록됨
+            GlBuffers.Allocate(BufferTarget.ElementArrayBuffer, totalI * sizeof(uint), BufferUsage.StaticDraw);
+
+            // ── ③ 메시를 하나씩 제자리에 올리기 (인덱스는 메시 로컬 그대로, baseVertex 로 보정) ─
             int vOff = 0, iOff = 0;
 
             foreach (TreeMeshData m in meshes)
             {
-                Array.Copy(m.Vertices, 0, verts, vOff * STRIDE_FLOATS, m.Vertices.Length);
-                Array.Copy(m.Indices, 0, indices, iOff, m.Indices.Length);
+                GlBuffers.SubData(BufferTarget.ArrayBuffer, m.Vertices, m.VertexCount * STRIDE_FLOATS, vOff * strideBytes);
+                GlBuffers.SubData(BufferTarget.ElementArrayBuffer, m.Indices, m.Indices.Length, iOff * sizeof(uint));
 
                 int stem = Math.Max(0, Math.Min(m.StemIndexCount, m.Indices.Length));
                 ComputeBounds(m, out Vertex4f sphere, out float xyRadius, out float lowest, out float highest);
@@ -105,15 +120,7 @@ namespace Foliage
             TotalVertexCount = totalV;
             TotalIndexCount = totalI;
 
-            // ── ③ GPU 업로드 ────────────────────────────────────────
-            _vao = Gl.GenVertexArray();
-            Gl.BindVertexArray(_vao);
-
-            _vbo = Gl.GenBuffer();
-            Gl.BindBuffer(BufferTarget.ArrayBuffer, _vbo);
-            GlBuffers.Data(BufferTarget.ArrayBuffer, verts, verts.Length, BufferUsage.StaticDraw);
-
-            int strideBytes = STRIDE_FLOATS * sizeof(float);
+            // ── ④ 정점 속성 ─────────────────────────────────────────
             int offset = 0;
             for (uint loc = 0; loc < EXPECTED_SPLIT.Length; loc++)
             {
@@ -124,11 +131,7 @@ namespace Foliage
                 offset += comps;
             }
 
-            _ibo = Gl.GenBuffer();
-            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, _ibo);     // VAO 에 기록됨
-            GlBuffers.Data(BufferTarget.ElementArrayBuffer, indices, indices.Length, BufferUsage.StaticDraw);
-
-            // ── ④ 인스턴스 번호 (visible 버퍼, divisor 1) ───────────
+            // ── ⑤ 인스턴스 번호 (visible 버퍼, divisor 1) ───────────
             //   명령의 baseInstance 가 이 속성의 시작 오프셋이 된다 (GL 4.2+)
             Gl.BindBuffer(BufferTarget.ArrayBuffer, instanceIndexBuffer);
             Gl.EnableVertexAttribArray(INSTANCE_INDEX_LOCATION);
