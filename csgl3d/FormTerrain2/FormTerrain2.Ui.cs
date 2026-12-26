@@ -721,7 +721,7 @@ namespace csgl3d
                 "Shift + V : 마을 만들기  Ctrl + V : 지우기  Ctrl + Shift + V : 마을의 성격",
                 "Shift + N : 월드 곳곳에 마을 놓기, 멈추기  Ctrl + N : 모두 지우기",
                 "Space : 점프  = : 이동 속도 변경",
-                "M 그림자  R 나무  E 풀  Q 성능",
+                "M 그림자  Ctrl+M 구조물 그림자  R 나무  E 풀  Q 성능",
                 "Tab : UI 모드 켜기/끄기",
             };
 

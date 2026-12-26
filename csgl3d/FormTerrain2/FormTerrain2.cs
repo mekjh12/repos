@@ -761,7 +761,8 @@ namespace csgl3d
                     ToggleTrees();   // FormTerrain2.Ui.cs (버튼과 같은 동작)
                     break;
                 case Keys.M:
-                    ToggleShadow();  // FormTerrain2.Ui.cs (버튼과 같은 동작)
+                    if (e.Control) ToggleStructureShadow();   // 구조물의 그림자만 (FormTerrain2.Structure.cs)
+                    else ToggleShadow();  // FormTerrain2.Ui.cs (버튼과 같은 동작)
                     break;
                 case Keys.E:
                     ToggleGrass();   // FormTerrain2.Ui.cs (버튼과 같은 동작)
@@ -897,6 +898,7 @@ namespace csgl3d
         private void RegisterShadowCasters()
         {
             RegisterActorShadowCaster();   // 캐릭터 (FormTerrain2.Actor.cs)
+            RegisterStructureShadowCaster();   // 구조물 (FormTerrain2.Structure.cs)
 
             // 나무 (줄기 + 잎 알파 테스트). 화면에 나무를 그릴 때만, 가까운 캐스케이드에서만 그림자를 만든다.
             _shadow.AddCaster((cam, ubo, lightView, lightProj, planes, cascadeIndex) =>

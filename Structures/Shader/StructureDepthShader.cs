@@ -6,20 +6,22 @@ namespace Structures
 {
     /// <summary>
     /// # 구조물 깊이 셰이더 (StructureDepthShader)
-    /// `StructureCullShader` 가 고른 조각의 깊이만 그린다. HiZ 버퍼에 쓴다
+    /// `StructureCullShader` 가 고른 조각의 깊이만 그린다. HiZ 버퍼와 섀도맵에 쓴다. 둘은 프래그먼트 셰이더만 다르다
     ///
     /// | 단계 | 파일 |
     /// |---|---|
     /// | Vertex | `Structures\Shader\StructureDepth.vert` |
-    /// | Fragment | `Structures\Shader\StructureDepth.frag` |
+    /// | Fragment (HiZ) | `Structures\Shader\StructureDepth.frag` |
+    /// | Fragment (섀도맵) | `Structures\Shader\StructureShadow.frag` |
     ///
     /// > 조각의 자리와 행렬은 SSBO 로 받는다. 바인딩 번호는 `StructureCullShader` 와 같다
-    /// ! 깊이는 투영 깊이가 아니라 눈에서 잰 거리(m) / 100,000 이다. HiZ 의 지형과 같다
+    /// ! HiZ 의 깊이는 투영 깊이가 아니라 눈에서 잰 거리(m) / 100,000 이다. HiZ 의 지형과 같다. 섀도맵에는 투영 깊이를 그대로 쓴다
     /// </summary>
     public sealed class StructureDepthShader : ShaderProgramBase
     {
         private const string VERTEX_FILE = @"Structures\Shader\StructureDepth.vert";      // 버텍스 셰이더 (프로젝트 폴더 기준)
-        private const string FRAGMENT_FILE = @"Structures\Shader\StructureDepth.frag";    // 프래그먼트 셰이더 (프로젝트 폴더 기준)
+        private const string FRAGMENT_FILE = @"Structures\Shader\StructureDepth.frag";    // HiZ 의 프래그먼트 셰이더 (프로젝트 폴더 기준)
+        private const string SHADOW_FRAGMENT_FILE = @"Structures\Shader\StructureShadow.frag";    // 섀도맵의 프래그먼트 셰이더 (프로젝트 폴더 기준)
 
         private int _locGroundWindow;           // uGroundWindow 위치
         private int _locGroundPreviousWindow;   // uGroundPreviousWindow 위치
@@ -29,11 +31,12 @@ namespace Structures
         /// 생성자 (GL 컨텍스트 필요)
         /// </summary>
         /// <param name="projectPath">프로젝트 폴더 (`StrRes.PROJECT_PATH`)</param>
-        public StructureDepthShader(string projectPath)
+        /// <param name="isShadow">섀도맵에 쓸 것인가. 아니면 HiZ 에 쓴다</param>
+        public StructureDepthShader(string projectPath, bool isShadow)
         {
-            _name = nameof(StructureDepthShader);
+            _name = nameof(StructureDepthShader) + (isShadow ? "Shadow" : "");     // 저장해 둔 바이너리가 섞이지 않게 이름을 나눈다
             _vertFilename = Path.Combine(projectPath, VERTEX_FILE);
-            _fragFilename = Path.Combine(projectPath, FRAGMENT_FILE);
+            _fragFilename = Path.Combine(projectPath, isShadow ? SHADOW_FRAGMENT_FILE : FRAGMENT_FILE);
 
             InitCompileShader();
         }

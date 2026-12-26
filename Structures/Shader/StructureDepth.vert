@@ -1,7 +1,7 @@
 ﻿#version 430 core
 
 // =====================================================================
-//  StructureDepth.vert — 놓인 조각의 깊이만 그리는 버텍스 셰이더 (HiZ)
+//  StructureDepth.vert — 놓인 조각의 깊이만 그리는 버텍스 셰이더 (HiZ, 섀도맵)
 //
 //  StructureCull.comp 가 고른 조각을 StructureInstanced.vert 와 똑같은 자리에 놓는다.
 //  자리가 다르면 화면에 보이는 틈이 HiZ 에서 막혀 그 뒤의 것이 사라진다. 한쪽을 바꾸면 함께 바꾼다
@@ -47,7 +47,7 @@ layout(std430, binding = 0) readonly buffer Instances { PieceInstance instances[
 layout(std430, binding = 2) readonly buffer Zones     { ZoneSlot      zones[];     };
 layout(std430, binding = 3) readonly buffer Models    { PieceModel    models[];    };
 
-out float vViewZ;           // 뷰 공간 깊이 (m)
+out float vViewZ;           // 뷰 공간 깊이 (m). 섀도맵에서는 쓰지 않는다
 
 void main()
 {

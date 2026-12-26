@@ -129,6 +129,7 @@
     <None Include="Shader\StructureDepth.frag" />
     <None Include="Shader\StructureDepth.vert" />
     <None Include="Shader\StructureInstanced.vert" />
+    <None Include="Shader\StructureShadow.frag" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Common\Common.csproj">

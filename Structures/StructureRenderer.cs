@@ -36,6 +36,7 @@ namespace Structures
     /// 5. 놓일 자리 미리보기와 모서리는 유니폼으로 따로 그린다 (`StructureShader`)
     ///
     /// > 이보다 먼저, 카메라 둘레의 조각만 같은 방법으로 골라 HiZ 에 깊이를 그린다 (`RenderDepth`, `StructureOccluders`)
+    /// > 섀도맵에도 캐스케이드마다 같은 방법으로 그린다. 광원 상자로 거르고, 화면보다 낮은 LOD 를 쓴다 (`RenderShadow`)
     ///
     /// ## LOD
     /// 뺄 세부가 화면에서 `LodPixels` 보다 작아지는 거리에서 바꾼다. 화면이 높거나 시야각이 좁으면 저절로 더 멀어진다
@@ -57,7 +58,6 @@ namespace Structures
     /// > 모든 종류의 메시를 버퍼 하나에 이어 담는다
     /// > 존 원점 기준 좌표로 그린다. 월드 원점에서 멀어도 꼭짓점이 떨리지 않는다
     /// ! 깊이 검사, 클립 범위 같은 GL 상태는 부르는 쪽이 정한다
-    /// TODO: 그림자
     /// </summary>
     public sealed class StructureRenderer : IDisposable
     {
@@ -80,6 +80,7 @@ namespace Structures
         private readonly StructureInstancedShader _instancedShader;     // 놓인 조각 셰이더
         private readonly StructureCullShader _cullShader;               // 그릴 조각 고르기
         private readonly StructureDepthShader _depthShader;             // 깊이만 그리는 셰이더 (HiZ)
+        private readonly StructureDepthShader _shadowShader;            // 깊이만 그리는 셰이더 (섀도맵)
         private readonly StructureTextureArray _textures;               // 재질 텍스처
         private readonly StructureInstanceBuffer _instances;            // 놓인 조각
         private readonly MeshRange[] _meshes;                           // 모델마다의 메시 구간 (LOD0, 미리보기용)
@@ -140,7 +141,8 @@ namespace Structures
             _shader = new StructureShader(projectPath);
             _instancedShader = new StructureInstancedShader(projectPath);
             _cullShader = new StructureCullShader(projectPath);
-            _depthShader = new StructureDepthShader(projectPath);
+            _depthShader = new StructureDepthShader(projectPath, false);
+            _shadowShader = new StructureDepthShader(projectPath, true);
             _textures = new StructureTextureArray(Path.Combine(projectPath, TEXTURE_FOLDER), PieceMeshBuilder.MATERIALS, PieceMeshBuilder.PARALLAX_MATERIALS);
             _instances = new StructureInstanceBuffer();
 
@@ -234,7 +236,7 @@ namespace Structures
             if (_instances.Count > 0)
             {
                 LoadZones(store.ZoneSize, viewProj, farViewProj, eye, RenderDistance);
-                Cull(viewProj, eye, RenderDistance, IsHiZCulled ? _hiZLevels : 0);
+                Cull(GetPixelsPerMeter(viewProj), eye, RenderDistance, IsHiZCulled ? _hiZLevels : 0, 0);
                 DrawInstances(marked, markedBuilding, markColor, eye);
             }
 
@@ -285,7 +287,7 @@ namespace Structures
             if (_instances.Count == 0) return;
 
             LoadZones(store.ZoneSize, viewProj, viewProj, eye, distance);
-            Cull(viewProj, eye, distance, 0);     // HiZ 를 만드는 중이므로 HiZ 로 거를 수 없다
+            Cull(GetPixelsPerMeter(viewProj), eye, distance, 0, 0);     // HiZ 를 만드는 중이므로 HiZ 로 거를 수 없다
 
             bool isFaceCulled = Gl.IsEnabled(EnableCap.CullFace);
             Gl.Disable(EnableCap.CullFace);     // 부재의 면은 감는 방향이 맞춰져 있지 않다
@@ -294,6 +296,32 @@ namespace Structures
             DrawVisible();
             _depthShader.Unbind();
             if (isFaceCulled) Gl.Enable(EnableCap.CullFace);
+        }
+
+        /// <summary>
+        /// 광원에서 본 조각의 깊이를 섀도맵에 그린다. 캐스케이드마다 부른다. 묶여 있는 프레임버퍼에 이어 그린다.
+        /// - 카메라에 보이지 않는 집도 그림자를 드리우므로 카메라 프러스텀과 HiZ 로 거르지 않는다
+        /// - LOD 는 카메라에서 잰 거리로 고른 것에 lodBias 를 더한다
+        /// ! 면 제거를 끈 상태로 부른다. 부재의 면은 감는 방향이 맞춰져 있지 않다
+        /// </summary>
+        /// <param name="store">구조물 저장소</param>
+        /// <param name="lightViewProj">월드 좌표 기준의 광원 투영 x 뷰 행렬 (직교)</param>
+        /// <param name="viewProj">화면의 투영 x 뷰 행렬. LOD 를 바꾸는 거리를 정하는 데만 쓴다</param>
+        /// <param name="eye">카메라 위치 (월드)</param>
+        /// <param name="distance">카메라에서 이 거리(수평, m) 안의 조각만 그린다</param>
+        /// <param name="lodBias">화면의 LOD 보다 몇 단계 낮은 메시를 쓰는가</param>
+        public void RenderShadow(StructureStore store, Matrix4x4f lightViewProj, Matrix4x4f viewProj, Vertex3f eye, float distance, int lodBias)
+        {
+            SyncInstances(store);
+            if (_instances.Count == 0) return;
+
+            LoadZones(store.ZoneSize, lightViewProj, lightViewProj, eye, distance);
+            Cull(GetPixelsPerMeter(viewProj), eye, distance, 0, lodBias);
+
+            _shadowShader.Bind();
+            _shadowShader.LoadGround(Ground, eye);
+            DrawVisible();
+            _shadowShader.Unbind();
         }
 
         /// <summary>
@@ -308,7 +336,7 @@ namespace Structures
         }
 
         /// <summary>
-        /// 마지막 `Render` 가 그린 조각과 삼각형의 수를 GPU 에서 읽는다 (확인용).
+        /// 마지막으로 그린 조각과 삼각형의 수를 GPU 에서 읽는다 (확인용). `Render`, `RenderDepth`, `RenderShadow` 바로 뒤에 부른다.
         /// ! GPU 가 끝나기를 기다린다. 매 프레임 부르지 않는다
         /// </summary>
         public void ReadDrawnCounts(out int pieces, out long triangles)
@@ -339,6 +367,7 @@ namespace Structures
             _instancedShader.Dispose();
             _cullShader.Dispose();
             _depthShader.Dispose();
+            _shadowShader.Dispose();
             _textures.Dispose();
             _instances.Dispose();
         }
@@ -435,13 +464,21 @@ namespace Structures
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
         }
 
-        /// <summary>distance (수평, m) 안에서 보이는 조각을 골라 간접 명령을 채운다. hiZLevels 가 0 이면 HiZ 로 거르지 않는다.</summary>
-        private void Cull(Matrix4x4f viewProj, Vertex3f eye, float distance, int hiZLevels)
+        /// <summary>1 m 떨어진 1 m 가 화면에서 몇 픽셀인가. 투영 x 뷰 행렬에서 세로 배율(cot(시야각 / 2))을 되찾아 구한다.</summary>
+        private float GetPixelsPerMeter(Matrix4x4f viewProj)
         {
-            // 1 m 떨어진 1 m 가 화면에서 몇 픽셀인가. 투영 x 뷰 행렬에서 세로 배율(cot(시야각 / 2))을 되찾아 구한다
             float scale = (float)Math.Sqrt(viewProj[0, 1] * viewProj[0, 1] + viewProj[1, 1] * viewProj[1, 1] + viewProj[2, 1] * viewProj[2, 1]);
-            float pixelsPerMeter = scale * ViewHeight * 0.5f;
+            return scale * ViewHeight * 0.5f;
+        }
 
+        /// <summary>distance (수평, m) 안에서 `LoadZones` 의 행렬에 들어오는 조각을 골라 간접 명령을 채운다.</summary>
+        /// <param name="pixelsPerMeter">1 m 떨어진 1 m 의 픽셀 수. LOD 를 바꾸는 거리를 정한다</param>
+        /// <param name="eye">카메라 위치 (월드)</param>
+        /// <param name="distance">그리는 거리 (수평, m)</param>
+        /// <param name="hiZLevels">HiZ 의 밉 수. 0 이면 HiZ 로 거르지 않는다</param>
+        /// <param name="lodBias">고른 LOD 에 더하는 값</param>
+        private void Cull(float pixelsPerMeter, Vertex3f eye, float distance, int hiZLevels, int lodBias)
+        {
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _commandBuffer);
             StructureInstanceBuffer.SetSubData(BufferTarget.ShaderStorageBuffer, _commands, _commands.Length * sizeof(uint), 0);
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
@@ -457,7 +494,7 @@ namespace Structures
             _cullShader.LoadFoundationCommand(_instances.Counts.Count * PieceMeshBuilder.LOD_COUNT);
             _cullShader.LoadRenderDistance(distance);
             _cullShader.LoadGround(Ground, eye);
-            _cullShader.LoadLod(pixelsPerMeter / LodPixels, ForcedLod);
+            _cullShader.LoadLod(pixelsPerMeter / LodPixels, ForcedLod, lodBias);
             _cullShader.LoadHiZ(_hiZTexture, hiZLevels);
             Gl.DispatchCompute(StructureCullShader.GetGroupCount(_instances.End), 1, 1);
             _cullShader.Unbind();

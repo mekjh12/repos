@@ -6,7 +6,7 @@
 //  조각 하나당 스레드 하나:
 //    1) 빈 자리와, 통째로 그리지 않는 존의 조각을 버린다
 //    2) 그리는 거리(수평)와 프러스텀 옆면 4개로 거르고, 지형과 건물에 가려진 것을 HiZ 로 거른다
-//    3) 멀수록 단순한 메시(LOD)를 고른다. 뺄 세부가 화면에서 몇 픽셀이 안 되는 거리에서 바꾼다
+//    3) 멀수록 단순한 메시(LOD)를 고른다. 뺄 세부가 화면에서 몇 픽셀이 안 되는 거리에서 바꾼다. 섀도맵에는 더 낮은 LOD 를 쓴다
 //    4) 남으면 그 모델과 LOD 의 구간에 조각 번호를 적고 간접 명령의 instanceCount 를 1 올린다
 //    5) 땅까지 기초가 있으면 기초 상자의 구간에도 적는다 (맨 위 비트 = 기초)
 //
@@ -67,6 +67,7 @@ uniform int   uFoundationCommand;   // 기초 상자의 명령 번호
 uniform float uRenderDistance;      // 그리는 거리 (수평, m)
 uniform float uLodScale;            // 세부의 크기에 곱하면 LOD 를 바꾸는 거리가 된다 (m)
 uniform int   uForcedLod = -1;      // 0 이상이면 거리와 상관없이 이 LOD (확인용)
+uniform int   uLodBias = 0;         // 고른 LOD 에 더하는 값 (섀도맵). 마지막 LOD 에서 멈춘다
 
 void Emit(uint command, uint value)
 {
@@ -139,6 +140,7 @@ void main()
     float distance = length(vec3(toEye, center.z - zone.eye.z));
     uint lod = distance > model.bounds.z * uLodScale ? 3u : distance > model.lod.y * uLodScale ? 2u : distance > model.lod.x * uLodScale ? 1u : 0u;
     if (uForcedLod >= 0) lod = uint(uForcedLod);
+    lod = min(lod + uint(uLodBias), LOD_COUNT - 1u);
     if (count.x > 1 || count.y > 1) lod = 3u;       // 이어 붙인 것은 가장 단순한 메시만 늘일 수 있다
 
     Emit(uint(modelIndex) * LOD_COUNT + lod, i | (lod << LOD_SHIFT));

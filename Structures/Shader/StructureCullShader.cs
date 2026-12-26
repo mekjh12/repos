@@ -33,6 +33,7 @@ namespace Structures
         private int _locRenderDistance;             // uRenderDistance 위치
         private int _locLodScale;                   // uLodScale 위치
         private int _locForcedLod;                  // uForcedLod 위치
+        private int _locLodBias;                    // uLodBias 위치
         private int _locHiZ;                        // uHiZ 위치
         private int _locHiZLevels;                  // uHiZLevels 위치
         private int _locGroundWindow;               // uGroundWindow 위치
@@ -60,6 +61,7 @@ namespace Structures
             _locRenderDistance = GetUniformLocation("uRenderDistance");
             _locLodScale = GetUniformLocation("uLodScale");
             _locForcedLod = GetUniformLocation("uForcedLod");
+            _locLodBias = GetUniformLocation("uLodBias");
             _locHiZ = GetUniformLocation("uHiZ");
             _locHiZLevels = GetUniformLocation("uHiZLevels");
             _locGroundWindow = GetUniformLocation("uGroundWindow");
@@ -76,11 +78,15 @@ namespace Structures
         /// <summary>그리는 거리 (수평, m)</summary>
         public void LoadRenderDistance(float distance) => LoadUniform1f(_locRenderDistance, distance);
 
-        /// <summary>세부의 크기(m)에 곱하면 LOD 를 바꾸는 거리(m)가 되는 값과, 강제할 LOD (-1 = 거리로 고른다)</summary>
-        public void LoadLod(float scale, int forcedLod)
+        /// <summary>LOD 를 고르는 값</summary>
+        /// <param name="scale">세부의 크기(m)에 곱하면 LOD 를 바꾸는 거리(m)가 되는 값</param>
+        /// <param name="forcedLod">강제할 LOD (-1 = 거리로 고른다)</param>
+        /// <param name="bias">고른 LOD 에 더하는 값. 섀도맵에 쓴다 (0 = 그대로)</param>
+        public void LoadLod(float scale, int forcedLod, int bias)
         {
             LoadUniform1f(_locLodScale, scale);
             LoadUniform1i(_locForcedLod, forcedLod);
+            LoadUniform1i(_locLodBias, bias);
         }
 
         /// <summary>가려진 조각을 거를 HiZ (`inc_hiz_test.glsl`). levels 가 0 이면 거르지 않는다</summary>

@@ -24,6 +24,7 @@ namespace csgl3d
     // 땅 고르기는 FormTerrain2.Pad.cs 에 있다. 도면을 고르고 Shift 를 누른 채 놓으면 터를 닦고 놓는다
     // 놓거나 지운 것은 저절로 저장되고, 다음에 켜면 다시 나온다 (Saves\{지형 이름}\structures)
     // 집을 통째로 저장하고 놓기는 FormTerrain2.Blueprint.cs 에 있다
+    // 가까운 건물은 그림자를 드리운다 (STRUCTURE_SHADOW_CASCADE_COUNT). M = 모든 그림자, Ctrl + M = 구조물의 그림자만 켜고 끄기
     // 캐릭터는 윗면을 밟고 높은 옆면에 막힌다. 던진 물체는 아직 통과한다.
     public partial class FormTerrain2
     {
@@ -35,6 +36,11 @@ namespace csgl3d
         private const int STRUCTURE_YAW_STEP = 15;               // 휠 한 칸에 돌리는 각도 (도)
         private const int WHEEL_NOTCH = 120;                     // 휠 한 칸의 Delta
         private const float STRUCTURE_AIM_RAISE = 0.5f;          // 겨눈 높이에 더하는 값 (m). 살짝 내려다볼 때(약 7도)부터 천장이 되게 한다
+
+        private const int STRUCTURE_SHADOW_CASCADE_COUNT = 3;    // 구조물이 그림자를 드리우는 캐스케이드 수. 3 = 카메라에서 350 m 까지 (ShadowManager.SPLITS)
+        private const int STRUCTURE_SHADOW_LOD_BIAS = 1;         // 그림자는 화면의 LOD 보다 이만큼 단순한 메시로 그린다
+        private const float STRUCTURE_SHADOW_REACH = 100.0f;     // 캐스케이드의 끝에서 이만큼 더 먼 구조물까지 그림자를 그린다 (m). 해가 낮으면 먼 집의 그림자가 안으로 들어온다
+        private static readonly string[] STRUCTURE_SHADOW_PROBE = { "Shadow_S0", "Shadow_S1", "Shadow_S2", "Shadow_S3" };    // 캐스케이드마다의 측정 이름 (F7)
 
         private static readonly Vertex3f PREVIEW_COLOR_FREE = new Vertex3f(0.15f, 1.0f, 0.3f);    // 미리보기 색: 붙지 않은 자리
         private static readonly Vertex3f PREVIEW_COLOR_SNAP = new Vertex3f(0.1f, 0.75f, 1.0f);    // 미리보기 색: 옆 조각에 붙은 자리, 건물을 놓을 수 있는 자리
@@ -49,6 +55,9 @@ namespace csgl3d
         private PieceSnapper _pieceSnapper;                      // 옆 조각에 자리와 방향 맞추기
         private StructureRenderer _structureRenderer;            // 구조물 렌더러
         private StructureOccluders _structureOccluders;          // 카메라 둘레의 건물을 HiZ 에 그리는 것
+        private bool _isStructureShadowed = true;                // 구조물이 그림자를 드리우는가
+        private bool _isStructureShadowCountRequested;           // 이번에 섀도맵에 그린 구조물의 수를 HUD 에 보여 줄 것인가
+        private long _structureShadowTriangles;                  // 이번 프레임에 섀도맵에 그린 삼각형 수의 합 (요청이 있을 때만 센다)
         private bool _isStructureCountRequested;                 // 이번에 그린 구조물의 수를 HUD 에 보여 줄 것인가 (HiZ 확인용)
         private StructureGroundCover _structureGroundCover;      // 풀과 나무를 비울 자리
         private StructureGround _structureGround;                // 화면에 그려지는 땅. 먼 집을 거친 지형에 맞춘다
@@ -358,6 +367,42 @@ namespace csgl3d
 
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
             ShowStructureCount();
+        }
+
+        /// <summary>구조물을 그림자 캐스터로 등록한다. RegisterShadowCasters 에서 부른다.</summary>
+        private void RegisterStructureShadowCaster()
+        {
+            _shadow.AddCaster((cam, ubo, lightView, lightProj, planes, cascadeIndex) =>
+            {
+                if (!_isStructureShadowed || _structureRenderer == null || cascadeIndex >= STRUCTURE_SHADOW_CASCADE_COUNT) return;
+
+                using (new Probe(STRUCTURE_SHADOW_PROBE[cascadeIndex]))
+                {
+                    _structureRenderer.RenderShadow(_structures, lightProj * lightView, cam.VPMatrix, cam.Position,
+                        _shadow.Cascades.Cascades[cascadeIndex].Far + STRUCTURE_SHADOW_REACH, STRUCTURE_SHADOW_LOD_BIAS);
+                }
+                if (_isStructureShadowCountRequested) CountStructureShadow(cascadeIndex);
+            });
+        }
+
+        /// <summary>방금 그린 캐스케이드의 삼각형을 더하고, 마지막 캐스케이드이면 합을 HUD 에 한 번 보여 준다.</summary>
+        private void CountStructureShadow(int cascadeIndex)
+        {
+            if (cascadeIndex == 0) _structureShadowTriangles = 0;
+            _structureRenderer.ReadDrawnCounts(out _, out long triangles);
+            _structureShadowTriangles += triangles;
+            if (cascadeIndex < Math.Min(STRUCTURE_SHADOW_CASCADE_COUNT, _shadow.Cascades.Count) - 1) return;
+
+            _isStructureShadowCountRequested = false;
+            _hudGroup.SetText("culled", $"구조물 그림자 ON: 캐스케이드 {cascadeIndex + 1}장에 삼각형 {_structureShadowTriangles:N0}개");
+        }
+
+        /// <summary>구조물의 그림자를 켜고 끈다. 켜면 다음에 그린 뒤 삼각형 수를 HUD 에 보여 준다. (Ctrl + M)</summary>
+        private void ToggleStructureShadow()
+        {
+            _isStructureShadowed = !_isStructureShadowed;
+            _isStructureShadowCountRequested = _isStructureShadowed;
+            _hudGroup.SetText("culled", $"구조물 그림자 {(_isStructureShadowed ? "ON" : "OFF")}{(_shadow.Enabled ? "" : " (M 키로 모든 그림자가 꺼져 있음)")}");
         }
 
         /// <summary>요청이 있으면 방금 그린 구조물의 수를 HUD 에 한 번 보여 준다.</summary>
