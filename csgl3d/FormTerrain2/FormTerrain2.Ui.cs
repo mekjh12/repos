@@ -6,6 +6,7 @@ using System;
 using System.Windows.Forms;
 using Structures;
 using UiText2;
+using ZetaExt;
 using UiButton = UiText2.Button;           // System.Windows.Forms.Button 과 구분
 using UiPanel = UiText2.Panel;             // System.Windows.Forms.Panel 과 구분
 using UiCheckBox = UiText2.CheckBox;       // System.Windows.Forms.CheckBox 와 구분
@@ -15,14 +16,13 @@ namespace csgl3d
 {
     /// <summary>
     /// FormTerrain2 의 새 UI(UiText2) 테스트 메뉴. Tab(UI 모드)에서만 보인다.
-    /// 왼쪽 열: 던지기·삭제·풀·성능 HUD·도움말 창 버튼 + 그림자·나무·월드축·그리드 체크박스.
-    /// 오른쪽 열: 이동 속도 라디오 4개 + 태양 고도, 그늘 밝기 슬라이더 + 끝내기 버튼(Esc 와 같은 종료 확인 창).
-    /// 단축키와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
+    /// 왼쪽 열: 도움말, 마을 만들기와 지우기, 던진 물체와 시험 NPC 버튼 + 그림자·나무·풀·구름·성능 체크박스.
+    /// 오른쪽 열: 이동 속도 라디오 4개 + 태양 고도, 태양 방향, 그늘 밝기 슬라이더 + 그리드·개발자 키 체크박스 + 끝내기 버튼(Esc 와 같은 종료 확인 창).
+    /// 단축키(FormTerrain2.Keys.cs)와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
-    /// 버튼·체크박스에는 툴팁이 있고, "물체 삭제"는 확인 대화상자(모달)를 거친다.
-    /// "도움말 창"은 끌어서 옮길 수 있는 창이다.
+    /// 버튼·체크박스에는 툴팁이 있고, 지우는 버튼은 확인 대화상자(모달)를 거친다.
     /// 화면 하단 핫바(SlotBar): 1 도구, 2 바닥, 3 기둥과 벽, 4 문, 5 기와지붕, 6 초가지붕, 7 담장과 대문, 8 마당과 마을, 9 나무, 0 도면 (HOTBAR_GROUPS).
-    /// 처음에는 도구 칸의 맨손이 골라져 있다. 왼쪽 클릭이 하는 일은 FormTerrain2.Interact.cs 에 있다.
+    /// 처음에는 고른 칸이 없다. 고른 뒤 Esc 를 누르면 다시 고른 것이 없게 된다 (HandleEscape). 왼쪽 클릭이 하는 일은 FormTerrain2.Interact.cs 에 있다.
     /// 숫자 키로 칸을 고르면 그 위에 세부 칸이 펼쳐지고, 다시 숫자를 누르면 그 아이템이 칸에 들어간다. 세부 칸 수보다 큰 숫자는 다른 칸을 고른다.
     /// 세부 칸은 고르거나, 왼쪽 클릭으로 사용하거나, 잠시(SUBBAR_CLOSE_MS) 지나면 닫힌다. 닫혀도 칸에 든 아이템은 그대로 쓸 수 있다.
     /// UI 모드(Tab)에서 칸을 끌어 다른 칸에 놓으면 아이템이 이동(빈 칸)하거나 맞바뀐다(차 있는 칸).
@@ -34,22 +34,18 @@ namespace csgl3d
         private const float UI_MENU_X = 0.01f;       // 메뉴 패널 왼쪽 위치 (화면 비율)
         private const float UI_MENU_Y = 0.10f;       // 메뉴 패널 위쪽 위치 (화면 비율)
         private const float UI_MENU_W = 0.30f;       // 메뉴 패널 너비 (화면 비율)
-        private const float UI_MENU_H = 0.58f;       // 메뉴 패널 높이 (화면 비율)
+        private const float UI_MENU_H = 0.68f;       // 메뉴 패널 높이 (화면 비율)
         private const float UI_MENU_PAD = 0.03f;     // 패널 안쪽 여백 (패널 대비 비율)
         private const float UI_MENU_GAP = 0.015f;    // 줄 사이 간격 (패널 대비 비율)
         private const float UI_MENU_COL_GAP = 0.04f; // 두 열 사이 간격 (패널 대비 비율)
-        private const int UI_MENU_ROWS = 12;         // 한 열의 줄 수
+        private const int UI_MENU_ROWS = 14;         // 한 열의 줄 수
         private const float UI_CAPTION_FONT = 20f;   // 설명 글자 FontSize (= 0.6 / LINE_HEIGHT(0.03), 줄 높이의 60%)
-        private const float SUN_ELEVATION_MIN = 0f;  // 태양 고도 슬라이더 최소(도)
+        private const float SUN_ELEVATION_MIN = -20f;    // 태양 고도 슬라이더 최소(도). 0 보다 낮으면 밤
         private const float SUN_ELEVATION_MAX = 90f; // 태양 고도 슬라이더 최대(도)
+        private const float SUN_AZIMUTH_MAX = 360f;  // 태양 방향 슬라이더 최대(도)
         private const float SHADE_MIN = 50f;         // 그늘 밝기 슬라이더 최소(%)
         private const float SHADE_MAX = 300f;        // 그늘 밝기 슬라이더 최대(%)
         private const float SHADE_STEP = 10f;        // 그늘 밝기 슬라이더 한 칸(%)
-        private const float UI_HELP_X = 0.40f;       // 도움말 창 왼쪽 위치 (화면 비율)
-        private const float UI_HELP_Y = 0.15f;       // 도움말 창 위쪽 위치 (화면 비율)
-        private const float UI_HELP_W = 0.30f;       // 도움말 창 너비 (화면 비율)
-        private const float UI_HELP_H = 0.46f;       // 도움말 창 높이 (화면 비율, 타이틀바 포함)
-        private const float UI_HELP_PAD = 0.05f;     // 도움말 본문 좌우 여백 (본문 대비 비율)
         private const int HOTBAR_SLOT_COUNT = 10;    // 핫바 슬롯 개수 (숫자 키 1~9, 0)
         private const Keys SUBBAR_PAGE_KEY = Keys.OemMinus;   // 세부 칸의 다음 쪽을 보는 키 (숫자 0 의 오른쪽)
         private const int SUBBAR_CLOSE_MS = 5000;    // 세부 칸을 펼친 뒤 저절로 닫히기까지의 시간 (ms). UI 모드에서는 닫히지 않는다
@@ -62,17 +58,15 @@ namespace csgl3d
         private const int ITEM_STRUCTURE = 2;       // 아이템 번호: 첫 구조물. 그 뒤로 PieceKind.All 의 순서대로 이어진다
         private const int ITEM_BLUEPRINT = 100;     // 아이템 번호: 도면 (고른 도면은 FormTerrain2.Blueprint.cs 가 기억한다)
         private const int ITEM_PAD = 101;           // 아이템 번호: 터 닦기 (FormTerrain2.Pad.cs)
-        private const int ITEM_HAND = 102;          // 아이템 번호: 맨손. 앞에 있는 것을 다룬다 (FormTerrain2.Interact.cs)
         private const int ITEM_THROW = 110;         // 아이템 번호: 첫 던지는 물체. THROW_KEYS 의 순서대로 이어진다
         private const int ITEM_TREE = 120;          // 아이템 번호: 첫 나무. TREE_NAMES 의 순서대로 이어진다
         private static readonly string[] TREE_NAMES = { "은행나무", "수양버들", "은행나무", "수양버들", "소나무", "느티나무", "대나무", "감나무", "매화", "참나무", "단풍나무", "회화나무", "뽕나무", "배롱나무" };       // 나무의 데이터 수종 번호 → 이름 (Foliage 의 ForestCatalog.DataSpeciesToCatalog 와 같은 순서)
         private static readonly string[] TREE_LABELS = { "은행", "버들", "은행", "버들", "솔", "느티", "대", "감", "매화", "참", "단풍", "회화", "뽕", "배롱" };              // TREE_NAMES 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f TREE_COLOR = new Vertex4f(0.24f, 0.42f, 0.20f, 1f);            // 나무의 아이콘 색
-        private static readonly Keys[] THROW_KEYS = { Keys.U, Keys.I, Keys.Y, Keys.T };                 // 던지는 물체 → 같은 동작의 단축키
+        private static readonly Keys[] THROW_KEYS = { Keys.U, Keys.I, Keys.Y, Keys.T };                 // 던지는 물체 → 요청 번호 (_physicsRequest)
         private static readonly string[] THROW_NAMES = { "공 던지기", "상자 던지기", "원기둥 던지기", "원뿔 던지기" };   // THROW_KEYS 의 순서 → 이름
         private static readonly string[] THROW_LABELS = { "공", "상", "원", "뿔" };                      // THROW_KEYS 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f PICKAXE_COLOR = new Vertex4f(0.55f, 0.38f, 0.20f, 1f);         // 곡괭이의 아이콘 색
-        private static readonly Vertex4f HAND_COLOR = new Vertex4f(0.78f, 0.62f, 0.48f, 1f);            // 맨손의 아이콘 색
         private static readonly Vertex4f PAD_COLOR = new Vertex4f(0.66f, 0.50f, 0.30f, 1f);             // 터 닦기의 아이콘 색
         private static readonly Vertex4f THROW_COLOR = new Vertex4f(0.36f, 0.42f, 0.30f, 1f);           // 던지는 물체의 아이콘 색
         private static readonly Vertex4f BLUEPRINT_COLOR = new Vertex4f(0.25f, 0.45f, 0.62f, 1f);       // 도면의 아이콘 색
@@ -116,7 +110,7 @@ namespace csgl3d
         };
         private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다
         {
-            new HotbarGroup("도구", ITEM_HAND, ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3),
+            new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3),
             new HotbarGroup("바닥", PieceKind.Platform, PieceKind.EarthPlatform, PieceKind.WoodDeck, PieceKind.Railing, PieceKind.StoneStairs),
             new HotbarGroup("기둥과 벽", PieceKind.Column, PieceKind.PlasterWall, PieceKind.MudWall, PieceKind.MudWindow),
             new HotbarGroup("문", PieceKind.PaperDoor, PieceKind.MudDoor, PieceKind.PlankDoor),
@@ -156,15 +150,15 @@ namespace csgl3d
         private int _uiRowRight;                     // 오른쪽 열 다음 줄 번호 (InitUi 중에만 사용)
         private UiCheckBox _uiChkShadow;             // 그림자 체크박스
         private UiCheckBox _uiChkTrees;              // 나무 체크박스
-        private UiCheckBox _uiChkAxis;               // 월드축 체크박스
+        private UiCheckBox _uiChkGrass;              // 풀 체크박스
+        private UiCheckBox _uiChkPerf;               // 성능 표시 체크박스
+        private UiCheckBox _uiChkDevKeys;            // 개발자 키 체크박스
         private UiCheckBox _uiChkGrid;               // 그리드 체크박스
         private UiCheckBox _uiChkCloud;              // 구름 체크박스
         private RadioGroup _uiMoveGroup;             // 이동 속도 라디오 그룹 (번호 = MOVE_SPEEDS 번호)
         private Slider _uiSunSlider;                 // 태양 고도 슬라이더
+        private Slider _uiSunAzimuthSlider;          // 태양 방향 슬라이더
         private Slider _uiShadeSlider;               // 그늘 밝기 슬라이더
-        private Window _uiHelpWindow;                // 도움말 창
-        private bool _uiHelpOpen;                    // 사용자가 도움말 창을 열어 둔 상태인가 (UI 모드가 꺼져도 유지)
-        private Action<UiDialogResult> _uiOnClearConfirm;   // "물체 삭제" 확인 결과 처리 (한 번만 만든다)
         private SlotBar _uiHotbar;                   // 화면 하단 핫바 (UI 모드와 상관없이 항상 보인다. null = 아직 만들지 않음)
         private SlotBar _uiSubBar;                   // 핫바 위에 펼쳐지는 세부 칸
         private TextControl _uiSubCaption;           // 세부 칸의 이름을 적는 줄
@@ -185,8 +179,6 @@ namespace csgl3d
                 return;
             }
 
-            _uiOnClearConfirm = r => { if (r == UiDialogResult.Yes) ClearThrown(); };
-
             InitHotbar(ui);
 
             // 배경 알파 > 0 이라 패널 위의 클릭은 게임으로 새지 않는다
@@ -198,20 +190,22 @@ namespace csgl3d
             _uiRowRight = 0;
 
             // ── 왼쪽 열: 버튼 ──
-            AddMenuButton("btnBall", "공 던지기", () => RequestThrow(Keys.U), "공을 던집니다 (U)");
-            AddMenuButton("btnBox", "상자 던지기", () => RequestThrow(Keys.I), "상자를 던집니다 (I)");
-            AddMenuButton("btnCylinder", "원기둥 던지기", () => RequestThrow(Keys.Y), "원기둥을 던집니다 (Y)");
-            AddMenuButton("btnCone", "원뿔 던지기", () => RequestThrow(Keys.T), "원뿔을 던집니다 (T)");
-            AddMenuButton("btnClear", "물체 삭제", RequestClearThrown, "던진 물체를 모두 지웁니다 (확인 창)");
-            AddMenuButton("btnGrass", "풀", ToggleGrass, "풀 켜기/끄기 (E)");   // 풀/성능 HUD 는 켜짐 상태를 읽을 수 없어 버튼으로 둔다
-            AddMenuButton("btnPerf", "성능 HUD", TogglePerfHud, "구간별 CPU/GPU 시간 표시 (Q)");
-            AddMenuButton("btnHelp", "도움말 창", ToggleHelpWindow, "조작 방법 창을 열고 닫습니다");
+            AddMenuButton("btnHelp", "도움말", ShowNextHelp, "조작 방법을 보여 줍니다 (F1)");
+            AddMenuButton("btnVillage", "마을 만들기", RequestVillage, "둘레에 마을 하나를 만듭니다. 만드는 중에 누르면 멈춥니다");
+            AddMenuButton("btnVillageKind", "마을의 성격", CycleVillageCharacter, "만들 마을을 바꿉니다 (땅을 보고 정함, 반촌, 농촌, 주막거리, 산골)");
+            AddMenuButton("btnVillageClear", "마을 지우기", () => Confirm("둘레에 자동으로 놓은 마을을 지울까요?", RemoveVillages), "둘레에 자동으로 놓은 집과 나무를 지웁니다. 손으로 지은 것은 남습니다");
+            AddMenuButton("btnWorld", "월드 마을 놓기", RequestWorldVillages, "월드 곳곳에 마을을 놓습니다. 놓는 중에 누르면 멈춥니다");
+            AddMenuButton("btnWorldClear", "월드 마을 지우기", () => Confirm("월드에 자동으로 놓은 마을을 모두 지울까요?", StartWorldVillageRemoval), "월드에 자동으로 놓은 마을을 모두 지웁니다");
+            AddMenuButton("btnClear", "던진 물체 지우기", () => Confirm("던진 물체를 모두 지울까요?", ClearThrown), "던진 물체를 모두 지웁니다");
+            AddMenuButton("btnNpc", "시험 NPC 세우기", () => _physicsRequest = Keys.Z, "캐릭터 둘레에 시험용 사람을 세웁니다");
+            AddMenuButton("btnNpcClear", "시험 NPC 지우기", () => _physicsRequest = Keys.G, "시험용 사람을 지웁니다");
 
             // ── 왼쪽 열: 체크박스 ──
-            _uiChkShadow = AddMenuCheck("chkShadow", "그림자", ToggleShadow, "그림자 켜기/끄기 (M)");
-            _uiChkTrees = AddMenuCheck("chkTrees", "나무", ToggleTrees, "나무 렌더링 켜기/끄기 (R)");
-            _uiChkAxis = AddMenuCheck("chkAxis", "월드축", ToggleWorldAxis, "월드 좌표축 표시 (?)");
-            _uiChkGrid = AddMenuCheck("chkGrid", "그리드", ToggleGrid, "바닥 그리드 표시 (G)");
+            _uiChkShadow = AddMenuCheck("chkShadow", "그림자", ToggleShadow, "그림자 켜기/끄기");
+            _uiChkTrees = AddMenuCheck("chkTrees", "나무", ToggleTrees, "나무 켜기/끄기");
+            _uiChkGrass = AddMenuCheck("chkGrass", "풀", ToggleGrass, "풀 켜기/끄기");
+            _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기");
+            _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다");
 
             // ── 오른쪽 열: 이동 속도 라디오 ──
             AddMenuCaption("capMove", "이동 속도");
@@ -220,7 +214,7 @@ namespace csgl3d
             {
                 UiRadioButton radio = _uiMenu.AddRadioButton("rdoMove" + i, NextRowRect(1),
                     MOVE_SPEEDS[i].ToString("0") + " m/s", _uiMoveGroup);
-                radio.TooltipText = "카메라 이동 속도 (= 키로 순환)";
+                radio.TooltipText = "이동 속도 (= 키로 차례로 바뀝니다)";
             }
             _uiMoveGroup.Changed += (g, index) => SetMoveSpeed(index);
 
@@ -228,8 +222,14 @@ namespace csgl3d
             AddMenuCaption("capSun", "태양 고도(도)");
             _uiSunSlider = _uiMenu.AddSlider("sldSun", NextRowRect(1),
                 SUN_ELEVATION_MIN, SUN_ELEVATION_MAX, (float)_sunLight.Elevation, 1f, showValue: true);
-            _uiSunSlider.TooltipText = "드래그하거나 휠로 태양 고도를 바꿉니다 (방향키 위/아래)";
+            _uiSunSlider.TooltipText = "드래그하거나 휠로 태양의 높이를 바꿉니다. 0 보다 낮으면 밤입니다";
             _uiSunSlider.ValueChanged += s => SetSunElevation(s.Value);
+
+            // ── 오른쪽 열: 태양 방향 슬라이더 ──
+            AddMenuCaption("capAzimuth", "태양 방향(도)");
+            _uiSunAzimuthSlider = _uiMenu.AddSlider("sldAzimuth", NextRowRect(1), 0f, SUN_AZIMUTH_MAX, _sunLight.Azimuth, 1f, showValue: true);
+            _uiSunAzimuthSlider.TooltipText = "드래그하거나 휠로 태양이 있는 쪽을 바꿉니다";
+            _uiSunAzimuthSlider.ValueChanged += s => SetSunAzimuth(s.Value);
 
             // ── 오른쪽 열: 그늘 밝기 슬라이더 ──
             AddMenuCaption("capShade", "그늘 밝기(%)");
@@ -238,17 +238,18 @@ namespace csgl3d
             _uiShadeSlider.TooltipText = "그림자 밑과 해를 등진 면의 밝기를 바꿉니다. 하늘과 밤의 밝기는 그대로입니다";
             _uiShadeSlider.ValueChanged += s => SetShadeBrightness(s.Value);
 
-            // ── 오른쪽 열: 구름 (왼쪽 열은 줄이 다 찼다) ──
-            _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기", 1);
+            // ── 오른쪽 열: 체크박스 ──
+            _uiChkGrid = AddMenuCheck("chkGrid", "그리드", ToggleGrid, "바닥 그리드 켜기/끄기", 1);
+            _uiChkDevKeys = AddMenuCheck("chkDevKeys", "개발자 키", ToggleDevKeys, "확인과 측정에 쓰는 단축키를 켭니다 (F12). 도움말에 목록이 나옵니다", 1);
 
             // ── 오른쪽 열: 끝내기 ──
             AddMenuButton("btnExit", "끝내기", () => _glControl3.RequestExit(), "프로그램을 종료합니다 (Esc)", 1);
 
-            InitHelpWindow(ui);
+            InitHelpWindows(ui);
         }
 
         /// <summary>
-        /// 매 프레임: 메뉴 패널·도움말 창의 표시 여부를 UI 모드(_glControl3.IsUi2dMode)와 맞추고,
+        /// 매 프레임: 메뉴 패널의 표시 여부를 UI 모드(_glControl3.IsUi2dMode)와 맞추고,
         /// 보이는 동안 체크박스·라디오·슬라이더를 게임 상태에 맞춘다(이벤트 없음).
         /// </summary>
         private void UpdateUi()
@@ -259,12 +260,14 @@ namespace csgl3d
 
             bool visible = _glControl3.IsUi2dMode;
             _uiMenu.IsVisible = visible;
-            _uiHelpWindow.IsVisible = visible && _uiHelpOpen;
+            UpdateHelpWindows();
             if (!visible) return;
 
             _uiChkShadow.IsChecked = _shadow != null && _shadow.Enabled;
             _uiChkTrees.IsChecked = _isVisibleTrees;
-            _uiChkAxis.IsChecked = _isVisibleWorldAxis;
+            _uiChkGrass.IsChecked = _terrainRenderer != null && _terrainRenderer.Grass.Enabled;
+            _uiChkPerf.IsChecked = _perfHud != null && _perfHud.Visible;
+            _uiChkDevKeys.IsChecked = _isDevKeysOn;
             _uiChkGrid.IsChecked = _glControl3.IsVisibleGrid;
             _uiChkCloud.IsChecked = _cloudRenderer != null && _cloudRenderer.IsEnabled;
 
@@ -272,6 +275,8 @@ namespace csgl3d
 
             if (!_uiSunSlider.IsDragging)   // 드래그 중에는 사용자 입력을 우선
                 _uiSunSlider.Value = (float)_sunLight.Elevation;
+            if (!_uiSunAzimuthSlider.IsDragging)
+                _uiSunAzimuthSlider.Value = _sunLight.Azimuth;
             if (!_uiShadeSlider.IsDragging && _lightingManager != null)
                 _uiShadeSlider.Value = _lightingManager.Lighting.ShadeBrightness * 100f;
         }
@@ -308,7 +313,7 @@ namespace csgl3d
             ShowSubPage();
 
             if (slot.ItemId == ITEM_BLUEPRINT) SelectBlueprint(_blueprintIndex);
-            else _hudGroup.SetText("culled", $"{HOTBAR_GROUPS[group].Name}: {GetItemName(slot.ItemId)} ({GetItemUse(slot.ItemId)})");
+            else _hudGroup.SetText("culled", $"{HOTBAR_GROUPS[group].Name}: {GetItemName(slot.ItemId)} (왼쪽 클릭으로 사용, Esc = 놓기)");
         }
 
         /// <summary>펼친 세부 칸 하나를 고른다. 그 아이템이 핫바의 칸에 들어가고 세부 칸은 닫힌다.</summary>
@@ -324,7 +329,7 @@ namespace csgl3d
             CloseSubBar();
 
             if (itemId == ITEM_BLUEPRINT) SelectBlueprint(index);
-            else _hudGroup.SetText("culled", $"{GetItemName(itemId)} ({GetItemUse(itemId)})");
+            else _hudGroup.SetText("culled", $"{GetItemName(itemId)} (왼쪽 클릭으로 사용, Esc = 놓기)");
         }
 
         /// <summary>세부 칸의 다음 쪽을 보인다. 마지막 쪽에서는 처음으로 돌아간다. 닫혀 있으면 아무것도 하지 않는다.</summary>
@@ -334,6 +339,18 @@ namespace csgl3d
 
             _subPage = (_subPage + 1) % GetSubPageCount();
             ShowSubPage();
+        }
+
+        /// <summary>고른 핫바 칸이 있으면 고른 것이 없게 하고 true. 없으면 false 이고, 그때는 종료 확인 창이 뜬다. (Esc, GlControl3.EscapeFilter)</summary>
+        private bool HandleEscape()
+        {
+            if (_uiHotbar == null || (_uiHotbar.SelectedIndex < 0 && _subSlot < 0)) return false;
+
+            StopActorDigRepeat();
+            CloseSubBar();
+            _uiHotbar.SelectedIndex = -1;
+            _hudGroup.SetText("culled", "고른 것을 놓음");
+            return true;
         }
 
         /// <summary>세부 칸을 닫는다.</summary>
@@ -390,11 +407,6 @@ namespace csgl3d
                 content.IconLabel = "곡";
                 content.IconColor = PICKAXE_COLOR;
             }
-            else if (itemId == ITEM_HAND)
-            {
-                content.IconLabel = "손";
-                content.IconColor = HAND_COLOR;
-            }
             else if (itemId == ITEM_BLUEPRINT)
             {
                 content.IconLabel = "집";
@@ -428,16 +440,9 @@ namespace csgl3d
         {
             if (itemId == ITEM_BLUEPRINT) return "도면";
             if (itemId == ITEM_PAD) return "터 닦기";
-            if (itemId == ITEM_HAND) return "맨손";
             if (itemId >= ITEM_TREE && itemId < ITEM_TREE + TREE_NAMES.Length) return TREE_NAMES[itemId - ITEM_TREE];
             if (itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_NAMES.Length) return THROW_NAMES[itemId - ITEM_THROW];
             return itemId == ITEM_PICKAXE ? "곡괭이" : GetPieceKind(itemId)?.Name ?? "";
-        }
-
-        /// <summary>아이템을 고른 뒤 왼쪽 클릭이 하는 일 (HUD 문구)</summary>
-        private static string GetItemUse(int itemId)
-        {
-            return itemId == ITEM_HAND ? "앞에 있는 것을 왼쪽 클릭" : "왼쪽 클릭으로 사용";
         }
 
         /// <summary>숫자 키 1~9, 0 을 넘긴다. 세부 칸이 펼쳐져 있고 그 번호가 있으면 세부 칸, 아니면 핫바의 칸을 고른다. 처리했으면 true (Ctrl/Alt/Shift 와 함께 누른 건 무시).</summary>
@@ -459,29 +464,29 @@ namespace csgl3d
             return true;
         }
 
-        /// <summary>던지기 요청. key 는 U(공) I(상자) Y(원기둥) T(원뿔). 실제 던지기는 UpdatePhysics 가 처리한다.</summary>
+        /// <summary>던지기 요청. key 는 THROW_KEYS 의 하나 (U 공, I 상자, Y 원기둥, T 원뿔). 실제 던지기는 UpdatePhysics 가 처리한다.</summary>
         private void RequestThrow(Keys key)
         {
             _physicsRequest = key;
         }
 
-        /// <summary>던진 물체를 모두 지운다 (O 키와 같은 동작).</summary>
+        /// <summary>던진 물체를 모두 지운다.</summary>
         private void ClearThrown()
         {
             _physicsEngine?.Area.Clear();   // 캐릭터 캡슐도 같이 빠지지만 다음 프레임에 다시 올라간다
             _hudGroup.SetText("culled", "던진 물체 삭제");
         }
 
-        /// <summary>"물체 삭제" 버튼: 확인 대화상자(모달)를 띄우고 "예"일 때만 ClearThrown 을 부른다.</summary>
-        private void RequestClearThrown()
+        /// <summary>확인 대화상자(모달)를 띄우고 "예"일 때만 onYes 를 부른다.</summary>
+        private void Confirm(string message, Action onYes)
         {
             UiRoot ui = _glControl3.Ui;
             if (ui == null) return;
 
-            MessageDialog.Show(ui, "확인", "던진 물체를 모두 삭제할까요?", UiDialogButtons.YesNo, _uiOnClearConfirm);
+            MessageDialog.Show(ui, "확인", message, UiDialogButtons.YesNo, result => { if (result == UiDialogResult.Yes) onYes(); });
         }
 
-        /// <summary>그림자 켜기/끄기 (M 키와 같은 동작). 결과를 HUD 에 표시.</summary>
+        /// <summary>그림자 켜기/끄기. 결과를 HUD 에 표시.</summary>
         private void ToggleShadow()
         {
             if (_shadow == null) return;
@@ -490,7 +495,7 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"그림자 {(_shadow.Enabled ? "ON" : "OFF")}");
         }
 
-        /// <summary>풀 켜기/끄기 (E 키와 같은 동작). 결과를 HUD 에 표시.</summary>
+        /// <summary>풀 켜기/끄기. 결과를 HUD 에 표시.</summary>
         private void ToggleGrass()
         {
             if (_terrainRenderer == null) return;
@@ -498,7 +503,7 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"풀 {(_terrainRenderer.Grass.ToggleEnabled() ? "ON" : "OFF")}");
         }
 
-        /// <summary>나무 렌더링 켜기/끄기 (R 키와 같은 동작). 결과를 HUD 에 표시.</summary>
+        /// <summary>나무 렌더링 켜기/끄기. 결과를 HUD 에 표시.</summary>
         private void ToggleTrees()
         {
             _isVisibleTrees = !_isVisibleTrees;
@@ -514,23 +519,24 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"구름 {(_cloudRenderer.IsEnabled ? "ON" : "OFF")}");
         }
 
-        /// <summary>성능 HUD 켜기/끄기 (Q 키와 같은 동작).</summary>
+        /// <summary>성능 HUD 켜기/끄기.</summary>
         private void TogglePerfHud()
         {
             _perfHud?.Toggle();
         }
 
-        /// <summary>월드축 켜기/끄기 (? 키와 같은 동작). 결과를 HUD 에 표시.</summary>
+        /// <summary>월드축 켜기/끄기. 결과를 HUD 에 표시.</summary>
         private void ToggleWorldAxis()
         {
             _isVisibleWorldAxis = !_isVisibleWorldAxis;
             _hudGroup.SetText("culled", $"월드축 {(_isVisibleWorldAxis ? "ON" : "OFF")}");
         }
 
-        /// <summary>그리드 켜기/끄기 (G 키와 같은 동작이지만 ini 에는 저장하지 않는다).</summary>
+        /// <summary>그리드 켜기/끄기. 다음에 켤 때도 남는다.</summary>
         private void ToggleGrid()
         {
             _glControl3.IsVisibleGrid = !_glControl3.IsVisibleGrid;
+            IniFile.WritePrivateProfileString("sysInfo", "visibleGrid", _glControl3.IsVisibleGrid.ToString());
             _hudGroup.SetText("culled", $"그리드 {(_glControl3.IsVisibleGrid ? "ON" : "OFF")}");
         }
 
@@ -555,6 +561,16 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도");
         }
 
+        /// <summary>태양 방향을 target(도)로 맞춘다.</summary>
+        private void SetSunAzimuth(float target)
+        {
+            if (Math.Abs(target - _sunLight.Azimuth) < 0.001f) return;
+
+            _sunLight.SetAzimuth(Math.Min(target, SUN_AZIMUTH_MAX - 0.01f));   // 360 은 0 으로 돌아가 슬라이더가 반대쪽 끝으로 튄다
+            ApplySunToLighting();
+            _hudGroup.SetText("culled", $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도");
+        }
+
         /// <summary>그늘 밝기를 percent(%)로 맞춘다. 창을 닫을 때 저장하고 다음에 켤 때 다시 쓴다.</summary>
         private void SetShadeBrightness(float percent)
         {
@@ -563,22 +579,6 @@ namespace csgl3d
             _lightingManager.Lighting.ShadeBrightness = percent / 100f;
             _lightingManager.SetDirty();
             _hudGroup.SetText("culled", $"그늘 밝기 {percent:F0}%");
-        }
-
-        /// <summary>도움말 창 열기/닫기. 열려 있으면 닫고, 닫혀 있으면 열어서 맨 앞으로 가져온다.</summary>
-        private void ToggleHelpWindow()
-        {
-            if (_uiHelpWindow == null) return;
-
-            if (_uiHelpOpen)
-            {
-                _uiHelpWindow.Close();      // Closed 이벤트가 _uiHelpOpen 을 끈다
-            }
-            else
-            {
-                _uiHelpOpen = true;
-                _uiHelpWindow.Show();
-            }
         }
 
         // ── 비공개함수 ───────────────────────────────────────────────
@@ -595,6 +595,7 @@ namespace csgl3d
                 slot.SetContent(GetItemContent(HOTBAR_GROUPS[i].Items[0]));
                 slot.ContentChangedByUser += s => CloseSubBar();   // 칸을 옮기면 펼친 칸과 내용이 어긋난다
             }
+            _uiHotbar.SelectedIndex = -1;   // 처음에는 고른 것이 없다. 켜자마자 누른 왼쪽 클릭이 땅을 파지 않는다
             _uiHotbar.SlotActivated += (bar, index) => SelectHotbarSlot(index);
 
             _uiSubBar = ui.Root.AddSlotBar("subbar", SlotBar.MAX_SLOTS);
@@ -706,47 +707,6 @@ namespace csgl3d
         {
             int itemId = _uiHotbar.GetSlot(_subSlot).ItemId;
             return itemId == ITEM_BLUEPRINT ? _blueprintIndex : Array.IndexOf(HOTBAR_GROUPS[_subGroup].Items, itemId);
-        }
-
-        /// <summary>도움말 창(끌어서 이동, 닫기 버튼)을 만든다. 처음엔 숨김. 본문은 글자 몇 줄.</summary>
-        private void InitHelpWindow(UiRoot ui)
-        {
-            _uiHelpWindow = ui.Root.AddWindow("uiHelp",
-                new Rect(UI_HELP_X, UI_HELP_Y, UI_HELP_W, UI_HELP_H), "도움말");
-            _uiHelpWindow.IsVisible = false;
-            _uiHelpWindow.Closed += w => _uiHelpOpen = false;   // 창의 X 로 닫아도 상태를 맞춘다
-
-            string[] lines =
-            {
-                "WASD / QE : 카메라 이동",
-                "오른쪽 버튼 드래그 : 카메라 회전",
-                "마우스 휠 : 줌  Ctrl+휠 : 구조물 회전, 나무와 터의 크기",
-                "Shift+클릭 : 붙지 않고 놓기, 기단 쌓기",
-                "터 닦기 Shift+클릭 : 땅 되돌리기  Ctrl+Shift+휠 : 터 회전",
-                "도면 Shift+클릭 : 터를 닦고 놓기",
-                "왼쪽 클릭 : 문 앞이면 여닫기, 아니면 고른 도구 (1 : 도구 고르기)",
-                "Enter : 짓는 중에도 앞에 있는 문 여닫기",
-                "Delete : 겨눈 구조물이나 나무 지우기 (떼면 지움)",
-                "1~9, 0 : 핫바 칸 펼치기",
-                "펼친 뒤 숫자 : 세부 칸에서 고르기",
-                "0 : 도면 펼치기  - : 도면의 다음 쪽",
-                BLUEPRINT_SAVE_KEY_NAME + " : 겨눈 집을 도면으로 저장",
-                "Shift + Delete : 겨눈 건물을 낱개로 풀기",
-                "Shift + V : 마을 만들기  Ctrl + V : 지우기  Ctrl + Shift + V : 마을의 성격",
-                "Shift + N : 월드 곳곳에 마을 놓기, 멈추기  Ctrl + N : 모두 지우기",
-                "Space : 점프  = : 이동 속도 변경",
-                "M 그림자  Ctrl+M 구조물 그림자  R 나무  E 풀  Q 성능",
-                "Tab : UI 모드 켜기/끄기",
-            };
-
-            float rowH = 1f / (lines.Length + 1);
-            for (int i = 0; i < lines.Length; i++)
-            {
-                TextControl line = _uiHelpWindow.Content.AddText("line" + i, lines[i],
-                    UI_HELP_PAD, rowH * (i + 0.5f), 1f - 2f * UI_HELP_PAD, rowH,
-                    64, UI_CAPTION_FONT);
-                line.VAlign = UiVAlign.Middle;
-            }
         }
 
         /// <summary>열(0=왼쪽, 1=오른쪽)의 다음 줄 영역(패널 기준 0~1)을 돌려주고 줄 번호를 올린다.</summary>

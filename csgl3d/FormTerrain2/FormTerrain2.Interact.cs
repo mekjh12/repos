@@ -7,7 +7,7 @@ namespace csgl3d
     // 1. 부재, 도면, 터, 나무를 골라 미리보기가 보이면 = 놓기. 문 옆에 벽을 세울 때 문이 열리지 않게 가장 먼저 본다
     // 2. 문 앞에서 문을 보고 있으면 = 여닫기 (FormTerrain2.Door.cs)
     // 3. 곡괭이를 골랐으면 = 땅 파기, 던질 것을 골랐으면 = 던지기
-    // 4. 맨손이고 앞에 아무것도 없으면 = 아무것도 하지 않는다
+    // 4. 고른 것이 없고 앞에도 아무것도 없으면 = 아무것도 하지 않는다. 켰을 때와 Esc 를 눌렀을 때 고른 것이 없다
     // 앞에 있는 것을 다루는 일을 더할 때: LeftClickAction 에 하나를 더하고, GetLeftClickAction 의 문 다음과 HandleLeftMouseDown 에 넣는다
     public partial class FormTerrain2
     {
@@ -49,7 +49,7 @@ namespace csgl3d
                     RequestThrow(THROW_KEYS[GetSelectedItem() - ITEM_THROW]);
                     break;
                 default:
-                    _hudGroup.SetText("culled", "앞에 할 것이 없음 (도구 고르기 : 1)");
+                    _hudGroup.SetText("culled", "고른 것이 없음 (숫자 1 ~ 0 = 고르기)");
                     break;
             }
             return true;
@@ -65,7 +65,7 @@ namespace csgl3d
             return itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_KEYS.Length ? LeftClickAction.Throw : LeftClickAction.None;
         }
 
-        /// <summary>핫바에서 고른 칸의 아이템 번호. 빈 칸이면 0.</summary>
+        /// <summary>핫바에서 고른 칸의 아이템 번호. 고른 칸이 없거나 빈 칸이면 0.</summary>
         private int GetSelectedItem()
         {
             ItemSlot slot = _uiHotbar?.GetSlot(_uiHotbar.SelectedIndex);

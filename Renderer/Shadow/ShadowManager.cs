@@ -54,7 +54,7 @@ namespace csgl3d
         /// <summary>그림자 설정.</summary>
         public ShadowSettings Settings => _settings;
 
-        /// <summary>그림자 사용 여부 (M 키). false 면 계산과 렌더를 건너뛰고 디퍼드가 그림자 없이 그린다.</summary>
+        /// <summary>그림자 사용 여부 (메뉴). false 면 계산과 렌더를 건너뛰고 디퍼드가 그림자 없이 그린다.</summary>
         public bool Enabled { get; set; } = true;
 
         /// <summary>이번 프레임의 캐스케이드 계산 결과.</summary>
@@ -191,7 +191,7 @@ namespace csgl3d
         {
             ShadowCascadeSet set = _calculator.Result;
             if (set == null) return "그림자 미초기화";
-            if (!Enabled) return "그림자 꺼짐 (M 키로 켜기)";
+            if (!Enabled) return "그림자 꺼짐 (메뉴에서 켜기)";
 
             if (!set.Enabled)
             {
@@ -220,7 +220,7 @@ namespace csgl3d
             {
                 ShadowCascadeSet set = _calculator.Result;
                 if (set == null) return "미초기화";
-                if (!Enabled) return "M 키로 꺼짐";
+                if (!Enabled) return "메뉴에서 꺼짐";
                 if (!set.Enabled) return "꺼짐";
 
                 return $"켜짐 {set.Count}단";

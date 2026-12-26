@@ -2,31 +2,27 @@
 using GlWindow;
 using Occlusion;
 using OpenGL;
+using Physics;
 using Structures;
 using System;
 using System.Windows.Forms;
 using Terrain;
+using ZetaExt;
 
 namespace csgl3d
 {
     /// <summary>
     /// FormTerrain2 의 디버그 · 측정 기능.
     /// 렌더 결과를 바꾸는 시각화(HiZ 깊이 / G-버퍼 / 지형 디버그 모드 / 풀 디버그)와
-    /// 성능 실험(렌더 해상도 배율)을 모았다. 키 입력은 <see cref="HandleDebugKey"/> 로 들어온다.
-    /// <para>
-    /// 키 목록
-    /// X/C: HiZ 레벨 -/+, F2: HiZ 깊이 보기, F3·F5·F7·F8: G-버퍼 보기(4분할/알베도/법선/깊이),
-    /// F4: G-버퍼 뷰포트 배율, F6: 그림자 캐스케이드 정보, F12: SDF 상태 덤프, D1~D6: 지형 디버그 모드,
-    /// H: HiZ 컬링, Shift+H: HiZ 에 구조물 넣기, Ctrl+H: 구조물을 HiZ 로 거르기 (그린 수 보기), Ctrl+Shift+H: 나무를 HiZ 로 거르기 (그린 수 보기), J: 셀 컬링, Y: 풀 프러스텀 컬링, I: 풀 LOD 색, O: 풀밭 지면색, K: 풀 뎁스프리, L: 나무 LOD 색, P: 나무 LOD 강제
-    /// </para>
+    /// 성능 실험(렌더 해상도 배율)을 모았다. 누르는 키는 FormTerrain2.Keys.cs 의 개발자 키 표에 있다.
     /// </summary>
     public partial class FormTerrain2
     {
         // ── 디버그 뷰 상태 ─────────────────────────────────────────
         private bool _isVisibleHiZDepthBuffer = false;          // HiZ 깊이 버퍼 가시화 여부
         private bool _isVisibleGbuffer = false;                 // G-버퍼 가시화 여부
-        private int _shadowMapView = 0;                         // 0 끔, 1 4분할, 2~5 캐스케이드 0~3 전체 화면 (N 키)
-        private int _shadowDebugMode = 0;                       // 0 끔, 1 캐스케이드 색, 2 그림자 값 (B 키)
+        private int _shadowMapView = 0;                         // 0 끔, 1 4분할, 2~5 캐스케이드 0~3 전체 화면
+        private int _shadowDebugMode = 0;                       // 0 끔, 1 캐스케이드 색, 2 그림자 값, 3 점검
         private GlControl3.GBufferDebugMode _gBufferDebugMode = GlControl3.GBufferDebugMode.Split4;   // G-버퍼 디버그 모드
         private int _hiZLevel = 0;                              // 보고 있는 HiZ 밉 레벨
         private bool _isTreeCountRequested;                     // 이번에 그린 나무의 수를 HUD 에 보여 줄 것인가 (HiZ 확인용)
@@ -84,142 +80,122 @@ namespace csgl3d
             _hudGroup.SetText("culled", _forestPass.DescribeDrawn());
         }
 
-        // ── 디버그 키 ──────────────────────────────────────────────
+        // ── 개발자 키의 동작 (FormTerrain2.Keys.cs 가 부른다) ──────
 
-        /// <summary>HiZ 버퍼의 마지막 밉 레벨 (X/C 키 범위 제한용).</summary>
+        /// <summary>HiZ 버퍼의 마지막 밉 레벨 (보는 레벨의 범위 제한용).</summary>
         private int HiZMaxLevel()
         {
             int size = Math.Max(1, Math.Max(_glControl3.Width, _glControl3.Height) >> HiZPass.DOWN_LEVEL);
             return (int)Math.Floor(Math.Log(size, 2));
         }
 
-        /// <summary>디버그 키를 처리한다. 처리했으면 true, 디버그 키가 아니면 false.</summary>
-        private bool HandleDebugKey(KeyEventArgs e)
+        /// <summary>보고 있는 HiZ 레벨을 delta 만큼 바꾼다.</summary>
+        private void ChangeHiZLevel(int delta)
         {
-            switch (e.KeyCode)
+            _hiZLevel = Math.Max(0, Math.Min(_hiZLevel + delta, HiZMaxLevel()));
+            _hudGroup.SetText("culled", $"HiZ 레벨 {_hiZLevel}");
+        }
+
+        /// <summary>G-버퍼의 mode 를 본다. 이미 보고 있으면 끈다.</summary>
+        private void ToggleGBufferView(GlControl3.GBufferDebugMode mode)
+        {
+            _isVisibleGbuffer = !_isVisibleGbuffer || _gBufferDebugMode != mode;
+            _gBufferDebugMode = mode;
+        }
+
+        /// <summary>나무를 HiZ 로 거르기를 켜고 끄고, 다음에 그린 나무의 수를 보여 준다.</summary>
+        private void ToggleTreeHiZ()
+        {
+            if (_forestPass == null) return;
+
+            _forestPass.ToggleHiZ();
+            _isTreeCountRequested = true;
+        }
+
+        /// <summary>나무 통계(컬링 원자 연산 + GPU 리드백)를 켜고 끈다.</summary>
+        private void ToggleTreeStats()
+        {
+            if (_forestPass == null) return;
+
+            _hudGroup.SetText("culled", _forestPass.ToggleStats());
+            if (!_forestPass.StatsEnabled) _hudGroup.SetText("trees", " ");
+        }
+
+        /// <summary>섀도맵 보기를 바꾼다 (끔 -> 4분할 -> 캐스케이드 0 ~ 3 -> 끔).</summary>
+        private void CycleShadowMapView()
+        {
+            _shadowMapView = (_shadowMapView + 1) % 6;
+            _hudGroup.SetText("culled", _shadowMapView == 0 ? "섀도맵 보기 끔"
+                : _shadowMapView == 1 ? "섀도맵 4분할 (좌상 0, 우상 1, 좌하 2, 우하 3)"
+                : $"섀도맵 캐스케이드 {_shadowMapView - 2} 전체 화면");
+        }
+
+        /// <summary>그림자 디버그 색을 바꾼다 (끔 -> 캐스케이드 색 -> 그림자 값 -> 점검 -> 끔).</summary>
+        private void CycleShadowDebug()
+        {
+            _shadowDebugMode = (_shadowDebugMode + 1) % 4;
+            string[] names =
             {
-                // ── 컬링 ──
-                case Keys.H:   // HiZ 컬링, Shift + H = HiZ 에 구조물 넣기, Ctrl + H = 구조물을 HiZ 로 거르기, Ctrl + Shift + H = 나무를 HiZ 로 거르기
-                    if (e.Control && e.Shift && _forestPass != null)
-                    {
-                        _forestPass.ToggleHiZ();
-                        _isTreeCountRequested = true;
-                        break;
-                    }
-                    if (e.Control && _structureRenderer != null)
-                    {
-                        ToggleStructureHiZ();
-                        break;
-                    }
-                    if (e.Shift && _structureOccluders != null)
-                    {
-                        _hudGroup.SetText("culled", ToggleStructureOccluders());
-                        break;
-                    }
-                    _hudGroup.SetText("culled", $"HiZ 컬링 {_terrainRenderer.ToggleHiZCulling()}");
-                    break;
-                case Keys.J:   // 셀 컬링, Shift + J = 구조물 시차의 세기
-                    if (e.Shift && _structureRenderer != null)
-                    {
-                        _hudGroup.SetText("culled", CycleStructureParallax());
-                        break;
-                    }
-                    _hudGroup.SetText("culled", $"CellCulling 컬링 {_terrainRenderer.ToggleCellCulling()}");
-                    break;
+                "그림자 디버그 끔",
+                "그림자 디버그: 캐스케이드 색 (빨강→초록→파랑→노랑, 자홍 = 꺼짐)",
+                "그림자 디버그: 그림자 값만 (흰색 = 빛)",
+                "그림자 디버그: 점검 (가까이 빨강 → 멀리 흰색이 정상)",
+            };
+            string state = _shadow.StateText;
+            _hudGroup.SetText("culled", $"{names[_shadowDebugMode]}  [CPU: {state}]");
+            Console.WriteLine($"[Shadow] 디버그 {_shadowDebugMode}, CPU 계산 상태: {state}, 태양 고도 {_sunLight.Elevation:F1}도");
+        }
 
-                // ── HiZ 레벨 / 깊이 보기 ──
-                case Keys.X:
-                    _hiZLevel = Math.Max(_hiZLevel - 1, 0);
-                    Console.WriteLine("HiZ Level=" + _hiZLevel);
-                    break;
-                case Keys.C:
-                    _hiZLevel = Math.Min(_hiZLevel + 1, HiZMaxLevel());
-                    Console.WriteLine("HiZ Level=" + _hiZLevel);
-                    break;
-                case Keys.F2:
-                    _isVisibleHiZDepthBuffer = !_isVisibleHiZDepthBuffer;
-                    break;
+        /// <summary>중거리 지형을 진단해 콘솔과 mid_terrain_report.txt 에 남긴다.</summary>
+        private void ReportMidTerrain()
+        {
+            _hudGroup.SetText("culled", "중거리 지형을 진단하는 중...");
+            _terrainRenderer.RequestMidReport(verdict => _hudGroup.SetText("culled", verdict));
+        }
 
-                // ── G-버퍼 보기 ──
-                case Keys.F3:
-                    _gBufferDebugMode = GlControl3.GBufferDebugMode.Split4;
-                    _isVisibleGbuffer = !_isVisibleGbuffer;
-                    break;
-                case Keys.F5:
-                    _isVisibleGbuffer = !_isVisibleGbuffer;
-                    _gBufferDebugMode = GlControl3.GBufferDebugMode.Albedo;
-                    break;
-                case Keys.F8:
-                    _isVisibleGbuffer = !_isVisibleGbuffer;
-                    _gBufferDebugMode = GlControl3.GBufferDebugMode.Depth;
-                    break;
+        /// <summary>지금 타일의 길과 물 거리 그림(SDF)의 상태를 콘솔에 남긴다.</summary>
+        private void DumpFeatureSdf()
+        {
+            _terrainStreamer.FeatureSdfStreamer.DumpDebugState(_terrainStreamer.FeatureSdfStreamer.CurrentTileX, _terrainStreamer.FeatureSdfStreamer.CurrentTileY);
+        }
 
-                // ── 측정 ──
-                case Keys.F4:
-                    CycleRenderScale();
-                    break;
-                case Keys.F6:
-                    _hudGroup.SetText("culled", _shadow.DumpCascades(_sunLight.Elevation));
-                    break;
-                case Keys.N:
-                    _shadowMapView = (_shadowMapView + 1) % 6;
-                    _hudGroup.SetText("culled", _shadowMapView == 0 ? "섀도맵 보기 끔"
-                        : _shadowMapView == 1 ? "섀도맵 4분할 (좌상 0, 우상 1, 좌하 2, 우하 3)"
-                        : $"섀도맵 캐스케이드 {_shadowMapView - 2} 전체 화면");
-                    break;
-                case Keys.B:
-                    {
-                        _shadowDebugMode = (_shadowDebugMode + 1) % 4;
-                        string[] names =
-                        {
-                            "그림자 디버그 끔",
-                            "그림자 디버그: 캐스케이드 색 (빨강→초록→파랑→노랑, 자홍 = 꺼짐)",
-                            "그림자 디버그: 그림자 값만 (흰색 = 빛)",
-                            "그림자 디버그: 점검 (가까이 빨강 → 멀리 흰색이 정상)",
-                        };
-                        string state = _shadow.StateText;
-                        _hudGroup.SetText("culled", $"{names[_shadowDebugMode]}  [CPU: {state}]");
-                        Console.WriteLine($"[Shadow] 디버그 {_shadowDebugMode}, CPU 계산 상태: {state}, 태양 고도 {_sunLight.Elevation:F1}도");
-                    }
-                    break;
-                case Keys.PageUp:   // 중거리 지형 진단 (콘솔과 mid_terrain_report.txt)
-                    _hudGroup.SetText("culled", "중거리 지형을 진단하는 중...");
-                    _terrainRenderer.RequestMidReport(verdict => _hudGroup.SetText("culled", verdict));
-                    break;
-                case Keys.F12:
-                    int cx = _terrainStreamer.FeatureSdfStreamer.CurrentTileX;
-                    int cy = _terrainStreamer.FeatureSdfStreamer.CurrentTileY;
-                    _terrainStreamer.FeatureSdfStreamer.DumpDebugState(cx, cy);
-                    break;
+        /// <summary>근거리(0), 중거리(1), 원거리(2) 지형 그리기를 켜고 끈다. 다음에 켤 때도 남는다.</summary>
+        private void ToggleTerrainRange(int range)
+        {
+            bool isOn;
+            if (range == 0) isOn = _terrainRenderer.IsRenderNearTerrain = !_terrainRenderer.IsRenderNearTerrain;
+            else if (range == 1) isOn = _terrainRenderer.IsRenderMidTerrain = !_terrainRenderer.IsRenderMidTerrain;
+            else isOn = _terrainRenderer.IsRenderFarTerrain = !_terrainRenderer.IsRenderFarTerrain;
 
-                // ── 풀 ──
-                case Keys.Y:
-                    break;
-                case Keys.I:
-                    break;
-                case Keys.O:
-                    break;
-                case Keys.K:
-                    break;
+            IniFile.WritePrivateProfileString("render_zone", range == 0 ? "near" : range == 1 ? "mid" : "far", isOn.ToString());
+            _hudGroup.SetText("culled", $"{(range == 0 ? "근거리" : range == 1 ? "중거리" : "원거리")} 지형 {(isOn ? "ON" : "OFF")}");
+        }
 
-                // ── 나무 ──
-                case Keys.L:   // 나무 LOD 색 보기, Shift + L = 구조물 LOD 색 보기
-                    if (e.Shift && _structureRenderer != null)
-                        _hudGroup.SetText("culled", ToggleStructureLodColor());
-                    else if (_forestPass != null)
-                        _hudGroup.SetText("culled", _forestPass.ToggleLodColor());
-                    break;
-                case Keys.P:   // 나무 LOD 강제 (자동 → 0 → 1 → 2 → 3 임포스터 → 자동), Shift + P = 구조물 LOD 강제
-                    if (e.Shift && _structureRenderer != null)
-                        _hudGroup.SetText("culled", CycleStructureForcedLod());
-                    else if (_forestPass != null)
-                        _hudGroup.SetText("culled", _forestPass.CycleForcedLod());
-                    break;
+        /// <summary>구간 측정(GPU 타임스탬프 쿼리 + CPU 타이머)을 켜고 끈다.</summary>
+        private void ToggleProbe()
+        {
+            _isProbeEnabled = !_isProbeEnabled;
+            _hudGroup.SetText("culled", $"구간 측정 {(_isProbeEnabled ? "ON" : "OFF")}");
+        }
 
-                default:
-                    return false;
-            }
-            return true;
+        /// <summary>해소기를 재어 콘솔과 resolver_benchmark.txt 에 남긴다. 끝날 때까지 멈춘다.</summary>
+        private void RunResolverBenchmark()
+        {
+            ResolverBenchmark.RunAll();
+            _hudGroup.SetText("culled", "해소기 측정 끝 (resolver_benchmark.txt)");
+        }
+
+        /// <summary>물리 디버그 그림의 깊이 검사를 켜고 끈다.</summary>
+        private void TogglePhysicsDepthTest()
+        {
+            _physicsDepthTest = !_physicsDepthTest;
+            _hudGroup.SetText("culled", $"물리 깊이검사 {(_physicsDepthTest ? "ON" : "OFF")}");
+        }
+
+        /// <summary>면을 채워 그리기와 선으로 그리기를 바꾼다.</summary>
+        private void ToggleWireframe()
+        {
+            _glControl3.PolygonMode = _glControl3.PolygonMode == PolygonMode.Fill ? PolygonMode.Line : PolygonMode.Fill;
         }
 
         /// <summary>F4 : G-버퍼 패스 뷰포트 배율을 순환한다 (창 크기는 그대로).</summary>

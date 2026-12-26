@@ -12,8 +12,8 @@ namespace csgl3d
     // 저장: 부재로 지은 집을 화면 가운데로 겨누고 ` 키 (숫자 1 의 왼쪽, BLUEPRINT_SAVE_KEY). 맞닿은 부재를 따라가 한 채를 도면으로 저장하고, 지은 집은 그 자리에서 건물로 바꾼다 (담장과 대문은 뺀다)
     // 고르기: 핫바의 "집" 칸 (0 키). 위에 펼쳐지는 세부 칸에서 숫자로 고른다 (- = 다음 쪽)
     // 놓기: 왼쪽 클릭. Ctrl + 휠 = 방향 돌리기. 하늘색 = 놓을 수 있음, 빨강 = 놓을 수 없음 (비탈이 심하거나 겹침). Shift 를 누른 채 클릭 = 터를 닦고 놓기 (FormTerrain2.Pad.cs)
-    // 마을: Shift + V = 캐릭터 둘레에 마을 하나 만들기 (만드는 중에 누르면 멈춤), Ctrl + V = 자동으로 놓은 것만 지우기, Ctrl + Shift + V = 만들 마을의 성격 바꾸기
-    // 월드 마을: Shift + N = 월드 곳곳에 마을 놓기 (놓는 중에 누르면 멈춤, 다시 누르면 이어서), Ctrl + N = 월드에서 자동으로 놓은 것 모두 지우기
+    // 마을: 메뉴(Tab)의 단추로 만들고 지운다. 만드는 중에 다시 누르면 멈춘다. 성격(반촌, 농촌 ...)도 메뉴에서 바꾼다
+    // 월드 마을: 메뉴의 단추로 월드 곳곳에 놓는다. 놓는 중에 누르면 멈추고, 다시 누르면 이어서 놓는다
     // 건물의 저장, 지우기, 풀기는 낱개 조각과 함께 FormTerrain2.Structure.cs 가 맡는다
     public partial class FormTerrain2
     {
@@ -22,8 +22,6 @@ namespace csgl3d
         private const float BLUEPRINT_PICK_DISTANCE = 20.0f;     // 도면으로 저장할 집을 찾는 거리 (캐릭터 머리에서, m)
         private const float BUILDING_PLACE_GAP = 2.0f;           // 캐릭터와 놓을 건물 사이의 거리 (m)
 
-        private const Keys VILLAGE_KEY = Keys.V;                 // 마을 키 (Shift = 만들기, Ctrl = 지우기, Ctrl + Shift = 성격 바꾸기). 그냥 V 는 지형 디버그가 쓴다
-        private const Keys WORLD_VILLAGE_KEY = Keys.N;           // 월드 마을 키 (Shift = 놓기와 멈추기, Ctrl = 모두 지우기). 그냥 N 은 섀도맵 보기가 쓴다
         private const double VILLAGE_STEP_MS = 4.0;              // 마을을 만드는 데 프레임마다 쓰는 시간 (ms)
 
         private BlueprintCatalog _blueprints;                    // 저장한 도면
@@ -47,39 +45,39 @@ namespace csgl3d
             _blueprintCollector = new BlueprintCollector(_structures);
         }
 
-        /// <summary>도면 저장 키를 떼면 겨눈 집을 도면으로 저장하도록 요청하고 true.</summary>
-        private bool HandleBlueprintKeyUp(KeyEventArgs e)
+        /// <summary>겨눈 집을 도면으로 저장하도록 요청한다. (BLUEPRINT_SAVE_KEY)</summary>
+        private void RequestBlueprintSave()
         {
-            if (e.KeyCode != BLUEPRINT_SAVE_KEY) return false;
-
             _blueprintSaveRequested = true;
-            return true;
         }
 
-        /// <summary>마을 키를 떼면 만들기(Shift), 지우기(Ctrl), 성격 바꾸기(Ctrl + Shift)를 하고 true. 월드 마을 키도 여기서 본다. 폼의 KeyUp 에서 부른다.</summary>
-        private bool HandleVillageKeyUp(KeyEventArgs e)
+        /// <summary>캐릭터 둘레에 마을 하나를 만들도록 요청한다. 만드는 중이면 멈춘다. (메뉴)</summary>
+        private void RequestVillage()
         {
-            if (e.KeyCode == WORLD_VILLAGE_KEY && _worldVillages != null && (e.Shift || e.Control))
-            {
-                if (e.Shift) _worldVillageToggleRequested = true;
-                else StartWorldVillageRemoval();
-                return true;
-            }
-            if (e.KeyCode != VILLAGE_KEY || _villageMaker == null || (!e.Shift && !e.Control)) return false;
+            _villageToggleRequested = _villageMaker != null;
+        }
 
-            if (e.Shift && e.Control)
-            {
-                _villageCharacterIndex = _villageCharacterIndex + 1 < VillageCharacter.All.Count ? _villageCharacterIndex + 1 : -1;
-                _hudGroup.SetText("culled", $"만들 마을: {(_villageCharacterIndex < 0 ? "땅을 보고 정함" : VillageCharacter.All[_villageCharacterIndex].Name)} (Shift + V = 만들기)");
-            }
-            else if (e.Shift) _villageToggleRequested = true;
-            else
-            {
-                StopWorldVillages();
-                _terrainStreamer.NearTreeStreamer?.RemoveGenerated(_structureStreamer.IsLoaded);    // 집을 지우는 존의 마을 나무만 지운다
-                _hudGroup.SetText("culled", $"마을: 자동으로 놓은 집 {_villageMaker.RemoveAll()}채와 울타리, 살림, 나무를 지움 (둘레에 건물 {_structures.BuildingCount}채). 멀리 남은 집은 Ctrl + N 으로 지운다");
-            }
-            return true;
+        /// <summary>만들 마을의 성격을 바꾼다 (땅을 보고 정함 -> 반촌 -> ... ). (메뉴)</summary>
+        private void CycleVillageCharacter()
+        {
+            _villageCharacterIndex = _villageCharacterIndex + 1 < VillageCharacter.All.Count ? _villageCharacterIndex + 1 : -1;
+            _hudGroup.SetText("culled", $"만들 마을: {(_villageCharacterIndex < 0 ? "땅을 보고 정함" : VillageCharacter.All[_villageCharacterIndex].Name)}");
+        }
+
+        /// <summary>둘레에서 자동으로 놓은 집과 울타리, 살림, 나무를 지운다. (메뉴)</summary>
+        private void RemoveVillages()
+        {
+            if (_villageMaker == null) return;
+
+            StopWorldVillages();
+            _terrainStreamer.NearTreeStreamer?.RemoveGenerated(_structureStreamer.IsLoaded);    // 집을 지우는 존의 마을 나무만 지운다
+            _hudGroup.SetText("culled", $"마을: 자동으로 놓은 집 {_villageMaker.RemoveAll()}채와 울타리, 살림, 나무를 지움 (둘레에 건물 {_structures.BuildingCount}채). 멀리 남은 집은 메뉴의 월드 마을 지우기로 지운다");
+        }
+
+        /// <summary>월드 곳곳에 마을을 놓도록 요청한다. 놓는 중이면 멈춘다. (메뉴)</summary>
+        private void RequestWorldVillages()
+        {
+            _worldVillageToggleRequested = _worldVillages != null;
         }
 
         /// <summary>놓을 도면을 고른다. 핫바의 도면 칸이나 그 세부 칸을 골랐을 때 부른다.</summary>
@@ -225,7 +223,7 @@ namespace csgl3d
             string title = _worldVillages.IsRemoving ? "월드 마을 지우기" : "월드 마을 놓기";
             if (_worldVillages.IsRunning)
             {
-                _hudGroup.SetText("village", $"{title} {state}  (Shift + N = 멈추기)");
+                _hudGroup.SetText("village", $"{title} {state}  (메뉴의 월드 마을 놓기 = 멈추기)");
                 return;
             }
             _hudGroup.SetText("village", "");
@@ -242,13 +240,15 @@ namespace csgl3d
         /// <summary>월드에서 자동으로 놓은 것을 모두 지우기 시작한다.</summary>
         private void StartWorldVillageRemoval()
         {
+            if (_worldVillages == null) return;
+
             _villageMaker.Stop();
             _worldVillages.StartRemoval();
         }
 
         private void ShowVillageResult(string state)
         {
-            _hudGroup.SetText("culled", $"{_villageMaker.Character?.Name ?? "마을"}: {state}. 살림집 {_villageMaker.PlacedCount} / {_villageMaker.TargetCount}채, 나무 {_villageTreeCount}그루 (둘레에 건물 {_structures.BuildingCount}채). Ctrl + V = 지우기");
+            _hudGroup.SetText("culled", $"{_villageMaker.Character?.Name ?? "마을"}: {state}. 살림집 {_villageMaker.PlacedCount} / {_villageMaker.TargetCount}채, 나무 {_villageTreeCount}그루 (둘레에 건물 {_structures.BuildingCount}채)");
         }
 
         private void DisposeBlueprints()

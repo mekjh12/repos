@@ -34,49 +34,14 @@ namespace csgl3d
 
         private PhysicsEngine _physicsEngine;               // null = 아직 던진 물체 없음 (한 번 만들면 계속 쓴다). 영역은 _physicsEngine.Area
         private PhysicsRenderer _physicsRenderer;
-        private Keys _physicsRequest = Keys.None;            // 카메라가 필요하므로 Update 에서 처리
+        private Keys _physicsRequest = Keys.None;            // 카메라가 필요하므로 Update 에서 처리. U I Y T = 던지기 (THROW_KEYS), Z G = 시험 NPC 세우기와 지우기, C = 캐릭터 몸체 보기. 누르는 키가 아니라 요청의 번호로만 쓴다
         private bool _physicsDepthTest = true;
-        private bool _showCharacterBodies = false;           // 캐릭터 충돌 캡슐을 디버그로 그리는가 (C 키)
+        private bool _showCharacterBodies = false;           // 캐릭터 충돌 캡슐을 디버그로 그리는가 (개발자 키 C)
 
         /// <summary>Init3d 에서 부른다 (GL 컨텍스트 필요).</summary>
         private void InitPhysics()
         {
             _physicsRenderer = new PhysicsRenderer();
-        }
-
-        /// <summary>물리 키를 처리했으면 true.</summary>
-        private bool HandlePhysicsKey(KeyEventArgs e)
-        {
-            switch (e.KeyCode)
-            {
-                case Keys.U:      // 공 던지기
-                case Keys.I:      // 상자 던지기
-                case Keys.Y:      // 원기둥 던지기
-                case Keys.T:      // 원뿔 던지기
-                    _physicsRequest = e.KeyCode;
-                    return true;
-                case Keys.C:      // 캐릭터 몸체 켜기/끄기 (카메라가 필요하므로 Update 에서 처리)
-                    _physicsRequest = e.KeyCode;
-                    return true;
-                case Keys.Z:      // 시험 NPC 세우기
-                case Keys.G:      // 시험 NPC 지우기
-                    _physicsRequest = e.KeyCode;
-                    return true;
-                case Keys.O:      // 던진 물체 삭제
-                    _physicsEngine?.Area.Clear();   // 캐릭터 캡슐도 같이 빠지지만 다음 프레임에 다시 올라간다
-                    _hudGroup.SetText("culled", "던진 물체 삭제");
-                    return true;
-                case Keys.B:      // 해소기 측정 (콘솔과 resolver_benchmark.txt 에 결과를 남긴다)
-                    ResolverBenchmark.RunAll();
-                    _hudGroup.SetText("culled", "해소기 측정 끝 (resolver_benchmark.txt)");
-                    return true;
-                case Keys.K:      // 깊이검사 토글 (진단용)
-                    _physicsDepthTest = !_physicsDepthTest;
-                    _hudGroup.SetText("culled", $"물리 깊이검사 {(_physicsDepthTest ? "ON" : "OFF")}");
-                    return true;
-                default:
-                    return false;
-            }
         }
 
         /// <summary>던지기 요청을 처리하고 물리를 한 프레임 돌린다. 캐릭터 갱신은 UpdateActor 가 먼저 한다.</summary>

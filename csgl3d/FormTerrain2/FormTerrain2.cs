@@ -43,9 +43,9 @@ namespace csgl3d
         private float _hudCamTimer;                         // camPos HUD 갱신 주기 제한
         private const float HUD_CAM_INTERVAL = 0.1f;
 
-        // 구간별 CPU/GPU 시간 HUD: 텍스트 + 그래프를 PerfHud 가 함께 관리한다 (Ctrl+H 토글)
+        // 구간별 CPU/GPU 시간 HUD: 텍스트 + 그래프를 PerfHud 가 함께 관리한다 (메뉴의 성능 표시)
         private PerfHud _perfHud;
-        private static bool _isProbeEnabled = true;          // 구간 측정(Probe) 여부 (F8 토글). false 면 GPU 쿼리·CPU 타이머를 만들지 않는다
+        private static bool _isProbeEnabled = true;          // 구간 측정(Probe) 여부 (개발자 키 Shift + F8). false 면 GPU 쿼리·CPU 타이머를 만들지 않는다
 
         // 프레임 전체 측정 (F7). 이름에 Update_/Render_/Blit_ 접두사를 쓰지 않아 그룹 합계에 섞이지 않는다.
         private const string FRAME_ALL = "Frame_All";       // 이번 UpdateFrame 시작 ~ 다음 UpdateFrame 시작 (GlControl3·SwapBuffers·대기 포함)
@@ -201,7 +201,7 @@ namespace csgl3d
             _hudGroup.AddText("doorHint", x: 0.45f, y: 0.80f, fontSize: 0.9f, maxChars: 60, initialText: " ");   // 앞에 있는 문의 안내 (FormTerrain2.Door.cs)
             _hudGroup.AddText("camPos", x: 0.6f, y: 0.95f, fontSize: 0.8f, maxChars: 100);
             _hudGroup.AddText("trees", x: 0.26f, y: 0.92f, fontSize: 0.7f, maxChars: 100, color: new Vertex4f(1, 0, 1, 1),
-                initialText: "나무 통계 OFF (T 로 켜기)");   // StatsEnabled 기본값이 꺼짐이라 초기 문구로 바로 보여준다
+                initialText: " ");   // 나무 통계. 개발자 키 T 로 켠다
 
             // 구간별 CPU/GPU 시간 HUD (텍스트 6줄 + CPU/GPU 그래프 + 범례). 배치·목표 FPS 는 PerfHud.Settings 에서 바꾼다.
             // GL 컨텍스트가 있는 이 시점에 만든다. UiText2 에는 델리게이트로만 접근한다.
@@ -217,6 +217,7 @@ namespace csgl3d
 
             _perfHud.Hide();
 
+            InitShortcuts();   // 단축키 표 (FormTerrain2.Keys.cs). 도움말 창이 읽으므로 InitUi 보다 먼저
             InitUi();   // 새 UI 테스트 메뉴 (FormTerrain2.Ui.cs). _glControl3.Ui 는 이 시점에 준비되어 있다
         }
 
@@ -321,7 +322,7 @@ namespace csgl3d
 
             Constants.CAMERA_MOVE_DELTA = MOVE_SPEEDS[_moveSpeedIndex];
 
-            // 성능 HUD 는 꺼진 상태로 시작한다 (Init2d 에서 Hide). 켜려면 Q 키 또는 메뉴의 "성능 HUD" 버튼.
+            // 성능 HUD 는 꺼진 상태로 시작한다 (Init2d 에서 Hide). 켜려면 메뉴의 "성능 표시".
         }
 
 
@@ -689,103 +690,21 @@ namespace csgl3d
             if (HandleStructureKeyDown(e)) return;   // Delete: 지울 구조물 보기 (FormTerrain2.Structure.cs)
             if (HandleDoorKeyDown(e)) return;   // Enter: 문 여닫기 (FormTerrain2.Door.cs)
             if (HandleActorKeyDown(e)) return;   // Space: 점프 (FormTerrain2.Actor.cs)
-
-            float deltaTheta = 3;
-            bool needUpdate = false;
-
-            switch (e.KeyCode)
-            {
-                case Keys.Left: _sunLight.SetDeltaAzimuth(deltaTheta); needUpdate = true; break;
-                case Keys.Right: _sunLight.SetDeltaAzimuth(-deltaTheta); needUpdate = true; break;
-                case Keys.Up: _sunLight.SetDeltaElevation(deltaTheta * 0.2f); needUpdate = true; break;
-                case Keys.Down: _sunLight.SetDeltaElevation(-deltaTheta * 0.2f); needUpdate = true; break;
-            }
-
-            if (needUpdate)
-            {
-                ApplySunToLighting();
-                _hudGroup.SetText("culled", $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도");
-            }
+            HandleShortcutKeyDown(e);   // 나머지 단축키 (FormTerrain2.Keys.cs 의 표)
         }
 
         public void KeyUpEvent(object sender, KeyEventArgs e)
         {
+            HandleShortcutKeyUp(e);   // UI 모드로 바뀐 뒤에 떼도 알 수 있게 가장 먼저 본다
             if (_glControl3.IsUi2dMode) return;   // UI 모드에서는 게임 키 무시 (Tab 은 GlControl3 가 처리)
 
             if (HandleDoorKeyUp(e)) return;   // Enter: 문 여닫는 키 떼기 (FormTerrain2.Door.cs)
             if (HandleActorKeyUp(e)) return;   // Space: 점프 키 떼기 (FormTerrain2.Actor.cs)
-            if (HandleFootIkTestKey(e)) return;   // Ctrl+Shift+숫자열: 발 IK 시험 (FormTerrain2.FootIkTest.cs)
-            if (HandleIkTestKey(e)) return;   // Ctrl+숫자열: 팔 IK 시험 (FormTerrain2.IkTest.cs). 핫바보다 먼저 본다
+            if (_isDevKeysOn && HandleFootIkTestKey(e)) return;   // Ctrl+Shift+숫자열: 발 IK 시험 (FormTerrain2.FootIkTest.cs)
+            if (_isDevKeysOn && HandleIkTestKey(e)) return;   // Ctrl+숫자열: 팔 IK 시험 (FormTerrain2.IkTest.cs). 핫바보다 먼저 본다
 
-            if (HandleHotbarKey(e)) return;   // 숫자 키 1~9: 핫바 칸 고르기 (사용은 왼쪽 클릭)
-
-            if (HandleStructureKeyUp(e)) return;   // Delete: 겨눈 구조물 지우기 (FormTerrain2.Structure.cs)
-            if (HandlePhysicsKey(e)) return; // 물리 키 (U I O K)
-            if (HandleDebugKey(e)) return;
-
-            switch (e.KeyCode)
-            {
-                case Keys.F7:
-                    GpuTimerManager.PrintAll();
-                    break;
-                case Keys.Q:
-                    TogglePerfHud();   // FormTerrain2.Ui.cs (버튼과 같은 동작)
-                    break;
-                case Keys.T:
-                    // 나무 통계 (컬링 원자 연산 + GPU 리드백) 토글
-                    if (_forestPass != null)
-                    {
-                        _hudGroup.SetText("culled", _forestPass.ToggleStats());
-                        if (!_forestPass.StatsEnabled) _hudGroup.SetText("trees", "나무 통계 OFF");
-                    }
-                    break;
-                case Keys.F8:
-                    // 구간 측정 (Probe: GPU 타임스탬프 쿼리 + CPU 타이머) 토글
-                    // (P 는 GlControl3 가 엔진 일시정지로 쓰므로 겹치지 않게 F8 로 옮겼다)
-                    _isProbeEnabled = !_isProbeEnabled;
-                    _hudGroup.SetText("culled", $"구간 측정 {(_isProbeEnabled ? "ON" : "OFF")}");
-                    break;
-                case Keys.F9:
-                    _terrainRenderer.IsRenderNearTerrain = !_terrainRenderer.IsRenderNearTerrain;
-                    IniFile.WritePrivateProfileString("render_zone", "near", _terrainRenderer.IsRenderNearTerrain.ToString());
-                    break;
-                case Keys.F10:
-                    _terrainRenderer.IsRenderMidTerrain = !_terrainRenderer.IsRenderMidTerrain;
-                    IniFile.WritePrivateProfileString("render_zone", "mid", _terrainRenderer.IsRenderMidTerrain.ToString());
-                    break;
-                case Keys.F11:
-                    _terrainRenderer.IsRenderFarTerrain = !_terrainRenderer.IsRenderFarTerrain;
-                    IniFile.WritePrivateProfileString("render_zone", "far", _terrainRenderer.IsRenderFarTerrain.ToString());
-                    break;
-                case Keys.OemQuestion:
-                    _isVisibleWorldAxis = !_isVisibleWorldAxis;
-                    _hudGroup.SetText("culled", $"월드축 {(_isVisibleWorldAxis ? "ON" : "OFF")}");
-                    break;
-                // G(그리드)는 GlControl3 가 직접 처리한다. 여기서도 뒤집으면 두 번 뒤집혀 꺼지지 않았다.
-                case Keys.R:
-                    ToggleTrees();   // FormTerrain2.Ui.cs (버튼과 같은 동작)
-                    break;
-                case Keys.M:
-                    if (e.Control) ToggleStructureShadow();   // 구조물의 그림자만 (FormTerrain2.Structure.cs)
-                    else ToggleShadow();  // FormTerrain2.Ui.cs (버튼과 같은 동작)
-                    break;
-                case Keys.E:
-                    ToggleGrass();   // FormTerrain2.Ui.cs (버튼과 같은 동작)
-                    break;
-                case Keys.B:
-                    // 지형 디버그 오버레이(존·타일·피처·물 그리드 + 진행바) 전체 표시 토글 — 기본 꺼짐
-                    _hudGroup.SetText("culled", _terrainRenderer.ToggleDebugOverlay());
-                    break;
-                case Keys.V:
-                    // 중거리 가시 인덱스 GPU→CPU 동기 리드백 토글 — 기본 꺼짐 (프레임 총 GPU 작업량에 비례해 CPU 스톨 발생)
-                    _hudGroup.SetText("culled", _terrainRenderer.ToggleDebugReadback());
-                    break;
-                case Keys.Oemplus:
-                    _moveSpeedIndex = (_moveSpeedIndex + 1) % MOVE_SPEEDS.Length;
-                    Constants.CAMERA_MOVE_DELTA = MOVE_SPEEDS[_moveSpeedIndex];
-                    _hudGroup.SetText("culled", $"이동속도={Constants.CAMERA_MOVE_DELTA}m/s");
-                    break;
-            }
+            if (HandleHotbarKey(e)) return;   // 숫자 키 1~9, 0: 핫바 칸 고르기 (사용은 왼쪽 클릭)
+            HandleStructureKeyUp(e);   // Delete: 겨눈 구조물 지우기 (FormTerrain2.Structure.cs)
         }
 
         public void MouseDnEvent(object sender, MouseEventArgs e)

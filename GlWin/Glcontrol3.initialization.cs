@@ -161,6 +161,13 @@ namespace GlWindow
             _pendingExit = true;
         }
 
+        /// <summary>전체화면과 창모드를 번갈아 바꾼다.</summary>
+        public void ToggleFullScreen()
+        {
+            _isFullscreen = !_isFullscreen;
+            FullScreen(_isFullscreen);
+        }
+
         /// <summary>
         /// 전체화면/창모드 전환
         /// </summary>
@@ -400,16 +407,16 @@ namespace GlWindow
                 // UI 모드에서는 Tab(모드 해제)만 받는다
                 if (_isUi2dMode && e.KeyCode != Keys.Tab) return;
 
-                if (e.KeyCode == Keys.F)
+                if (UseBuiltInKeys && e.KeyCode == Keys.F)
                 {
                     _polygonMode = _polygonMode == PolygonMode.Fill ? PolygonMode.Line : PolygonMode.Fill;
                 }
-                else if (e.KeyCode == Keys.G)
+                else if (UseBuiltInKeys && e.KeyCode == Keys.G)
                 {
                     _isVisibleGrid = !_isVisibleGrid;
                     IniFile.WritePrivateProfileString("sysInfo", "visibleGrid", _isVisibleGrid.ToString());
                 }
-                else if (e.KeyCode == Keys.P)
+                else if (UseBuiltInKeys && e.KeyCode == Keys.P)
                 {
                     _isRunning = !_isRunning;
                 }
@@ -423,11 +430,9 @@ namespace GlWindow
                 {
                     //CaptureScreen();
                 }
-                else if (e.KeyCode == Keys.F1)
+                else if (UseBuiltInKeys && e.KeyCode == Keys.F1)
                 {
-                    // 전체화면 설정
-                    _isFullscreen = !_isFullscreen;
-                    FullScreen(_isFullscreen);
+                    ToggleFullScreen();
                 }
 
                 if (_keyUp != null)
@@ -475,6 +480,7 @@ namespace GlWindow
                 return true;
             }
 
+            if (isEsc && EscapeFilter != null && EscapeFilter()) return true;   // 호스트가 Esc 를 썼다 (고른 것 놓기 등)
             if (isEsc)
                 RequestExit();
             return false;

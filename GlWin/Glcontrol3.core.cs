@@ -118,6 +118,12 @@ namespace GlWindow
         public bool IsVisibleDebug { get => _isVisibleDebug; set => _isVisibleDebug = value; }
         /// <summary>휠을 줌보다 먼저 받는 함수 (인자: Delta). true 를 돌려주면 줌을 하지 않는다. null = 항상 줌.</summary>
         public Func<int, bool> MouseWheelFilter { get; set; }
+        /// <summary>Esc 를 종료 확인 창보다 먼저 받는 함수. true 를 돌려주면 확인 창을 띄우지 않는다. null = 항상 띄움.</summary>
+        public Func<bool> EscapeFilter { get; set; }
+        /// <summary>기본 단축키(F 와이어프레임, G 그리드, P 멈추기, F1 전체 화면)를 쓰는가. 단축키를 스스로 정하는 폼은 끈다. Tab 과 Esc 는 언제나 쓴다.</summary>
+        public bool UseBuiltInKeys { get; set; } = true;
+        /// <summary>그리기를 계속하는가. false 이면 화면이 멈춘다.</summary>
+        public bool IsRunning { get => _isRunning; set => _isRunning = value; }
         public MOUSE_GAME_MODE MouseMode { get => _mouseMode; set => _mouseMode = value; }
         public uint Tick { get => _tick; set => _tick = value; }
         public ColorShader ColorShader { get => _colorShader; set => _colorShader = value; }

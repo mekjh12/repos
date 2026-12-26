@@ -24,7 +24,7 @@ namespace csgl3d
     // 땅 고르기는 FormTerrain2.Pad.cs 에 있다. 도면을 고르고 Shift 를 누른 채 놓으면 터를 닦고 놓는다
     // 놓거나 지운 것은 저절로 저장되고, 다음에 켜면 다시 나온다 (Saves\{지형 이름}\structures)
     // 집을 통째로 저장하고 놓기는 FormTerrain2.Blueprint.cs 에 있다
-    // 가까운 건물은 그림자를 드리운다 (STRUCTURE_SHADOW_CASCADE_COUNT). M = 모든 그림자, Ctrl + M = 구조물의 그림자만 켜고 끄기
+    // 가까운 건물은 그림자를 드리운다 (STRUCTURE_SHADOW_CASCADE_COUNT). 메뉴의 그림자 = 모두, 개발자 키 Ctrl + M = 구조물의 그림자만
     // 문 여닫기는 FormTerrain2.Door.cs 에 있다
     // 캐릭터는 윗면을 밟고 높은 옆면에 막힌다. 던진 물체는 아직 통과한다.
     public partial class FormTerrain2
@@ -127,10 +127,9 @@ namespace csgl3d
             return true;
         }
 
-        /// <summary>Delete 를 떼면 겨눈 것을 지우거나 풀고, 도면 저장 키를 떼면 겨눈 집을 도면으로 저장하도록 요청하고 true. 폼의 KeyUp 에서 부른다.</summary>
+        /// <summary>Delete 를 떼면 겨눈 것을 지우거나 풀도록 요청하고 true. 폼의 KeyUp 에서 부른다.</summary>
         private bool HandleStructureKeyUp(KeyEventArgs e)
         {
-            if (HandleBlueprintKeyUp(e) || HandleVillageKeyUp(e)) return true;
             if (e.KeyCode != Keys.Delete) return false;
 
             _structureEraseRequested = _isErasing;
@@ -399,12 +398,12 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"구조물 그림자 ON: 캐스케이드 {cascadeIndex + 1}장에 삼각형 {_structureShadowTriangles:N0}개");
         }
 
-        /// <summary>구조물의 그림자를 켜고 끈다. 켜면 다음에 그린 뒤 삼각형 수를 HUD 에 보여 준다. (Ctrl + M)</summary>
+        /// <summary>구조물의 그림자를 켜고 끈다. 켜면 다음에 그린 뒤 삼각형 수를 HUD 에 보여 준다. (개발자 키)</summary>
         private void ToggleStructureShadow()
         {
             _isStructureShadowed = !_isStructureShadowed;
             _isStructureShadowCountRequested = _isStructureShadowed;
-            _hudGroup.SetText("culled", $"구조물 그림자 {(_isStructureShadowed ? "ON" : "OFF")}{(_shadow.Enabled ? "" : " (M 키로 모든 그림자가 꺼져 있음)")}");
+            _hudGroup.SetText("culled", $"구조물 그림자 {(_isStructureShadowed ? "ON" : "OFF")}{(_shadow.Enabled ? "" : " (메뉴에서 모든 그림자가 꺼져 있음)")}");
         }
 
         /// <summary>요청이 있으면 방금 그린 구조물의 수를 HUD 에 한 번 보여 준다.</summary>
