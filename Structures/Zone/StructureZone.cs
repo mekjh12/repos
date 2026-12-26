@@ -38,6 +38,8 @@ namespace Structures
         private int[] _cellItems = new int[16];                             // 셀 순서로 늘어놓은 조각 번호 (_pieces 의 번호)
         private bool _isIndexStale;                                         // 조각이 바뀌어 색인을 다시 만들어야 하는가
         private uint _nextId = FIRST_USER_ID;                               // 다음에 놓을 조각이나 건물의 번호
+        private List<Chimney> _chimneys;                                    // 이 존의 굴뚝 (null = 아직 뽑지 않음)
+        private int _chimneyVersion;                                        // _chimneys 를 뽑은 때의 버전
 
         /// <summary>존 X</summary>
         public int ZoneX { get; }
@@ -112,6 +114,17 @@ namespace Structures
         public void ReserveId(uint id)
         {
             if (id >= _nextId) _nextId = id + 1;
+        }
+
+        /// <summary>이 존의 굴뚝. 존이 바뀌었을 때만 새로 뽑는다. 돌려준 목록은 고치지 않는다.</summary>
+        internal List<Chimney> GetChimneys()
+        {
+            if (_chimneys == null || _chimneyVersion != Version)
+            {
+                _chimneys = Chimney.Collect(this);
+                _chimneyVersion = Version;
+            }
+            return _chimneys;
         }
 
         /// <summary>조각을 뺀다. 이 존에 없으면 false.</summary>

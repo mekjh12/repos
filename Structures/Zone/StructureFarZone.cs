@@ -41,12 +41,16 @@ namespace Structures
         /// <summary>묶음</summary>
         public IReadOnlyList<Group> Groups { get; }
 
-        private StructureFarZone(int zoneX, int zoneY, List<PieceRun> runs, List<Group> groups)
+        /// <summary>굴뚝. 굴뚝은 멀리서 그리지 않지만 연기는 보인다 (`ChimneySmoke`)</summary>
+        public List<Chimney> Chimneys { get; }
+
+        private StructureFarZone(int zoneX, int zoneY, List<PieceRun> runs, List<Group> groups, List<Chimney> chimneys)
         {
             ZoneX = zoneX;
             ZoneY = zoneY;
             Runs = runs;
             Groups = groups;
+            Chimneys = chimneys;
         }
 
         /// <summary>존의 구조물을 줄인다. 그릴 것이 없으면 null. (파일 스레드에서도 부른다)</summary>
@@ -58,7 +62,7 @@ namespace Structures
             List<Group> groups = new List<Group>();
             for (int i = 0; i < zone.Buildings.Count; i++) AddBuilding(zone.Buildings[i], runs, groups);
             AddLoosePieces(PieceRunMerger.Merge(zone.Pieces), runs, groups);
-            return runs.Count > 0 ? new StructureFarZone(zone.ZoneX, zone.ZoneY, runs, groups) : null;
+            return runs.Count > 0 ? new StructureFarZone(zone.ZoneX, zone.ZoneY, runs, groups, Chimney.Collect(zone)) : null;
         }
 
         /// <summary>건물 한 채. 도면마다 미리 이어 붙인 것을 건물의 자리로 옮긴다.</summary>

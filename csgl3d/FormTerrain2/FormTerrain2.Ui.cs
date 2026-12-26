@@ -16,7 +16,7 @@ namespace csgl3d
 {
     /// <summary>
     /// FormTerrain2 의 새 UI(UiText2) 테스트 메뉴. Tab(UI 모드)에서만 보인다.
-    /// 왼쪽 열: 도움말, 마을 만들기와 지우기, 던진 물체와 시험 NPC 버튼 + 그림자·나무·풀·구름·성능 체크박스.
+    /// 왼쪽 열: 도움말, 마을 만들기와 지우기, 던진 물체와 시험 NPC 버튼 + 그림자·나무·풀·구름과 연기(한 줄에 둘)·성능 체크박스.
     /// 오른쪽 열: 이동 속도 라디오 4개(한 줄에 둘) + 태양 고도, 태양 방향, 그늘 밝기, 공기의 흐림, 풀 밀도 슬라이더 + 그리드·개발자 키 체크박스 + 끝내기 버튼(Esc 와 같은 종료 확인 창).
     /// 단축키(FormTerrain2.Keys.cs)와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
@@ -160,6 +160,7 @@ namespace csgl3d
         private UiCheckBox _uiChkDevKeys;            // 개발자 키 체크박스
         private UiCheckBox _uiChkGrid;               // 그리드 체크박스
         private UiCheckBox _uiChkCloud;              // 구름 체크박스
+        private UiCheckBox _uiChkSmoke;              // 연기 체크박스
         private RadioGroup _uiMoveGroup;             // 이동 속도 라디오 그룹 (번호 = MOVE_SPEEDS 번호)
         private Slider _uiSunSlider;                 // 태양 고도 슬라이더
         private Slider _uiSunAzimuthSlider;          // 태양 방향 슬라이더
@@ -211,7 +212,9 @@ namespace csgl3d
             _uiChkShadow = AddMenuCheck("chkShadow", "그림자", ToggleShadow, "그림자 켜기/끄기");
             _uiChkTrees = AddMenuCheck("chkTrees", "나무", ToggleTrees, "나무 켜기/끄기");
             _uiChkPlants = AddMenuCheck("chkPlants", "들풀", TogglePlants, "억새, 갈대, 들꽃, 잡초 켜기/끄기");
-            _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기");
+            Rect skyRow = NextRowRect(0);
+            _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기", SplitRow(skyRow, 0, 2));
+            _uiChkSmoke = AddMenuCheck("chkSmoke", "연기", ToggleSmoke, "굴뚝의 연기 켜기/끄기", SplitRow(skyRow, 1, 2));
             _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다");
             _uiChkGrid = AddMenuCheck("chkGrid", "그리드", ToggleGrid, "바닥 그리드 켜기/끄기");
 
@@ -223,9 +226,8 @@ namespace csgl3d
             {
                 int column = i % MOVE_RADIO_COLUMNS;
                 if (column == 0) moveRow = NextRowRect(1);
-                float width = moveRow.W / MOVE_RADIO_COLUMNS;
 
-                UiRadioButton radio = _uiMenu.AddRadioButton("rdoMove" + i, new Rect(moveRow.X + column * width, moveRow.Y, width, moveRow.H),
+                UiRadioButton radio = _uiMenu.AddRadioButton("rdoMove" + i, SplitRow(moveRow, column, MOVE_RADIO_COLUMNS),
                     MOVE_SPEEDS[i].ToString("0"), _uiMoveGroup);
                 radio.TooltipText = "이동 속도 (= 키로 차례로 바뀝니다)";
             }
@@ -294,6 +296,7 @@ namespace csgl3d
             _uiChkDevKeys.IsChecked = _isDevKeysOn;
             _uiChkGrid.IsChecked = _glControl3.IsVisibleGrid;
             _uiChkCloud.IsChecked = _cloudRenderer != null && _cloudRenderer.IsEnabled;
+            _uiChkSmoke.IsChecked = _chimneySmoke != null && _chimneySmoke.IsEnabled;
 
             _uiMoveGroup.SelectedIndex = _moveSpeedIndex;
 
@@ -561,6 +564,15 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"구름 {(_cloudRenderer.IsEnabled ? "ON" : "OFF")}");
         }
 
+        /// <summary>굴뚝의 연기 켜기/끄기. 켜면 둘레에서 불을 때는 굴뚝의 수를 보여 준다.</summary>
+        private void ToggleSmoke()
+        {
+            if (_chimneySmoke == null) return;
+
+            _chimneySmoke.IsEnabled = !_chimneySmoke.IsEnabled;
+            _hudGroup.SetText("culled", _chimneySmoke.IsEnabled ? $"연기 ON (둘레의 굴뚝 {_chimneySmoke.LitCount}개)" : "연기 OFF");
+        }
+
         /// <summary>성능 HUD 켜기/끄기.</summary>
         private void TogglePerfHud()
         {
@@ -803,9 +815,15 @@ namespace csgl3d
         /// <summary>열(기본 0=왼쪽)의 다음 줄에 체크박스 하나를 만들고 Changed 에 onToggle 을 연결한다. 시작 상태는 UpdateUi 가 맞춘다.</summary>
         private UiCheckBox AddMenuCheck(string key, string text, Action onToggle, string tooltip = null, int column = 0)
         {
+            return AddMenuCheck(key, text, onToggle, tooltip, NextRowRect(column));
+        }
+
+        /// <summary>정한 자리에 체크박스 하나를 만든다. 한 줄에 둘을 놓을 때 쓴다 (SplitRow).</summary>
+        private UiCheckBox AddMenuCheck(string key, string text, Action onToggle, string tooltip, Rect rect)
+        {
             if (_uiMenu == null) return null;
 
-            UiCheckBox chk = _uiMenu.AddCheckBox(key, NextRowRect(column), text);
+            UiCheckBox chk = _uiMenu.AddCheckBox(key, rect, text);
             chk.TooltipText = tooltip;
 
             if (onToggle != null)
@@ -823,6 +841,13 @@ namespace csgl3d
             TextControl caption = _uiMenu.AddText(key, text, r.X, r.Y, r.W, r.H, 32, UI_CAPTION_FONT);
             caption.VAlign = UiVAlign.Middle;
             return caption;
+        }
+
+        /// <summary>줄 하나를 옆으로 고르게 나눈 것 가운데 index 번째.</summary>
+        private static Rect SplitRow(Rect row, int index, int count)
+        {
+            float width = row.W / count;
+            return new Rect(row.X + index * width, row.Y, width, row.H);
         }
     }
 }

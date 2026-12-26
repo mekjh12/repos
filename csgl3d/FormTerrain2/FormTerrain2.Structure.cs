@@ -26,6 +26,7 @@ namespace csgl3d
     // 집을 통째로 저장하고 놓기는 FormTerrain2.Blueprint.cs 에 있다
     // 가까운 건물은 그림자를 드리운다 (STRUCTURE_SHADOW_CASCADE_COUNT). 메뉴의 그림자 = 모두, 개발자 키 Ctrl + M = 구조물의 그림자만
     // 문 여닫기는 FormTerrain2.Door.cs 에 있다
+    // 굴뚝의 연기는 디퍼드 뒤에 화면 위로 덮는다 (RenderSmoke). 메뉴의 연기 = 켜기/끄기
     // 캐릭터는 윗면을 밟고 높은 옆면에 막힌다. 던진 물체는 아직 통과한다.
     public partial class FormTerrain2
     {
@@ -56,6 +57,7 @@ namespace csgl3d
         private PieceSnapper _pieceSnapper;                      // 옆 조각에 자리와 방향 맞추기
         private StructureRenderer _structureRenderer;            // 구조물 렌더러
         private StructureOccluders _structureOccluders;          // 카메라 둘레의 건물을 HiZ 에 그리는 것
+        private ChimneySmoke _chimneySmoke;                      // 굴뚝의 연기
         private bool _isStructureShadowed = true;                // 구조물이 그림자를 드리우는가
         private bool _isStructureShadowCountRequested;           // 이번에 섀도맵에 그린 구조물의 수를 HUD 에 보여 줄 것인가
         private long _structureShadowTriangles;                  // 이번 프레임에 섀도맵에 그린 삼각형 수의 합 (요청이 있을 때만 센다)
@@ -99,6 +101,7 @@ namespace csgl3d
             _structureGround = new StructureGround(zoneHeight, (x, y) => _terrainStreamer.SampleTileHeight(x, y),
                 (zoneX, zoneY) => _terrainStreamer.GetZoneBlendFactor(zoneX, zoneY), NearTerrainRenderer.OUTER_BLEND_WIDTH);
             _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH) { Streamer = _structureStreamer, Ground = _structureGround };
+            _chimneySmoke = new ChimneySmoke(StrRes.PROJECT_PATH, _structures, _structureStreamer, _structureGround) { Wind = _wind };
             _structureOccluders = new StructureOccluders(_structureRenderer, _structures);
             _hiZ.AttachRenderer(_structureOccluders);   // 지형 다음에 이어 그린다
             _glControl3.MouseWheelFilter = HandleStructureWheel;
@@ -370,6 +373,15 @@ namespace csgl3d
             ShowStructureCount();
         }
 
+        /// <summary>굴뚝의 연기를 그린다. 디퍼드로 그린 화면(프레임버퍼 0) 위에 덮으므로 디퍼드 뒤, UI 앞에 부른다.</summary>
+        /// <param name="duration">이번 프레임 시간 (초)</param>
+        /// <param name="width">화면 너비 (픽셀)</param>
+        /// <param name="height">화면 높이 (픽셀)</param>
+        private void RenderSmoke(float duration, Camera camera, int width, int height)
+        {
+            _chimneySmoke?.Render(duration, camera.Position, camera.Forward, _gbuffer.DepthTextureId, _skyLutShader.LutTexture, width, height);
+        }
+
         /// <summary>구조물을 그림자 캐스터로 등록한다. RegisterShadowCasters 에서 부른다.</summary>
         private void RegisterStructureShadowCaster()
         {
@@ -471,6 +483,8 @@ namespace csgl3d
             _terrainStreamer?.NearTreeStreamer?.SaveEdits();
             _structureStreamer?.Dispose();
             _structureStreamer = null;
+            _chimneySmoke?.Dispose();
+            _chimneySmoke = null;
             _structureRenderer?.Dispose();
             _structureRenderer = null;
             DisposeBlueprints();

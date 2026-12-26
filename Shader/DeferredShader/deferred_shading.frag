@@ -1,7 +1,7 @@
 ﻿#version 430 core
 
 #include "inc_gbuffer.glsl"     // 같은 폴더 (Shader/DeferredShader)
-#include "inc_aerial.glsl"      // GetAirTransmittance()
+#include "inc_sky_light.glsl"   // LightingBlock, AtmosphereBlock, 하늘빛, 톤맵, 공기 원근
 #include "./../../Renderer/Atmosphere/inc_cloud_map.glsl"    // CloudDirToUv()
 
 uniform sampler2D gAlbedo;
@@ -17,10 +17,6 @@ uniform int uShadowDebug = 0;
 // 나무를 섀도맵에 그리는 캐스케이드의 수. 그보다 먼 식생은 섀도맵 대신 G-버퍼 알베도의 A (스스로 가리고 남는 햇빛)를 쓴다
 uniform int uFoliageShadowCascades = 2;
 
-// ── 스카이 LUT ───────────────────────────────────────────────
-// 128×64 RGBA16F, 산란된 빛의 적분값 (위상함수를 곱하기 전). 디스패치는 SkyLutShader.Dispatch() 가 담당.
-uniform sampler2D uSkyLut;
-
 // ── 구름 지도 ────────────────────────────────────────────────
 // 위쪽 반구, 선형 HDR (rgb = 알파가 이미 곱해진 구름빛, a = 덮은 정도). 굽기는 CloudMapRenderer 가 담당.
 uniform sampler2D uCloudMapPrev;                // 사라지는 장
@@ -29,10 +25,6 @@ uniform float     uCloudBlend      = 0.0;       // 0 = 사라지는 장, 1 = 나
 uniform vec3      uCloudOffsetPrev = vec3(0.0); // 사라지는 장을 구운 뒤 카메라와 구름이 움직인 거리 (m)
 uniform vec3      uCloudOffsetCur  = vec3(0.0); // 나타나는 장을 구운 뒤 카메라와 구름이 움직인 거리 (m)
 uniform float     uCloudHeight     = 0.0;       // 카메라에서 구름까지의 높이 (m). 0 = 구름 없음
-
-// ── 공기 원근 ────────────────────────────────────────────────
-uniform float uAirSunPeak = 6.0;                // 공기의 색에서 해 둘레의 밝은 봉우리를 여기까지만 쓴다. 그대로 쓰면 산 앞에 해가 비친다
-uniform float uAirMaxUp   = 0.15;               // 공기의 색을 읽는 가장 높은 시선 (z 성분, 약 9도). 높은 하늘의 짙은 파랑이 가까운 봉우리에 묻지 않게 한다
 
 in  vec2 TexCoord;
 out vec4 fragColor;
@@ -45,35 +37,6 @@ layout(std140, binding = 0) uniform CameraBlock {
     mat4 invVp;
     vec4 cameraPos;
 } camera;
-
-// Light.LightingUBO 와 1:1 (6 × vec4 = 96 바이트). 복사휘도 값은 모두 하늘 LUT 와 같은 선형 HDR 이다.
-layout(std140, binding = 1) uniform LightingBlock {
-    vec4 ambientColor;      // rgb = 하늘 앰비언트 색(정규화), a = 크기 (알베도에 곱하면 반사 복사휘도)
-    vec4 lightDirection;    // xyz = 표면 → 태양
-    vec4 lightColor;        // rgb = 태양빛 색(대기 투과율, 정규화), a = 크기 (ESun×T/π × 지평선 페이드)
-    vec4 groundAmbient;     // rgb = 지면 반사 앰비언트 (크기 포함)
-    vec4 skyParams;         // x = 노출 (하늘·지면 공통, 자동 조절), yzw = 공기 원근 (inc_aerial.glsl)
-    vec4 nightSky;          // rgb = 밤하늘 바닥 복사휘도 (밤에도 완전한 검정이 되지 않게)
-} lighting;
-
-layout(std140, binding = 2) uniform AtmosphereBlock {
-    vec4  invWavelength;
-    vec4  earthCenter;
-    float innerRadius;
-    float outerRadius;
-    float krESun;
-    float kmESun;
-    float kr4PI;
-    float km4PI;
-    float scale;
-    float scaleDepth;
-    float scaleOverScaleDepth;
-    float samplesF;
-    float g;
-    float g2;
-    float exposure;
-    float _pad;
-} atmo;
 
 // 캐스케이드 섀도맵 값 (Renderer.Shadow.ShadowUbo 와 1:1, 19 × vec4)
 // p_rel = 카메라 상대 월드 위치
@@ -195,93 +158,8 @@ float GetFoliageShadowLoss(vec3 p)
 }
 
 // ════════════════════════════════════════════════════════════
-//  스카이 LUT 샘플링
+//  하늘과 구름
 // ════════════════════════════════════════════════════════════
-
-/// <summary>
-/// 월드 공간 시선 방향 → LUT UV 변환
-///
-/// X축: 태양과의 수평 방위각 차이 0~180° (태양을 지나는 수직면 기준 좌우 대칭)
-/// Y축: 월드 고도각 sqrt 워프 (지평선 중심에 텍셀 밀집)
-///       Y=0.5 → 지평선, Y=1.0 → 천정, Y=0.0 → 지평선 아래
-///
-/// ※ SkyLut.comp 의 UvToRayDir() 와 정확히 역변환이어야 한다. 한쪽을 고치면 반드시 같이 고친다.
-/// </summary>
-vec2 SkyDirToUv(vec3 rayDir, vec3 sunDir)
-{
-    // ── 태양의 수평 방향 (SkyLut.comp 와 같은 규칙) ───────
-    vec2 sunH  = dot(sunDir.xy, sunDir.xy) > 1e-8 ? normalize(sunDir.xy) : vec2(1.0, 0.0);
-    vec2 perpH = vec2(-sunH.y, sunH.x);
-
-    // ── 방위각 (0~π → 0~1) ────────────────────────────────
-    // 시선의 수평 성분이 태양 수평 방향과 이루는 각. abs 로 좌우 대칭을 쓴다.
-    // 시선이 거의 수직이면 방위각이 의미 없으므로 0 으로 둔다 (atan(0,0) 은 미정의).
-    float hx = dot(rayDir.xy, sunH);
-    float hy = dot(rayDir.xy, perpH);
-    float azimuth = (hx * hx + hy * hy) > 1e-12 ? abs(atan(hy, hx)) : 0.0;   // 0 ~ π
-    float uvX     = azimuth / 3.14159265;                                    // 0 ~ 1
-
-    // ── 고도각 sqrt 워프 (−π/2 ~ π/2 → 0 ~ 1) ────────────
-    float elevation = asin(clamp(rayDir.z, -1.0, 1.0));    // -π/2 ~ π/2
-    float eNorm     = elevation / (3.14159265 * 0.5);       // -1 ~ 1
-    float t         = sign(eNorm) * sqrt(abs(eNorm));        // sqrt 워프
-    float uvY       = t * 0.5 + 0.5;                        // 0 ~ 1
-
-    return vec2(uvX, uvY);
-}
-
-/// <summary>
-/// 선형 HDR → 화면 값. 하늘과 지면이 같은 노출·같은 곡선을 쓴다.
-/// 노출은 LightingBlock 에서 오며 태양 고도에 따라 자동으로 바뀐다 (AtmosphereBlock.exposure 는 기준값일 뿐 여기서는 쓰지 않는다).
-/// </summary>
-vec3 ToneMap(vec3 hdr)
-{
-    return 1.0 - exp(-lighting.skyParams.x * hdr);
-}
-
-/// <summary>
-/// LUT 의 적분값에 산란 계수와 위상함수를 곱해 하늘의 복사휘도(선형 HDR)를 구한다.
-/// 해는 미 위상함수의 뾰족한 봉우리다. 픽셀마다 계산하므로 LUT 해상도와 상관없이 둥글다.
-/// sunPeak 는 그 봉우리의 상한이다.
-/// </summary>
-vec3 SkyRadiance(vec3 inscatter, vec3 rayDir, vec3 sunDir, float sunPeak)
-{
-    float fCos  = dot(-sunDir, rayDir);
-    float fCos2 = fCos * fCos;
-
-    float rayleighPhase = 0.75 * (1.0 + fCos2);
-
-    float denom    = max(0.001, 1.0 + atmo.g2 - 2.0 * atmo.g * fCos);
-    float miePhase = 1.5 * ((1.0 - atmo.g2) / (2.0 + atmo.g2))
-                         * (1.0 + fCos2) / (denom * sqrt(denom));   // pow(denom,1.5) → denom*sqrt(denom)
-
-    return inscatter * (atmo.invWavelength.xyz * (atmo.krESun * rayleighPhase) + atmo.kmESun * min(miePhase, sunPeak));
-}
-
-/// <summary>
-/// 그 방향의 하늘빛 (선형 HDR). 구름은 넣지 않는다. 하늘 픽셀과 공기 원근이 함께 쓴다.
-/// </summary>
-vec3 GetSkyLight(vec3 rayDir, float sunPeak)
-{
-    vec3 sunDir = normalize(lighting.lightDirection.xyz);
-
-    // ClampToEdge 로 지평선 아래는 자동으로 지평선 색에 고정
-    vec3 hdr = SkyRadiance(texture(uSkyLut, SkyDirToUv(rayDir, sunDir)).rgb, rayDir, sunDir, sunPeak);
-
-    // 밤하늘 바닥색: 제곱합으로 섞어서 낮에는 영향이 없고 LUT 가 0 으로 꺼지는 밤에만 남는다. 지평선 쪽이 살짝 밝다.
-    float horizon = 1.0 - clamp(abs(rayDir.z), 0.0, 1.0);
-    vec3  night   = lighting.nightSky.rgb * (1.0 + 1.5 * horizon * horizon);
-    return sqrt(hdr * hdr + night * night);
-}
-
-/// <summary>
-/// 공기의 색 (선형 HDR). 같은 방향의 지평선 하늘빛이라 가장 먼 산이 하늘과 이어진다.
-/// 시선이 지평선 아래면 지평선에서 읽는다.
-/// </summary>
-vec3 GetAirLight(vec3 rayDir)
-{
-    return GetSkyLight(normalize(vec3(rayDir.xy, clamp(rayDir.z, 0.0, uAirMaxUp))), uAirSunPeak);
-}
 
 /// <summary>
 /// 구름 지도 샘플링. 구운 뒤에 움직인 만큼 읽는 자리를 옮긴다.
@@ -417,10 +295,9 @@ void main()
 
     // ── 공기 원근 ────────────────────────────────────────────
     // 멀수록 물체의 빛이 줄고 하늘빛이 더해진다. 톤맵 전에 섞어야 하늘과 이어진다
-    if (lighting.skyParams.y > 0.0 && uShadowDebug == 0)
+    if (uShadowDebug == 0)
     {
-        vec3 left = GetAirTransmittance(relPos, camera.cameraPos.z, lighting.skyParams, atmo.invWavelength.xyz);
-        result = result * left + GetAirLight(relPos / length(relPos)) * (1.0 - left);
+        result = ApplyAir(result, relPos, camera.cameraPos.z);
     }
 
     // ── 톤맵: 하늘과 같은 노출·곡선. 디버그 2·3 은 0~1 값을 그대로 보여 주므로 건너뛴다 ──

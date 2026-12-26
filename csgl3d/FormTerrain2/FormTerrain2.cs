@@ -632,6 +632,12 @@ namespace csgl3d
                     Gl.BlitFramebuffer(0, 0, rw, rh, 0, 0, w, h, ClearBufferMask.DepthBufferBit, BlitFramebufferFilter.Nearest);
                     Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
                 }
+
+                // 굴뚝 연기 (FormTerrain2.Structure.cs): 반투명이라 G-버퍼에 넣지 않고 디퍼드 위에 덮는다
+                using (new Probe("Blit_Smoke"))
+                {
+                    RenderSmoke(deltaTime * 0.001f, camera, w, h);
+                }
             }
 
             if (_isVisibleWorldAxis)

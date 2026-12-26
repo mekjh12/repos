@@ -65,6 +65,9 @@
     <Compile Include="Blueprint\BuildingPlacer.cs" />
     <Compile Include="Blueprint\Footprint.cs" />
     <Compile Include="Blueprint\StructureDoors.cs" />
+    <Compile Include="Render\ChimneySmoke.cs" />
+    <Compile Include="Shader\ChimneySmokeShader.cs" />
+    <Compile Include="Zone\Chimney.cs" />
     <Compile Include="Zone\IStructureContent.cs" />
     <Compile Include="Piece\Piece.cs" />
     <Compile Include="Piece\PieceKind.cs" />
@@ -122,6 +125,8 @@
     <None Include="app.config" />
     <None Include="packages.config" />
     <Compile Include="Mesh\PieceMeshBuilder.Mud.cs" />
+    <None Include="Shader\ChimneySmoke.frag" />
+    <None Include="Shader\ChimneySmoke.vert" />
     <None Include="Shader\inc_structure.glsl" />
     <None Include="Shader\inc_structure_door.glsl" />
     <None Include="Shader\inc_structure_ground.glsl" />
