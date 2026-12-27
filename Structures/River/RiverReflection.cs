@@ -10,6 +10,7 @@ namespace Structures
     /// ## 비용을 줄이는 길
     /// - 가로와 세로를 절반으로 줄인다 -> 픽셀이 4분의 1 이다
     /// - 물을 그릴 때마다 보인 픽셀이 있는지 센다. 없으면 다음 프레임부터 비침을 구하지 않는다
+    /// - 물이 보이는 동안에는 `COUNT_INTERVAL` 프레임에 한 번만 센다
     /// - 쿼리의 답은 기다리지 않는다. 한두 프레임 늦게 온 것을 쓴다 -> 물이 막 보이기 시작한 한두 프레임은 하늘만 비친다
     /// - 끄면 텍스처를 지운다
     ///
@@ -18,10 +19,12 @@ namespace Structures
     public sealed class RiverReflection : IDisposable
     {
         private const int QUERIES = 4;              // 돌려 쓰는 쿼리의 수. 답이 이보다 늦으면 그 프레임은 세지 않는다
+        private const int COUNT_INTERVAL = 4;       // 물이 보이는 동안 세는 간격 (프레임)
 
         private readonly uint[] _queries = new uint[QUERIES];       // 물 픽셀이 있는지 세는 쿼리
         private int _asked;                         // 다음에 물을 쿼리
         private int _waiting;                       // 답을 기다리는 쿼리의 수
+        private int _skipped;                       // 세지 않고 지나간 프레임의 수
         private bool _isCounting;                   // 세는 중인가
         private uint _framebuffer;                  // 비친 풍경을 그리는 프레임버퍼 (0 = 없음)
         private uint _texture;                      // 비친 풍경 (RGBA8, a = 구해 둔 곳)
@@ -45,7 +48,8 @@ namespace Structures
         /// <summary>물을 그리기 앞에 부른다. 여기부터 `EndCount` 까지 그린 픽셀이 있는지 센다.</summary>
         public void BeginCount()
         {
-            if (_waiting == QUERIES) return;
+            if (_waiting == QUERIES || (IsWaterSeen && ++_skipped < COUNT_INTERVAL)) return;
+            _skipped = 0;
             Gl.BeginQuery(QueryTarget.AnySamplesPassed, _queries[_asked]);
             _isCounting = true;
         }

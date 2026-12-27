@@ -71,11 +71,16 @@ uniform float uReflectSway = 0.6;           // 잔물결이 비친 모습을 흔
 /// 구해 둔 비친 모습 (화면 값). uv = 이 픽셀의 자리, moved = 잔물결에 흔들린 자리, dir = 비친 방향
 vec3 GetMirrored(vec2 uv, vec2 moved, vec3 dir)
 {
-    if (uIsReflected == 0) return GetWaterSky(dir);
+    vec4 found = vec4(0.0);
+    if (uIsReflected != 0)
+    {
+        found = textureLod(uReflect, moved, 0.0);
+        if (found.a < 0.5) found = textureLod(uReflect, uv, 0.0);   // 흔들린 자리가 물 밖이다
+    }
 
-    vec4 found = textureLod(uReflect, moved, 0.0);
-    if (found.a < 0.5) found = textureLod(uReflect, uv, 0.0);       // 흔들린 자리가 물 밖이다
-    return found.a < 0.05 ? GetWaterSky(dir) : found.rgb / found.a;
+    // 하늘빛은 무겁다. 부르는 곳을 하나로 두어, 비친 모습이 있을 때 컴파일러가 둘 다 계산하지 않게 한다
+    if (found.a < 0.05) return GetWaterSky(dir);
+    return found.rgb / found.a;
 }
 
 /// 물속의 색과 비친 것을 섞고 해의 반짝임을 더한다 (화면 값)

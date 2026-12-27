@@ -11,7 +11,7 @@
 //    4. 찾지 못하면 하늘과 구름을 쓴다
 //
 //  절반 해상도로 그린다 (WaterReflect.frag, FarWaterReflect.frag)
-//  속도 : 픽셀마다 깊이를 읽는 횟수는 TRACE_STEPS + TRACE_REFINES × TRACE_TRIES (20번)를 넘지 않는다
+//  속도 : 픽셀마다 깊이를 읽는 횟수는 TRACE_STEPS + TRACE_REFINES × TRACE_TRIES (12번)를 넘지 않는다
 // ══════════════════════════════════════════════════════════════
 #ifndef INC_WATER_TRACE_GLSL
 #define INC_WATER_TRACE_GLSL
@@ -32,11 +32,11 @@ layout(std140, binding = 0) uniform CameraBlock {
     vec4 cameraPos;
 } camera;
 
-const int   TRACE_STEPS   = 12;             // 선을 나누는 수. 16 으로 늘려도 화면은 거의 같다
+const int   TRACE_STEPS   = 8;              // 선을 나누는 수. 12 로 늘려도 화면은 거의 같다
 const int   TRACE_REFINES = 4;              // 찾은 뒤 반씩 좁히는 수
-const int   TRACE_TRIES   = 2;              // 좁혀 보는 최대 횟수. 앞에 선 것의 뒤를 지나갈 때 다시 찾는다
+const int   TRACE_TRIES   = 1;              // 좁혀 보는 최대 횟수. 앞에 선 것의 뒤를 지나갈 때 다시 찾으려면 늘린다
 const float SKY_VIEW_Z    = 90000.0;        // 이보다 먼 깊이는 하늘이다 (m). 그린 것이 없는 픽셀은 100,000 이다
-const vec2  MIRROR_START  = vec2(0.030, 0.055);     // 비치는 정도가 이 사이일 때 풍경이 나타난다. 덜 비치는 곳에서는 찾지 않는다
+const vec2  MIRROR_START  = vec2(0.05, 0.09);       // 비치는 정도가 이 사이일 때 풍경이 나타난다. 덜 비치는 곳(약 30도보다 가파르게 내려다보는 물)에서는 찾지 않는다
 const vec3  SCREEN_FADE   = vec3(0.04, 0.10, 0.02); // 화면의 옆, 위, 아래 가장자리에서 풍경이 사라지는 폭 (화면에 대한 비율)
 
 float GetSceneZ(vec2 uv)
