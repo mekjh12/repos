@@ -50,6 +50,7 @@ namespace Structures
         private const int STEADY_SCANS = 8;                             // 땅이나 구조물이 바뀐 존은 이만큼 살피는 동안 그대로일 때 다시 만든다 (약 1초)
         private const int EDGE_STEP = 8;                                // 높이가 없는 자리를 거친 높이로 채울 때의 간격 (m)
         private const float DEFAULT_STEEPNESS = 1.428f;                 // 절벽으로 보기 시작하는 기울기 (55도)
+        private const float PULL_RATE = 0.003f;                         // 땅에 이기도록 깊이를 당기는 정도 (100 m 에 0.3 m)
         private const float WAY_GAP = 3.0f;                             // 길에서 비워 두는 거리 (m)
         private const float STRUCTURE_GAP = 2.5f;                       // 집과 담장에서 비워 두는 거리 (m)
         private const float FARM_GAP = 2.0f;                            // 논밭에서 비워 두는 거리 (m)
@@ -263,6 +264,7 @@ namespace Structures
             _materials.BindMaterials();
             _shader.Bind();
             _shader.LoadGround(_ground, eye);
+            _shader.LoadPull(PULL_RATE);
             DrawnTriangles = Draw(_shader, viewProj, eye, float.MaxValue, 0);
             _shader.Unbind();
             if (!isCulled) Gl.Disable(EnableCap.CullFace);
@@ -575,7 +577,7 @@ namespace Structures
 
                 Matrix4x4f zoneToWorld = Matrix4x4f.Identity;
                 zoneToWorld.Translate(zone.X * _zoneSize, zone.Y * _zoneSize, 0.0f);
-                shader.LoadZone(viewProj * zoneToWorld, localEye.x, localEye.y, _ground.GetZoneBlend(zone.X, zone.Y));
+                shader.LoadZone(viewProj * zoneToWorld, localEye, _ground.GetZoneBlend(zone.X, zone.Y));
                 Gl.BindVertexArray(zone.Vao);
                 foreach (Item item in _visibleTiles)
                 {

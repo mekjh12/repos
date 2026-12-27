@@ -14,14 +14,18 @@
 //
 //  Inner : clamp(거리, 오차 맵 Inner 하한(A), 오차 맵 Inner 상한(R))
 //          단, 근거리(최대 레벨 구간)는 오차 맵 무시 → uTessMax 고정
-//  Outer : Inner 와 동일값 — 균열 없음, 계산 단순화
+//  Outer : 변마다 max(변 양 끝의 거리 레벨, 오차 맵의 변 하한)
+//          맞닿은 두 셀이 같은 두 코너와 같은 텍셀을 읽으므로 레벨이 같다 → 균열 없음
+//          하한이 없으면 250 m 밖에서 변이 16 m 직선 하나가 되어, 절벽에서 몇 m 짜리
+//          삼각형 조각이 솟는다 (절벽 메시를 뚫고 나온다)
 //
 //  ※ 비동기
 //    curvHandle == 0 이면 상한 = uTessMax, 하한 = 1.0 (상한/하한 없음)
 //
 //  텍셀 레이아웃
-//    오차 맵 (cx,cy) : R=Inner상한(ERROR_EPS)  G=아래변상한(미사용)
-//                      B=왼변상한(미사용)       A=Inner하한(FLOOR_EPS)
+//    오차 맵 (cx,cy) : R=Inner상한(ERROR_EPS)  G=아래변하한(FLOOR_EPS)
+//                      B=왼변하한(FLOOR_EPS)    A=Inner하한(FLOOR_EPS)
+//      윗변 = (cx, cy+1).G   오른변 = (cx+1, cy).B
 // ══════════════════════════════════════════════════════════════
 
 layout(vertices = 4) out;
@@ -118,11 +122,7 @@ void main()
     float l3 = CornerLevel(vec2(cellMin.x, cellMax.y));
 
     float innerVal = max(max(l0, l1), max(l2, l3));
-
-    gl_TessLevelOuter[0] = innerVal;
-    gl_TessLevelOuter[1] = innerVal;
-    gl_TessLevelOuter[2] = innerVal;
-    gl_TessLevelOuter[3] = innerVal;
+    vec4  outerVal = max(vec4(l0, l0, l1, l3), vec4(l3, l1, l2, l2));     // 왼변, 아래변, 오른변, 윗변
 
     // ── 오차 맵 : Inner clamp(거리, 하한(A), 상한(R)) ───────
     //    근거리(가장 가까운 코너가 최대 레벨 구간)는 오차 맵과 무관하게
@@ -130,16 +130,22 @@ void main()
     bool isNear = (innerVal >= uTessMax);
 
     uvec2 ch = tcs_in[0].curvHandle;
-    if (!isNear && IsValid(ch))
+    if (IsValid(ch))
     {
         vec4 cMain = texelFetch(sampler2D(ch), ivec2(cx, cy), 0);
         // 하한(A) = cMain.a, 상한(R) = cMain.r
-        innerVal = clamp(innerVal, DecodeCap(cMain.a), DecodeCap(cMain.r));
+        if (!isNear) innerVal = clamp(innerVal, DecodeCap(cMain.a), DecodeCap(cMain.r));
+
+        // 변의 하한은 가까운 셀에도 쓴다. 맞닿은 셀이 멀어도 같은 값이 나와야 한다
+        float right = texelFetch(sampler2D(ch), ivec2(cx + 1, cy), 0).b;
+        float upper = texelFetch(sampler2D(ch), ivec2(cx, cy + 1), 0).g;
+        outerVal = max(outerVal, vec4(DecodeCap(cMain.b), DecodeCap(cMain.g), DecodeCap(right), DecodeCap(upper)));
     }
 
-    // ── Outer = Inner : 균열 없음 ───────────────────────────
-
-
+    gl_TessLevelOuter[0] = outerVal.x;
+    gl_TessLevelOuter[1] = outerVal.y;
+    gl_TessLevelOuter[2] = outerVal.z;
+    gl_TessLevelOuter[3] = outerVal.w;
     gl_TessLevelInner[0] = innerVal;
     gl_TessLevelInner[1] = innerVal;
 }

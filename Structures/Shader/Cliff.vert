@@ -10,6 +10,10 @@ layout(location = 1) in vec3 aNormal;       // 바깥쪽 (-1 ~ 1)
 layout(location = 2) in vec3 aShade;        // 0 ~ 1 로 줄여 담은 것: 트인 정도, 땅에서의 높이, 기둥의 밝기
 
 uniform mat4 uViewProj;                     // 투영 x 뷰 x 존 원점 이동
+uniform vec3 uEye = vec3(0.0);              // 존 원점 기준 카메라 자리
+uniform float uPullRate = 0.0;              // 깊이를 당기는 정도 (카메라까지의 거리 대비). 섀도맵에서는 0
+
+const float PULL_MAX = 2.0;                 // 깊이를 당기는 가장 큰 거리 (m)
 
 out vec3 vPosition;                         // 존 원점 기준 자리
 out vec3 vNormal;
@@ -23,4 +27,11 @@ void main()
     vShade = vec3(aShade.x, aShade.y * 2.55 - 0.5, aShade.z * 2.0);     // CliffMesher.AddTile 과 같게
     gl_Position = uViewProj * vec4(aPosition, 1.0);
     vViewZ = gl_Position.w;
+
+    // 받치는 벽은 땅에 바짝 붙어 있고, 땅은 멀수록 성긴 삼각형으로 그려져 조금씩 튀어나온다.
+    // 자리와 모양은 그대로 두고 깊이만 카메라 쪽으로 당겨, 붙어 있는 곳에서 언제나 절벽이 이기게 한다
+    vec3 toEye = uEye - aPosition;
+    float away = max(length(toEye), 0.01);
+    vec4 pulled = uViewProj * vec4(aPosition + toEye / away * min(away * uPullRate, PULL_MAX), 1.0);
+    gl_Position.z = pulled.z / pulled.w * gl_Position.w;
 }

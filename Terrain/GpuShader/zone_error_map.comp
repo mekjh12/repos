@@ -12,17 +12,17 @@
 //
 //  텍셀 (cx, cy)
 //    R : 셀 (cx, cy) Inner 상한      (cx, cy < 16 에서 유효)
-//    G : 셀 (cx, cy) 아래변 상한      (가로변, cx < 16)
-//    B : 셀 (cx, cy) 왼변 상한        (세로변, cy < 16)
-//    A : 1 (미사용)
+//    G : 셀 (cx, cy) 아래변 하한      (가로변, cx < 16)
+//    B : 셀 (cx, cy) 왼변 하한        (세로변, cy < 16)
+//    A : 셀 (cx, cy) Inner 하한
 //  위변 = (cx, cy+1).G,  오른변 = (cx+1, cy).B
 //  → 공유 변은 두 셀이 같은 텍셀을 읽으므로 존 내부에서 균열이 없다.
 //
 //  인코딩 : 레벨 / 16   (1/16 = 레벨 1 … 1.0 = 레벨 16 = 상한 없음)
 //
-//  ※ 존 경계 변(cx == 0/16, cy == 0/16)은 항상 16(상한 없음)
-//    이웃 존의 오차 맵은 비동기로 늦게 붙으므로 경계 변을 줄이면
-//    양쪽 Outer 레벨이 어긋나 균열이 생긴다.
+//  ※ 존 경계 변도 하한을 적는다. 맞닿은 두 존은 경계의 높이가 같아 같은 값이 나온다.
+//    변에는 상한을 쓰지 않는다. 이웃 존의 오차 맵은 비동기로 늦게 붙으므로
+//    줄였다가는 그동안 양쪽 Outer 레벨이 어긋난다.
 //
 //  ※ 쿼드 → 삼각형 분할 대각선은 드라이버마다 다르므로
 //    두 대각선 각각의 보간 오차 중 큰 값을 쓴다.
@@ -122,15 +122,15 @@ void main()
 
     // ── 상한 결정 ────────────────────────────────────────────
     bool innerValid  = cell.x < CELL_DIM && cell.y < CELL_DIM;
-    bool bottomValid = cell.x < CELL_DIM && cell.y > 0 && cell.y < CELL_DIM;   // 존 경계 가로변 제외
-    bool leftValid   = cell.y < CELL_DIM && cell.x > 0 && cell.x < CELL_DIM;   // 존 경계 세로변 제외
+    bool bottomValid = cell.x < CELL_DIM;
+    bool leftValid   = cell.y < CELL_DIM;
 
     float capInner  = innerValid  ? PickLevel(sInnerErr,  ERROR_EPS) : NO_CAP;
 
     // 16.0은 너무 세밀, 4.0은 너무 거칠다. 8.0 정도가 근거리의 가까운 곳과 먼곳의 굴곡을 잘 표현
     float floorInner = innerValid ? min(PickLevel(sInnerErr, FLOOR_EPS), 8.0f) : 1.0f;
-    float capBottom = bottomValid ? PickLevel(sBottomErr, ERROR_EPS) : NO_CAP;
-    float capLeft   = leftValid   ? PickLevel(sLeftErr,   ERROR_EPS) : NO_CAP;
+    float floorBottom = bottomValid ? min(PickLevel(sBottomErr, FLOOR_EPS), 8.0) : 1.0;
+    float floorLeft   = leftValid   ? min(PickLevel(sLeftErr,   FLOOR_EPS), 8.0) : 1.0;
 
-    imageStore(uErrorMap, cell, vec4(capInner, capBottom, capLeft, floorInner) / NO_CAP);
+    imageStore(uErrorMap, cell, vec4(capInner, floorBottom, floorLeft, floorInner) / NO_CAP);
 }
