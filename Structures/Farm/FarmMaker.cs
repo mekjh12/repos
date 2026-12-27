@@ -68,7 +68,7 @@ namespace Structures
             _streamer = streamer ?? throw new ArgumentNullException(nameof(streamer));
             _treeStreamer = terrain.NearTreeStreamer;
             _farms = terrain.NearZoneStreamer.Farms ?? throw new ArgumentException("논밭 저장소가 없습니다", nameof(terrain));
-            if (terrain.NearElevationPack != null) _ground = new PackVillageGround(terrain.NearElevationPack, null, terrain.MidFeaturePack, terrain.NearZoneStreamer.EditFolder, _farms);
+            if (terrain.NearElevationPack != null) _ground = new PackVillageGround(terrain.NearElevationPack, null, terrain.MidFeaturePack, terrain.NearZoneStreamer.EditFolder, _farms, terrain.NearZoneStreamer.River);
         }
 
         /// <summary>논밭을 만들기 시작한다. 고도 파일이 없으면 false.</summary>

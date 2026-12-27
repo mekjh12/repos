@@ -16,16 +16,17 @@ namespace Structures
     /// ## 차례
     /// 1. 물가까지의 거리(`mid_feature.pack`)에서 물인 칸을 모으고, 고도(`near_elev.pack`)에서 테두리의 높이를 읽는다
     /// 2. 이어진 물길마다 가장 낮은 끝을 하류로 보고, 물길을 따라 잰 거리로 16 m 토막을 낸다
-    /// 3. 토막마다 테두리의 낮은 쪽 높이보다 조금 아래를 수면으로 한다. 하류로 갈수록 높아지지 않게 고른다
-    /// 4. 토막 사이를 부드럽게 잇는다. 폴리곤이 만나 높이가 끊긴 곳은 여울이 된다
+    /// 3. 토막마다 양쪽 물가의 가운데 높이를 수면으로 한다. 낮은 쪽 물가보다 `MAX_RISE` 넘게 높이지는 않는다
+    /// 4. 하류로 갈수록 높아지지 않게 고르고 토막 사이를 부드럽게 잇는다. 폴리곤이 만나 높이가 끊긴 곳은 여울이 된다
     ///
     /// - 폭에 견주어 길지 않은 물(못, 저수지)은 흐르지 않는 것으로 보고 한 높이로 둔다
     /// - 정밀한 고도가 있는 존에서만 만든다
+    /// - 양쪽 물가의 높이가 다르면 어느 쪽에도 꼭 맞지 않는다. 땅은 `RiverBed` 가 수면에 맞춰 다듬는다
     /// > 백그라운드에서 부른다. 파일만 읽는다
     /// </summary>
     public sealed class RiverMapMaker
     {
-        public const float BANK_REACH = 8.0f;               // 물가의 바깥으로 수면을 이어 적는 거리 (m)
+        public const float BANK_REACH = 20.0f;              // 물가의 바깥으로 수면을 이어 적는 거리 (m). RiverBed.REACH 보다 두 칸 넘게 커야 한다
         private const int ZONE = 256;                       // 존 한 변 (m)
         private const int TILE = FeatureSdfStreamer.TILE_WORLD_SIZE;        // 거리 그림의 타일 한 변 (m)
         private const int PIXELS = FeatureSdfStreamer.TILE_PIXEL_SIZE;      // 거리 그림의 타일 한 변의 텍셀 수
@@ -36,11 +37,14 @@ namespace Structures
         private const float RIM_OUTSIDE = 0.3f;             // 테두리로 보는 폭: 물 바깥쪽 (m)
         private const float SHORE = 4.5f;                   // 물가에서 이보다 가까운 칸만 테두리를 찾는다 (m)
         private const float SECTION = 16.0f;                // 토막의 길이 (m)
-        private const float RIM_RANK = 0.25f;               // 토막의 테두리 높이 가운데 낮은 쪽에서 이 자리를 쓴다 (0 ~ 1)
-        private const float MAX_DROP = 0.05f;               // 수면이 테두리보다 낮은 정도 (m)
-        private const float DROP_SHARE = 0.15f;             // 얕은 곳에서 수면이 낮아지는 정도 (깊이에 대한 비율). 얕은 하천이 마르지 않게 한다
-        private const float MAX_SINK = 1.5f;                // 하류를 상류에 맞춰 낮추는 최대 높이 (m)
-        private const int LOWER_STEPS = 2;                  // 둘레의 이만큼의 토막에서 가장 낮은 값을 쓴다. 뒤에 부드럽게 이어도 둑을 넘지 않는다
+        private const float LOW_RANK = 0.25f;               // 낮은 쪽 물가: 토막의 테두리 높이를 늘어놓아 이 자리 (0 ~ 1)
+        private const float HIGH_RANK = 0.75f;              // 높은 쪽 물가: 이 자리 (0 ~ 1)
+        private const float STILL_RANK = 0.5f;              // 흐르지 않는 물: 토막들의 높이 가운데 이 자리 (0 ~ 1)
+        private const float MAX_RISE = 0.5f;                // 수면이 낮은 쪽 물가보다 높을 수 있는 정도 (m)
+        private const float MAX_SINK = 1.0f;                // 하류로 갈수록 낮아지게 고르며 낮추는 최대 높이 (m)
+        private const int EVEN_STEPS = 3;                   // 고르기 전에 이웃 토막과 섞는 횟수. 튀는 토막 하나가 하류를 모두 낮추지 않게 한다
+        private const int BLEND_STEPS = 2;                  // 고른 뒤에 이웃 토막과 섞는 횟수
+        private const int BANK_STEPS = 3;                   // 물가의 원래 높이를 물가를 따라 고르는 횟수 (한 번에 4 m)
         private const float MIN_DEPTH = 0.2f;               // 가장 깊은 곳에 남기는 물 (m). 높이가 끊긴 곳에서도 물길이 이어진다
         private const int SMOOTH_STEPS = 8;                 // 칸 사이를 부드럽게 잇는 횟수 (한 번에 4 m)
         private const float STILL_RATIO = 3.0f;             // 길이가 폭의 이 배수보다 짧으면 흐르지 않는 물이다
@@ -57,7 +61,8 @@ namespace Structures
             public readonly List<int> Nodes = new List<int>();              // 칸
             public readonly HashSet<int> Down = new HashSet<int>();         // 바로 아래 토막
             public readonly HashSet<int> Up = new HashSet<int>();           // 바로 위 토막
-            public float Target;                                            // 테두리에서 구한 수면 (m, NaN = 테두리를 찾지 못함)
+            public float Target;                                            // 양쪽 물가에서 구한 수면 (m, NaN = 테두리를 찾지 못함)
+            public float Highest;                                           // 수면이 이보다 높아지지 않는다 (m)
             public float Level;                                             // 수면 (m)
             public float Floor;                                             // 수면이 이보다 낮아지지 않는다 (m). 강바닥의 낮은 곳에서 조금 위
         }
@@ -74,6 +79,7 @@ namespace Structures
         private float[] _level;                                     // 수면 (m, NaN = 없음)
         private float[] _flowX;                                     // 흐름 X (m/s)
         private float[] _flowY;                                     // 흐름 Y (m/s)
+        private float[] _bank;                                      // 가까운 물가의 원래 높이 (m, NaN = 모름)
         private int[] _distance;                                    // 하류에서 물길을 따라 잰 거리 (0.4 m 단위, -1 = 아직)
 
         /// <summary>찾은 물길의 수</summary>
@@ -118,6 +124,7 @@ namespace Structures
 
             foreach (List<int> river in FindRivers()) Solve(river);
             ExtendToBank();
+            SpreadBank();
             return Pack();
         }
 
@@ -236,7 +243,7 @@ namespace Structures
             {
                 List<float> targets = new List<float>();
                 foreach (Section section in sections) targets.Add(section.Target);
-                float level = GetRank(targets, RIM_RANK);
+                float level = GetRank(targets, STILL_RANK);
                 foreach (Section section in sections) section.Level = level;
             }
             else SmoothSections(sections);
@@ -377,7 +384,7 @@ namespace Structures
             return sections;
         }
 
-        /// <summary>토막마다 테두리의 높이에서 수면을 정한다. 테두리가 없는 토막은 이웃에서 받는다.</summary>
+        /// <summary>토막마다 양쪽 물가의 높이에서 수면을 정한다. 테두리가 없는 토막은 이웃에서 받는다.</summary>
         private void FillTargets(List<Section> sections)
         {
             List<float> rims = new List<float>(), beds = new List<float>();
@@ -396,8 +403,9 @@ namespace Structures
                     section.Floor = GetRank(beds, 0.1f);
                     continue;
                 }
-                float rim = GetRank(rims, RIM_RANK), bed = GetRank(beds, 0.1f);
-                section.Target = rim - Math.Min(MAX_DROP, Math.Max(0.0f, rim - bed) * DROP_SHARE);
+                float low = GetRank(rims, LOW_RANK), high = GetRank(rims, HIGH_RANK), bed = GetRank(beds, 0.1f);
+                section.Highest = low + MAX_RISE;
+                section.Target = Math.Min((low + high) * 0.5f, section.Highest);
                 section.Floor = Math.Min(section.Target, bed + MIN_DEPTH);
             }
 
@@ -415,6 +423,7 @@ namespace Structures
                     else
                     {
                         section.Target = target;
+                        section.Highest = target + MAX_RISE;
                         isFilled = true;
                     }
                 }
@@ -422,45 +431,46 @@ namespace Structures
             }
         }
 
-        /// <summary>하류로 갈수록 높아지지 않게 고르고 이웃 토막끼리 부드럽게 잇는다.</summary>
+        /// <summary>
+        /// 하류로 갈수록 높아지지 않게 고르고 이웃 토막끼리 부드럽게 잇는다.
+        /// 상류에서 본 가장 낮은 값만 쓰면 낮은 토막 하나가 하류를 모두 낮춘다. 하류에서 본 가장 높은 값과의 가운데를 쓴다
+        /// </summary>
         private static void SmoothSections(List<Section> sections)
         {
-            float[] values = new float[sections.Count], next = new float[sections.Count];
+            float[] values = new float[sections.Count], buffer = new float[sections.Count];
             for (int i = 0; i < values.Length; i++) values[i] = sections[i].Target;
-            for (int step = 0; step < LOWER_STEPS; step++)
-            {
-                for (int i = 0; i < values.Length; i++)
-                {
-                    next[i] = values[i];
-                    foreach (int other in Around(sections[i])) next[i] = Math.Min(next[i], values[other]);
-                }
-                Array.Copy(next, values, values.Length);
-            }
+            for (int step = 0; step < EVEN_STEPS; step++) Blend(sections, values, buffer);
 
-            // 위에서 아래로 내려가며, 위보다 높으면 낮춘다. 너무 깊이 가라앉히지는 않는다
             int[] order = new int[sections.Count];
             for (int i = 0; i < order.Length; i++) order[i] = i;
-            Array.Sort(order, (a, b) => sections[b].Bin.CompareTo(sections[a].Bin));
+            Array.Sort(order, (a, b) => sections[b].Bin.CompareTo(sections[a].Bin));      // 상류부터
+            float[] lows = (float[])values.Clone(), highs = (float[])values.Clone();
             foreach (int i in order)
-                foreach (int down in sections[i].Down)
-                    if (values[down] > values[i]) values[down] = Math.Max(values[i], Math.Min(values[down], sections[down].Target - MAX_SINK));
+                foreach (int down in sections[i].Down) lows[down] = Math.Min(lows[down], lows[i]);
+            for (int k = order.Length - 1; k >= 0; k--)
+                foreach (int up in sections[order[k]].Up) highs[up] = Math.Max(highs[up], highs[order[k]]);
 
-            for (int step = 0; step < LOWER_STEPS; step++)
-            {
-                for (int i = 0; i < values.Length; i++)
-                {
-                    float sum = values[i] * 2.0f;
-                    int count = 2;
-                    foreach (int other in Around(sections[i]))
-                    {
-                        sum += values[other];
-                        count++;
-                    }
-                    next[i] = sum / count;
-                }
-                Array.Copy(next, values, values.Length);
-            }
+            for (int i = 0; i < values.Length; i++)
+                values[i] = Math.Max(sections[i].Target - MAX_SINK, Math.Min(sections[i].Highest, (lows[i] + highs[i]) * 0.5f));
+            for (int step = 0; step < BLEND_STEPS; step++) Blend(sections, values, buffer);
             for (int i = 0; i < values.Length; i++) sections[i].Level = Math.Max(values[i], sections[i].Floor);
+        }
+
+        /// <summary>토막마다 이웃과 섞는다.</summary>
+        private static void Blend(List<Section> sections, float[] values, float[] buffer)
+        {
+            for (int i = 0; i < values.Length; i++)
+            {
+                float sum = values[i] * 2.0f;
+                int count = 2;
+                foreach (int other in Around(sections[i]))
+                {
+                    sum += values[other];
+                    count++;
+                }
+                buffer[i] = sum / count;
+            }
+            Array.Copy(buffer, values, values.Length);
         }
 
         /// <summary>칸마다 하류 쪽을 가리키게 한다. 가파를수록, 물가에서 멀수록 빠르다.</summary>
@@ -547,6 +557,36 @@ namespace Structures
             }
         }
 
+        /// <summary>물가의 원래 높이를 물가를 따라 고르고, 물의 안팎으로 이어 적는다. 높은 쪽과 낮은 쪽은 멀어서 섞이지 않는다</summary>
+        private void SpreadBank()
+        {
+            _bank = _rim.ToArray();
+            float[] next = new float[_bank.Length];
+            int spread = (int)(BANK_REACH / RiverMap.CELL) + 1;
+            for (int step = 0; step < BANK_STEPS + spread; step++)
+            {
+                bool isEven = step < BANK_STEPS;        // 앞의 몇 번은 테두리끼리 고르고, 뒤에는 빈 칸을 채운다
+                for (int i = 0; i < _bank.Length; i++)
+                {
+                    next[i] = _bank[i];
+                    if (float.IsNaN(_bank[i]) == isEven) continue;
+
+                    float sum = isEven ? _bank[i] * 2.0f : 0.0f;
+                    int count = isEven ? 2 : 0;
+                    for (int k = 0; k < 8; k++)
+                    {
+                        if (!_index.TryGetValue(GetKey(_x[i] + STEP_X[k], _y[i] + STEP_Y[k]), out int other) || float.IsNaN(_bank[other])) continue;
+                        sum += _bank[other];
+                        count++;
+                    }
+                    if (count > 0) next[i] = sum / count;
+                }
+                float[] swap = _bank;
+                _bank = next;
+                next = swap;
+            }
+        }
+
         /// <summary>존마다 나누어 담는다. 가장자리의 칸은 이웃 존에도 담는다.</summary>
         private RiverMap Pack()
         {
@@ -581,6 +621,7 @@ namespace Structures
             zone.Data[index + 1] = _flowX[node];
             zone.Data[index + 2] = _flowY[node];
             zone.Data[index + 3] = _shore[node];
+            zone.Data[index + 4] = float.IsNaN(_bank[node]) ? _level[node] : _bank[node];
         }
 
         private bool ReadHeights(int zoneX, int zoneY, float[] heights)

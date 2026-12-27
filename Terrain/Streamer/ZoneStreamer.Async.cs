@@ -112,8 +112,8 @@ namespace Terrain.Streamer
             var elevCpuData = new float[elevSize / 4];
             System.Buffer.BlockCopy(elevBuf, 0, elevCpuData, 0, elevSize);
 
-            // 논밭이 있으면 배미에 맞춰 닦는다 (ZoneStreamer.Farm.cs)
-            TexelRect farmRect = ShapeFarm(zx, zy, elevCpuData, out int farmVersion);
+            // 강의 수면과 논밭에 맞춰 닦는다 (ZoneStreamer.Farm.cs)
+            TexelRect farmRect = ShapeGround(zx, zy, elevCpuData, out int farmVersion);
             if (!farmRect.IsEmpty) System.Buffer.BlockCopy(elevCpuData, 0, elevBuf, 0, elevSize);
 
             // normal / feature 읽기 (없으면 null)
@@ -241,7 +241,7 @@ namespace Terrain.Streamer
                 FadeSpeed = payload.Priority == ZonePriority.High ? 2.0f : 1.0f,
             };
 
-            RegisterFarm(payload.Zx, payload.Zy, _cache[key], payload.FarmVersion, payload.FarmRect);   // 닦은 논밭의 법선 (ZoneStreamer.Farm.cs)
+            RegisterGround(payload.Zx, payload.Zy, _cache[key], payload.FarmVersion, payload.FarmRect);   // 닦은 땅의 법선 (ZoneStreamer.Farm.cs)
             ApplyEditsOnLoad(payload.Zx, payload.Zy, _cache[key], null);   // 저장된 지형 편집 반영 (ZoneStreamer.Edit.cs)
             PatchSharedEdgesOnLoad(payload.Zx, payload.Zy, _cache[key]);   // 이웃 편집이 닿은 가장자리 법선 (ZoneStreamer.NormalPatch.cs)
 

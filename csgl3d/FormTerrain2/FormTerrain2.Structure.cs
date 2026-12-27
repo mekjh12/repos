@@ -103,6 +103,8 @@ namespace csgl3d
             _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
             _villageMaker = new VillageMaker(_structures, _buildingPlacer, _piecePlacer, new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded));
             _structureGroundCover = new StructureGroundCover(_structures);
+            RiverBed riverBed = new RiverBed();
+            _terrainStreamer.NearZoneStreamer.River = riverBed;    // 강바닥과 강가를 수면에 맞춘다. 지도는 아래의 _river 가 넣는다
             InitFarms();   // 논밭 (FormTerrain2.Farm.cs). 월드 마을이 닦은 땅을 보므로 먼저 만든다
             _worldVillages = new WorldVillageMaker(_structures, _structureStreamer, _terrainStreamer);
             InitTrees();   // 나무 심기와 베기 (FormTerrain2.Tree.cs)
@@ -118,7 +120,7 @@ namespace csgl3d
                 Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"), Path.Combine(ProjectFolder.CliffCache, _world.Name))
             { Strength = _theme.Ground.CragStrength, Steepness = (float)Math.Tan(_theme.Ground.CragSlope * Math.PI / 180.0) };
             _chimneySmoke = new ChimneySmoke(StrRes.PROJECT_PATH, _structures, _structureStreamer, _structureGround) { Wind = _wind };
-            _river = new RiverRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"),
+            _river = new RiverRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, riverBed, Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"),
                 Path.Combine(ProjectFolder.RiverCache, _world.Name + ".river"), Constants.TERRAIN_ZONE_SIZE)
             { Wind = _wind };
             _structureOccluders = new StructureOccluders(_structureRenderer, _structures);

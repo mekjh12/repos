@@ -17,6 +17,7 @@ namespace Structures
     /// ## 강의 지도
     /// 처음 켤 때 백그라운드에서 만들어 `Cache/River` 에 남기고(`RiverMapMaker`), 다음부터는 그 파일을 읽는다
     /// 지형을 다시 구우면 저절로 다시 만든다. 다 만들 때까지는 물이 보이지 않는다
+    /// 지도가 생기면 `RiverBed` 에 넘긴다. 강바닥과 강가의 땅이 수면에 맞춰진다
     ///
     /// ## 그리기
     /// 1. 화면에 들어온 존이 있으면 지금까지 그린 화면을 텍스처로 베낀다. 물 밑의 바닥을 여기서 읽는다
@@ -47,6 +48,7 @@ namespace Structures
         }
 
         private readonly StructureGround _ground;                   // 화면에 그려지는 땅
+        private readonly RiverBed _bed;                             // 수면에 맞춰 땅을 다듬는 것
         private readonly RiverShader _shader;                       // 수면 셰이더
         private readonly int _zoneSize;                             // 존 한 변 (m)
         private readonly Dictionary<(int, int), Surface> _surfaces = new Dictionary<(int, int), Surface>();     // 올린 존
@@ -84,14 +86,16 @@ namespace Structures
         /// <param name="projectPath">프로젝트 폴더 (`StrRes.PROJECT_PATH`)</param>
         /// <param name="terrain">지형. 고도와 물의 자리를 읽는다</param>
         /// <param name="ground">화면에 그려지는 땅</param>
+        /// <param name="bed">수면에 맞춰 땅을 다듬는 것. 지도가 생기면 넘긴다</param>
         /// <param name="tileFolder">지형의 타일 폴더. 지형이 바뀌었는지 볼 때만 쓴다</param>
         /// <param name="cachePath">강의 지도를 남길 파일. 같은 이름의 `.png` 도 남긴다</param>
         /// <param name="zoneSize">존 한 변의 길이 (m)</param>
-        public RiverRenderer(string projectPath, TerrainStreamingManager2 terrain, StructureGround ground, string tileFolder, string cachePath, int zoneSize)
+        public RiverRenderer(string projectPath, TerrainStreamingManager2 terrain, StructureGround ground, RiverBed bed, string tileFolder, string cachePath, int zoneSize)
         {
             if (terrain == null) throw new ArgumentNullException(nameof(terrain));
 
             _ground = ground ?? throw new ArgumentNullException(nameof(ground));
+            _bed = bed ?? throw new ArgumentNullException(nameof(bed));
             _zoneSize = zoneSize;
             _shader = new RiverShader(projectPath);
             _ripple = UploadRipple(RiverRipple.Make());
@@ -102,7 +106,11 @@ namespace Structures
                 Console.WriteLine("[River] near_elev.pack 이나 mid_feature.pack 이 없어 강을 그리지 않는다");
                 return;
             }
-            _loading = Task.Run(() => LoadOrMake(elevation, feature, tileFolder, cachePath));
+            // 남긴 파일은 바로 읽는다. 첫 존을 읽기 전에 있어야 다듬은 땅이 처음부터 올라온다
+            long signature = RiverMapMaker.GetSignature(Path.Combine(tileFolder, "near_elev.pack"), Path.Combine(tileFolder, "mid_feature.pack"));
+            _map = RiverMap.Load(cachePath, signature);
+            _bed.Map = _map;
+            if (_map == null) _loading = Task.Run(() => Make(elevation, feature, signature, cachePath));
         }
 
         /// <summary>다 만든 지도를 받고, 둘레의 존에 수면을 놓는다. 매 프레임 부른다.</summary>
@@ -114,7 +122,7 @@ namespace Structures
             {
                 if (!_loading.IsCompleted) return;
                 if (_loading.IsFaulted) Console.WriteLine($"[River] 강의 지도를 만들지 못함: {_loading.Exception.InnerException}");
-                else _map = _loading.Result;
+                else _bed.Map = _map = _loading.Result;
                 _loading = null;
             }
             if (_map == null) return;
@@ -307,16 +315,12 @@ namespace Structures
             return left < 8 && right < 8 && below < 8 && above < 8 && behind < 8;
         }
 
-        /// <summary>지도 파일을 읽는다. 없거나 지형이 바뀌었으면 새로 만든다 (백그라운드)</summary>
-        private static RiverMap LoadOrMake(TilePackReader elevation, TilePackReader feature, string tileFolder, string cachePath)
+        /// <summary>지도를 새로 만들어 파일로 남긴다 (백그라운드)</summary>
+        private static RiverMap Make(TilePackReader elevation, TilePackReader feature, long signature, string cachePath)
         {
-            long signature = RiverMapMaker.GetSignature(Path.Combine(tileFolder, "near_elev.pack"), Path.Combine(tileFolder, "mid_feature.pack"));
-            RiverMap map = RiverMap.Load(cachePath, signature);
-            if (map != null) return map;
-
             Stopwatch watch = Stopwatch.StartNew();
             RiverMapMaker maker = new RiverMapMaker(elevation, feature);
-            map = maker.Make();
+            RiverMap map = maker.Make();
             if (map.Zones.Count == 0)
             {
                 Console.WriteLine("[River] 정밀한 땅에 물이 없다");
@@ -348,7 +352,7 @@ namespace Structures
             {
                 vertices.Add(x * RiverMap.CELL);
                 vertices.Add(y * RiverMap.CELL);
-                for (int i = 0; i < RiverMap.Zone.CHANNELS; i++) vertices.Add(data[index + i]);
+                for (int i = 0; i < FLOATS_PER_VERTEX - 2; i++) vertices.Add(data[index + i]);
                 numbers[cell] = vertices.Count / FLOATS_PER_VERTEX;
                 surface.MinZ = Math.Min(surface.MinZ, data[index]);
                 surface.MaxZ = Math.Max(surface.MaxZ, data[index]);

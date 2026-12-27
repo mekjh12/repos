@@ -119,6 +119,7 @@
     <Compile Include="Streamer\FeatureSdfStreamer.cs" />
     <Compile Include="Streamer\FeatureStreamer.cs" />
     <Compile Include="Streamer\GeneratedTree.cs" />
+    <Compile Include="Streamer\IZoneShaper.cs" />
     <Compile Include="Streamer\MidTerrainStreamer.cs" />
     <Compile Include="Streamer\RegionFeatureStreamer.cs" />
     <Compile Include="Streamer\SyncTerrainStreamer.cs" />

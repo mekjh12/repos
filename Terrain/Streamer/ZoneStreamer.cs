@@ -421,10 +421,10 @@ namespace Terrain.Streamer
                 return;
             }
 
-            // 논밭이 있으면 배미에 맞춰 닦는다 (ZoneStreamer.Farm.cs)
+            // 강의 수면과 논밭에 맞춰 닦는다 (ZoneStreamer.Farm.cs)
             float[] shaped = new float[elevSize / 4];
             System.Buffer.BlockCopy(elevBuf, 0, shaped, 0, elevSize);
-            TexelRect farmRect = ShapeFarm(zx, zy, shaped, out int farmVersion);
+            TexelRect farmRect = ShapeGround(zx, zy, shaped, out int farmVersion);
             if (!farmRect.IsEmpty) System.Buffer.BlockCopy(shaped, 0, elevBuf, 0, elevSize);
 
             uint elevTexId = _elevTexPool.Count > 0 ? _elevTexPool.Dequeue() : CreateTexture(_elevFormat);
@@ -471,7 +471,7 @@ namespace Terrain.Streamer
                 FadeSpeed = 0f,
             };
 
-            RegisterFarm(zx, zy, _cache[(zx, zy)], farmVersion, farmRect);   // 닦은 논밭의 법선 (ZoneStreamer.Farm.cs)
+            RegisterGround(zx, zy, _cache[(zx, zy)], farmVersion, farmRect);   // 닦은 땅의 법선 (ZoneStreamer.Farm.cs)
             ApplyEditsOnLoad(zx, zy, _cache[(zx, zy)], null);   // 저장된 지형 편집 반영 (ZoneStreamer.Edit.cs)
             PatchSharedEdgesOnLoad(zx, zy, _cache[(zx, zy)]);   // 이웃 편집이 닿은 가장자리 법선 (ZoneStreamer.NormalPatch.cs)
 
@@ -496,7 +496,7 @@ namespace Terrain.Streamer
             tile.ElevCpuData = new float[size / 4];
             System.Buffer.BlockCopy(buf, 0, tile.ElevCpuData, 0, size);
             ArrayPool<byte>.Shared.Return(buf);
-            ShapeFarm(zx, zy, tile.ElevCpuData, out _);   // GPU 의 땅과 같게 (ZoneStreamer.Farm.cs)
+            ShapeGround(zx, zy, tile.ElevCpuData, out _);   // GPU 의 땅과 같게 (ZoneStreamer.Farm.cs)
         }
 
         private uint LoadOptionalTex(int zx, int zy, TilePackReader packReader, ZoneFormat fmt, Queue<uint> pool)

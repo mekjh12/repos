@@ -13,9 +13,9 @@ namespace Structures
     /// 고도 pack 의 타일을 필요할 때 읽어 높이를 준다. 지형이 화면에 올라오지 않은 먼 곳에도 마을을 놓기 위한 것이다
     ///
     /// - 존(`near_elev.pack`)과 중거리 타일(`mid_elev_low.pack`)에 함께 쓴다
-    /// - 존은 논밭에 맞춰 닦고(`FarmGround`), 곡괭이로 판 곳(`.edit`)도 더한다
+    /// - 존은 강(`RiverBed`)과 논밭(`FarmGround`)에 맞춰 닦고, 곡괭이로 판 곳(`.edit`)도 더한다
     ///
-    /// ! 높이를 섞는 방법은 `ZoneStreamer.SampleHeight` 와 같아야 한다. 다르면 집이 뜨거나 묻힌다
+    /// ! 높이를 섞는 방법은 `ZoneStreamer.SampleHeight` 와, 닦는 차례는 `ZoneStreamer.ShapeGround` 와 같아야 한다. 다르면 집이 뜨거나 묻힌다
     /// > 한 번에 한 스레드에서만 쓴다
     /// </summary>
     internal sealed class PackHeightField
@@ -26,6 +26,7 @@ namespace Structures
         private readonly int _tileSize;                 // 타일 한 변 (m)
         private readonly int _pixels;                   // 타일 한 변의 텍셀 수
         private readonly FarmStore _farms;              // 논밭 (null = 닦지 않는다)
+        private readonly IZoneShaper _river;            // 강 (null = 다듬지 않는다)
         private readonly string _editFolder;            // 지형 편집 폴더 (null = 편집을 보지 않는다)
         private readonly Dictionary<(int, int), float[]> _tiles
             = new Dictionary<(int, int), float[]>();    // 읽은 타일. 없는 타일은 null 로 적어 둔다
@@ -39,12 +40,14 @@ namespace Structures
         /// <param name="pixels">타일 한 변의 텍셀 수</param>
         /// <param name="editFolder">높이에 더할 지형 편집의 폴더 (존만). 없으면 null</param>
         /// <param name="farms">땅을 닦을 논밭 (존만). 없으면 null</param>
-        public PackHeightField(TilePackReader pack, int tileSize, int pixels, string editFolder, FarmStore farms = null)
+        /// <param name="river">수면에 맞춰 땅을 다듬는 것 (존만). 없으면 null</param>
+        public PackHeightField(TilePackReader pack, int tileSize, int pixels, string editFolder, FarmStore farms = null, IZoneShaper river = null)
         {
             _pack = pack ?? throw new ArgumentNullException(nameof(pack));
             _tileSize = tileSize;
             _pixels = pixels;
             _farms = farms;
+            _river = river;
             if (editFolder != null && Directory.Exists(editFolder)) _editFolder = editFolder;
         }
 
@@ -98,6 +101,7 @@ namespace Structures
 
                 float[] heights = _free.Count > 0 ? _free.Pop() : new float[_pixels * _pixels];
                 Buffer.BlockCopy(bytes, 0, heights, 0, byteCount);
+                _river?.Shape(heights, tileX, tileY);
                 ZoneFarm farm = _farms?.Find(tileX, tileY);
                 if (farm != null) FarmGround.Shape(heights, tileX, tileY, farm.Plots);
                 AddEdits(tileX, tileY, heights);

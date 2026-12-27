@@ -11,15 +11,15 @@ using Terrain.Loader2;
 namespace Terrain.Streamer
 {
     /// <summary>
-    /// # 논밭
-    /// 존을 읽을 때 배미에 맞춰 땅을 닦고(`FarmGround.Shape`), 땅 셰이더와 풀이 읽을 논밭 그림을 존마다 한 장 올린다
+    /// # 강과 논밭
+    /// 존을 읽을 때 강의 수면(`River`)과 배미(`FarmGround.Shape`)에 맞춰 땅을 닦고, 땅 셰이더와 풀이 읽을 논밭 그림을 존마다 한 장 올린다
     ///
     /// ## 닦는 때
     /// - 존을 읽을 때 : 원본 고도를 읽은 스레드가 바로 닦는다. 닦지 않은 땅이 화면에 보이지 않는다
-    /// - 논밭을 만들거나 지웠을 때 : 올라와 있는 존을 가까운 것부터 하나씩, 백그라운드에서 원본을 다시 읽어 닦는다
+    /// - 논밭을 만들거나 지웠을 때, 강의 지도를 처음 만들었을 때 : 올라와 있는 존을 가까운 것부터 하나씩, 백그라운드에서 원본을 다시 읽어 닦는다
     ///
     /// > 원본 고도 파일은 고치지 않는다. 곡괭이로 판 것(`.edit`)은 닦은 땅 위에 더한다
-    /// ! 메인 스레드 전용. 백그라운드에서는 `ShapeFarm` 과 `BakeFarm` 만 부른다
+    /// ! 메인 스레드 전용. 백그라운드에서는 `ShapeGround` 와 `BakeFarm` 만 부른다
     /// </summary>
     public partial class ZoneStreamer
     {
@@ -32,7 +32,7 @@ namespace Terrain.Streamer
         /// <summary>존 하나의 논밭.</summary>
         private sealed class ZoneFarmState
         {
-            public int GroundVersion;       // 땅을 닦을 때의 논밭 버전 (0 = 닦지 않음)
+            public int GroundVersion;       // 땅을 닦을 때의 버전 (`GetGroundVersion`, 0 = 닦지 않음)
             public int PictureVersion;      // 그림을 그릴 때의 논밭 버전
             public uint TexId;              // 그림 (RGBA8). 0 = 아직 만들지 않음
             public ulong Handle;            // bindless 핸들
@@ -45,7 +45,8 @@ namespace Terrain.Streamer
             public int Zx;                  // 존 X
             public int Zy;                  // 존 Y
             public ZoneCachedTile Tile;     // 부탁할 때의 존
-            public int Version;             // 논밭 버전
+            public int Version;             // 논밭 버전 (0 = 논밭 없음)
+            public int GroundVersion;       // 땅의 버전 (`GetGroundVersion`)
             public float[] Heights;         // 닦은 고도 (null = 땅은 이미 맞다)
             public byte[] Picture;          // 논밭 그림 (null = 논밭 없음)
         }
@@ -61,6 +62,9 @@ namespace Terrain.Streamer
         /// <summary>월드의 논밭. null 이면 땅을 닦지 않는다. 첫 `Update` 전에 넣는다</summary>
         public FarmStore Farms { get; set; }
 
+        /// <summary>강의 수면에 맞춰 땅을 다듬는 것. null 이면 다듬지 않는다. 첫 `Update` 전에 넣는다</summary>
+        public IZoneShaper River { get; set; }
+
         // ── 공개 함수 ────────────────────────────────────────────────
 
         /// <summary>존의 논밭 그림 bindless 핸들. 논밭이 없거나 존이 없으면 0.</summary>
@@ -75,10 +79,10 @@ namespace Terrain.Streamer
             return TryGetZone((zx, zy), out ZoneCachedTile tile) && _farmStates.TryGetValue(tile, out ZoneFarmState state) ? state.PictureVersion : 0;
         }
 
-        /// <summary>논밭이 바뀐 존의 땅과 그림을 새로 한다. 프레임에 한 번 부른다 (메인 스레드, GL 컨텍스트).</summary>
+        /// <summary>논밭이나 강이 바뀐 존의 땅과 그림을 새로 한다. 프레임에 한 번 부른다 (메인 스레드, GL 컨텍스트).</summary>
         public void UpdateFarms()
         {
-            if (Farms == null) return;
+            if (Farms == null && River == null) return;
 
             if (_farmTask != null)
             {
@@ -97,36 +101,49 @@ namespace Terrain.Streamer
                         if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
 
                         int zx = _currentZoneX + dx, zy = _currentZoneY + dy;
-                        ZoneFarm farm = Farms.Find(zx, zy);
-                        if (farm == null || !_cache.TryGetValue((zx, zy), out ZoneCachedTile tile) || tile.ElevTexId == 0) continue;
+                        ZoneFarm farm = Farms?.Find(zx, zy);
+                        int ground = GetGroundVersion(zx, zy, farm);
+                        if (ground == 0 || !_cache.TryGetValue((zx, zy), out ZoneCachedTile tile) || tile.ElevTexId == 0) continue;
 
                         ZoneFarmState state = GetFarmState(tile);
-                        bool needsGround = state.GroundVersion != farm.Version && tile.ElevCpuData != null;
-                        if (!needsGround && state.PictureVersion == farm.Version) continue;
+                        bool needsGround = state.GroundVersion != ground && tile.ElevCpuData != null;
+                        if (!needsGround && state.PictureVersion == (farm?.Version ?? 0)) continue;
 
-                        _farmTask = Task.Run(() => BakeFarm(zx, zy, tile, farm, needsGround));
+                        _farmTask = Task.Run(() => BakeFarm(zx, zy, tile, farm, ground, needsGround));
                         return;
                     }
         }
 
         // ── 비공개 함수 ──────────────────────────────────────────────
 
+        /// <summary>존의 땅에 닿는 논밭과 강이 바뀌면 달라지는 값. 둘 다 없으면 0</summary>
+        private int GetGroundVersion(int zx, int zy, ZoneFarm farm)
+        {
+            return (farm?.Version ?? 0) * 2 + (River != null && River.Touches(zx, zy) ? 1 : 0);
+        }
+
         /// <summary>
-        /// 막 읽은 원본 고도를 배미에 맞춰 닦는다. 어느 스레드에서 불러도 된다.
+        /// 막 읽은 원본 고도를 강의 수면과 배미에 맞춰 닦는다. 어느 스레드에서 불러도 된다.
         /// </summary>
         /// <param name="heights">원본 고도. 그 자리에서 고친다</param>
-        /// <param name="version">닦은 논밭의 버전. 논밭이 없으면 0</param>
-        /// <returns>바뀐 범위. 논밭이 없으면 비어 있다</returns>
-        private TexelRect ShapeFarm(int zx, int zy, float[] heights, out int version)
+        /// <param name="version">닦은 땅의 버전 (`GetGroundVersion`). 닦지 않았으면 0</param>
+        /// <returns>바뀐 범위. 바뀐 것이 없으면 비어 있다</returns>
+        private TexelRect ShapeGround(int zx, int zy, float[] heights, out int version)
         {
             ZoneFarm farm = Farms?.Find(zx, zy);
-            version = farm?.Version ?? 0;
-            return farm == null || farm.Plots.Length == 0 || heights.Length != EDIT_TILE_SIZE * EDIT_TILE_SIZE
-                ? TexelRect.Empty : FarmGround.Shape(heights, zx, zy, farm.Plots);
+            version = GetGroundVersion(zx, zy, farm);
+            return version == 0 || heights.Length != EDIT_TILE_SIZE * EDIT_TILE_SIZE ? TexelRect.Empty : ShapeGround(zx, zy, heights, farm, version);
+        }
+
+        /// <summary>강을 먼저 다듬고 배미를 닦는다. 배미의 바닥은 저장된 높이라 강이 바꾸지 않는다. `PackHeightField` 와 차례가 같아야 한다</summary>
+        private TexelRect ShapeGround(int zx, int zy, float[] heights, ZoneFarm farm, int version)
+        {
+            TexelRect rect = (version & 1) != 0 ? River.Shape(heights, zx, zy) : TexelRect.Empty;
+            return farm == null || farm.Plots.Length == 0 ? rect : rect.Union(FarmGround.Shape(heights, zx, zy, farm.Plots));
         }
 
         /// <summary>닦은 땅을 올린 존을 적고, 닦은 곳의 법선을 고친다. 존을 캐시에 넣은 바로 뒤에 부른다.</summary>
-        private void RegisterFarm(int zx, int zy, ZoneCachedTile tile, int version, TexelRect rect)
+        private void RegisterGround(int zx, int zy, ZoneCachedTile tile, int version, TexelRect rect)
         {
             if (version == 0) return;
 
@@ -137,15 +154,16 @@ namespace Terrain.Streamer
         }
 
         /// <summary>(백그라운드) 존 하나의 땅과 그림을 만든다.</summary>
-        private FarmBake BakeFarm(int zx, int zy, ZoneCachedTile tile, ZoneFarm farm, bool needsGround)
+        private FarmBake BakeFarm(int zx, int zy, ZoneCachedTile tile, ZoneFarm farm, int ground, bool needsGround)
         {
             FarmBake bake = new FarmBake
             {
                 Zx = zx,
                 Zy = zy,
                 Tile = tile,
-                Version = farm.Version,
-                Picture = FarmGround.DrawPicture(zx, zy, farm.Plots),
+                Version = farm?.Version ?? 0,
+                GroundVersion = ground,
+                Picture = farm == null ? null : FarmGround.DrawPicture(zx, zy, farm.Plots),
             };
             if (!needsGround) return bake;
 
@@ -156,7 +174,7 @@ namespace Terrain.Streamer
             System.Buffer.BlockCopy(bytes, 0, heights, 0, size);
             ArrayPool<byte>.Shared.Return(bytes);
 
-            FarmGround.Shape(heights, zx, zy, farm.Plots);
+            ShapeGround(zx, zy, heights, farm, ground);
             bake.Heights = heights;
             return bake;
         }
@@ -168,7 +186,7 @@ namespace Terrain.Streamer
 
             ZoneFarmState state = GetFarmState(tile);
             if (bake.Heights != null && tile.ElevCpuData != null) ReplaceGround(bake.Zx, bake.Zy, tile, bake.Heights);
-            state.GroundVersion = bake.Version;
+            state.GroundVersion = bake.GroundVersion;
             state.PictureVersion = bake.Version;
             state.HasFarm = bake.Picture != null;
             if (state.HasFarm) UploadFarmPicture(state, bake.Picture);

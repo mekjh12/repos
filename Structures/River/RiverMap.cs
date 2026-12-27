@@ -19,17 +19,17 @@ namespace Structures
         public const int CELL = 4;                          // 칸의 간격 (m)
         public const int SIDE = 65;                         // 존 한 변의 칸 수
         private const uint MAGIC = 0x5652495A;              // 파일의 첫머리 ("ZIRV")
-        private const int VERSION = 1;                      // 파일 형식이나 만드는 방법을 바꾸면 올린다. 옛 파일은 다시 만든다
+        private const int VERSION = 2;                      // 파일 형식이나 만드는 방법을 바꾸면 올린다. 옛 파일은 다시 만든다
         private const int FLOATS = SIDE * SIDE * Zone.CHANNELS;     // 존 하나의 float 수
 
         /// <summary>존 하나의 강</summary>
         public sealed class Zone
         {
-            public const int CHANNELS = 4;                  // 칸 하나의 float 수
+            public const int CHANNELS = 5;                  // 칸 하나의 float 수
 
             public readonly int X;                          // 존 X
             public readonly int Y;                          // 존 Y
-            public readonly float[] Data;                   // 칸마다 수면의 높이 (m, NaN = 물 없음), 흐름 X, Y (m/s), 물가까지의 거리 (m, 물 안쪽은 음수)
+            public readonly float[] Data;                   // 칸마다 수면의 높이 (m, NaN = 물 없음), 흐름 X, Y (m/s), 물가까지의 거리 (m, 물 안쪽은 음수), 가까운 물가의 원래 높이 (m)
 
             public Zone(int x, int y, float[] data)
             {

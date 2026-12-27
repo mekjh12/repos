@@ -78,6 +78,7 @@
     <Compile Include="Farm\FarmPlotMaker.cs" />
     <Compile Include="Mesh\PieceMeshBuilder.Rock.cs" />
     <Compile Include="Render\ChimneySmoke.cs" />
+    <Compile Include="River\RiverBed.cs" />
     <Compile Include="River\RiverMap.cs" />
     <Compile Include="River\RiverMapMaker.cs" />
     <Compile Include="River\RiverMapPicture.cs" />
