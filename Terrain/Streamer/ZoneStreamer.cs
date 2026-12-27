@@ -112,11 +112,14 @@ namespace Terrain.Streamer
         public int CacheCount => _cache.Count;
         public int RetiringCount => _retiring.Count;
         public int PendingLoadsCount => _pendingLoads.Count;
+        /// <summary>지형 편집(곡괭이, 터 닦기)을 저장하는 폴더</summary>
+        public string EditFolder { get; }
         public bool IsPending(int zx, int zy) => _pendingLoads.Contains((zx, zy));
 
         // ── 생성자 ────────────────────────────────────────────────────
         public ZoneStreamer(
             string basePath,
+            string editFolder,
             int worldZoneSize,
             TilePackReader elevPackReader = null,
             TilePackReader normalPackReader = null,
@@ -125,6 +128,7 @@ namespace Terrain.Streamer
             TilePackReader metaPackReader = null)
         {
             _basePath = basePath;
+            EditFolder = editFolder;
             _worldZoneSize = worldZoneSize;
 
             _elevPackReader = elevPackReader;

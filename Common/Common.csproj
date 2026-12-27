@@ -32,6 +32,9 @@
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed, processorArchitecture=MSIL">
+      <HintPath>..\csgl3d\packages\Newtonsoft.Json.13.0.4\lib\net45\Newtonsoft.Json.dll</HintPath>
+    </Reference>
     <Reference Include="OpenGL.Net, Version=0.8.4.0, Culture=neutral, processorArchitecture=MSIL">
       <HintPath>..\csgl3d\packages\OpenGL.Net.0.8.4\lib\net461\OpenGL.Net.dll</HintPath>
     </Reference>
@@ -109,6 +112,12 @@
     <Compile Include="Struct\AtmosphereData.cs" />
     <Compile Include="Struct\DrawCommand.cs" />
     <Compile Include="Struct\Plane.cs" />
+    <Compile Include="ProjectFolder.cs" />
+    <Compile Include="Theme\ThemeChecker.cs" />
+    <Compile Include="Theme\ThemeFile.cs" />
+    <Compile Include="Theme\ThemeModels.cs" />
+    <Compile Include="Theme\ThemeProfile.cs" />
+    <Compile Include="Theme\WorldProfile.cs" />
     <Compile Include="UboBindings.cs" />
     <Compile Include="Wind.cs" />
     <Compile Include="WorldClock.cs" />

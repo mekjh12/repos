@@ -1,0 +1,19 @@
+// 한국의 나무. 파일은 이 폴더에 둔다
+//   id = 저장 파일에 적히는 번호. 온 세계의 나무가 함께 쓰는 번호라 다른 지역과도 겹치면 안 된다 (메뉴의 "테마 검사" 가 찾아 준다)
+//        한 번 정하면 바꾸지 않는다. 새 나무는 16 부터. 0 ~ 3 은 숲의 자리라 쓰지 않는다
+//   key = 테마가 부르는 이름, label = 핫바의 글자, scaleMin ~ scaleMax = 나무마다의 크기 (배)
+//   이제 쓰지 않는 나무는 줄을 지우지 말고 "retired": true 를 더한다. 번호를 다시 쓰지 않기 위해서이다
+[
+  { "id": 14, "key": "ginkgo", "title": "은행나무", "label": "은행", "file": "GoldGinkgo_g4_s2.ftree", "scaleMin": 1.8, "scaleMax": 3.2 },
+  { "id": 15, "key": "willow", "title": "수양버들", "label": "버들", "file": "Willow_g4_s3.ftree", "scaleMin": 2.1, "scaleMax": 2.8 },
+  { "id": 4, "key": "redpine", "title": "소나무", "label": "솔", "file": "RedPine_g4_s11.ftree", "scaleMin": 1.5, "scaleMax": 2.4 },
+  { "id": 5, "key": "zelkova", "title": "느티나무", "label": "느티", "file": "Zelkova_g4_s5.ftree", "scaleMin": 2.2, "scaleMax": 3.2 },
+  { "id": 6, "key": "bamboo", "title": "대나무", "label": "대", "file": "BambooClump_g2_s1.ftree", "scaleMin": 0.8, "scaleMax": 1.15 },
+  { "id": 7, "key": "persimmon", "title": "감나무", "label": "감", "file": "Persimmon_g4_s5.ftree", "scaleMin": 1.0, "scaleMax": 1.5 },
+  { "id": 8, "key": "maehwa", "title": "매화", "label": "매화", "file": "Maehwa_g4_s4.ftree", "scaleMin": 0.8, "scaleMax": 1.2 },
+  { "id": 9, "key": "oak", "title": "참나무", "label": "참", "file": "Oak_g4_s2.ftree", "scaleMin": 1.8, "scaleMax": 2.6 },
+  { "id": 10, "key": "maple", "title": "단풍나무", "label": "단풍", "file": "Maple_g4_s2.ftree", "scaleMin": 1.4, "scaleMax": 2.0 },
+  { "id": 11, "key": "sophora", "title": "회화나무", "label": "회화", "file": "Sophora_g4_s5.ftree", "scaleMin": 2.0, "scaleMax": 2.8 },
+  { "id": 12, "key": "mulberry", "title": "뽕나무", "label": "뽕", "file": "Mulberry_g4_s4.ftree", "scaleMin": 1.0, "scaleMax": 1.5 },
+  { "id": 13, "key": "crapemyrtle", "title": "배롱나무", "label": "배롱", "file": "CrapeMyrtle_g4_s2.ftree", "scaleMin": 1.0, "scaleMax": 1.4 }
+]

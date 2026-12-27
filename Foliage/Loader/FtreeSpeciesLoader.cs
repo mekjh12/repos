@@ -74,7 +74,7 @@ namespace Foliage
                 // ── 텍스처: 내장 원본을 임시 폴더로 꺼내 기존 로더로 올림 ──
                 // TextureStorage.Add 는 NullTextureFileName 이 없으면 예외를 던지므로 루프 전에 지정한다
                 TextureStorage.NullTextureFileName =
-                    StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\tree.png";
+                    ProjectFolder.GetCommonFile("Trees", "tree.png");
 
                 string barkPath = null, leafPath = null;
                 string texDir = Path.Combine(Path.GetTempPath(), "ftree_textures",
@@ -101,12 +101,12 @@ namespace Foliage
                 // 파일에 텍스처가 없으면 기본 텍스처 (EnsureTextures 와 같게)
                 if (opt.BarkTexture == 0)
                 {
-                    barkPath = defaultBarkPath ?? (StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\a.png");
+                    barkPath = defaultBarkPath ?? ProjectFolder.GetCommonFile("Trees", "a.png");
                     opt.BarkTexture = TextureStorage.Add(barkPath).TextureID;
                 }
                 if (opt.LeafTexture == 0)
                 {
-                    leafPath = defaultLeafPath ?? (StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\maple_leaf.png");
+                    leafPath = defaultLeafPath ?? ProjectFolder.GetCommonFile("Trees", "maple_leaf.png");
                     opt.LeafTexture = TextureStorage.Add(leafPath).TextureID;
                 }
 

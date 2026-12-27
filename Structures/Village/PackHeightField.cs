@@ -37,18 +37,15 @@ namespace Structures
         /// <param name="pack">고도 pack</param>
         /// <param name="tileSize">타일 한 변의 길이 (m)</param>
         /// <param name="pixels">타일 한 변의 텍셀 수</param>
-        /// <param name="hasEdits">pack 과 같은 폴더의 지형 편집을 더하는가 (존만)</param>
+        /// <param name="editFolder">높이에 더할 지형 편집의 폴더 (존만). 없으면 null</param>
         /// <param name="farms">땅을 닦을 논밭 (존만). 없으면 null</param>
-        public PackHeightField(TilePackReader pack, int tileSize, int pixels, bool hasEdits, FarmStore farms = null)
+        public PackHeightField(TilePackReader pack, int tileSize, int pixels, string editFolder, FarmStore farms = null)
         {
             _pack = pack ?? throw new ArgumentNullException(nameof(pack));
             _tileSize = tileSize;
             _pixels = pixels;
             _farms = farms;
-            if (!hasEdits) return;
-
-            string folder = ZoneEditFile.GetFolderPath(Path.GetDirectoryName(pack.PackPath));
-            if (Directory.Exists(folder)) _editFolder = folder;
+            if (editFolder != null && Directory.Exists(editFolder)) _editFolder = editFolder;
         }
 
         /// <summary>그 자리의 타일이 파일에 있는가</summary>

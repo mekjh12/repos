@@ -101,7 +101,7 @@ namespace Structures
             _nearElevation = terrain.NearElevationPack;
             if (_nearElevation != null)
             {
-                _ground = new PackVillageGround(_nearElevation, terrain.MidElevationPack, terrain.MidFeaturePack, terrain.NearZoneStreamer.Farms);
+                _ground = new PackVillageGround(_nearElevation, terrain.MidElevationPack, terrain.MidFeaturePack, terrain.NearZoneStreamer.EditFolder, terrain.NearZoneStreamer.Farms);
                 _finder = new VillageSiteFinder(_ground);
             }
             _store.ZoneChanged += OnZoneChanged;

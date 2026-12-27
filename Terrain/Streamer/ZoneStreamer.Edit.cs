@@ -156,7 +156,7 @@ namespace Terrain.Streamer
         /// </summary>
         private void InitEditStore()
         {
-            _editStore = new ZoneEditStore(_basePath);
+            _editStore = new ZoneEditStore(EditFolder);
             _editPackSignature = ZoneEditFile.MakePackSignature(Path.Combine(_basePath, EDIT_ELEV_PACK_NAME));
         }
 

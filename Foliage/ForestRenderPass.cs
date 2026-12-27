@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Abstractions;
+using Common.Theme;
 using OpenGL;
 using System;
 using System.Collections.Generic;
@@ -111,16 +112,17 @@ namespace Foliage
         }
 
         /// <summary>
-        /// <see cref="ForestCatalog"/> 의 수종과 경로로 숲을 불러온다.
+        /// 테마의 나무로 숲을 불러온다.
         /// </summary>
-        /// <param name="exeDir">실행 파일 폴더 (Res\Foliage, Res\Impostor 의 기준)</param>
+        /// <param name="theme">테마</param>
         public static ForestRenderPass CreateDefault(
-            string projectPath, string exeDir,
+            string projectPath, ThemeProfile theme,
             TerrainStreamingManager2 terrain, int viewportWidth, int viewportHeight)
         {
+            ForestCatalog catalog = new ForestCatalog(theme);
             return Create(projectPath,
-                ForestCatalog.FoliageDir(exeDir), ForestCatalog.ImpostorDir(exeDir),
-                ForestCatalog.Species, ForestCatalog.DataSpeciesToCatalog,
+                ProjectFolder.Themes, ProjectFolder.ImpostorCache,
+                catalog.Species, catalog.DataSpeciesToCatalog,
                 terrain, viewportWidth, viewportHeight);
         }
 

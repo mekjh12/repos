@@ -48,9 +48,10 @@ namespace Terrain.Edit
         // ── 생성자 ───────────────────────────────────────────────────
 
         /// <summary>편집 폴더를 준비(없으면 생성)하고 기존 .edit 파일을 스캔한다.</summary>
-        public ZoneEditStore(string basePath)
+        /// <param name="folder">편집 폴더</param>
+        public ZoneEditStore(string folder)
         {
-            _folder = ZoneEditFile.GetFolderPath(basePath);
+            _folder = folder;
             ScanFolder();
         }
 

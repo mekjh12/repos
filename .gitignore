@@ -34,3 +34,9 @@ api/.manifest
 "@ | Set-Content .gitignore -Encoding UTF8
 /csgl3d/setup_UnifiedModel.ini
 /csgl3d/setup_Terrain Render.ini
+
+# 지형 타일 (크다)
+/Res/Terrain/
+
+# 다시 만들 수 있는 것
+/Cache/

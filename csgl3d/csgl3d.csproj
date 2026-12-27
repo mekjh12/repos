@@ -157,6 +157,9 @@
     <Compile Include="FormTerrain2\FormTerrain2.Ui.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormTerrain2\FormTerrain2.World.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="FormTilePack.cs">
       <SubType>Form</SubType>
     </Compile>

@@ -33,11 +33,12 @@ namespace Structures
         /// <param name="nearElevation">`near_elev.pack`</param>
         /// <param name="midElevation">`mid_elev_low.pack`. 없으면 null</param>
         /// <param name="midFeature">`mid_feature.pack`. 없으면 null</param>
+        /// <param name="editFolder">지형 편집의 폴더. 없으면 null</param>
         /// <param name="farms">땅을 닦은 논밭. 없으면 null</param>
-        public PackVillageGround(TilePackReader nearElevation, TilePackReader midElevation, TilePackReader midFeature, FarmStore farms)
+        public PackVillageGround(TilePackReader nearElevation, TilePackReader midElevation, TilePackReader midFeature, string editFolder, FarmStore farms)
         {
-            _heights = new PackHeightField(nearElevation, Constants.TERRAIN_ZONE_SIZE, ZONE_PIXELS, true, farms);
-            _coarse = midElevation == null ? _heights : new PackHeightField(midElevation, Constants.TERRAIN_TILE_SIZE_LOW, COARSE_PIXELS, false);
+            _heights = new PackHeightField(nearElevation, Constants.TERRAIN_ZONE_SIZE, ZONE_PIXELS, editFolder, farms);
+            _coarse = midElevation == null ? _heights : new PackHeightField(midElevation, Constants.TERRAIN_TILE_SIZE_LOW, COARSE_PIXELS, null);
             _features = new FeatureField(midFeature, true);
         }
 

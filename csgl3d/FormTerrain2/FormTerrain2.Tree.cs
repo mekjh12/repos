@@ -39,7 +39,7 @@ namespace csgl3d
         /// <summary>나무 편집을 연다. InitStructures 에서 부른다.</summary>
         private void InitTrees()
         {
-            _terrainStreamer.NearTreeStreamer?.OpenEdits(Path.Combine(StrRes.PROJECT_PATH, STRUCTURE_SAVE_FOLDER, TERRAIN_NAME, TREE_SAVE_FOLDER));
+            _terrainStreamer.NearTreeStreamer?.OpenEdits(GetSaveFolder(TREE_SAVE_FOLDER));
         }
 
         /// <summary>불러오지 못한 나무 파일을 화면 왼쪽 위에 알린다. 숲을 불러온 뒤 Start 에서 한 번 부른다 (안내 칸은 앞서 Init2d 에서 만든다).</summary>
@@ -50,7 +50,7 @@ namespace csgl3d
             else
             {
                 string[] files = _forestPass.MissingFiles.Where(file => file != null).Distinct().ToArray();
-                if (files.Length > 0) text = $"나무 파일 {files.Length}개 없음 (다른 나무로 대신 그림). 실행 폴더의 Res/Foliage 에 넣을 것: {string.Join(", ", files)}";
+                if (files.Length > 0) text = $"나무 파일 {files.Length}개 없음 (다른 나무로 대신 그림). Res/Themes 의 Trees 폴더에 넣을 것: {string.Join(", ", files)}";
             }
             _hudGroup.SetText("missingTrees", text);
         }
@@ -65,7 +65,7 @@ namespace csgl3d
         private int GetSelectedTreeSpecies()
         {
             int itemId = _uiHotbar?.GetSlot(_uiHotbar.SelectedIndex)?.ItemId ?? 0;
-            return itemId >= ITEM_TREE && itemId < ITEM_TREE + TREE_NAMES.Length ? itemId - ITEM_TREE : -1;
+            return itemId >= ITEM_TREE && itemId < ITEM_TREE + _theme.TreeTable.Count ? itemId - ITEM_TREE : -1;
         }
 
         /// <summary>심을 크기를 휠 칸 수만큼 바꾼다.</summary>
@@ -104,9 +104,9 @@ namespace csgl3d
             {
                 _nextTreeYaw = (byte)_treeRandom.Next(256);
                 _nextTreeJitter = _treeRandom.Next(-TREE_SCALE_JITTER, TREE_SCALE_JITTER + 1);
-                _hudGroup.SetText("culled", $"{TREE_NAMES[species]} 심음 (Ctrl + 휠 = 크기, Delete = 베기)");
+                _hudGroup.SetText("culled", $"{GetTreeName(species)} 심음 (Ctrl + 휠 = 크기, Delete = 베기)");
             }
-            else _hudGroup.SetText("culled", $"{TREE_NAMES[species]}: 심을 수 없음. {problem}");
+            else _hudGroup.SetText("culled", $"{GetTreeName(species)}: 심을 수 없음. {problem}");
         }
 
         /// <summary>그 자리에 심을 수 없는 까닭. 심을 수 있으면 null.</summary>
@@ -161,9 +161,9 @@ namespace csgl3d
         }
 
         /// <summary>데이터 수종 번호의 이름. 표 밖의 번호는 숲을 불러올 때처럼 접어서 찾는다.</summary>
-        private static string GetTreeName(int species)
+        private string GetTreeName(int species)
         {
-            return TREE_NAMES[species % TREE_NAMES.Length];
+            return _theme.GetTree(species).Title;
         }
     }
 }

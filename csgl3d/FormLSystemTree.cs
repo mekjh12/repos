@@ -77,9 +77,9 @@ namespace csgl3d
 
         private const int LSYSTEM_SEED = 142;
         private static string BarkTextureFile =>
-            StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\a.png";
+            ProjectFolder.GetCommonFile("Trees", "a.png");
         private static string LeafTextureFile =>
-            StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\palm-leaf.png";
+            ProjectFolder.GetCommonFile("Trees", "palm-leaf.png");
 
         // 프리셋 목록 (인덱스 0 = 미사용, 1~8 = PlantPresets.Kind 순서)
         private static readonly string[] PRESET_LABELS =
@@ -116,7 +116,7 @@ namespace csgl3d
         private long _lastForestStatsSig = -1;  // 숲 통계가 바뀌었을 때만 HUD 갱신
 
         // ── 임포스터 (5단계: 굽기·캐시만. 숲에서 그리는 것은 6단계) ──
-        //   숲을 다시 만들 때 LOD0 을 굽는다. 캐시: 실행 폴더\Res\Impostor (같은 나무면 다시 굽지 않음)
+        //   숲을 다시 만들 때 LOD0 을 굽는다. 캐시: Cache\Impostor (같은 나무면 다시 굽지 않음)
         private TreeImpostorBaker _impostorBaker;
         private BillBoard.ImpostorData _treeImpostor;
 
@@ -252,7 +252,7 @@ namespace csgl3d
             // 임포스터 굽기 (실패해도 숲·한 그루 모드는 동작)
             try
             {
-                string cacheDir = Path.Combine(Application.StartupPath, @"Res\Impostor");
+                string cacheDir = ProjectFolder.ImpostorCache;
                 _impostorBaker = new TreeImpostorBaker(StrRes.PROJECT_PATH, cacheDir);
             }
             catch (Exception ex)
@@ -413,7 +413,7 @@ namespace csgl3d
             if (_treeOptions.BarkTexture == 0)
             {
                 TextureStorage.NullTextureFileName =
-                    StrRes.PROJECT_PATH + @"\csgl3d\bin\Debug\Res\Foliage\tree.png";
+                    ProjectFolder.GetCommonFile("Trees", "tree.png");
                 _barkTexturePath = BarkTextureFile;
                 _treeOptions.BarkTexture = TextureStorage.Add(_barkTexturePath).TextureID;
                 Console.WriteLine($"BarkTexture {_treeOptions.BarkTexture}");
@@ -1114,7 +1114,7 @@ namespace csgl3d
                 ? "임포스터 굽기 실패 (콘솔 확인)"
                 : fromCache
                     ? "임포스터: 캐시에서 불러옴"
-                    : @"임포스터: 구움 → 실행 폴더\Res\Impostor 에 .imp 저장");
+                    : @"임포스터: 구움 → Cache\Impostor 에 .imp 저장");
         }
 
         /// <summary>

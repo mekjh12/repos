@@ -78,7 +78,13 @@ namespace Terrain.Streamer
         public float GetFeatureBlendFactor(int gx, int gy) => _midFeatureStreamer.GetBlendFactor(gx, gy);
         public ulong GetSdfHandle(int gx, int gy) => _midFeatureStreamer.GetSdfHandle(gx, gy);
 
-        public TerrainStreamingManager2(string folder, string mapName)
+        /// <summary>
+        /// 생성자
+        /// </summary>
+        /// <param name="folder">지형들이 있는 폴더</param>
+        /// <param name="mapName">지형 이름</param>
+        /// <param name="editFolder">지형 편집을 저장하는 폴더</param>
+        public TerrainStreamingManager2(string folder, string mapName, string editFolder)
         {
             _terrainFolder = Path.Combine(folder, mapName, "Tiles");
 
@@ -100,6 +106,7 @@ namespace Terrain.Streamer
             // ── 스트리머 생성 ─────────────────────────────────────────
             _nearZoneStreamer = new ZoneStreamer(
                 basePath: _terrainFolder,
+                editFolder: editFolder,
                 worldZoneSize: Constants.TERRAIN_ZONE_SIZE,
                 elevPackReader: _nearElevPack,
                 normalPackReader: _nearNormalPack,

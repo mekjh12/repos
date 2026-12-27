@@ -19,13 +19,12 @@ namespace Terrain.Edit
     /// │ [40] Delta        float32 × 257²                          │
     /// └────────────────────────────────────────────────────────────┘
     ///
-    /// 경로 : {basePath}/edits/zone_{zx}_{zy}.edit
+    /// 경로 : {편집 폴더}/zone_{zx}_{zy}.edit
     /// 쓰기 : {경로}.tmp 에 쓴 뒤 교체 → 쓰는 도중 꺼져도 기존 파일 유지.
     /// </summary>
     public static class ZoneEditFile
     {
         // ── 상수 ─────────────────────────────────────────────────────
-        public const string FOLDER_NAME = "edits";      // 편집 폴더 이름
         public const string FILE_EXT = ".edit";         // 편집 파일 확장자
         private const string TMP_EXT = ".tmp";          // 임시 파일 확장자
         private const string FILE_PREFIX = "zone_";     // 파일 이름 접두사
@@ -45,12 +44,6 @@ namespace Terrain.Edit
         }
 
         // ── 공개 정적 함수 ───────────────────────────────────────────
-        /// <summary>편집 폴더 경로 ({basePath}/edits).</summary>
-        public static string GetFolderPath(string basePath)
-        {
-            return Path.Combine(basePath, FOLDER_NAME);
-        }
-
         /// <summary>존 편집 파일 경로.</summary>
         public static string GetFilePath(string folder, int zx, int zy)
         {

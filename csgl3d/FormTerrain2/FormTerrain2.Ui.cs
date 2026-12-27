@@ -4,6 +4,7 @@ using Light;
 using Lights;
 using OpenGL;
 using System;
+using System.Linq;
 using System.Windows.Forms;
 using Structures;
 using UiText2;
@@ -69,9 +70,8 @@ namespace csgl3d
         private const int ITEM_PADDY = 102;         // 아이템 번호: 논 놓기 (FormTerrain2.Farm.cs)
         private const int ITEM_FIELD = 103;         // 아이템 번호: 밭 놓기
         private const int ITEM_THROW = 110;         // 아이템 번호: 첫 던지는 물체. THROW_KEYS 의 순서대로 이어진다
-        private const int ITEM_TREE = 120;          // 아이템 번호: 첫 나무. TREE_NAMES 의 순서대로 이어진다
-        private static readonly string[] TREE_NAMES = { "은행나무", "수양버들", "은행나무", "수양버들", "소나무", "느티나무", "대나무", "감나무", "매화", "참나무", "단풍나무", "회화나무", "뽕나무", "배롱나무" };       // 나무의 데이터 수종 번호 → 이름 (Foliage 의 ForestCatalog.DataSpeciesToCatalog 와 같은 순서)
-        private static readonly string[] TREE_LABELS = { "은행", "버들", "은행", "버들", "솔", "느티", "대", "감", "매화", "참", "단풍", "회화", "뽕", "배롱" };              // TREE_NAMES 의 순서 → 아이콘 대용 글자
+        private const int ITEM_TREE = 120;          // 아이템 번호: 첫 나무. ITEM_TREE + 데이터 수종 번호
+        private const string TREE_GROUP = "나무";   // 나무를 묶은 핫바 칸의 이름
         private static readonly Vertex4f TREE_COLOR = new Vertex4f(0.24f, 0.42f, 0.20f, 1f);            // 나무의 아이콘 색
         private static readonly Keys[] THROW_KEYS = { Keys.U, Keys.I, Keys.Y, Keys.T };                 // 던지는 물체 → 요청 번호 (_physicsRequest)
         private static readonly string[] THROW_NAMES = { "공 던지기", "상자 던지기", "원기둥 던지기", "원뿔 던지기" };   // THROW_KEYS 의 순서 → 이름
@@ -120,7 +120,7 @@ namespace csgl3d
             new Vertex4f(0.46f, 0.46f, 0.42f, 1f),   // 돌탑
             new Vertex4f(0.60f, 0.60f, 0.58f, 1f),   // 돌계단
         };
-        private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다
+        private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다. 쓸 때는 _hotbarGroups 를 읽는다
         {
             new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3, ITEM_PADDY, ITEM_FIELD),
             new HotbarGroup("바닥", PieceKind.Platform, PieceKind.EarthPlatform, PieceKind.WoodDeck, PieceKind.Railing, PieceKind.StoneStairs),
@@ -131,8 +131,7 @@ namespace csgl3d
             new HotbarGroup("담장과 대문", PieceKind.YardWall, PieceKind.Gate, PieceKind.BrushFence, PieceKind.BrushGate, PieceKind.RedGate),
             new HotbarGroup("마당과 마을", PieceKind.JarStand, PieceKind.Well, PieceKind.LowTable, PieceKind.Firewood, PieceKind.Haystack, PieceKind.Chimney,
                 PieceKind.Guardians, PieceKind.SpiritPole, PieceKind.StoneTower),
-            new HotbarGroup("나무", ITEM_TREE, ITEM_TREE + 1, ITEM_TREE + 4, ITEM_TREE + 5, ITEM_TREE + 6, ITEM_TREE + 7, ITEM_TREE + 8,
-                ITEM_TREE + 9, ITEM_TREE + 10, ITEM_TREE + 11, ITEM_TREE + 12, ITEM_TREE + 13),       // ITEM_TREE + 데이터 수종 번호. TREE_NAMES 에 수종을 더하면 여기에도 더한다
+            new HotbarGroup(TREE_GROUP, new int[0]),    // 테마의 나무로 채운다 (CreateHotbarGroups)
             new HotbarGroup("도면", ITEM_BLUEPRINT),    // 세부 칸은 저장한 도면으로 채운다
         };
 
@@ -182,11 +181,12 @@ namespace csgl3d
         private Slider _uiShadeSlider;               // 그늘 밝기 슬라이더
         private Slider _uiAirSlider;                 // 공기의 흐림 슬라이더
         private Slider _uiPlantSlider;               // 풀 밀도 슬라이더
+        private HotbarGroup[] _hotbarGroups;         // 핫바의 묶음. HOTBAR_GROUPS 의 나무 칸을 테마의 나무로 채운 것
         private SlotBar _uiHotbar;                   // 화면 하단 핫바 (UI 모드와 상관없이 항상 보인다. null = 아직 만들지 않음)
         private SlotBar _uiSubBar;                   // 핫바 위에 펼쳐지는 세부 칸
         private TextControl _uiSubCaption;           // 세부 칸의 이름을 적는 줄
         private int _subSlot = -1;                   // 세부 칸을 펼친 핫바 칸 (-1 = 닫힘)
-        private int _subGroup;                       // 펼친 묶음 (HOTBAR_GROUPS 의 번호)
+        private int _subGroup;                       // 펼친 묶음 (_hotbarGroups 의 번호)
         private int _subPage;                        // 펼친 묶음의 쪽
         private int _subOpenTick;                    // 세부 칸을 펼친 때 (Environment.TickCount)
 
@@ -214,6 +214,9 @@ namespace csgl3d
 
             // ── 왼쪽 열: 버튼 ──
             AddMenuButton("btnHelp", "도움말", ShowNextHelp, "조작 방법을 보여 줍니다 (Alt + Enter)");
+            Rect worldRow = NextRowRect(0);
+            AddMenuButton("btnTerrain", "지형 바꾸기", CycleWorld, "누를 때마다 다음 지형을 고릅니다. 프로그램을 다시 켜면 바뀝니다", SplitRow(worldRow, 0, 2));
+            AddMenuButton("btnTheme", "테마 검사", CheckThemes, "모든 월드와 테마의 파일과 번호를 살핍니다. 자세한 것은 콘솔에 나옵니다", SplitRow(worldRow, 1, 2));
             AddMenuButton("btnVillage", "마을 만들기", RequestVillage, "둘레에 마을 하나를 만듭니다. 만드는 중에 누르면 멈춥니다");
             AddMenuButton("btnVillageKind", "마을의 성격", CycleVillageCharacter, "만들 마을을 바꿉니다 (땅을 보고 정함, 반촌, 농촌, 주막거리, 산골)");
             AddMenuButton("btnVillageClear", "마을 지우기", () => Confirm("둘레에 자동으로 놓은 마을을 지울까요?", RemoveVillages), "둘레에 자동으로 놓은 집과 나무를 지웁니다. 손으로 지은 것은 남습니다");
@@ -239,9 +242,9 @@ namespace csgl3d
             Rect skyRow = NextRowRect(0);
             _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기", SplitRow(skyRow, 0, 2));
             _uiChkSmoke = AddMenuCheck("chkSmoke", "연기", ToggleSmoke, "굴뚝의 연기 켜기/끄기", SplitRow(skyRow, 1, 2));
-            _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다");
-
-            _uiChkDevKeys = AddMenuCheck("chkDevKeys", "개발자 키", ToggleDevKeys, "확인과 측정에 쓰는 단축키를 켭니다 (F12). 도움말에 목록이 나옵니다");
+            Rect devRow = NextRowRect(0);
+            _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다", SplitRow(devRow, 0, 2));
+            _uiChkDevKeys = AddMenuCheck("chkDevKeys", "개발자 키", ToggleDevKeys, "확인과 측정에 쓰는 단축키를 켭니다 (F12). 도움말에 목록이 나옵니다", SplitRow(devRow, 1, 2));
 
             // ── 왼쪽 열: 끝내기 ──
             AddMenuButton("btnExit", "끝내기", () => _glControl3.RequestExit(), "프로그램을 종료합니다 (Esc)");
@@ -398,7 +401,7 @@ namespace csgl3d
             ShowSubPage();
 
             if (slot.ItemId == ITEM_BLUEPRINT) SelectBlueprint(_blueprintIndex);
-            else _hudGroup.SetText("culled", $"{HOTBAR_GROUPS[group].Name}: {GetItemName(slot.ItemId)} (왼쪽 클릭으로 사용, Esc = 놓기)");
+            else _hudGroup.SetText("culled", $"{_hotbarGroups[group].Name}: {GetItemName(slot.ItemId)} (왼쪽 클릭으로 사용, Esc = 놓기)");
         }
 
         /// <summary>펼친 세부 칸 하나를 고른다. 그 아이템이 핫바의 칸에 들어가고 세부 칸은 닫힌다.</summary>
@@ -469,10 +472,10 @@ namespace csgl3d
             return index >= 0 && index < PieceKind.All.Count ? PieceKind.All[index] : null;
         }
 
-        /// <summary>아이템이 들어 있는 묶음 (HOTBAR_GROUPS 의 번호). 없으면 -1.</summary>
-        private static int FindHotbarGroup(int itemId)
+        /// <summary>아이템이 들어 있는 묶음 (_hotbarGroups 의 번호). 없으면 -1.</summary>
+        private int FindHotbarGroup(int itemId)
         {
-            return Array.FindIndex(HOTBAR_GROUPS, group => Array.IndexOf(group.Items, itemId) >= 0);
+            return Array.FindIndex(_hotbarGroups, group => Array.IndexOf(group.Items, itemId) >= 0);
         }
 
         /// <summary>구조물의 아이템 번호.</summary>
@@ -484,7 +487,7 @@ namespace csgl3d
         }
 
         /// <summary>아이템을 칸에 그릴 내용 (아이콘 대용 글자, 색, 이름).</summary>
-        private static SlotContent GetItemContent(int itemId)
+        private SlotContent GetItemContent(int itemId)
         {
             SlotContent content = new SlotContent { ItemId = itemId, Count = 1, Tooltip = GetItemName(itemId) };
             if (itemId == ITEM_PICKAXE)
@@ -509,7 +512,7 @@ namespace csgl3d
             }
             else if (itemId >= ITEM_TREE)
             {
-                content.IconLabel = TREE_LABELS[itemId - ITEM_TREE];
+                content.IconLabel = _theme.GetTree(itemId - ITEM_TREE).Label;
                 content.IconColor = TREE_COLOR;
             }
             else if (itemId >= ITEM_THROW)
@@ -526,12 +529,12 @@ namespace csgl3d
         }
 
         /// <summary>아이템 이름 (툴팁, HUD 문구)</summary>
-        private static string GetItemName(int itemId)
+        private string GetItemName(int itemId)
         {
             if (itemId == ITEM_BLUEPRINT) return "도면";
             if (itemId == ITEM_PAD) return "터 닦기";
             if (itemId == ITEM_PADDY || itemId == ITEM_FIELD) return itemId == ITEM_PADDY ? "논 놓기" : "밭 놓기";
-            if (itemId >= ITEM_TREE && itemId < ITEM_TREE + TREE_NAMES.Length) return TREE_NAMES[itemId - ITEM_TREE];
+            if (itemId >= ITEM_TREE) return GetTreeName(itemId - ITEM_TREE);
             if (itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_NAMES.Length) return THROW_NAMES[itemId - ITEM_THROW];
             return itemId == ITEM_PICKAXE ? "곡괭이" : GetPieceKind(itemId)?.Name ?? "";
         }
@@ -782,16 +785,26 @@ namespace csgl3d
 
         // ── 비공개함수 ───────────────────────────────────────────────
 
+        /// <summary>나무 칸을 테마의 나무로 채운 핫바의 묶음을 만든다.</summary>
+        private HotbarGroup[] CreateHotbarGroups()
+        {
+            HotbarGroup[] groups = (HotbarGroup[])HOTBAR_GROUPS.Clone();
+            int index = Array.FindIndex(groups, group => group.Name == TREE_GROUP);
+            groups[index] = new HotbarGroup(TREE_GROUP, _theme.PlantNumbers.Select(number => ITEM_TREE + number).ToArray());
+            return groups;
+        }
+
         /// <summary>화면 하단 핫바와 그 위의 세부 칸을 만든다. 칸을 고르면(클릭·숫자 키) SelectHotbarSlot, 세부 칸을 고르면 PickSubItem 이 실행된다.</summary>
         private void InitHotbar(UiRoot ui)
         {
+            _hotbarGroups = CreateHotbarGroups();
             _uiHotbar = ui.Root.AddSlotBar("hotbar", HOTBAR_SLOT_COUNT);
 
             // 처음엔 묶음마다 첫 아이템을 넣는다. 사용자가 칸을 옮기면 ItemId 가 같이 이동한다 (툴팁에 칸 번호를 넣지 않는 이유)
-            for (int i = 0; i < HOTBAR_GROUPS.Length; i++)
+            for (int i = 0; i < _hotbarGroups.Length; i++)
             {
                 ItemSlot slot = _uiHotbar.GetSlot(i);
-                slot.SetContent(GetItemContent(HOTBAR_GROUPS[i].Items[0]));
+                if (_hotbarGroups[i].Items.Length > 0) slot.SetContent(GetItemContent(_hotbarGroups[i].Items[0]));
                 slot.ContentChangedByUser += s => CloseSubBar();   // 칸을 옮기면 펼친 칸과 내용이 어긋난다
             }
             _uiHotbar.SelectedIndex = -1;   // 처음에는 고른 것이 없다. 켜자마자 누른 왼쪽 클릭이 땅을 파지 않는다
@@ -838,7 +851,7 @@ namespace csgl3d
             }
 
             int pageCount = GetSubPageCount();
-            string caption = HOTBAR_GROUPS[_subGroup].Name + (pageCount > 1 ? $" ({_subPage + 1}/{pageCount}, - = 다음 쪽)" : "") + " :";
+            string caption = _hotbarGroups[_subGroup].Name + (pageCount > 1 ? $" ({_subPage + 1}/{pageCount}, - = 다음 쪽)" : "") + " :";
             for (int i = 0; i < count; i++)
             {
                 SlotContent content = GetSubContent(first + i);
@@ -860,7 +873,7 @@ namespace csgl3d
         /// <summary>펼친 묶음의 아이템 수. 도면 묶음이면 저장한 도면의 수.</summary>
         private int GetSubCount()
         {
-            int[] items = HOTBAR_GROUPS[_subGroup].Items;
+            int[] items = _hotbarGroups[_subGroup].Items;
             return items[0] == ITEM_BLUEPRINT ? _blueprints?.All.Count ?? 0 : items.Length;
         }
 
@@ -873,7 +886,7 @@ namespace csgl3d
         /// <summary>펼친 묶음에서 index 번째 아이템의 번호.</summary>
         private int GetSubItem(int index)
         {
-            int[] items = HOTBAR_GROUPS[_subGroup].Items;
+            int[] items = _hotbarGroups[_subGroup].Items;
             return items[0] == ITEM_BLUEPRINT ? ITEM_BLUEPRINT : items[index];
         }
 
@@ -905,7 +918,7 @@ namespace csgl3d
         private int GetCurrentSubIndex()
         {
             int itemId = _uiHotbar.GetSlot(_subSlot).ItemId;
-            return itemId == ITEM_BLUEPRINT ? _blueprintIndex : Array.IndexOf(HOTBAR_GROUPS[_subGroup].Items, itemId);
+            return itemId == ITEM_BLUEPRINT ? _blueprintIndex : Array.IndexOf(_hotbarGroups[_subGroup].Items, itemId);
         }
 
         /// <summary>열(0=왼쪽, 1=오른쪽)의 다음 줄 영역(패널 기준 0~1)을 돌려주고 줄 번호를 올린다.</summary>

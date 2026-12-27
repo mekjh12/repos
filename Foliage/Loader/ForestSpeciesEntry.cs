@@ -6,11 +6,11 @@
     /// </summary>
     public sealed class ForestSpeciesEntry
     {
-        /// <summary>.ftree 파일 이름 (Res\Foliage 기준) 또는 전체 경로</summary>
+        /// <summary>.ftree 파일 이름 (Res\Themes 기준) 또는 전체 경로</summary>
         public readonly string FtreeFile;
-        /// <summary>내장 줄기 텍스처가 없을 때 쓸 파일 (Res\Foliage 기준) 또는 전체 경로</summary>
+        /// <summary>내장 줄기 텍스처가 없을 때 쓸 파일 (Res\Themes 기준) 또는 전체 경로</summary>
         public readonly string BarkFile;
-        /// <summary>내장 잎 텍스처가 없을 때 쓸 파일 (Res\Foliage 기준) 또는 전체 경로</summary>
+        /// <summary>내장 잎 텍스처가 없을 때 쓸 파일 (Res\Themes 기준) 또는 전체 경로</summary>
         public readonly string LeafFile;
         /// <summary>TreePresets.Options 스케일 (메시 자체 크기)</summary>
         public readonly float OptionsScale;

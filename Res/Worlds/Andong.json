@@ -1,0 +1,7 @@
+// 안동 (安東). 이 파일의 이름이 지형 폴더(Res/Terrain/Andong)와 저장 폴더(Saves/Andong)의 이름이다
+{
+  "theme": "Korea",          // 쓰는 지역 폴더 (Res/Themes/Korea)
+  "latitude": 36.6,          // 해의 높이 (도)
+  "hazeBase": 110.0,         // 골짜기 안개의 바닥 (m). 들판이 110 ~ 140 m 이다
+  "start": [ 3962.0, 2361.0 ]
+}

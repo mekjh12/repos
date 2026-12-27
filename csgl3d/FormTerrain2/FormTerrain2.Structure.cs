@@ -30,7 +30,6 @@ namespace csgl3d
     // 캐릭터는 윗면을 밟고 높은 옆면에 막힌다. 던진 물체는 아직 통과한다.
     public partial class FormTerrain2
     {
-        private const string STRUCTURE_SAVE_FOLDER = "Saves";     // 저장 폴더 (프로젝트 폴더 기준). bin 을 지워도 남도록 밖에 둔다
         private const float STRUCTURE_PLACE_DISTANCE = 2.5f;     // 캐릭터에서 놓을 자리 중심까지의 수평 거리 (m)
         private const float ROOF_PLACE_DISTANCE = 3.5f;          // 지붕은 커서 중심을 더 멀리 둔다 (m)
         private const float CHARACTER_STEP_HEIGHT = 0.4f;        // 캐릭터가 걸어서 올라설 수 있는 턱 높이 (m)
@@ -84,8 +83,8 @@ namespace csgl3d
             _structures = new StructureStore(Constants.TERRAIN_ZONE_SIZE);
             InitBlueprints();   // 도면이 있어야 저장된 건물을 읽을 수 있다 (FormTerrain2.Blueprint.cs)
             _structureStreamer = new StructureStreamer(_structures,
-                Path.Combine(StrRes.PROJECT_PATH, STRUCTURE_SAVE_FOLDER, TERRAIN_NAME, "structures"),
-                Path.Combine(StrRes.TERRAIN_ROOT_PATH, TERRAIN_NAME, "Tiles", "near_elev.pack"), _blueprints);
+                GetSaveFolder("structures"),
+                Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles", "near_elev.pack"), _blueprints);
             _structureCollision = new StructureCollision(_structures);
             _doors = new StructureDoors(_structures);   // 문 여닫기 (FormTerrain2.Door.cs)
             _piecePlacer = new PiecePlacer(_structures, zoneHeight);

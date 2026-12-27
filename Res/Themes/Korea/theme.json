@@ -1,0 +1,27 @@
+// 한국. 이름만 적는다. 이 폴더에서 먼저 찾고, 없으면 Common 에서 찾는다
+{
+  "title": "한국",
+
+  // 캐릭터 (Actors/actors.json 의 key). player = 주인공, animal = 짐승 (NPC)
+  "actors": {
+    "player": "abe",
+    "animal": "donkey"
+  },
+
+  // 땅 (Ground 폴더의 그림 이름). levels 는 낮은 곳부터 다섯 장. 지금은 톨레도의 그림을 빌려 쓴다
+  "ground": {
+    "levels": [ "Ground103", "lowestTile", "lowTile", "toledo_arid_clay_hill", "highestTile" ],
+    "rock": "cv_toledo_fortress_cliff",
+    "mossRock": "rock",
+    "road": "grass_1",
+    "river": "stone",
+    "detail": "detailMap",
+    "waterNormal": "water339_normal"
+  },
+
+  // 숲의 자리 0, 1, 2, 3 의 나무 (Trees/trees.json 의 key)
+  "forest": [ "ginkgo", "willow", "ginkgo", "willow" ],
+
+  // 핫바에 나올 나무. 적은 차례대로 나온다. 마을이 심는 나무도 여기에 있어야 한다
+  "trees": [ "ginkgo", "willow", "redpine", "zelkova", "bamboo", "persimmon", "maehwa", "oak", "maple", "sophora", "mulberry", "crapemyrtle" ]
+}

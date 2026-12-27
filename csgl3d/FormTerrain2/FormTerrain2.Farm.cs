@@ -62,7 +62,7 @@ namespace csgl3d
         /// <summary>저장한 논밭을 읽고 지형에 잇는다. 구조물 스트리머를 만든 뒤, 월드 마을을 만들기 전에 부른다.</summary>
         private void InitFarms()
         {
-            _farms = new FarmStore(Path.Combine(StrRes.PROJECT_PATH, STRUCTURE_SAVE_FOLDER, TERRAIN_NAME, FARM_SAVE_FOLDER));
+            _farms = new FarmStore(GetSaveFolder(FARM_SAVE_FOLDER));
             _terrainStreamer.NearZoneStreamer.Farms = _farms;    // 첫 존을 읽기 전에 넣어야 닦은 땅이 바로 올라온다
             _farmMaker = new FarmMaker(_structureStreamer, _terrainStreamer);
             _farmPlotMaker = new FarmPlotMaker(new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded), _structureGroundCover, _farms);

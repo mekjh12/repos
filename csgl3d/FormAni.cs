@@ -19,7 +19,7 @@ namespace csgl3d
     public partial class FormAni : Form
     {
         private const string PROJECT_PATH = @"C:\Users\mekjh\OneDrive\바탕 화면\OpenEng3d\"; // 리소스와 셰이더의 루트 (끝에 \ 필수)
-        private const string ACTOR_FILE = @"Res\Actor\abe\abe.dae"; // 캐릭터 모델
+        private const string ACTOR_FILE = @"Res\Themes\Common\Actors\abe\abe.dae"; // 캐릭터 모델
         private const string MOTION_FOLDER = @"Res\Action\Human\"; // 믹사모 모션 폴더
         private const string HIP_BONE_NAME = "mixamorig_Hips"; // 엉덩이 본 이름
 

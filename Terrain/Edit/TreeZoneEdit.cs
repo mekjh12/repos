@@ -18,12 +18,17 @@ namespace Terrain.Edit
     /// | 심은 나무 | 8 바이트 × 수. 원본의 기록(`TreeTile`)과 같은 형식이다 |
     /// | 벤 나무 | 4 바이트 × 수. 원본 기록의 x, y (u16 × 2) |
     ///
+    /// ## 버전
+    /// - 1: 은행나무와 수양버들이 숲의 자리 번호(0 ~ 3)를 함께 썼다. 읽을 때 새 번호로 바꾸고, 다음에 저장할 때 2 로 적는다
+    /// - 2: 심은 나무는 모두 제 번호(4 ~)를 쓴다
+    ///
     /// > 벤 나무는 원본의 자리로 찾는다. 나무 pack 을 다시 구우면 같은 자리에 나무가 없을 수 있고, 그때는 아무 일도 없다
     /// </summary>
     public sealed class TreeZoneEdit
     {
         private const uint MAGIC = 0x4552545A;      // "ZTRE"
-        private const int VERSION = 1;              // 파일 형식의 버전
+        private const int VERSION = 2;              // 파일 형식의 버전
+        private const int SHARED_NUMBER_VERSION = 1;    // 은행나무와 수양버들이 숲의 번호를 쓰던 버전
         private const int HEADER_BYTES = 24;        // 머리말의 크기
 
         private readonly List<ulong> _planted = new List<ulong>();          // 심은 나무의 기록 (8 바이트를 그대로 담는다)
@@ -126,7 +131,7 @@ namespace Terrain.Edit
             error = null;
             if (bytes.Length < HEADER_BYTES) error = "너무 짧음";
             else if (BitConverter.ToUInt32(bytes, 0) != MAGIC) error = "나무 편집 파일이 아님";
-            else if (BitConverter.ToInt32(bytes, 4) != VERSION) error = $"모르는 버전 {BitConverter.ToInt32(bytes, 4)}";
+            else if (BitConverter.ToInt32(bytes, 4) != VERSION && BitConverter.ToInt32(bytes, 4) != SHARED_NUMBER_VERSION) error = $"모르는 버전 {BitConverter.ToInt32(bytes, 4)}";
             else if (BitConverter.ToInt32(bytes, 8) != zoneX || BitConverter.ToInt32(bytes, 12) != zoneY) error = "존 번호가 파일 이름과 다름";
             if (error != null) return null;
 
@@ -138,9 +143,23 @@ namespace Terrain.Edit
             }
 
             TreeZoneEdit edit = new TreeZoneEdit();
-            for (int i = 0; i < planted; i++) edit._planted.Add(BitConverter.ToUInt64(bytes, HEADER_BYTES + i * 8));
+            bool isShared = BitConverter.ToInt32(bytes, 4) == SHARED_NUMBER_VERSION;
+            for (int i = 0; i < planted; i++)
+            {
+                ulong record = BitConverter.ToUInt64(bytes, HEADER_BYTES + i * 8);
+                edit._planted.Add(isShared ? SeparateNumber(record) : record);
+            }
             for (int i = 0; i < felled; i++) edit._felled.Add(BitConverter.ToUInt32(bytes, HEADER_BYTES + planted * 8 + i * 4));
             return edit;
+        }
+
+        /// <summary>숲의 자리 번호로 심은 나무를 은행나무(0, 2)와 수양버들(1, 3)의 번호로 바꾼다.</summary>
+        private static ulong SeparateNumber(ulong record)
+        {
+            int number = (int)(record >> 48) & 0xFF;
+            if (number > 3) return record;
+            TreeSpecies species = (number & 1) == 0 ? TreeSpecies.Ginkgo : TreeSpecies.Willow;
+            return (record & ~(0xFFul << 48)) | ((ulong)species << 48);
         }
 
         private static double GetDistanceSquared(ulong record, int qx, int qy)

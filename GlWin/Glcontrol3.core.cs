@@ -144,7 +144,7 @@ namespace GlWindow
         /// </summary>
         /// <param name="name">설정 파일(setup_이름.ini)에 쓰는 이름</param>
         /// <param name="rootPath">실행 폴더(ini·리소스의 기준 경로)</param>
-        /// <param name="ui2dResourcePath">rootPath 아래 UI 리소스 폴더 (예: @"\Res\", 커서 PNG 위치)</param>
+        /// <param name="ui2dResourcePath">rootPath 아래 UI 리소스 폴더 (예: @"\Res\", 커서 PNG 위치). 드라이브부터 적힌 경로이면 그대로 쓴다</param>
         /// <param name="winMouseUsed">시스템 마우스 커서 표시 여부</param>
         /// <param name="useGBuffer">
         /// GBuffer(오프스크린 렌더 타겟) 사용 여부 (기본값: true).<br/>
@@ -173,7 +173,7 @@ namespace GlWindow
 
             // 경로 설정
             _RootPath = rootPath;
-            _Ui2dResourcePath = rootPath + ui2dResourcePath;
+            _Ui2dResourcePath = ui2dResourcePath.Contains(":") ? ui2dResourcePath : rootPath + ui2dResourcePath;   // 드라이브부터 적힌 경로는 그대로 쓴다
             IniFile.s_PATH_ROOT = rootPath;
             IniFile.SetFileName($"setup_{_formName}.ini");
 

@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Abstractions;
+using Common.Theme;
 using FastMath;
 using Foliage;
 using Geometry;
@@ -27,7 +28,6 @@ namespace csgl3d
     public partial class FormTerrain2 : Form, GlControlerable
     {
         readonly string TITLE = "Terrain Render Test";
-        readonly string EXE_PATH = Application.StartupPath;
 
         private GlControl3 _glControl3;
         private bool _isLoaded = false;
@@ -38,7 +38,6 @@ namespace csgl3d
 
         // UI 2D
         private UiText2.Panel _hudGroup;
-        private const string TERRAIN_NAME = "Guilin";   // 지형 이름 (Res\Terrain 아래의 폴더). 다른 지형: "TigerCanyon", "Reunion"
 
         private float _hudCamTimer;                         // camPos HUD 갱신 주기 제한
         private const float HUD_CAM_INTERVAL = 0.1f;
@@ -104,7 +103,7 @@ namespace csgl3d
         CloudMapRenderer _cloudRenderer;            // 구름 지도 렌더러 (null = 구름 없음)
 
         // ── 숲 (GPU-driven 나무, 스트리밍 슬롯) ──────────────────────
-        // 수종 카탈로그와 경로는 Foliage 프로젝트의 ForestCatalog 에 있다.
+        // 수종은 테마가 정한다 (Res\Themes)
         private readonly Wind _wind = new Wind();   // 풀과 나무가 함께 읽는 바람
         private readonly WorldClock _clock = new WorldClock();   // 절기와 시각. 메뉴에서 바꾸면 해가 그때의 자리로 간다 (FormTerrain2.Ui.cs)
         private ForestRenderPass _forestPass;   // 숲 불러오기·갱신·렌더·HUD·통계를 맡는 패스 (null = 숲 없음)
@@ -131,8 +130,10 @@ namespace csgl3d
             FileHashManager.ROOT_FILE_PATH = StrRes.PROJECT_PATH;
             LogProfile.Create(StrRes.PROJECT_PATH + "\\log.txt");
 
-            _glControl3 = new GlControl3(TITLE, Application.StartupPath, @"\Res\",
+            _glControl3 = new GlControl3(TITLE, Application.StartupPath, ProjectFolder.Ui,
                 useGBuffer: true, autoBlitToScreen: false);
+
+            LoadWorld();   // 지형과 테마 (FormTerrain2.World.cs). 위에서 설정 파일의 이름이 정해진 뒤, 카메라의 자리를 읽기 전에
 
             _glControl3.Init += (w, h) => Init(w, h);
             _glControl3.Init3d += (w, h) => Init3d(w, h);
@@ -190,7 +191,7 @@ namespace csgl3d
         {
             TextGLConfig.Aspect = (float)width / height;
             TextGLConfig.ProjectPath = StrRes.PROJECT_PATH;
-            UiText2.FontFamilySet.AddFromFile(Path.GetDirectoryName(Application.ExecutablePath) + @"\fonts\fontList.txt");
+            UiText2.FontFamilySet.AddFromFile(Path.Combine(ProjectFolder.Fonts, "fontList.txt"));
             ShaderManager.Instance.AddShader(new UiText2.FontShader(StrRes.PROJECT_PATH));
 
             _hudGroup = new UiText2.Panel("root");
@@ -237,20 +238,19 @@ namespace csgl3d
             // HiZ 버퍼를 지형 렌더러보다 먼저 만든다 (생성자에 null 이 넘어가지 않도록)
             var hiZBuffer = _hiZ.CreateBuffer(width, height);
 
-            _terrainStreamer = new TerrainStreamingManager2(StrRes.TERRAIN_ROOT_PATH, TERRAIN_NAME);
+            _terrainStreamer = new TerrainStreamingManager2(ProjectFolder.Terrain, _world.Name, GetSaveFolder("edits"));
             _terrainRenderer = new TerrainRenderer3(_terrainStreamer, hiZBuffer);
 
-            string toledoRoot = Path.Combine(EXE_PATH, @"Res\Terrain\blend\toledo\");
+            GroundTextures ground = _theme.Ground;
             _terrainRenderer.BindlessTerrainTextures.Load(new TerrainTexturePaths
             {
-                Root = Path.Combine(EXE_PATH, @"Res\Terrain\blend\"),
-                [TerrainTextureSlot.Detail] = StrRes.TERRAIN_DETAILMAP_FILENAMES,
-                [TerrainTextureSlot.Rock] = Path.Combine(toledoRoot, "cv_toledo_fortress_cliff.png"),
-                [TerrainTextureSlot.MossRock] = Path.Combine(toledoRoot, "rock.png"),
-                [TerrainTextureSlot.Road] = Path.Combine(toledoRoot, "grass_1.png"),
-                [TerrainTextureSlot.River] = Path.Combine(toledoRoot, "stone.png"),
-                [TerrainTextureSlot.WaterNormal] = Path.Combine(EXE_PATH, @"Res\water339_normal.png"),
-            }.WithGrounds(StrRes.TERRAIN_BIOM_TOLEDO_TEXTURES));
+                [TerrainTextureSlot.Detail] = _theme.FindGround(ground.Detail),
+                [TerrainTextureSlot.Rock] = _theme.FindGround(ground.Rock),
+                [TerrainTextureSlot.MossRock] = _theme.FindGround(ground.MossRock),
+                [TerrainTextureSlot.Road] = _theme.FindGround(ground.Road),
+                [TerrainTextureSlot.River] = _theme.FindGround(ground.River),
+                [TerrainTextureSlot.WaterNormal] = _theme.FindGround(ground.WaterNormal),
+            }.WithGrounds(Array.ConvertAll(ground.Levels, _theme.FindGround)));
 
             GlErrorLog.Check("지형 텍스처");
 
@@ -264,13 +264,13 @@ namespace csgl3d
             _lightingManager.Lighting.ShadeBrightness = IniFile.GetPrivateProfileFloat("sunlight", "Shade", SceneLighting.DEFAULT_SHADE_BRIGHTNESS);
             _lightingManager.Lighting.AirDensity = IniFile.GetPrivateProfileFloat("sunlight", "Air", 1f) * SceneLighting.DEFAULT_AIR_DENSITY;   // 저장하는 값은 기본값의 몇 배인가이다
             _lightingManager.Lighting.IsGammaCorrected = IniFile.GetPrivateProfileString("sunlight", "Gamma", "True") == "True";
+            if (_world.HazeBase.HasValue) _lightingManager.Lighting.HazeBase = _world.HazeBase.Value;
             ApplySunToLighting();
 
             if (ENABLE_CLOUD)
             {
-                string cloudCacheDir = Path.Combine(StrRes.PROJECT_PATH, @"Res\Cloud\NoiseCache\");
                 _cloudNoise = new CloudNoiseGenerator();
-                _cloudNoise.BakeAndUpload(cloudCacheDir);
+                _cloudNoise.BakeAndUpload(ProjectFolder.CloudCache);
                 _cloudRenderer = new CloudMapRenderer(StrRes.PROJECT_PATH, _cloudNoise);
                 GlErrorLog.Check("구름");
             }
@@ -321,7 +321,7 @@ namespace csgl3d
 
             // 숲 (불러올 수 없으면 null: 숲 없이 계속 진행)
             _forestPass = ForestRenderPass.CreateDefault(
-                StrRes.PROJECT_PATH, Application.StartupPath,
+                StrRes.PROJECT_PATH, _theme,
                 _terrainStreamer, _glControl3.Width, _glControl3.Height);
             GlErrorLog.Check("숲");
             if (_forestPass != null) _forestPass.Wind = _wind;

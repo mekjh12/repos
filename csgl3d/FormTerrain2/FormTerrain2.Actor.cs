@@ -3,6 +3,7 @@ using Characters;
 using AutoGenEnums;
 using Common;
 using Common.Abstractions;
+using Common.Theme;
 using OpenGL;
 using System.IO;
 using Terrain.Plant;
@@ -14,18 +15,11 @@ namespace csgl3d
     // 캐릭터 애니메이션 부분. 캐릭터는 카메라 피봇을 따라 움직인다. 키(숫자패드): 1=BindPose 확인 켜기/끄기, 2=발밑 좌표축 켜기/끄기
     public partial class FormTerrain2
     {
-        private const string ACTOR_FILE = @"Res\Actor\abe\abe.dae"; // 캐릭터 모델
-        private const string ACTOR_MOTION_FOLDER = @"Res\Action\Human\"; // 믹사모 모션 폴더
         private const string ACTOR_FALL_MOTION = "Falling"; // 떨어지기 모션 (모션 폴더의 파일 이름). 파일이 없으면 하던 모션을 그대로 잇는다
         private const string ACTOR_ROLL_MOTION = "Rolling"; // 구르기 모션 (한 번 재생에 앞으로 한 바퀴). 파일이 없으면 하던 모션을 그대로 잇는다
         private const string ACTOR_JUMP_MOTION = "Jump"; // 점프 모션 (제자리, 공중에 있는 동안의 자세만). 파일이 없으면 하던 모션을 그대로 잇는다
         private const float ACTOR_JUMP_HEIGHT = 1.1f; // 뛰어오르는 높이 (m)
         private const Keys ACTOR_JUMP_KEY = Keys.Space; // 점프 키
-        private const string ACTOR_DONKEY_FILE = @"Res\Actor\Donkey\donkey.dae"; // 캐릭터 모델
-        private const string ACTOR_DONKEY_MOTION_FOLDER = @"Res\Action\Donkey\"; // 믹사모 모션 폴더
-
-        private const string ACTOR_HIP_BONE = "mixamorig_Hips"; // 엉덩이 본 이름
-        private const string ACTOR_DONKEY_HIP_BONE = "Armature"; // 오른손 본 이름
         private const float ACTOR_CAMERA_HEIGHT = 1.2f; // 발에서 카메라 피봇까지의 높이 (m)
         private const float ACTOR_MOVE_THRESHOLD = 0.1f; // 이 속도(m/s)보다 빠르면 이동 중
         private const float ACTOR_STOP_DELAY = 0.15f; // 멈춘 뒤 대기 동작으로 바꾸기까지의 시간 (초)
@@ -66,8 +60,9 @@ namespace csgl3d
             _axisShader = ShaderManager.Instance.GetShader<AxisShader>();
 
             // 캐릭터의 모델과 모션을 불러온다.
-            string actorFile = Path.Combine(StrRes.PROJECT_PATH, ACTOR_FILE);
-            string motionFolder = Path.Combine(StrRes.PROJECT_PATH, ACTOR_MOTION_FOLDER);
+            ActorModel player = _theme.GetActor(ThemeProfile.PLAYER);
+            string actorFile = player?.FilePath;
+            string motionFolder = player?.MotionFolder;
 
             if (!File.Exists(actorFile) || !Directory.Exists(motionFolder))
             {
@@ -75,7 +70,7 @@ namespace csgl3d
                 return;
             }
 
-            PrimateRig rig = new PrimateRig(actorFile, ACTOR_HIP_BONE, isLoadAnimation: false);
+            PrimateRig rig = new PrimateRig(actorFile, player.HipBone, isLoadAnimation: false);
 
             MixamoRotMotionStorage storage = new MixamoRotMotionStorage();
             foreach (string fileName in Directory.GetFiles(motionFolder, "*.dae"))
@@ -92,8 +87,9 @@ namespace csgl3d
             InitCharacterKinds();
 
             // 당나귀 모델과 모션도 불러온다. (캐릭터와 같은 방식)
-            string actorDonkeyFile = Path.Combine(StrRes.PROJECT_PATH, ACTOR_DONKEY_FILE);
-            string motionDonkeyFolder = Path.Combine(StrRes.PROJECT_PATH, ACTOR_DONKEY_MOTION_FOLDER);
+            ActorModel animal = _theme.GetActor(ThemeProfile.ANIMAL);
+            string actorDonkeyFile = animal?.FilePath;
+            string motionDonkeyFolder = animal?.MotionFolder;
 
             if (!File.Exists(actorDonkeyFile) || !Directory.Exists(motionDonkeyFolder))
             {
@@ -101,7 +97,7 @@ namespace csgl3d
                 return;
             }
 
-            DonkeyRig donkeyRig = new DonkeyRig(actorDonkeyFile, ACTOR_DONKEY_HIP_BONE, isLoadAnimation: false);
+            DonkeyRig donkeyRig = new DonkeyRig(actorDonkeyFile, animal.HipBone, isLoadAnimation: false);
 
             MixamoRotMotionStorage donkeyStorage = new MixamoRotMotionStorage();
             foreach (string fileName in Directory.GetFiles(motionDonkeyFolder, "*.dae"))

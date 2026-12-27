@@ -237,12 +237,12 @@ namespace csgl3d
             //_hiZBufferRenderer = new HiZBufferRenderer(StrRes.PROJECT_PATH);
 
             // 지형 스트리밍 매니저 초기화
-            _terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "yangshuo");
-            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "zhangjiajie");
-            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH, "moraine");
-            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "soca\\Tiles");
-            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "bacson\\Tiles");
-            //_terrainStreamer = new TerrainStreamingManager(StrRes.TERRAIN_ROOT_PATH + "qilian\\Tiles");
+            _terrainStreamer = new TerrainStreamingManager(ProjectFolder.Terrain, "yangshuo");
+            //_terrainStreamer = new TerrainStreamingManager(ProjectFolder.Terrain, "zhangjiajie");
+            //_terrainStreamer = new TerrainStreamingManager(ProjectFolder.Terrain, "moraine");
+            //_terrainStreamer = new TerrainStreamingManager(ProjectFolder.Terrain + "\\soca\\Tiles");
+            //_terrainStreamer = new TerrainStreamingManager(ProjectFolder.Terrain + "\\bacson\\Tiles");
+            //_terrainStreamer = new TerrainStreamingManager(ProjectFolder.Terrain + "\\qilian\\Tiles");
 
             // 스텐실 디버그 시각화 초기화
             _stencilDebug = new StencilDebugVisualizer();
@@ -251,13 +251,13 @@ namespace csgl3d
             // 지형 렌더러 초기화
             _terrainRenderer = new TerrainRenderer(_terrainStreamer);
             //_terrainRenderer.SetFarTerrainTexture(_terrainStreamer.FarTerrainTextureId, _terrainStreamer.FarTerrainNormalTextureId);
-            _terrainRenderer.SetTerrainLevelTextures(EXE_PATH + @"\Res\Terrain\blend\", StrRes.TERRAIN_BIOM_TOLEDO_TEXTURES);
-            _terrainRenderer.SetDetailTexture(StrRes.TERRAIN_DETAILMAP_FILENAMES);
-            _terrainRenderer.SetRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\cv_toledo_fortress_cliff.png");
-            _terrainRenderer.SetMossRockTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\rock.png");
-            _terrainRenderer.SetRoadTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\grass_1.png");
-            _terrainRenderer.SetRiverMapTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\Terrain\blend\toledo\stone.png");
-            _terrainRenderer.SetWaterNormalMapTexture(StrRes.PROJECT_PATH + @"csgl3d\bin\Debug\Res\water339_normal.png");
+            _terrainRenderer.SetTerrainLevelTextures(ProjectFolder.GetCommonFile("Ground", ""), new[] { "Ground103.png", "lowestTile.png", "lowTile.png", "toledo_arid_clay_hill.png", "highestTile.png" });
+            _terrainRenderer.SetDetailTexture(ProjectFolder.GetCommonFile("Ground", "detailMap.png"));
+            _terrainRenderer.SetRockTexture(ProjectFolder.GetCommonFile("Ground", "cv_toledo_fortress_cliff.png"));
+            _terrainRenderer.SetMossRockTexture(ProjectFolder.GetCommonFile("Ground", "rock.png"));
+            _terrainRenderer.SetRoadTexture(ProjectFolder.GetCommonFile("Ground", "grass_1.png"));
+            _terrainRenderer.SetRiverMapTexture(ProjectFolder.GetCommonFile("Ground", "stone.png"));
+            _terrainRenderer.SetWaterNormalMapTexture(ProjectFolder.GetCommonFile("Ground", "water339_normal.png"));
             _terrainRenderer.InitializeBindlessTextures(); // 모든 로드 완료 후 1회
 
             LoadTerrainRegionCompleted();
@@ -273,7 +273,7 @@ namespace csgl3d
             _lightingManager.SetSunDirection(_sunLight.Direction);
 
             // 구름 노이즈 생성기와 날씨 텍스처 초기화 (캐시 있으면 로드, 없으면 베이킹 후 저장)
-            string cloudCacheDir = Path.Combine(StrRes.PROJECT_PATH, @"Res\Cloud\NoiseCache\");
+            string cloudCacheDir = ProjectFolder.CloudCache;
             _cloudNoise = new CloudNoiseGenerator();
             _cloudNoise.BakeAndUpload(cloudCacheDir);
 
