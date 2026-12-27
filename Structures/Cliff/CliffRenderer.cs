@@ -3,8 +3,8 @@ using OpenGL;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
-using System.Threading.Tasks;
 using Terrain.Farm;
 using Terrain.Streamer;
 
@@ -15,13 +15,22 @@ namespace Structures
     /// 캐릭터 둘레의 존에서 절벽을 찾아 메시로 만들고 그린다. 모양은 `CliffShape`, 메시는 `CliffMesher` 가 만든다
     ///
     /// ## 만들기
-    /// - 정밀한 높이가 올라온 존만, 가까운 것부터 한다. 땅은 메인 스레드에서 베끼고 나머지는 백그라운드에서 한다
-    /// - 존 둘레의 땅을 파거나 닦으면, 또는 이웃 존이 새로 올라오면 다시 만든다. 다 만들 때까지는 앞의 것을 그린다
-    /// - 길에서 `WAY_GAP`, 집과 담장에서 `STRUCTURE_GAP`, 논밭에서 `FARM_GAP` 안으로는 기둥이 나오지 않는다. 절벽 곁에 집을 지으면 그 존만 다시 만든다
+    /// - 가까운 것부터 한다. 땅은 메인 스레드에서 베끼고, 나머지는 우선순위가 낮은 스레드 하나가 한다
+    /// - 거리에 맞는 LOD 만 만든다. 가까워지면 더 자세히 다시 만들고, 멀어져도 만들어 둔 것은 그대로 쓴다
+    ///
+    /// | 캐릭터에서 (존) | 만드는 LOD | 부딪히기 |
+    /// |---|---|---|
+    /// | 0 ~ 1 | 0, 1, 2 | O |
+    /// | 2 | 1, 2 | |
+    /// | 3 | 2 | |
+    ///
+    /// - 이웃 존의 땅과 구조물까지 다 올라온 뒤에 만든다. 올라오는 도중에 만들면 두 번 세 번 다시 만들게 된다
+    /// - 존 둘레의 땅을 파거나 닦으면, 절벽 곁에 집을 지으면 그 존만 다시 만든다. 다 만들 때까지는 앞의 것을 그린다
+    /// - 길에서 `WAY_GAP`, 집과 담장에서 `STRUCTURE_GAP`, 논밭에서 `FARM_GAP` 안으로는 기둥이 나오지 않는다
     /// - 저장하지 않는다. 같은 땅에서는 언제나 같은 절벽이 나온다
     ///
     /// ## 그리기
-    /// - 존을 64 m 타일로 나누어, 화면에 들어온 타일만 거리에 맞는 LOD 로 그린다
+    /// - 존을 64 m 타일로 나누어, 화면에 들어온 타일만 거리에 맞는 LOD 로, 가까운 것부터 그린다
     /// - 정밀한 땅이 거친 땅으로 바뀌는 곳(약 900 m)에서 점점이 사라진다. 그 밖은 땅의 그림뿐이다
     ///
     /// ---
@@ -32,8 +41,12 @@ namespace Structures
     public sealed class CliffRenderer : IDisposable
     {
         private const int RADIUS = ZoneStreamer.RADIUS_NORMAL;          // 만드는 거리 (존)
-        private const int MAX_TASKS = 2;                                // 함께 만드는 존의 수
-        private const int REST_FRAMES = 8;                              // 만들 것이 없을 때 다시 살피기까지 쉬는 프레임 수
+        private const int SHAPE_RADIUS = 1;                             // 부딪히는 모양을 만드는 거리 (존)
+        private const int SETTLED_RADIUS = RADIUS - 1;                  // 이웃까지 다 올라오기를 기다리는 거리 (존). 그 밖은 이웃이 올라오지 않는다
+        private const int MAX_JOBS = 2;                                 // 맡겨 두는 존의 수
+        private const int REST_FRAMES = 8;                              // 다시 살피기까지 쉬는 프레임 수
+        private const int STEADY_SCANS = 8;                             // 땅이나 구조물이 바뀐 존은 이만큼 살피는 동안 그대로일 때 다시 만든다 (약 1초)
+        private const int EDGE_STEP = 8;                                // 높이가 없는 자리를 거친 높이로 채울 때의 간격 (m)
         private const float WAY_GAP = 3.0f;                             // 길에서 비워 두는 거리 (m)
         private const float STRUCTURE_GAP = 2.5f;                       // 집과 담장에서 비워 두는 거리 (m)
         private const float FARM_GAP = 2.0f;                            // 논밭에서 비워 두는 거리 (m)
@@ -43,28 +56,55 @@ namespace Structures
         /// <summary>존 하나의 절벽</summary>
         private sealed class Zone
         {
+            public int X;                       // 존 X
+            public int Y;                       // 존 Y
             public int Stamp;                   // 만들 때의 `GetStamp`
             public int CoverVersion;            // 만들 때의 둘레 구조물의 버전
-            public CliffShape Shape;            // 모양. 절벽이 없으면 null
-            public List<CliffMesher.Tile> Tiles = new List<CliffMesher.Tile>();     // 타일
+            public int Finest;                  // 만든 가장 자세한 LOD
+            public bool HasCliff;               // 절벽이 있는가
+            public CliffShape Shape;            // 모양. 절벽이 없거나 멀면 null
+            public List<CliffMesher.Tile> Tiles;        // 타일
+            public CliffMesher.Tile Box;        // 모든 타일을 감싸는 상자
+            public float Distance;              // 눈에서 상자까지의 거리 (m). 그릴 때 채운다
             public uint Vao;                    // 0 이면 그릴 것이 없다
             public uint Vertices;               // 꼭짓점 버퍼
             public uint Indices;                // 인덱스 버퍼
+            public int Bytes;                   // 두 버퍼의 크기 (바이트)
         }
 
-        /// <summary>백그라운드에서 만든 것</summary>
-        private struct Baked
+        /// <summary>맡길 일</summary>
+        private sealed class Job
         {
             public int ZoneX;                   // 존 X
             public int ZoneY;                   // 존 Y
-            public int Stamp;                   // 만들기 시작할 때의 `GetStamp`
-            public int CoverVersion;            // 만들기 시작할 때의 둘레 구조물의 버전
-            public CliffShape Shape;            // 모양
-            public CliffMesher.Result Mesh;     // 메시. 만들다 실패했으면 null
+            public int Stamp;                   // 맡길 때의 `GetStamp`
+            public int CoverVersion;            // 맡길 때의 둘레 구조물의 버전
+            public int Finest;                  // 만들 가장 자세한 LOD
+            public float[] Heights;             // 존과 그 둘레의 땅
+            public List<Footprint> Areas;       // 비워 둘 집과 조각
+            public List<FarmPlot> Plots;        // 비워 둘 배미
+            public FeatureField Ways;           // 길의 그림
+        }
+
+        /// <summary>다 만든 것</summary>
+        private struct Baked
+        {
+            public Job Job;                     // 맡긴 일
+            public bool HasCliff;               // 절벽이 있는가
+            public CliffShape Shape;            // 모양. 가까운 존만
+            public CliffMesher.Result Mesh;     // 메시. 만들다 실패했으면 null. 올린 뒤 `_results` 로 돌려준다
+        }
+
+        /// <summary>그릴 타일</summary>
+        private struct Item
+        {
+            public CliffMesher.Tile Tile;       // 타일
+            public float Distance;              // 눈에서 타일의 상자까지의 거리 (m)
         }
 
         private readonly TerrainStreamingManager2 _terrain;             // 지형
         private readonly StructureStore _store;                         // 구조물 저장소
+        private readonly StructureStreamer _streamer;                   // 구조물을 다 읽었는지 묻는 곳
         private readonly IGroundCover _cover;                           // 구조물의 버전
         private readonly FarmStore _farms;                              // 논밭
         private readonly StructureGround _ground;                       // 화면에 그려지는 땅
@@ -72,15 +112,24 @@ namespace Structures
         private readonly CliffShader _shader;                           // G-버퍼 셰이더
         private readonly CliffShader _shadowShader;                     // 섀도맵 셰이더
         private readonly int _zoneSize;                                 // 존 한 변 (m)
+        private readonly int _side;                                     // 존 하나를 만들 때 읽는 땅의 한 변 (m)
         private readonly Dictionary<(int, int), Zone> _zones = new Dictionary<(int, int), Zone>();      // 만든 존
+        private readonly Dictionary<(int, int), (int state, int scans)> _seen = new Dictionary<(int, int), (int state, int scans)>();   // 만들어야 할 존의 상태와, 그대로인 동안 살핀 횟수
         private readonly HashSet<(int, int)> _baking = new HashSet<(int, int)>();                       // 만드는 중인 존
+        private readonly BlockingCollection<Job> _jobs = new BlockingCollection<Job>();                 // 맡긴 일
         private readonly ConcurrentQueue<Baked> _baked = new ConcurrentQueue<Baked>();                  // 다 만든 것
+        private readonly ConcurrentBag<CliffMesher.Result> _results = new ConcurrentBag<CliffMesher.Result>();      // 다시 쓸 결과의 배열
         private readonly List<(int, int)> _keys = new List<(int, int)>();                               // 치울 존 (재사용)
         private readonly List<Piece> _pieces = new List<Piece>();       // 둘레의 조각 (재사용)
         private readonly List<Building> _buildings = new List<Building>();      // 둘레의 건물 (재사용)
-        private readonly float[] _planes = new float[24];               // 존 원점 기준 프러스텀 평면 여섯 (재사용)
+        private readonly List<Zone> _visibleZones = new List<Zone>();   // 화면에 들어온 존 (재사용)
+        private readonly List<Item> _visibleTiles = new List<Item>();   // 화면에 들어온 타일 (재사용)
+        private readonly float[] _planes = new float[24];               // 월드 기준 프러스텀 평면 여섯 (재사용)
+        private readonly float[] _edges;                                // 성기게 읽은 거친 높이 (재사용)
+        private readonly Stopwatch _watch = new Stopwatch();            // 둘레의 존을 모두 만드는 데 걸린 시간
+        private int _bakedCount;                                        // 그동안 만든 존의 수
         private int _rest;                                              // 남은 쉬는 프레임 수
-        private bool _isDisposed;                                       // 끝냈는가
+        private volatile bool _isDisposed;                              // 끝냈는가
 
         /// <summary>절벽을 그리고 부딪히게 하는가</summary>
         public bool IsEnabled { get; set; } = true;
@@ -99,20 +148,25 @@ namespace Structures
         /// <param name="ground">화면에 그려지는 땅</param>
         /// <param name="materials">구조물 렌더러. 바위의 재질을 빌린다</param>
         /// <param name="store">구조물 저장소. 집 둘레를 비우는 데 쓴다</param>
+        /// <param name="streamer">구조물 스트리머. 다 읽은 존만 만든다</param>
         /// <param name="cover">구조물이 바뀌었는지 묻는 곳</param>
         /// <param name="farms">논밭</param>
         public CliffRenderer(string projectPath, TerrainStreamingManager2 terrain, StructureGround ground, StructureRenderer materials,
-            StructureStore store, IGroundCover cover, FarmStore farms)
+            StructureStore store, StructureStreamer streamer, IGroundCover cover, FarmStore farms)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
+            _streamer = streamer ?? throw new ArgumentNullException(nameof(streamer));
             _cover = cover ?? throw new ArgumentNullException(nameof(cover));
             _farms = farms ?? throw new ArgumentNullException(nameof(farms));
             _terrain = terrain ?? throw new ArgumentNullException(nameof(terrain));
             _ground = ground ?? throw new ArgumentNullException(nameof(ground));
             _materials = materials ?? throw new ArgumentNullException(nameof(materials));
             _zoneSize = store.ZoneSize;
+            _side = _zoneSize + 2 * CliffShape.MARGIN + 1;
             _shader = new CliffShader(projectPath, false);
             _shadowShader = new CliffShader(projectPath, true);
+            _edges = new float[(_side / EDGE_STEP + 2) * (_side / EDGE_STEP + 2)];
+            new Thread(Work) { IsBackground = true, Name = nameof(CliffRenderer), Priority = ThreadPriority.BelowNormal }.Start();
         }
 
         /// <summary>다 만든 존을 올리고, 멀어진 존을 치우고, 새로 만들 존을 맡긴다. 매 프레임 부른다.</summary>
@@ -122,11 +176,12 @@ namespace Structures
         {
             if (Strength <= 0.0f) return;
             if (_baked.TryDequeue(out Baked baked)) Accept(baked);      // 올리는 일이 몰리지 않게 한 프레임에 하나만 한다
-            if (_baking.Count >= MAX_TASKS || _rest-- > 0) return;
+            if (_rest-- > 0) return;
 
-            _rest = 0;
+            _rest = REST_FRAMES;
             int centerX = (int)Math.Floor(worldX / _zoneSize), centerY = (int)Math.Floor(worldY / _zoneSize);
             RemoveFar(centerX, centerY);
+            bool isWaiting = false;
             for (int radius = 0; radius <= RADIUS; radius++)
             {
                 for (int dy = -radius; dy <= radius; dy++)
@@ -135,18 +190,29 @@ namespace Structures
                     {
                         if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
 
-                        int zoneX = centerX + dx, zoneY = centerY + dy;
-                        if (!HasHeight(zoneX, zoneY) || _baking.Contains((zoneX, zoneY))) continue;
-                        int stamp = GetStamp(zoneX, zoneY);
-                        if (_zones.TryGetValue((zoneX, zoneY), out Zone zone) && zone.Stamp == stamp
-                            && (zone.Shape == null || zone.CoverVersion == _cover.GetVersion(zoneX, zoneY))) continue;
+                        (int x, int y) key = (centerX + dx, centerY + dy);
+                        if (_baking.Contains(key)) continue;
+                        if (!IsReady(key.x, key.y, radius <= SETTLED_RADIUS))
+                        {
+                            isWaiting |= HasGround(key.x, key.y);
+                            continue;
+                        }
+                        int stamp = GetStamp(key.x, key.y), cover = _cover.GetVersion(key.x, key.y);
+                        if (!IsOutdated(key, radius, stamp, cover)) continue;
 
-                        Bake(zoneX, zoneY, stamp);
-                        return;
+                        // 집을 짓거나 땅을 파는 동안 몇 번씩 다시 만들지 않게, 한동안 그대로일 때 만든다. 처음 만드는 존은 바로 만든다
+                        isWaiting = true;
+                        int state = unchecked(stamp * 31 + cover);
+                        int scans = _seen.TryGetValue(key, out (int state, int scans) last) && last.state == state ? last.scans + 1 : 1;
+                        _seen[key] = (state, scans);
+                        bool isChanged = _zones.TryGetValue(key, out Zone zone) && zone.Finest <= GetFinest(radius);
+                        if ((isChanged && scans < STEADY_SCANS) || _baking.Count >= MAX_JOBS) continue;
+                        _seen.Remove(key);
+                        Request(key.x, key.y, stamp, cover, GetFinest(radius));
                     }
                 }
             }
-            _rest = REST_FRAMES;
+            if (!isWaiting && _baking.Count == 0) Report();
         }
 
         /// <summary>절벽을 G-버퍼에 그린다. 깊이 검사, 클립 범위 같은 GL 상태는 부르는 쪽이 정한다.</summary>
@@ -157,14 +223,16 @@ namespace Structures
             DrawnTriangles = 0;
             if (!IsEnabled || _zones.Count == 0) return;
 
+            // 뒷면은 언제나 앞면이나 땅에 가려진다. 그리지 않으면 픽셀 셰이더를 그만큼 아낀다
             bool isCulled = Gl.IsEnabled(EnableCap.CullFace);
-            Gl.Disable(EnableCap.CullFace);
+            Gl.Enable(EnableCap.CullFace);
+            Gl.CullFace(CullFaceMode.Back);
             _materials.BindMaterials();
             _shader.Bind();
             _shader.LoadGround(_ground, eye);
             DrawnTriangles = Draw(_shader, viewProj, eye, float.MaxValue, 0);
             _shader.Unbind();
-            if (isCulled) Gl.Enable(EnableCap.CullFace);
+            if (!isCulled) Gl.Disable(EnableCap.CullFace);
         }
 
         /// <summary>절벽을 섀도맵에 그린다. 캐스케이드마다 부른다. 면 제거를 끈 상태로 부른다.</summary>
@@ -214,50 +282,96 @@ namespace Structures
         public void Dispose()
         {
             _isDisposed = true;
+            _jobs.CompleteAdding();
             foreach (Zone zone in _zones.Values) Release(zone);
             _zones.Clear();
             _shader.Dispose();
             _shadowShader.Dispose();
         }
 
-        /// <summary>존 하나를 백그라운드에서 만들도록 맡긴다.</summary>
-        private void Bake(int zoneX, int zoneY, int stamp)
+        /// <summary>존 하나를 만들도록 맡긴다.</summary>
+        private void Request(int zoneX, int zoneY, int stamp, int coverVersion, int finest)
         {
-            int side = _zoneSize + 2 * CliffShape.MARGIN + 1, originX = zoneX * _zoneSize - CliffShape.MARGIN, originY = zoneY * _zoneSize - CliffShape.MARGIN;
-            float[] heights = new float[side * side];
-            _terrain.NearZoneStreamer.CopyHeights(originX, originY, side, heights);
-            float fallback = _terrain.SampleHeight((zoneX + 0.5f) * _zoneSize, (zoneY + 0.5f) * _zoneSize) ?? 0.0f;
-            for (int i = 0; i < heights.Length; i++)
-                if (float.IsNaN(heights[i])) heights[i] = fallback = _terrain.SampleHeight(originX + i % side, originY + i / side) ?? fallback;     // 창의 바깥은 거친 높이로 채운다
-
-            float strength = Strength;
-            List<Footprint> areas = CollectAreas(zoneX, zoneY);
-            List<FarmPlot> plots = CollectPlots(zoneX, zoneY);
-            FeatureField ways = new FeatureField(_terrain.MidFeaturePack);
-            int coverVersion = _cover.GetVersion(zoneX, zoneY);
-            int zoneSize = _zoneSize;
-            _baking.Add((zoneX, zoneY));
-            Task.Run(() =>
+            float[] heights = CliffShape.Rent(_side * _side);
+            _terrain.NearZoneStreamer.CopyHeights(zoneX * _zoneSize - CliffShape.MARGIN, zoneY * _zoneSize - CliffShape.MARGIN, _side, heights);
+            FillEdges(zoneX, zoneY, heights);
+            if (!_watch.IsRunning)
             {
-                Baked baked = new Baked { ZoneX = zoneX, ZoneY = zoneY, Stamp = stamp, CoverVersion = coverVersion };
+                _watch.Restart();
+                _bakedCount = 0;
+            }
+            _baking.Add((zoneX, zoneY));
+            _jobs.Add(new Job
+            {
+                ZoneX = zoneX,
+                ZoneY = zoneY,
+                Stamp = stamp,
+                CoverVersion = coverVersion,
+                Finest = finest,
+                Heights = heights,
+                Areas = CollectAreas(zoneX, zoneY),
+                Plots = CollectPlots(zoneX, zoneY),
+                Ways = new FeatureField(_terrain.MidFeaturePack)
+            });
+        }
+
+        /// <summary>정밀한 높이가 없는 자리를 거친 높이로 채운다. 한 점씩 묻는 것은 느리므로 성기게 읽어 잇는다</summary>
+        private void FillEdges(int zoneX, int zoneY, float[] heights)
+        {
+            int side = _side, count = side / EDGE_STEP + 2, originX = zoneX * _zoneSize - CliffShape.MARGIN, originY = zoneY * _zoneSize - CliffShape.MARGIN;
+            bool isRead = false;
+            for (int i = 0; i < side * side; i++)
+            {
+                if (!float.IsNaN(heights[i])) continue;
+                if (!isRead)
+                {
+                    isRead = true;
+                    float last = _terrain.SampleHeight((zoneX + 0.5f) * _zoneSize, (zoneY + 0.5f) * _zoneSize) ?? 0.0f;
+                    for (int k = 0; k < count * count; k++) _edges[k] = last = _terrain.SampleHeight(originX + k % count * EDGE_STEP, originY + k / count * EDGE_STEP) ?? last;
+                }
+                int x = i % side, y = i / side, at = y / EDGE_STEP * count + x / EDGE_STEP;
+                float u = x % EDGE_STEP / (float)EDGE_STEP, v = y % EDGE_STEP / (float)EDGE_STEP;
+                heights[i] = (_edges[at] * (1.0f - u) + _edges[at + 1] * u) * (1.0f - v) + (_edges[at + count] * (1.0f - u) + _edges[at + count + 1] * u) * v;
+            }
+        }
+
+        /// <summary>맡긴 일을 차례로 한다. (만드는 스레드)</summary>
+        private void Work()
+        {
+            CliffMesher.Workspace work = new CliffMesher.Workspace();
+            foreach (Job job in _jobs.GetConsumingEnumerable())
+            {
+                if (_isDisposed) return;
+                Baked baked = new Baked { Job = job };
                 try
                 {
-                    bool isRead = false;
-                    CliffShape shape = new CliffShape(heights, originX, originY, side, strength, (x, y) =>
-                    {
-                        // 절벽이 있는 존만 길의 그림을 읽는다
-                        while (!isRead && !(isRead = ways.Prepare(originX + side * 0.5, originY + side * 0.5, side * 0.5f))) Thread.Sleep(2);
-                        return GetKeep(x, y, ways, areas, plots);
-                    });
-                    baked.Mesh = CliffMesher.Build(shape, zoneX, zoneY, zoneSize);
-                    baked.Shape = shape.HasCliff ? shape : null;
+                    Bake(job, work, ref baked);
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine($"[Cliff] 존 ({zoneX}, {zoneY}) 의 절벽을 만들지 못함: {ex.Message}");
+                    Console.WriteLine($"[Cliff] 존 ({job.ZoneX}, {job.ZoneY}) 의 절벽을 만들지 못함: {ex.Message}");
                 }
-                if (!_isDisposed) _baked.Enqueue(baked);
+                _baked.Enqueue(baked);
+            }
+        }
+
+        /// <summary>존 하나를 만든다. (만드는 스레드)</summary>
+        private void Bake(Job job, CliffMesher.Workspace work, ref Baked baked)
+        {
+            int originX = job.ZoneX * _zoneSize - CliffShape.MARGIN, originY = job.ZoneY * _zoneSize - CliffShape.MARGIN;
+            bool isRead = false;
+            CliffShape shape = new CliffShape(job.Heights, originX, originY, _side, Strength, (x, y) =>
+            {
+                // 절벽이 있는 존만 길의 그림을 읽는다
+                while (!isRead && !_isDisposed && !(isRead = job.Ways.Prepare(originX + _side * 0.5, originY + _side * 0.5, _side * 0.5f))) Thread.Sleep(2);
+                return GetKeep(x, y, job.Ways, job.Areas, job.Plots);
             });
+            if (!_results.TryTake(out CliffMesher.Result mesh)) mesh = new CliffMesher.Result();
+            CliffMesher.Build(shape, job.ZoneX, job.ZoneY, _zoneSize, job.Finest, work, mesh);
+            baked.Mesh = mesh;
+            baked.HasCliff = shape.HasCliff;
+            if (shape.HasCliff && job.Finest == 0) baked.Shape = shape;
+            else shape.Release();
         }
 
         /// <summary>존 둘레의 집과, 땅에 닿은 조각의 자리. 바위는 뺀다</summary>
@@ -309,70 +423,89 @@ namespace Structures
         /// <summary>다 만든 존을 GPU 에 올리고 앞의 것을 치운다.</summary>
         private void Accept(Baked baked)
         {
-            (int, int) key = (baked.ZoneX, baked.ZoneY);
+            Job job = baked.Job;
+            (int, int) key = (job.ZoneX, job.ZoneY);
             _baking.Remove(key);
-            _rest = 0;
+            _bakedCount++;
             if (_zones.TryGetValue(key, out Zone old)) Release(old);
 
-            Zone zone = new Zone { Stamp = baked.Stamp, CoverVersion = baked.CoverVersion, Shape = baked.Shape };
+            Zone zone = new Zone
+            {
+                X = job.ZoneX,
+                Y = job.ZoneY,
+                Stamp = job.Stamp,
+                CoverVersion = job.CoverVersion,
+                Finest = job.Finest,
+                HasCliff = baked.HasCliff,
+                Shape = baked.Shape
+            };
             _zones[key] = zone;
-            if (baked.Mesh == null || baked.Mesh.Indices.Count == 0) return;
+            if (baked.Mesh == null) return;
+            if (baked.Mesh.IndexCount > 0) Upload(zone, baked.Mesh);
+            _results.Add(baked.Mesh);
+        }
 
-            const int STRIDE = CliffMesher.FLOATS_PER_VERTEX * sizeof(float);
-            zone.Tiles = baked.Mesh.Tiles;
+        private static void Upload(Zone zone, CliffMesher.Result mesh)
+        {
+            const int STRIDE = CliffMesher.Vertex.SIZE;
+            zone.Tiles = mesh.Tiles;
+            zone.Box = new CliffMesher.Tile();
+            foreach (CliffMesher.Tile tile in mesh.Tiles) zone.Box.Include(tile);
+            zone.Bytes = mesh.VertexCount * STRIDE + mesh.IndexCount * sizeof(ushort);
             zone.Vao = Gl.GenVertexArray();
             zone.Vertices = Gl.GenBuffer();
             zone.Indices = Gl.GenBuffer();
             Gl.BindVertexArray(zone.Vao);
             Gl.BindBuffer(BufferTarget.ArrayBuffer, zone.Vertices);
-            float[] vertices = baked.Mesh.Vertices.ToArray();
-            StructureInstanceBuffer.SetData(BufferTarget.ArrayBuffer, vertices, vertices.Length * sizeof(float), BufferUsage.StaticDraw);
-            for (uint i = 0; i < 3; i++)
-            {
-                Gl.VertexAttribPointer(i, 3, VertexAttribType.Float, false, STRIDE, (IntPtr)(i * 3 * sizeof(float)));
-                Gl.EnableVertexAttribArray(i);
-            }
+            StructureInstanceBuffer.SetData(BufferTarget.ArrayBuffer, mesh.Vertices, mesh.VertexCount * STRIDE, BufferUsage.StaticDraw);
+            Gl.VertexAttribPointer(0, 3, VertexAttribType.Float, false, STRIDE, IntPtr.Zero);
+            Gl.VertexAttribPointer(1, 3, VertexAttribType.Byte, true, STRIDE, (IntPtr)12);
+            Gl.VertexAttribPointer(2, 3, VertexAttribType.UnsignedByte, true, STRIDE, (IntPtr)16);
+            for (uint i = 0; i < 3; i++) Gl.EnableVertexAttribArray(i);
             Gl.BindBuffer(BufferTarget.ElementArrayBuffer, zone.Indices);
-            uint[] indices = baked.Mesh.Indices.ToArray();
-            StructureInstanceBuffer.SetData(BufferTarget.ElementArrayBuffer, indices, indices.Length * sizeof(uint), BufferUsage.StaticDraw);
+            StructureInstanceBuffer.SetData(BufferTarget.ElementArrayBuffer, mesh.Indices, mesh.IndexCount * sizeof(ushort), BufferUsage.StaticDraw);
             Gl.BindVertexArray(0);
             Gl.BindBuffer(BufferTarget.ArrayBuffer, 0);
             Gl.BindBuffer(BufferTarget.ElementArrayBuffer, 0);
         }
 
-        /// <summary>화면(또는 광원)에 들어온 타일을 그리고 삼각형의 수를 돌려준다.</summary>
+        /// <summary>화면(또는 광원)에 들어온 타일을 가까운 것부터 그리고 삼각형의 수를 돌려준다. 앞의 것이 뒤의 것을 가려 픽셀 셰이더가 덜 돈다</summary>
         private int Draw(CliffShader shader, Matrix4x4f viewProj, Vertex3f eye, float distance, int lodBias)
         {
-            int triangles = 0;
-            foreach (KeyValuePair<(int, int), Zone> pair in _zones)
+            FillPlanes(viewProj);
+            _visibleZones.Clear();
+            foreach (Zone zone in _zones.Values)
             {
-                Zone zone = pair.Value;
-                (int zoneX, int zoneY) = pair.Key;
-                if (zone.Vao == 0 || !_ground.IsHighDrawn(zoneX, zoneY, _zoneSize)) continue;       // 거친 땅이 그려지는 존에서는 어긋난다
+                if (zone.Vao == 0 || !_ground.IsHighDrawn(zone.X, zone.Y, _zoneSize)) continue;     // 거친 땅이 그려지는 존에서는 어긋난다
+                zone.Distance = GetDistance(zone.Box, ToLocal(zone, eye));
+                if (zone.Distance <= distance && IsVisible(zone, zone.Box)) _visibleZones.Add(zone);
+            }
+            _visibleZones.Sort((a, b) => a.Distance.CompareTo(b.Distance));
 
-                float originX = zoneX * _zoneSize, originY = zoneY * _zoneSize;
-                Vertex3f localEye = new Vertex3f(eye.x - originX, eye.y - originY, eye.z);
-                Matrix4x4f zoneToWorld = Matrix4x4f.Identity;
-                zoneToWorld.Translate(originX, originY, 0.0f);
-                Matrix4x4f matrix = viewProj * zoneToWorld;
-                FillPlanes(matrix);
-
-                bool isBound = false;
+            int triangles = 0;
+            foreach (Zone zone in _visibleZones)
+            {
+                Vertex3f localEye = ToLocal(zone, eye);
+                _visibleTiles.Clear();
                 foreach (CliffMesher.Tile tile in zone.Tiles)
                 {
                     float away = GetDistance(tile, localEye);
-                    if (away > distance || !IsVisible(tile)) continue;
+                    if (away <= distance && IsVisible(zone, tile)) _visibleTiles.Add(new Item { Tile = tile, Distance = away });
+                }
+                if (_visibleTiles.Count == 0) continue;
+                _visibleTiles.Sort((a, b) => a.Distance.CompareTo(b.Distance));
 
-                    int lod = away > LOD_DISTANCES[1] ? 2 : away > LOD_DISTANCES[0] ? 1 : 0;
-                    lod = Math.Min(CliffMesher.LOD_COUNT - 1, lod + lodBias);
+                Matrix4x4f zoneToWorld = Matrix4x4f.Identity;
+                zoneToWorld.Translate(zone.X * _zoneSize, zone.Y * _zoneSize, 0.0f);
+                shader.LoadZone(viewProj * zoneToWorld, localEye.x, localEye.y, _ground.GetZoneBlend(zone.X, zone.Y));
+                Gl.BindVertexArray(zone.Vao);
+                foreach (Item item in _visibleTiles)
+                {
+                    CliffMesher.Tile tile = item.Tile;
+                    int lod = Math.Min(CliffMesher.LOD_COUNT - 1, (item.Distance > LOD_DISTANCES[1] ? 2 : item.Distance > LOD_DISTANCES[0] ? 1 : 0) + lodBias);
+                    while (lod < CliffMesher.LOD_COUNT - 1 && tile.Count[lod] == 0) lod++;      // 아직 만들지 않은 LOD 이면 더 거친 것을 그린다
                     if (tile.Count[lod] == 0) continue;
-                    if (!isBound)
-                    {
-                        isBound = true;
-                        shader.LoadZone(matrix, localEye.x, localEye.y, _ground.GetZoneBlend(zoneX, zoneY));
-                        Gl.BindVertexArray(zone.Vao);
-                    }
-                    Gl.DrawElements(PrimitiveType.Triangles, tile.Count[lod], DrawElementsType.UnsignedInt, (IntPtr)(tile.First[lod] * sizeof(uint)));
+                    Gl.DrawElementsBaseVertex(PrimitiveType.Triangles, tile.Count[lod], DrawElementsType.UnsignedShort, (IntPtr)(tile.First[lod] * sizeof(ushort)), tile.FirstVertex[lod]);
                     triangles += tile.Count[lod] / 3;
                 }
             }
@@ -380,13 +513,55 @@ namespace Structures
             return triangles;
         }
 
-        /// <summary>존을 다시 만들어야 하는지 알아보는 값: 둘레의 땅이 바뀐 것과, 이웃의 높이가 올라왔는가</summary>
+        private Vertex3f ToLocal(Zone zone, Vertex3f point) => new Vertex3f(point.x - zone.X * _zoneSize, point.y - zone.Y * _zoneSize, point.z);
+
+        /// <summary>그 존을 만들어야 하는가: 아직 없거나, 더 자세해야 하거나, 땅이나 둘레의 구조물이 바뀌었다</summary>
+        private bool IsOutdated((int, int) key, int radius, int stamp, int coverVersion)
+        {
+            if (!_zones.TryGetValue(key, out Zone zone) || zone.Stamp != stamp) return true;
+            if (radius <= SETTLED_RADIUS && zone.Finest > GetFinest(SETTLED_RADIUS)) return true;      // 이웃의 정밀한 땅을 모르고 만든 것이다
+            if (!zone.HasCliff) return false;
+            if (zone.Finest > GetFinest(radius) || (radius <= SHAPE_RADIUS && zone.Shape == null)) return true;
+            return radius <= SETTLED_RADIUS && zone.CoverVersion != coverVersion;      // 그 밖은 이웃을 읽고 내리는 것만으로도 버전이 바뀐다
+        }
+
+        /// <summary>그 존을 만들 자료가 다 올라왔는가</summary>
+        /// <param name="isSettled">이웃 여덟 존까지 보는가</param>
+        private bool IsReady(int zoneX, int zoneY, bool isSettled)
+        {
+            if (!HasHeight(zoneX, zoneY) || !_streamer.IsLoaded(zoneX, zoneY)) return false;
+            if (!isSettled) return true;
+            for (int y = zoneY - 1; y <= zoneY + 1; y++)
+                for (int x = zoneX - 1; x <= zoneX + 1; x++)
+                    if (!(HasHeight(x, y) && _streamer.IsLoaded(x, y)) && HasGround(x, y)) return false;
+            return true;
+        }
+
+        /// <summary>지형의 안쪽인가</summary>
+        private bool HasGround(int zoneX, int zoneY) => _terrain.SampleHeight((zoneX + 0.5f) * _zoneSize, (zoneY + 0.5f) * _zoneSize).HasValue;
+
+        /// <summary>둘레의 존을 모두 만들었으면 걸린 시간을 콘솔에 적는다.</summary>
+        private void Report()
+        {
+            if (!_watch.IsRunning) return;
+            _watch.Stop();
+            int count = 0;
+            long bytes = 0;
+            foreach (Zone zone in _zones.Values)
+            {
+                if (zone.HasCliff) count++;
+                bytes += zone.Bytes;
+            }
+            Console.WriteLine($"[Cliff] {_bakedCount}존을 {_watch.Elapsed.TotalSeconds:F1}초에 만듦. 지금 절벽이 있는 존 {count}개, 메시 {bytes / 1048576.0f:F1} MB");
+        }
+
+        /// <summary>존과 이웃 여덟 존의 땅을 파거나 닦을 때마다 달라지는 값</summary>
         private int GetStamp(int zoneX, int zoneY)
         {
             int stamp = 17;
             for (int dy = -1; dy <= 1; dy++)
                 for (int dx = -1; dx <= 1; dx++)
-                    stamp = unchecked(stamp * 31 + _terrain.GetZoneEditVersion(zoneX + dx, zoneY + dy) * 2 + (HasHeight(zoneX + dx, zoneY + dy) ? 1 : 0));
+                    stamp = unchecked(stamp * 31 + _terrain.GetZoneEditVersion(zoneX + dx, zoneY + dy));
             return stamp;
         }
 
@@ -401,15 +576,23 @@ namespace Structures
             return _zones.TryGetValue(((int)Math.Floor(worldX / _zoneSize), (int)Math.Floor(worldY / _zoneSize)), out Zone zone) ? zone.Shape : null;
         }
 
+        /// <summary>멀어진 존을 치우고, 부딪힐 일이 없는 존의 모양을 내려놓는다.</summary>
         private void RemoveFar(int centerX, int centerY)
         {
             _keys.Clear();
-            foreach ((int x, int y) key in _zones.Keys)
-                if (Math.Max(Math.Abs(key.x - centerX), Math.Abs(key.y - centerY)) > RADIUS + 1) _keys.Add(key);
+            foreach (KeyValuePair<(int x, int y), Zone> pair in _zones)
+            {
+                int away = Math.Max(Math.Abs(pair.Key.x - centerX), Math.Abs(pair.Key.y - centerY));
+                if (away > RADIUS + 1) _keys.Add(pair.Key);
+                if (away <= SHAPE_RADIUS + 1) continue;
+                pair.Value.Shape?.Release();
+                pair.Value.Shape = null;
+            }
             foreach ((int, int) key in _keys)
             {
                 Release(_zones[key]);
                 _zones.Remove(key);
+                _seen.Remove(key);
             }
         }
 
@@ -423,15 +606,21 @@ namespace Structures
             }
         }
 
-        private bool IsVisible(CliffMesher.Tile tile)
+        /// <summary>존 원점 기준의 상자가 프러스텀에 걸치는가</summary>
+        private bool IsVisible(Zone zone, CliffMesher.Tile tile)
         {
+            float originX = zone.X * _zoneSize, originY = zone.Y * _zoneSize;
             for (int i = 0; i < 24; i += 4)
             {
                 float x = _planes[i] > 0.0f ? tile.MaxX : tile.MinX, y = _planes[i + 1] > 0.0f ? tile.MaxY : tile.MinY, z = _planes[i + 2] > 0.0f ? tile.MaxZ : tile.MinZ;
-                if (_planes[i] * x + _planes[i + 1] * y + _planes[i + 2] * z + _planes[i + 3] < 0.0f) return false;
+                if (_planes[i] * x + _planes[i + 1] * y + _planes[i + 2] * z + _planes[i] * originX + _planes[i + 1] * originY + _planes[i + 3] < 0.0f) return false;
             }
             return true;
         }
+
+        /// <summary>그 거리의 존에 만들 가장 자세한 LOD. `LOD_DISTANCES` 보다 넉넉하다</summary>
+        /// <param name="radius">캐릭터의 존에서 떨어진 존의 수</param>
+        private static int GetFinest(int radius) => Math.Min(CliffMesher.LOD_COUNT - 1, Math.Max(0, radius - SHAPE_RADIUS));
 
         /// <summary>타일의 상자까지의 거리 (m)</summary>
         private static float GetDistance(CliffMesher.Tile tile, Vertex3f eye)
@@ -447,6 +636,8 @@ namespace Structures
             if (zone.Vao != 0) Gl.DeleteVertexArrays(zone.Vao);
             if (zone.Vertices != 0) Gl.DeleteBuffers(zone.Vertices, zone.Indices);
             zone.Vao = zone.Vertices = zone.Indices = 0;
+            zone.Shape?.Release();
+            zone.Shape = null;
         }
     }
 }

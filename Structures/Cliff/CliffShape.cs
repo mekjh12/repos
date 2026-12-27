@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 
 namespace Structures
 {
@@ -19,6 +20,7 @@ namespace Structures
     /// ---
     /// > 난수는 월드 자리에서 나온다. 어느 존에서 구해도 같은 모양이라 존 경계에서 이어지고, 저장하지 않아도 된다
     /// > 만든 뒤에는 바꾸지 않으므로 여러 스레드에서 함께 읽어도 된다
+    /// > 배열 하나가 0.4 MB 이고 존마다 스무 장쯤 쓴다. 그때마다 새로 받으면 메모리를 치우느라 화면이 멈칫하므로 돌려 쓴다 (`Rent`, `Release`)
     /// </summary>
     internal sealed class CliffShape
     {
@@ -37,6 +39,8 @@ namespace Structures
         private const float SPIRE_CHANCE = 0.55f;   // 촛대바위가 몰려나는 곳에서 기둥이 촛대바위가 될 확률
         private const float SPIRE_PATCH = 70.0f;    // 촛대바위가 몰려나는 얼룩의 크기 (m)
         private const int SEED = 9176;              // 난수의 씨앗
+        private const int AROUND = (int)MAX_PUSH + 4;       // 자리가 든 기둥의 씨앗은 이 거리 안에 있다 (m)
+        private const int MAX_FREE = 48;            // 돌려 쓰려고 남겨 두는 배열의 최대 수
 
         /// <summary>기둥 하나의 값. 자리(x, y)만으로 정해진다</summary>
         internal struct Column
@@ -79,6 +83,8 @@ namespace Structures
             public float Core;          // 씨앗에서 경계까지의 거리 (m). 칸의 굵기이다
         }
 
+        private static readonly ConcurrentBag<float[]> s_free = new ConcurrentBag<float[]>();      // 다시 쓸 배열
+
         private readonly int _originX;          // 자료의 첫 자리 (월드, m)
         private readonly int _originY;          // 자료의 첫 자리 (월드, m)
         private readonly int _side;             // 자료 한 변의 수 (1 m 간격)
@@ -91,6 +97,7 @@ namespace Structures
         private readonly float[] _keep;         // 기둥이 나와도 되는 정도 (0 ~ 1)
         private readonly float[] _low;          // 둘레에서 가장 낮은 땅
         private readonly float[] _high;         // 둘레에서 가장 높은 땅
+        private readonly float[] _around;       // 둘레 `AROUND` 안에서 가장 가파른 정도. 0 이면 어떤 기둥도 없다
 
         /// <summary>절벽이 하나라도 있는가</summary>
         public bool HasCliff { get; }
@@ -98,7 +105,7 @@ namespace Structures
         /// <summary>
         /// 생성자. 땅을 살펴 절벽을 찾는다. 어느 스레드에서나 부른다.
         /// </summary>
-        /// <param name="heights">1 m 간격의 땅 높이 (side × side). 넘긴 뒤에는 고치지 않는다</param>
+        /// <param name="heights">1 m 간격의 땅 높이 (side × side). `Rent` 로 받아 채운다. 넘긴 뒤에는 고치지 않는다</param>
         /// <param name="originX">첫 값의 월드 X (m)</param>
         /// <param name="originY">첫 값의 월드 Y (m)</param>
         /// <param name="side">한 변의 수</param>
@@ -112,7 +119,8 @@ namespace Structures
             _side = side;
             _strength = strength;
 
-            _slopes = new float[side * side];
+            _slopes = Rent(side * side);
+            Array.Clear(_slopes, 0, _slopes.Length);        // 가장자리 한 줄은 아래에서 채우지 않는다
             float steepest = 0.0f;
             for (int y = 1; y < side - 1; y++)
             {
@@ -128,25 +136,44 @@ namespace Structures
 
             float[] slope = Spread(_slopes, 5, true);
             float[] top = Spread(heights, 5, true), bottom = Spread(heights, 5, false);
-            float[] steep = new float[side * side];
+            float[] steep = Rent(side * side);
             for (int i = 0; i < steep.Length; i++)
             {
                 steep[i] = Ramp(SLOPE_FROM, SLOPE_TO, slope[i]) * Ramp(RELIEF_FROM, RELIEF_TO, top[i] - bottom[i]);
                 HasCliff |= steep[i] > 0.05f;
             }
-            if (!HasCliff) return;
+            Return(slope);
+            Return(top);
+            Return(bottom);
+            if (!HasCliff)
+            {
+                Return(steep);
+                return;
+            }
 
             _steep = Blur(steep, 2);
             float[] steepNear = Spread(_steep, 5, true), slopeNear = Spread(_slopes, 2, true);
             for (int i = 0; i < steep.Length; i++) steep[i] = Ramp(0.02f, 0.12f, steepNear[i]) * Ramp(0.55f, 0.95f, slopeNear[i]);
             _wall = Blur(steep, 1);
-            _keep = new float[side * side];
-            float[] around = Spread(_steep, (int)MAX_PUSH + 4, true);
-            for (int i = 0; i < _keep.Length; i++) _keep[i] = keep == null || around[i] < 0.01f ? 1.0f : keep(originX + i % side, originY + i / side);
-            _keep = Blur(_keep, 1);
-            _smooth = Blur(Blur(heights, 4), 4);
+            Return(steepNear);
+            Return(slopeNear);
+
+            _around = Spread(_steep, AROUND, true);
+            for (int i = 0; i < steep.Length; i++) steep[i] = keep == null || _around[i] < 0.01f ? 1.0f : keep(originX + i % side, originY + i / side);
+            _keep = Blur(steep, 1);
+            Return(steep);
+            float[] coarse = Blur(heights, 4);
+            _smooth = Blur(coarse, 4);
+            Return(coarse);
             _low = Spread(heights, 9, false);
             _high = Spread(heights, 9, true);
+        }
+
+        /// <summary>배열을 돌려준다. 그 뒤에는 이 절벽을 쓰지 않는다.</summary>
+        public void Release()
+        {
+            foreach (float[] data in new[] { _heights, _slopes, _steep, _wall, _smooth, _keep, _low, _high, _around })
+                if (data != null) Return(data);
         }
 
         /// <summary>그 자리의 땅 높이</summary>
@@ -185,6 +212,7 @@ namespace Structures
             if (!HasCliff) return c;
 
             c.Wall = Sample(_wall, x, y);
+            if (c.Wall < 0.02f && Sample(_around, x, y) < 0.02f) return c;      // 절벽에서 먼 자리. 거의 모든 자리가 여기서 끝난다
             c.Ground = Sample(_heights, x, y);
 
             // 칸의 경계가 곧지 않게 자리를 흔든다
@@ -347,19 +375,27 @@ namespace Structures
         /// <summary>둘레 radius 안에서 가장 큰 값(또는 작은 값)</summary>
         private float[] Spread(float[] data, int radius, bool isMax)
         {
-            return Filter(Filter(data, radius, 1, isMax ? 1 : -1), radius, _side, isMax ? 1 : -1);
+            return FilterTwice(data, radius, isMax ? 1 : -1);
         }
 
         /// <summary>둘레 radius 안의 평균</summary>
         private float[] Blur(float[] data, int radius)
         {
-            return Filter(Filter(data, radius, 1, 0), radius, _side, 0);
+            return FilterTwice(data, radius, 0);
+        }
+
+        /// <summary>가로로 훑고 세로로 한 번 더 훑는다.</summary>
+        private float[] FilterTwice(float[] data, int radius, int mode)
+        {
+            float[] once = Filter(data, radius, 1, mode), twice = Filter(once, radius, _side, mode);
+            Return(once);
+            return twice;
         }
 
         /// <summary>한 방향으로 훑는다. step 은 이웃까지의 칸 수 (1 = 가로, side = 세로), mode 는 1 최대, -1 최소, 0 평균</summary>
         private float[] Filter(float[] data, int radius, int step, int mode)
         {
-            float[] output = new float[data.Length];
+            float[] output = Rent(data.Length);
             int line = step == 1 ? _side : 1;
             for (int k = 0; k < _side; k++)
             {
@@ -376,6 +412,19 @@ namespace Structures
                 }
             }
             return output;
+        }
+
+        /// <summary>쓰던 배열을 받는다. 값은 지워져 있지 않다.</summary>
+        internal static float[] Rent(int length)
+        {
+            while (s_free.TryTake(out float[] data))
+                if (data.Length == length) return data;     // 크기가 다른 것은 버린다
+            return new float[length];
+        }
+
+        private static void Return(float[] data)
+        {
+            if (s_free.Count < MAX_FREE) s_free.Add(data);
         }
 
         private static float Hash(int x, int y, int channel) => RockPlanner.Hash(x, y, channel, SEED);

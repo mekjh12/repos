@@ -57,6 +57,9 @@ namespace Structures
         private uint _scene;                                        // 물을 그리기 전의 화면을 베낀 텍스처
         private int _sceneWidth;                                    // 베낀 텍스처의 너비 (픽셀)
         private int _sceneHeight;                                   // 베낀 텍스처의 높이 (픽셀)
+        private bool _isLaid;                                       // 둘레의 존에 수면을 다 놓았는가
+        private int _laidX;                                         // 다 놓았을 때 캐릭터의 존 X
+        private int _laidY;                                         // 다 놓았을 때 캐릭터의 존 Y
         private float _time;                                        // 시계 (초)
         private Vertex2f _drift;                                    // 바람이 잔물결을 민 정도 (0 ~ 1)
 
@@ -117,6 +120,9 @@ namespace Structures
             if (_map == null) return;
 
             int centerX = (int)Math.Floor(worldX / _zoneSize), centerY = (int)Math.Floor(worldY / _zoneSize);
+            if (_isLaid && centerX == _laidX && centerY == _laidY) return;      // 이 존에서 할 일은 끝났다
+
+            _isLaid = false;
             RemoveFar(centerX, centerY);
             for (int radius = 0; radius <= RADIUS; radius++)
             {
@@ -132,6 +138,9 @@ namespace Structures
                     }
                 }
             }
+            _isLaid = true;
+            _laidX = centerX;
+            _laidY = centerY;
         }
 
         /// <summary>수면을 그린다. 디퍼드로 그린 화면이 붙어 있고 뷰포트가 그 크기여야 한다.</summary>

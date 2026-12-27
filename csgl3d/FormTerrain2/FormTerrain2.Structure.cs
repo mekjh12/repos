@@ -112,7 +112,7 @@ namespace csgl3d
                 (zoneX, zoneY) => _terrainStreamer.GetZoneBlendFactor(zoneX, zoneY), NearTerrainRenderer.OUTER_BLEND_WIDTH);
             _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH, _theme.FindGround(_theme.Ground.Boulder)) { Streamer = _structureStreamer, Ground = _structureGround };
             _cliffs = new CliffRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, _structureRenderer,
-                _structures, _structureGroundCover, _farms)
+                _structures, _structureStreamer, _structureGroundCover, _farms)
             { Strength = _theme.Ground.CragStrength };
             _chimneySmoke = new ChimneySmoke(StrRes.PROJECT_PATH, _structures, _structureStreamer, _structureGround) { Wind = _wind };
             _river = new RiverRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"),
@@ -127,12 +127,9 @@ namespace csgl3d
         private void StreamStructures(float worldX, float worldY)
         {
             _structureStreamer?.Update(worldX, worldY);
-            using (new Probe("Update_Rock"))
-            {
-                _rocks?.Update(worldX, worldY);
-                _cliffs?.Update(worldX, worldY);
-                _river?.Update(worldX, worldY);
-            }
+            using (new Probe("Update_Rock")) _rocks?.Update(worldX, worldY);
+            using (new Probe("Update_Cliff")) _cliffs?.Update(worldX, worldY);
+            using (new Probe("Update_River")) _river?.Update(worldX, worldY);
         }
 
         /// <summary>구조물 놓기를 요청한다. 실제로 놓는 일은 UpdateStructures 가 한다.</summary>

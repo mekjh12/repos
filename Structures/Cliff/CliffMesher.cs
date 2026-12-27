@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace Structures
 {
@@ -14,37 +15,85 @@ namespace Structures
     ///
     /// 지형처럼 위에서 내려다본 격자가 아니라서, 선 벽도 눕힌 땅과 같은 크기로 나뉘고 처마처럼 튀어나온 모양도 된다
     ///
-    /// ## 꼭짓점 (float 9개)
-    /// 존 원점 기준 자리 3, 법선 3, 그늘진 정도 1 (1 = 트인 곳), 땅에서의 높이 1 (m), 기둥의 밝기 1 (배)
+    /// ## 꼭짓점 (`Vertex`, 20 바이트)
+    /// 존 원점 기준 자리, 법선, 그늘진 정도 (1 = 트인 곳), 땅에서의 높이 (m), 기둥의 밝기 (배). 자리 말고는 한 바이트씩에 담는다
+    /// 인덱스는 타일과 LOD 마다 0 부터 세어 두 바이트에 담는다
     ///
     /// ---
     /// > 땅속에 묻힌 면은 빼고, 옆 타일과는 같은 꼭짓점을 쓰므로 틈이 없다. LOD 가 다른 타일 사이의 틈은 뒤의 땅이 막는다
-    /// > 상태가 없어 어느 스레드에서나 부를 수 있다
+    /// > 만들 때 쓰는 큰 배열은 `Workspace` 에 두고 돌려 쓴다. 존마다 새로 받으면 메모리를 치우느라 화면이 멈칫한다
+    /// ! `Workspace` 하나는 한 스레드에서만 쓴다
     /// </summary>
     internal static class CliffMesher
     {
-        public const int FLOATS_PER_VERTEX = 9;                 // 꼭짓점 하나의 float 수
         public const int LOD_COUNT = 3;                         // 자세한 정도의 수
         public const int TILE_SIZE = 64;                        // 타일 한 변 (m)
         public static readonly float[] CELLS = { 0.64f, 1.28f, 2.56f }; // LOD 마다의 칸의 크기 (m). 타일 한 변을 나누어떨어지게 한다
 
         private const float BURIED = 0.8f;                      // 땅에서 이보다 깊은 면은 뺀다 (m)
+        private const int MAX_VERTICES = 65535;                 // 타일 하나, LOD 하나의 최대 꼭짓점 수. 인덱스가 두 바이트이다
+
+        /// <summary>꼭짓점 하나. `Cliff.vert` 의 입력과 순서가 같다</summary>
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        public struct Vertex
+        {
+            public const int SIZE = 20;                         // 크기 (바이트)
+
+            public float X, Y, Z;                               // 존 원점 기준 자리 (높이는 월드)
+            public sbyte NormalX, NormalY, NormalZ, NormalPad;  // 바깥쪽 (-127 ~ 127)
+            public byte Open;                                   // 트인 정도 (255 = 트인 곳)
+            public byte Height;                                 // 땅에서의 높이 (-0.5 ~ 2.05 m 를 0 ~ 255 로)
+            public byte Tone;                                   // 기둥의 밝기 (0 ~ 2 배를 0 ~ 255 로)
+            public byte Pad;                                    // 쓰지 않는다
+        }
 
         /// <summary>타일 하나</summary>
         public sealed class Tile
         {
-            public float MinX, MinY, MinZ;                      // 감싸는 상자의 작은 쪽 (존 원점 기준)
-            public float MaxX, MaxY, MaxZ;                      // 감싸는 상자의 큰 쪽
-            public readonly int[] First = new int[LOD_COUNT];   // LOD 마다 첫 인덱스의 자리
-            public readonly int[] Count = new int[LOD_COUNT];   // LOD 마다 인덱스의 수
+            public float MinX = float.MaxValue, MinY = float.MaxValue, MinZ = float.MaxValue;       // 감싸는 상자의 작은 쪽 (존 원점 기준)
+            public float MaxX = float.MinValue, MaxY = float.MinValue, MaxZ = float.MinValue;       // 감싸는 상자의 큰 쪽
+            public readonly int[] First = new int[LOD_COUNT];       // LOD 마다 첫 인덱스의 자리
+            public readonly int[] Count = new int[LOD_COUNT];       // LOD 마다 인덱스의 수
+            public readonly int[] FirstVertex = new int[LOD_COUNT]; // LOD 마다 첫 꼭짓점의 자리. 인덱스에 더한다
+
+            /// <summary>다른 상자까지 감싸게 넓힌다.</summary>
+            public void Include(Tile other)
+            {
+                MinX = Math.Min(MinX, other.MinX);
+                MinY = Math.Min(MinY, other.MinY);
+                MinZ = Math.Min(MinZ, other.MinZ);
+                MaxX = Math.Max(MaxX, other.MaxX);
+                MaxY = Math.Max(MaxY, other.MaxY);
+                MaxZ = Math.Max(MaxZ, other.MaxZ);
+            }
         }
 
-        /// <summary>존 하나의 메시</summary>
+        /// <summary>존 하나의 메시. 배열은 돌려 쓰므로 실제 길이는 `VertexCount`, `IndexCount` 이다</summary>
         public sealed class Result
         {
-            public readonly List<float> Vertices = new List<float>();   // 꼭짓점
-            public readonly List<uint> Indices = new List<uint>();      // 삼각형
-            public readonly List<Tile> Tiles = new List<Tile>();        // 면이 있는 타일
+            public Vertex[] Vertices = new Vertex[1 << 16];     // 꼭짓점
+            public ushort[] Indices = new ushort[1 << 18];      // 삼각형
+            public int VertexCount;                             // 꼭짓점 수
+            public int IndexCount;                              // 인덱스 수
+            public List<Tile> Tiles;                            // 면이 있는 타일
+        }
+
+        /// <summary>만들 때 쓰는 큰 배열. 모자라면 늘리고, 줄이지 않는다</summary>
+        public sealed class Workspace
+        {
+            internal CliffShape.Column[] Columns = new CliffShape.Column[0];    // 자리마다의 기둥
+            internal float[] Field = new float[0];              // 모서리마다의 깊이
+            internal int[] VertexOf = new int[0];               // 칸마다의 꼭짓점 번호
+            internal bool[] IsBuried = new bool[0];             // 꼭짓점이 땅속인가
+            internal bool[] IsBorder = new bool[0];             // 꼭짓점이 타일의 가장자리에 있는가
+            internal int[] Parent = new int[0];                 // 이어진 조각을 묶는 데 쓴다
+            internal int[] Triangles = new int[0];              // 지금 만드는 삼각형. 꼭짓점의 번호는 타일 안에서 센다
+            internal int TriangleCount;                         // Triangles 에 든 수
+
+            internal static void Reserve<T>(ref T[] array, int length)
+            {
+                if (array.Length < length) Array.Resize(ref array, length + length / 4);
+            }
         }
 
         /// <summary>존 하나의 절벽을 메시로 만든다. 절벽이 없으면 빈 결과이다.</summary>
@@ -52,10 +101,14 @@ namespace Structures
         /// <param name="zoneX">존 X</param>
         /// <param name="zoneY">존 Y</param>
         /// <param name="zoneSize">존 한 변 (m)</param>
-        public static Result Build(CliffShape shape, int zoneX, int zoneY, int zoneSize)
+        /// <param name="finest">만들 가장 자세한 LOD. 먼 존은 거친 것만 만든다. 만들지 않은 LOD 의 `Count` 는 0 이다</param>
+        /// <param name="work">큰 배열</param>
+        /// <param name="result">담을 곳. 앞의 것은 지운다</param>
+        public static void Build(CliffShape shape, int zoneX, int zoneY, int zoneSize, int finest, Workspace work, Result result)
         {
-            Result result = new Result();
-            if (!shape.HasCliff) return result;
+            result.VertexCount = result.IndexCount = 0;
+            result.Tiles = new List<Tile>();
+            if (!shape.HasCliff) return;
 
             for (int ty = 0; ty < zoneSize / TILE_SIZE; ty++)
             {
@@ -63,25 +116,19 @@ namespace Structures
                 {
                     if (!HasCliff(shape, zoneX * zoneSize + tx * TILE_SIZE, zoneY * zoneSize + ty * TILE_SIZE)) continue;
 
-                    Tile tile = new Tile
+                    Tile tile = new Tile();
+                    bool isEmpty = true;
+                    for (int lod = finest; lod < LOD_COUNT; lod++)
                     {
-                        MinX = float.MaxValue,
-                        MinY = float.MaxValue,
-                        MinZ = float.MaxValue,
-                        MaxX = float.MinValue,
-                        MaxY = float.MinValue,
-                        MaxZ = float.MinValue
-                    };
-                    for (int lod = 0; lod < LOD_COUNT; lod++)
-                    {
-                        tile.First[lod] = result.Indices.Count;
-                        AddTile(result, tile, shape, zoneX * zoneSize, zoneY * zoneSize, tx * TILE_SIZE, ty * TILE_SIZE, CELLS[lod]);
-                        tile.Count[lod] = result.Indices.Count - tile.First[lod];
+                        tile.First[lod] = result.IndexCount;
+                        tile.FirstVertex[lod] = result.VertexCount;
+                        AddTile(result, tile, shape, zoneX * zoneSize, zoneY * zoneSize, tx * TILE_SIZE, ty * TILE_SIZE, CELLS[lod], work);
+                        tile.Count[lod] = result.IndexCount - tile.First[lod];
+                        isEmpty &= tile.Count[lod] == 0;
                     }
-                    if (tile.Count[0] > 0) result.Tiles.Add(tile);
+                    if (!isEmpty) result.Tiles.Add(tile);
                 }
             }
-            return result;
         }
 
         private static bool HasCliff(CliffShape shape, float worldX, float worldY)
@@ -93,11 +140,12 @@ namespace Structures
         }
 
         /// <summary>타일 하나를 한 가지 크기의 칸으로 만든다.</summary>
-        private static void AddTile(Result result, Tile tile, CliffShape shape, int originX, int originY, int tileX, int tileY, float cell)
+        private static void AddTile(Result result, Tile tile, CliffShape shape, int originX, int originY, int tileX, int tileY, float cell, Workspace work)
         {
             // 칸 [-1, n) 의 꼭짓점과, 법선을 구할 모서리 [-2, n + 1] 이 필요하다. 배열의 0 은 -2 이다
-            int n = (int)Math.Round(TILE_SIZE / cell), side = n + 4;
-            CliffShape.Column[] columns = new CliffShape.Column[side * side];
+            int n = (int)Math.Round(TILE_SIZE / cell), side = n + 4, layer = side * side;
+            Workspace.Reserve(ref work.Columns, layer);
+            CliffShape.Column[] columns = work.Columns;
             float bottom = float.MaxValue, top = float.MinValue;
             for (int y = 0; y < side; y++)
             {
@@ -113,20 +161,21 @@ namespace Structures
             if (bottom > top) return;
 
             int firstZ = (int)Math.Floor(bottom / cell) - 2, levels = (int)Math.Ceiling(top / cell) + 3 - firstZ;
-            float[] field = new float[side * side * levels];
-            for (int i = 0; i < field.Length; i++) field[i] = CliffShape.OUTSIDE;
-            for (int k = 0; k < columns.Length; k++)
+            Workspace.Reserve(ref work.Field, layer * levels);
+            float[] field = work.Field;
+            for (int i = 0; i < layer * levels; i++) field[i] = CliffShape.OUTSIDE;
+            for (int k = 0; k < layer; k++)
             {
                 if (!shape.TryGetRange(ref columns[k], out float low, out float high)) continue;
                 int from = Math.Max(0, (int)Math.Floor(low / cell) - firstZ), to = Math.Min(levels - 1, (int)Math.Ceiling(high / cell) - firstZ);
-                for (int z = 0; z < from; z++) field[z * side * side + k] = 4.0f;      // 더 깊은 곳은 땅속이다
-                for (int z = from; z <= to; z++) field[z * side * side + k] = shape.GetDepth(ref columns[k], (z + firstZ) * cell);
+                for (int z = 0; z < from; z++) field[z * layer + k] = 4.0f;      // 더 깊은 곳은 땅속이다
+                for (int z = from; z <= to; z++) field[z * layer + k] = shape.GetDepth(ref columns[k], (z + firstZ) * cell);
             }
 
             // 칸마다 꼭짓점
-            int layer = side * side, firstVertex = result.Vertices.Count / FLOATS_PER_VERTEX;
-            int[] vertexOf = new int[layer * levels];
-            List<bool> isBuried = new List<bool>(), isBorder = new List<bool>();
+            Workspace.Reserve(ref work.VertexOf, layer * levels);
+            int[] vertexOf = work.VertexOf;
+            int firstVertex = result.VertexCount;
             for (int z = 1; z < levels - 2; z++)
             {
                 for (int y = 1; y <= n + 1; y++)
@@ -145,32 +194,33 @@ namespace Structures
                         gz /= -length;
 
                         float localX = tileX + (x - 2 + px) * cell, localY = tileY + (y - 2 + py) * cell, worldZ = (z + firstZ + pz) * cell;
-                        float ground = shape.GetGround(originX + localX, originY + localY);
-                        isBuried.Add(worldZ < ground - BURIED);
-                        isBorder.Add(x <= 2 || y <= 2 || x >= n || y >= n);
-                        vertexOf[i] = result.Vertices.Count / FLOATS_PER_VERTEX;
-                        result.Vertices.Add(localX);
-                        result.Vertices.Add(localY);
-                        result.Vertices.Add(worldZ);
-                        result.Vertices.Add(gx);
-                        result.Vertices.Add(gy);
-                        result.Vertices.Add(gz);
-                        result.Vertices.Add(GetOpenness(field, x + px, y + py, z + pz, gx, gy, gz, side, layer, levels, cell));
-                        result.Vertices.Add(Math.Max(-9.0f, Math.Min(60.0f, worldZ - ground)));
-                        result.Vertices.Add(columns[y * side + x].Tone > 0.0f ? columns[y * side + x].Tone : 1.0f);
+                        float ground = shape.GetGround(originX + localX, originY + localY), tone = columns[y * side + x].Tone;
+                        int number = result.VertexCount - firstVertex;
+                        vertexOf[i] = number;
+                        Workspace.Reserve(ref work.IsBuried, number + 1);
+                        Workspace.Reserve(ref work.IsBorder, number + 1);
+                        work.IsBuried[number] = worldZ < ground - BURIED;
+                        work.IsBorder[number] = x <= 2 || y <= 2 || x >= n || y >= n;
 
-                        tile.MinX = Math.Min(tile.MinX, localX);
-                        tile.MinY = Math.Min(tile.MinY, localY);
-                        tile.MinZ = Math.Min(tile.MinZ, worldZ);
-                        tile.MaxX = Math.Max(tile.MaxX, localX);
-                        tile.MaxY = Math.Max(tile.MaxY, localY);
-                        tile.MaxZ = Math.Max(tile.MaxZ, worldZ);
+                        Workspace.Reserve(ref result.Vertices, result.VertexCount + 1);
+                        result.Vertices[result.VertexCount++] = new Vertex
+                        {
+                            X = localX,
+                            Y = localY,
+                            Z = worldZ,
+                            NormalX = (sbyte)Math.Round(gx * 127.0f),
+                            NormalY = (sbyte)Math.Round(gy * 127.0f),
+                            NormalZ = (sbyte)Math.Round(gz * 127.0f),
+                            Open = ToByte(GetOpenness(field, x + px, y + py, z + pz, gx, gy, gz, side, layer, levels, cell)),
+                            Height = ToByte((worldZ - ground + 0.5f) / 2.55f),
+                            Tone = ToByte((tone > 0.0f ? tone : 1.0f) * 0.5f)
+                        };
                     }
                 }
             }
 
             // 안팎이 바뀌는 변마다 사각형. 변이 시작하는 모서리가 타일 안에 있는 것만 맡는다
-            int firstIndex = result.Indices.Count;
+            work.TriangleCount = 0;
             for (int z = 2; z < levels - 2; z++)
             {
                 for (int y = 2; y < n + 2; y++)
@@ -179,38 +229,70 @@ namespace Structures
                     {
                         int i = z * layer + y * side + x;
                         bool isInside = field[i] > 0.0f;
-                        if (isInside != field[i + 1] > 0.0f) AddQuad(result, vertexOf, isBuried, firstVertex, i, side, layer, isInside);
-                        if (isInside != field[i + side] > 0.0f) AddQuad(result, vertexOf, isBuried, firstVertex, i, layer, 1, isInside);
-                        if (isInside != field[i + layer] > 0.0f) AddQuad(result, vertexOf, isBuried, firstVertex, i, 1, side, isInside);
+                        if (isInside != field[i + 1] > 0.0f) AddQuad(work, i, side, layer, isInside);
+                        if (isInside != field[i + side] > 0.0f) AddQuad(work, i, layer, 1, isInside);
+                        if (isInside != field[i + layer] > 0.0f) AddQuad(work, i, 1, side, isInside);
                     }
                 }
             }
-            RemoveFloating(result, isBuried, isBorder, firstVertex, firstIndex);
+            Pack(result, tile, work, firstVertex);
         }
 
-        /// <summary>땅에 닿지 않고 떠 있는 조각을 뺀다. 타일의 가장자리에 닿은 것은 옆 타일로 이어질 수 있으므로 남긴다</summary>
-        private static void RemoveFloating(Result result, List<bool> isBuried, List<bool> isBorder, int firstVertex, int firstIndex)
+        /// <summary>
+        /// 떠 있는 조각과 쓰지 않는 꼭짓점을 빼고 결과에 담는다.
+        /// 떠 있는 조각은 땅에 닿지 않은 것이다. 타일의 가장자리에 닿은 것은 옆 타일로 이어질 수 있으므로 남긴다
+        /// </summary>
+        private static void Pack(Result result, Tile tile, Workspace work, int firstVertex)
         {
-            int[] parent = new int[isBuried.Count];
-            for (int i = 0; i < parent.Length; i++) parent[i] = i;
-            for (int i = firstIndex; i < result.Indices.Count; i += 3)
+            int count = result.VertexCount - firstVertex;
+            Workspace.Reserve(ref work.Parent, count);
+            int[] parent = work.Parent, triangles = work.Triangles;
+            for (int i = 0; i < count; i++) parent[i] = i;
+            for (int i = 0; i < work.TriangleCount; i += 3)
             {
-                int a = FindRoot(parent, (int)result.Indices[i] - firstVertex);
-                parent[FindRoot(parent, (int)result.Indices[i + 1] - firstVertex)] = a;
-                parent[FindRoot(parent, (int)result.Indices[i + 2] - firstVertex)] = a;
+                int a = FindRoot(parent, triangles[i]);
+                parent[FindRoot(parent, triangles[i + 1])] = a;
+                parent[FindRoot(parent, triangles[i + 2])] = a;
             }
 
-            bool[] isKept = new bool[parent.Length];
-            for (int i = 0; i < parent.Length; i++)
-                if (isBuried[i] || isBorder[i]) isKept[FindRoot(parent, i)] = true;
+            // 땅에 닿은 묶음의 대표에 표시한다. 대표의 IsBuried 를 함께 쓴다
+            bool[] isKept = work.IsBuried;
+            for (int i = 0; i < count; i++)
+                if (isKept[i] || work.IsBorder[i]) isKept[FindRoot(parent, i)] = true;
 
-            int next = firstIndex;
-            for (int i = firstIndex; i < result.Indices.Count; i += 3)
+            int next = 0;
+            for (int i = 0; i < work.TriangleCount; i += 3)
             {
-                if (!isKept[FindRoot(parent, (int)result.Indices[i] - firstVertex)]) continue;
-                for (int k = 0; k < 3; k++) result.Indices[next++] = result.Indices[i + k];
+                if (!isKept[FindRoot(parent, triangles[i])]) continue;
+                for (int k = 0; k < 3; k++) triangles[next++] = triangles[i + k];
             }
-            result.Indices.RemoveRange(next, result.Indices.Count - next);
+
+            // 쓰는 꼭짓점만 앞으로 당긴다. parent 를 새 번호를 적는 데 다시 쓴다
+            for (int i = 0; i < count; i++) parent[i] = -1;
+            for (int i = 0; i < next; i++) parent[triangles[i]] = 0;
+            int used = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (parent[i] < 0) continue;
+                Vertex vertex = result.Vertices[firstVertex + i];
+                result.Vertices[firstVertex + used] = vertex;
+                parent[i] = used++;
+                tile.MinX = Math.Min(tile.MinX, vertex.X);
+                tile.MinY = Math.Min(tile.MinY, vertex.Y);
+                tile.MinZ = Math.Min(tile.MinZ, vertex.Z);
+                tile.MaxX = Math.Max(tile.MaxX, vertex.X);
+                tile.MaxY = Math.Max(tile.MaxY, vertex.Y);
+                tile.MaxZ = Math.Max(tile.MaxZ, vertex.Z);
+            }
+            if (used > MAX_VERTICES)        // 인덱스에 담지 못한다. 이 LOD 는 없는 것으로 하고 더 거친 것을 그린다
+            {
+                result.VertexCount = firstVertex;
+                return;
+            }
+
+            result.VertexCount = firstVertex + used;
+            Workspace.Reserve(ref result.Indices, result.IndexCount + next);
+            for (int i = 0; i < next; i++) result.Indices[result.IndexCount++] = (ushort)parent[triangles[i]];
         }
 
         /// <summary>이어진 묶음의 대표를 찾는다.</summary>
@@ -219,6 +301,8 @@ namespace Structures
             while (parent[i] != i) i = parent[i] = parent[parent[i]];
             return i;
         }
+
+        private static byte ToByte(float value) => (byte)(Math.Max(0.0f, Math.Min(1.0f, value)) * 255.0f + 0.5f);
 
         /// <summary>칸 안에서 겉면이 지나는 곳의 한가운데. 지나지 않으면 false.</summary>
         private static bool TryPlace(float[] field, int i, int side, int layer, out float px, out float py, out float pz)
@@ -280,19 +364,25 @@ namespace Structures
         }
 
         /// <summary>변 하나를 둘러싼 네 칸을 잇는다. 넷 모두 땅속이면 뺀다</summary>
-        private static void AddQuad(Result result, int[] vertexOf, List<bool> isBuried, int firstVertex, int i, int stepU, int stepV, bool isInside)
+        private static void AddQuad(Workspace work, int i, int stepU, int stepV, bool isInside)
         {
+            int[] vertexOf = work.VertexOf;
+            bool[] isBuried = work.IsBuried;
             int a = vertexOf[i - stepU - stepV], b = vertexOf[i - stepV], c = vertexOf[i], d = vertexOf[i - stepU];
             if (a < 0 || b < 0 || c < 0 || d < 0) return;
-            if (isBuried[a - firstVertex] && isBuried[b - firstVertex] && isBuried[c - firstVertex] && isBuried[d - firstVertex]) return;
+            if (isBuried[a] && isBuried[b] && isBuried[c] && isBuried[d]) return;
 
             // 바깥에서 볼 때 반시계 방향으로 감는다
-            result.Indices.Add((uint)a);
-            result.Indices.Add((uint)(isInside ? b : d));
-            result.Indices.Add((uint)c);
-            result.Indices.Add((uint)a);
-            result.Indices.Add((uint)c);
-            result.Indices.Add((uint)(isInside ? d : b));
+            Workspace.Reserve(ref work.Triangles, work.TriangleCount + 6);
+            int[] triangles = work.Triangles;
+            int next = work.TriangleCount;
+            triangles[next++] = a;
+            triangles[next++] = isInside ? b : d;
+            triangles[next++] = c;
+            triangles[next++] = a;
+            triangles[next++] = c;
+            triangles[next++] = isInside ? d : b;
+            work.TriangleCount = next;
         }
     }
 }
