@@ -350,6 +350,9 @@ namespace Structures
             _instances.SetDoorOpen(door.Building == null ? index : index + door.Building.Blueprint.Doors[door.Index], open);
         }
 
+        /// <summary>재질 텍스처를 유닛 0, 1 에 붙인다. 바위의 재질을 함께 쓰는 절벽(`CliffRenderer`)이 부른다.</summary>
+        internal void BindMaterials() => _textures.Bind(0);
+
         /// <summary>
         /// 마지막으로 그린 조각과 삼각형의 수를 GPU 에서 읽는다 (확인용). `Render`, `RenderDepth`, `RenderShadow` 바로 뒤에 부른다.
         /// ! GPU 가 끝나기를 기다린다. 매 프레임 부르지 않는다

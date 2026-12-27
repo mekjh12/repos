@@ -65,6 +65,10 @@
     <Compile Include="Blueprint\BuildingPlacer.cs" />
     <Compile Include="Blueprint\Footprint.cs" />
     <Compile Include="Blueprint\StructureDoors.cs" />
+    <Compile Include="Cliff\CliffCollision.cs" />
+    <Compile Include="Cliff\CliffRenderer.cs" />
+    <Compile Include="Cliff\CliffShape.cs" />
+    <Compile Include="Cliff\CliffMesher.cs" />
     <Compile Include="Farm\FarmMaker.cs" />
     <Compile Include="Farm\FarmOutline.cs" />
     <Compile Include="Farm\FarmPlanner.cs" />
@@ -75,6 +79,7 @@
     <Compile Include="Rock\RockPlanner.cs" />
     <Compile Include="Rock\RockShape.cs" />
     <Compile Include="Shader\ChimneySmokeShader.cs" />
+    <Compile Include="Shader\CliffShader.cs" />
     <Compile Include="Zone\Chimney.cs" />
     <Compile Include="Zone\IStructureContent.cs" />
     <Compile Include="Piece\Piece.cs" />
@@ -135,6 +140,8 @@
     <Compile Include="Mesh\PieceMeshBuilder.Mud.cs" />
     <None Include="Shader\ChimneySmoke.frag" />
     <None Include="Shader\ChimneySmoke.vert" />
+    <None Include="Shader\Cliff.frag" />
+    <None Include="Shader\Cliff.vert" />
     <None Include="Shader\inc_structure.glsl" />
     <None Include="Shader\inc_structure_door.glsl" />
     <None Include="Shader\inc_structure_ground.glsl" />

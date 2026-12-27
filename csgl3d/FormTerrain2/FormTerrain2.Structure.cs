@@ -23,6 +23,7 @@ namespace csgl3d
     // 풀기: Shift + Delete. 겨눈 건물이 노랗게 보이고, 떼면 낱개 조각으로 풀린다
     // 땅 고르기는 FormTerrain2.Pad.cs 에 있다. 도면을 고르고 Shift 를 누른 채 놓으면 터를 닦고 놓는다
     // 바위: 핫바에서 고르고 놓는다. Ctrl + 휠 = 크기, Ctrl + Shift + 휠 = 방향. 저절로 난 바위도 Delete 로 지울 수 있고, 지운 것은 다시 나지 않는다
+    // 절벽: 가파른 땅 앞에 돌기둥과 촛대바위의 메시를 덮는다 (CliffRenderer). 양은 테마의 crags 이다. 턱에 올라설 수 있다
     // 놓거나 지운 것은 저절로 저장되고, 다음에 켜면 다시 나온다 (Saves\{지형 이름}\structures)
     // 집을 통째로 저장하고 놓기는 FormTerrain2.Blueprint.cs 에 있다
     // 가까운 건물은 그림자를 드리운다 (STRUCTURE_SHADOW_CASCADE_COUNT). 메뉴의 그림자 = 모두, 개발자 키 Ctrl + M = 구조물의 그림자만
@@ -66,6 +67,7 @@ namespace csgl3d
         private bool _isStructureCountRequested;                 // 이번에 그린 구조물의 수를 HUD 에 보여 줄 것인가 (HiZ 확인용)
         private StructureGroundCover _structureGroundCover;      // 풀과 나무를 비울 자리
         private RockField _rocks;                                // 저절로 난 바위
+        private CliffRenderer _cliffs;                           // 절벽의 돌기둥과 촛대바위
         private int _rockScalePercent = 100;                     // 놓을 바위의 크기 (%)
         private StructureGround _structureGround;                // 화면에 그려지는 땅. 먼 집을 거친 지형에 맞춘다
         private Piece _piecePreview;                             // 놓일 자리 미리보기 (null = 구조물을 고르지 않았거나 놓을 수 없음)
@@ -107,6 +109,9 @@ namespace csgl3d
             _structureGround = new StructureGround(zoneHeight, (x, y) => _terrainStreamer.SampleTileHeight(x, y),
                 (zoneX, zoneY) => _terrainStreamer.GetZoneBlendFactor(zoneX, zoneY), NearTerrainRenderer.OUTER_BLEND_WIDTH);
             _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH, _theme.FindGround(_theme.Ground.Boulder)) { Streamer = _structureStreamer, Ground = _structureGround };
+            _cliffs = new CliffRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, _structureRenderer,
+                _structures, _structureGroundCover, _farms)
+            { Strength = _theme.Ground.CragStrength };
             _chimneySmoke = new ChimneySmoke(StrRes.PROJECT_PATH, _structures, _structureStreamer, _structureGround) { Wind = _wind };
             _structureOccluders = new StructureOccluders(_structureRenderer, _structures);
             _hiZ.AttachRenderer(_structureOccluders);   // 지형 다음에 이어 그린다
@@ -120,6 +125,7 @@ namespace csgl3d
             using (new Probe("Update_Rock"))
             {
                 _rocks?.Update(worldX, worldY);
+                _cliffs?.Update(worldX, worldY);
             }
         }
 
@@ -386,6 +392,8 @@ namespace csgl3d
             if (!terrain.HasValue || _structureCollision == null) return terrain;
 
             float? support = _structureCollision.GetSupportHeight(x, y, Math.Max(footZ, terrain.Value) + CHARACTER_STEP_HEIGHT);
+            float? ledge = _cliffs?.GetSupportHeight(x, y, Math.Max(footZ, terrain.Value) + CHARACTER_STEP_HEIGHT);     // 절벽에서 튀어나온 턱
+            if (ledge.HasValue && (!support.HasValue || ledge.Value > support.Value)) support = ledge;
             return support.HasValue && support.Value > terrain.Value ? support : terrain;
         }
 
@@ -396,14 +404,16 @@ namespace csgl3d
             resolvedY = y;
             if (_structureCollision == null) return false;
 
-            return _structureCollision.ResolveCircle(x, y, footZ, height, radius, CHARACTER_STEP_HEIGHT, out resolvedX, out resolvedY);
+            bool isHit = _structureCollision.ResolveCircle(x, y, footZ, height, radius, CHARACTER_STEP_HEIGHT, out resolvedX, out resolvedY);
+            if (_cliffs == null) return isHit;
+            return _cliffs.ResolveCircle(resolvedX, resolvedY, footZ, height, radius, CHARACTER_STEP_HEIGHT, out resolvedX, out resolvedY) || isHit;
         }
 
         /// <summary>구조물을 G-버퍼에 그린다. 지형 뒤에, G-버퍼가 바인딩된 상태로 부른다.</summary>
         private void RenderStructures(Camera camera)
         {
             if (_structures == null) return;
-            if (_structures.Count == 0 && _rocks.Count == 0 && _structures.BuildingCount == 0 && _structureStreamer.FarZoneCount == 0
+            if (_structures.Count == 0 && _rocks.Count == 0 && _theme.Ground.CragStrength <= 0.0f && _structures.BuildingCount == 0 && _structureStreamer.FarZoneCount == 0
                 && _piecePreview == null && _buildingPreview == null && _treeMarker == null && _padLines.Count == 0) return;
 
             Gl.Enable(EnableCap.DepthTest);
@@ -427,6 +437,10 @@ namespace csgl3d
             _ = camera.VPMatrix;   // 행렬 캐시를 원래 클립으로 되돌린다
 
             PrepareStructureView();
+            using (new Probe("Cliff_Draw"))      // Render_Structure 안에 들어 있으므로 합계에 두 번 더해지지 않게 접두사를 달리한다
+            {
+                _cliffs.Render(vp, camera.Position);
+            }
             _structureRenderer.Marker = _treeMarker;
             _structureRenderer.Lines = _padLines;
             _structureRenderer.SetHiZ(_hiZ.Buffer.MipChain, _hiZ.Buffer.Levels);   // 이번 프레임에 만든 것 (UpdateFrame)
@@ -458,6 +472,7 @@ namespace csgl3d
 
                 using (new Probe(STRUCTURE_SHADOW_PROBE[cascadeIndex]))
                 {
+                    _cliffs?.RenderShadow(lightProj * lightView, cam.Position, _shadow.Cascades.Cascades[cascadeIndex].Far + STRUCTURE_SHADOW_REACH, STRUCTURE_SHADOW_LOD_BIAS);
                     _structureRenderer.RenderShadow(_structures, lightProj * lightView, cam.VPMatrix, cam.Position,
                         _shadow.Cascades.Cascades[cascadeIndex].Far + STRUCTURE_SHADOW_REACH, STRUCTURE_SHADOW_LOD_BIAS);
                 }
@@ -550,6 +565,8 @@ namespace csgl3d
             DisposeFarms();
             _rocks?.Dispose();
             _rocks = null;
+            _cliffs?.Dispose();
+            _cliffs = null;
             _terrainStreamer?.NearTreeStreamer?.SaveEdits();
             _structureStreamer?.Dispose();
             _structureStreamer = null;

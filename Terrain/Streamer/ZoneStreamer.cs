@@ -689,6 +689,34 @@ namespace Terrain.Streamer
                  + (h01 * (1 - s) + h11 * s) * t;
         }
 
+        /// <summary>
+        /// 1 m 간격의 높이를 네모나게 베낀다. 높이가 없는 존의 자리는 `NaN` 이다. 한 점씩 묻는 것보다 빠르다.
+        /// </summary>
+        /// <param name="worldX">첫 값의 월드 X (m)</param>
+        /// <param name="worldY">첫 값의 월드 Y (m)</param>
+        /// <param name="side">한 변의 수</param>
+        /// <param name="output">side × side 칸</param>
+        public void CopyHeights(int worldX, int worldY, int side, float[] output)
+        {
+            int zoneSize = (int)_worldZoneSize, tileSize = (int)_elevFormat.TileSize;
+            if (tileSize != zoneSize + 1) throw new InvalidOperationException("고도의 간격이 1 m 가 아닙니다.");
+
+            for (int y = 0; y < side; y++)
+            {
+                int zy = (int)Math.Floor((worldY + y) / (double)zoneSize), row = worldY + y - zy * zoneSize;
+                for (int x = 0; x < side;)
+                {
+                    int zx = (int)Math.Floor((worldX + x) / (double)zoneSize), column = worldX + x - zx * zoneSize;
+                    int count = Math.Min(side - x, zoneSize - column);
+                    if (TryGetZone((zx, zy), out ZoneCachedTile tile) && tile.ElevCpuData != null)
+                        Array.Copy(tile.ElevCpuData, row * tileSize + column, output, y * side + x, count);
+                    else
+                        for (int i = 0; i < count; i++) output[y * side + x + i] = float.NaN;
+                    x += count;
+                }
+            }
+        }
+
         private static float ClampSampleTexel(float v, float lo, float hi)
             => v < lo ? lo : (v > hi ? hi : v);
 
