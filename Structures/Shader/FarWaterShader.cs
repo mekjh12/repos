@@ -20,12 +20,15 @@ namespace Structures
         private const int DEPTH_UNIT = 2;           // G-버퍼 깊이의 텍스처 유닛
         private const int SKY_UNIT = 3;             // 하늘 LUT 의 텍스처 유닛
         private const int AIR_UNIT = 4;             // 공기의 색 표의 텍스처 유닛
+        private const int REFLECT_UNIT = 5;         // 비친 풍경의 텍스처 유닛
 
         private int _locAlbedo;                     // gAlbedo 위치
         private int _locNormal;                     // gNormal 위치
         private int _locDepth;                      // gDepth 위치
         private int _locSky;                        // uSkyLut 위치
         private int _locAir;                        // uAirLut 위치
+        private int _locReflect;                    // uReflect 위치
+        private int _locIsReflected;                // uIsReflected 위치
         private int _locScreenSize;                 // uScreenSize 위치
 
         /// <summary>
@@ -47,15 +50,18 @@ namespace Structures
         /// <param name="depth">G-버퍼의 선형 깊이</param>
         /// <param name="skyLut">하늘 LUT (`SkyLutShader.LutTexture`)</param>
         /// <param name="airLut">공기의 색 표 (`SkyLutShader.AirTexture`)</param>
+        /// <param name="reflection">비친 풍경. 0 이면 하늘만 비춘다</param>
         /// <param name="width">화면 너비 (픽셀)</param>
         /// <param name="height">화면 높이 (픽셀)</param>
-        public void LoadFrame(uint albedo, uint normal, uint depth, uint skyLut, uint airLut, int width, int height)
+        public void LoadFrame(uint albedo, uint normal, uint depth, uint skyLut, uint airLut, uint reflection, int width, int height)
         {
             LoadTexture(_locAlbedo, ALBEDO_UNIT, albedo);
             LoadTexture(_locNormal, NORMAL_UNIT, normal);
             LoadTexture(_locDepth, DEPTH_UNIT, depth);
             LoadTexture(_locSky, SKY_UNIT, skyLut);
             LoadTexture(_locAir, AIR_UNIT, airLut);
+            LoadTexture(_locReflect, REFLECT_UNIT, reflection);
+            LoadUniformBool(_locIsReflected, reflection != 0);
             Gl.ActiveTexture(TextureUnit.Texture0);
             LoadUniform2f(_locScreenSize, new Vertex2f(width, height));
         }
@@ -71,6 +77,8 @@ namespace Structures
             _locDepth = GetUniformLocation("gDepth");
             _locSky = GetUniformLocation("uSkyLut");
             _locAir = GetUniformLocation("uAirLut");
+            _locReflect = GetUniformLocation("uReflect");
+            _locIsReflected = GetUniformLocation("uIsReflected");
             _locScreenSize = GetUniformLocation("uScreenSize");
         }
 

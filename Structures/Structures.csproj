@@ -82,6 +82,7 @@
     <Compile Include="River\RiverMap.cs" />
     <Compile Include="River\RiverMapMaker.cs" />
     <Compile Include="River\RiverMapPicture.cs" />
+    <Compile Include="River\RiverReflection.cs" />
     <Compile Include="River\RiverRenderer.cs" />
     <Compile Include="River\RiverRipple.cs" />
     <Compile Include="Rock\RockField.cs" />
@@ -91,6 +92,7 @@
     <Compile Include="Shader\CliffShader.cs" />
     <Compile Include="Shader\FarWaterShader.cs" />
     <Compile Include="Shader\RiverShader.cs" />
+    <Compile Include="Shader\WaterReflectShader.cs" />
     <Compile Include="Zone\Chimney.cs" />
     <Compile Include="Zone\IStructureContent.cs" />
     <Compile Include="Piece\Piece.cs" />
@@ -155,11 +157,13 @@
     <None Include="Shader\Cliff.vert" />
     <None Include="Shader\FarWater.frag" />
     <None Include="Shader\FarWater.vert" />
+    <None Include="Shader\FarWaterReflect.frag" />
     <None Include="Shader\inc_structure.glsl" />
     <None Include="Shader\inc_structure_door.glsl" />
     <None Include="Shader\inc_structure_ground.glsl" />
     <None Include="Shader\inc_structure_look.glsl" />
     <None Include="Shader\inc_structure_rock.glsl" />
+    <None Include="Shader\inc_water_trace.glsl" />
     <None Include="Shader\River.frag" />
     <None Include="Shader\River.vert" />
     <None Include="Shader\Structure.frag" />
@@ -169,6 +173,7 @@
     <None Include="Shader\StructureDepth.vert" />
     <None Include="Shader\StructureInstanced.vert" />
     <None Include="Shader\StructureShadow.frag" />
+    <None Include="Shader\WaterReflect.frag" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Common\Common.csproj">

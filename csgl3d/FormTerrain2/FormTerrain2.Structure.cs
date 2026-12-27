@@ -8,6 +8,7 @@ using Structures;
 using Terrain;
 using Terrain.Edit;
 using Terrain.Streamer;
+using ZetaExt;
 
 namespace csgl3d
 {
@@ -122,7 +123,7 @@ namespace csgl3d
             _chimneySmoke = new ChimneySmoke(StrRes.PROJECT_PATH, _structures, _structureStreamer, _structureGround) { Wind = _wind };
             _river = new RiverRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, riverBed, Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"),
                 Path.Combine(ProjectFolder.RiverCache, _world.Name + ".river"), Constants.TERRAIN_ZONE_SIZE)
-            { Wind = _wind };
+            { Wind = _wind, IsReflected = IniFile.GetPrivateProfileString("river", "Reflection", "True") == "True" };
             _structureOccluders = new StructureOccluders(_structureRenderer, _structures);
             _hiZ.AttachRenderer(_structureOccluders);   // 지형 다음에 이어 그린다
             _glControl3.MouseWheelFilter = HandleStructureWheel;
@@ -477,6 +478,15 @@ namespace csgl3d
 
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
             ShowStructureCount();
+        }
+
+        /// <summary>강에 비칠 풍경을 구해 둔다. 디퍼드 뒤, `RenderRiver` 앞에 부른다. 꺼져 있거나 물이 보이지 않으면 아무것도 하지 않는다.</summary>
+        /// <param name="width">화면 너비 (픽셀)</param>
+        /// <param name="height">화면 높이 (픽셀)</param>
+        private void RenderRiverReflection(Camera camera, int width, int height)
+        {
+            _river?.RenderReflection(_antiAliasing.Target, camera.VPMatrix, camera.Position, _gbuffer.NormalTextureId, _gbuffer.DepthTextureId,
+                _skyLutShader.LutTexture, _cloudRenderer?.GetView() ?? new CloudView(), width, height);
         }
 
         /// <summary>강의 수면을 그린다. 디퍼드로 그린 화면을 읽어 덮으므로 디퍼드 뒤, 연기 앞에 부른다.</summary>

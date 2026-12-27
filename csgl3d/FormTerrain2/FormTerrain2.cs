@@ -661,6 +661,12 @@ namespace csgl3d
                     _deferredRenderer.Render(w, h);
                 }
 
+                // 강에 비친 풍경 (FormTerrain2.Structure.cs): 절반 해상도로 미리 구해 둔다. 메뉴의 "풍경 비침" 으로 끈다
+                using (new Probe("Blit_Reflect"))
+                {
+                    RenderRiverReflection(camera, w, h);
+                }
+
                 // 강의 수면 (FormTerrain2.Structure.cs): 지금까지 그린 화면을 물 밑의 바닥으로 읽는다. 연기는 그 위에 덮는다
                 using (new Probe("Blit_Water"))
                 {
@@ -846,6 +852,7 @@ namespace csgl3d
                 IniFile.WritePrivateProfileString("sunlight", "Air", _lightingManager.Lighting.AirDensity / SceneLighting.DEFAULT_AIR_DENSITY);
                 IniFile.WritePrivateProfileString("sunlight", "Gamma", _lightingManager.Lighting.IsGammaCorrected.ToString());
             }
+            if (_river != null) IniFile.WritePrivateProfileString("river", "Reflection", _river.IsReflected.ToString());
             if (_terrainRenderer != null) IniFile.WritePrivateProfileString("plant", "Density", _terrainRenderer.Plants.Density);
 
             DisposePhysics();

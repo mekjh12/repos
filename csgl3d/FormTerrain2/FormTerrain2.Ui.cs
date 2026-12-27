@@ -182,6 +182,7 @@ namespace csgl3d
         private UiCheckBox _uiChkCloud;              // 구름 체크박스
         private UiCheckBox _uiChkSmoke;              // 연기 체크박스
         private UiCheckBox _uiChkRiver;              // 강 체크박스
+        private UiCheckBox _uiChkReflection;         // 풍경 비침 체크박스
         private RadioGroup _uiMoveGroup;             // 이동 속도 라디오 그룹 (번호 = MOVE_SPEEDS 번호)
         private TextControl _uiTermCaption;          // 절기의 이름을 적는 줄
         private Slider _uiTermSlider;                // 절기 슬라이더
@@ -247,15 +248,18 @@ namespace csgl3d
             Rect shadowRow = NextRowRect(0);
             _uiChkShadow = AddMenuCheck("chkShadow", "그림자", ToggleShadow, "그림자 켜기/끄기", SplitRow(shadowRow, 0, 2));
             _uiChkGrid = AddMenuCheck("chkGrid", "그리드", ToggleGrid, "바닥 그리드 켜기/끄기", SplitRow(shadowRow, 1, 2));
-            _uiChkAntiAlias = AddMenuCheck("chkAntiAlias", "계단 줄이기", ToggleAntiAliasing, "지붕과 나뭇가지의 울퉁불퉁한 가장자리를 부드럽게 합니다");
-            _uiChkGamma = AddMenuCheck("chkGamma", "감마 변환", ToggleGamma, "빛을 화면의 밝기에 맞춰 계산합니다. 저녁과 밤의 땅과 등불이 자연스러워집니다. 하늘은 그대로입니다");
+            Rect screenRow = NextRowRect(0);
+            _uiChkAntiAlias = AddMenuCheck("chkAntiAlias", "계단 줄이기", ToggleAntiAliasing, "지붕과 나뭇가지의 울퉁불퉁한 가장자리를 부드럽게 합니다", SplitRow(screenRow, 0, 2));
+            _uiChkGamma = AddMenuCheck("chkGamma", "감마 변환", ToggleGamma, "빛을 화면의 밝기에 맞춰 계산합니다. 저녁과 밤의 땅과 등불이 자연스러워집니다. 하늘은 그대로입니다", SplitRow(screenRow, 1, 2));
             Rect greenRow = NextRowRect(0);
             _uiChkTrees = AddMenuCheck("chkTrees", "나무", ToggleTrees, "나무 켜기/끄기", SplitRow(greenRow, 0, 2));
             _uiChkPlants = AddMenuCheck("chkPlants", "들풀", TogglePlants, "억새, 갈대, 들꽃, 잡초 켜기/끄기", SplitRow(greenRow, 1, 2));
             Rect skyRow = NextRowRect(0);
-            _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기", SplitRow(skyRow, 0, 3));
-            _uiChkSmoke = AddMenuCheck("chkSmoke", "연기", ToggleSmoke, "굴뚝의 연기 켜기/끄기", SplitRow(skyRow, 1, 3));
-            _uiChkRiver = AddMenuCheck("chkRiver", "강", ToggleRiver, "강의 수면 켜기/끄기", SplitRow(skyRow, 2, 3));
+            _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기", SplitRow(skyRow, 0, 2));
+            _uiChkSmoke = AddMenuCheck("chkSmoke", "연기", ToggleSmoke, "굴뚝의 연기 켜기/끄기", SplitRow(skyRow, 1, 2));
+            Rect riverRow = NextRowRect(0);
+            _uiChkRiver = AddMenuCheck("chkRiver", "강", ToggleRiver, "강의 수면 켜기/끄기", SplitRow(riverRow, 0, 2));
+            _uiChkReflection = AddMenuCheck("chkReflection", "풍경 비침", ToggleReflection, "산, 나무, 집, 구름을 강에 비춥니다. 끄면 하늘만 비치고 조금 빨라집니다", SplitRow(riverRow, 1, 2));
             Rect devRow = NextRowRect(0);
             _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다", SplitRow(devRow, 0, 2));
             _uiChkDevKeys = AddMenuCheck("chkDevKeys", "개발자 키", ToggleDevKeys, "확인과 측정에 쓰는 단축키를 켭니다 (F12). 도움말에 목록이 나옵니다", SplitRow(devRow, 1, 2));
@@ -350,6 +354,7 @@ namespace csgl3d
             _uiChkCloud.IsChecked = _cloudRenderer != null && _cloudRenderer.IsEnabled;
             _uiChkSmoke.IsChecked = _chimneySmoke != null && _chimneySmoke.IsEnabled;
             _uiChkRiver.IsChecked = _river != null && _river.IsEnabled;
+            _uiChkReflection.IsChecked = _river != null && _river.IsReflected;
 
             _uiMoveGroup.SelectedIndex = _moveSpeedIndex;
 
@@ -684,6 +689,15 @@ namespace csgl3d
 
             _river.IsEnabled = !_river.IsEnabled;
             _hudGroup.SetText("culled", _river.IsLoading ? "강의 지도를 만드는 중" : $"강 {(_river.IsEnabled ? "ON" : "OFF")}");
+        }
+
+        /// <summary>강에 풍경을 비추기 켜기/끄기. 창을 닫을 때 저장하고 다음에 켤 때 다시 쓴다.</summary>
+        private void ToggleReflection()
+        {
+            if (_river == null) return;
+
+            _river.IsReflected = !_river.IsReflected;
+            _hudGroup.SetText("culled", $"풍경 비침 {(_river.IsReflected ? "ON" : "OFF")}");
         }
 
         /// <summary>성능 HUD 켜기/끄기.</summary>

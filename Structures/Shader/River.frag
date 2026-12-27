@@ -88,10 +88,19 @@ void main()
     }
     vec3 body = GetWaterBody(textureLod(uScene, bent, 0.0).rgb, GetWaterPath(bentDepth, toEye.z));
 
-    // ── 비친 하늘 ────────────────────────────────────────────
+    // ── 비친 하늘과 풍경 ─────────────────────────────────────
     vec3 dir = reflect(-toEye, normal);
-    dir = normalize(vec3(dir.xy, abs(dir.z) + 0.02));
-    vec3 color = MixWater(body, GetWaterSky(dir), GetWaterMirror(dot(normal, toEye)), dir);
+    dir.z = abs(dir.z);
+    vec2 moved = uv;
+    if (uIsReflected != 0)
+    {
+        // 평평한 수면에서 같은 방향을 비추는 픽셀을 찾아 그쪽으로 옮긴다
+        vec3 other = mat3(camera.view) * vec3(dir.xy, -dir.z);
+        vec2 place = other.xy / max(other.z, 0.1) * vec2(camera.proj[0][0], camera.proj[1][1]) * 0.5 + 0.5;
+        moved = clamp(uv + (place - uv) * uReflectSway, vec2(0.002), vec2(0.998));
+    }
+    dir = normalize(vec3(dir.xy, dir.z + 0.02));
+    vec3 color = MixWater(body, GetMirrored(uv, moved, dir), GetWaterMirror(dot(normal, toEye)), dir);
     color = ApplyAir(color, vRelative, camera.cameraPos.z);
 
     // ── 가장자리 ─────────────────────────────────────────────

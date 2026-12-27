@@ -46,7 +46,7 @@ void main()
     float path   = GetWaterPath(param * GBUF_WATER_DEPTH, min(toEye.z, 1.0));
     float mirror = GetWaterMirror(toEye.z);
     vec3  dir    = normalize(vec3(-toEye.xy, toEye.z + 0.02));      // 평평한 수면에 비친 방향. River.frag 와 같다
-    vec3  color  = MixWater(GetWaterBody(vec3(0.0), DEEP_PATH), GetWaterSky(dir), mirror, dir);
+    vec3  color  = MixWater(GetWaterBody(vec3(0.0), DEEP_PATH), GetMirrored(gl_FragCoord.xy / uScreenSize, gl_FragCoord.xy / uScreenSize, dir), mirror, dir);
     color = ApplyAir(color, relative, camera.cameraPos.z);
 
     float hidden = 1.0 - exp(-WATER_ABSORB.g * path);               // 바닥이 가려지는 정도

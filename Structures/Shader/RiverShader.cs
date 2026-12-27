@@ -20,12 +20,15 @@ namespace Structures
         private const int RIPPLE_UNIT = 2;          // 잔물결의 텍스처 유닛
         private const int SKY_UNIT = 3;             // 하늘 LUT 의 텍스처 유닛
         private const int AIR_UNIT = 4;             // 공기의 색 표의 텍스처 유닛
+        private const int REFLECT_UNIT = 5;         // 비친 풍경의 텍스처 유닛
 
         private int _locDepth;                      // gDepth 위치
         private int _locScene;                      // uScene 위치
         private int _locRipple;                     // uRipple 위치
         private int _locSky;                        // uSkyLut 위치
         private int _locAir;                        // uAirLut 위치
+        private int _locReflect;                    // uReflect 위치
+        private int _locIsReflected;                // uIsReflected 위치
         private int _locScreenSize;                 // uScreenSize 위치
         private int _locTime;                       // uTime 위치
         private int _locDrift;                      // uDrift 위치
@@ -54,13 +57,16 @@ namespace Structures
         /// <param name="ripple">잔물결의 기울기</param>
         /// <param name="skyLut">하늘 LUT (`SkyLutShader.LutTexture`)</param>
         /// <param name="airLut">공기의 색 표 (`SkyLutShader.AirTexture`)</param>
-        public void LoadTextures(uint depth, uint scene, uint ripple, uint skyLut, uint airLut)
+        /// <param name="reflection">비친 풍경. 0 이면 하늘만 비춘다</param>
+        public void LoadTextures(uint depth, uint scene, uint ripple, uint skyLut, uint airLut, uint reflection)
         {
             LoadTexture(_locDepth, DEPTH_UNIT, depth);
             LoadTexture(_locScene, SCENE_UNIT, scene);
             LoadTexture(_locRipple, RIPPLE_UNIT, ripple);
             LoadTexture(_locSky, SKY_UNIT, skyLut);
             LoadTexture(_locAir, AIR_UNIT, airLut);
+            LoadTexture(_locReflect, REFLECT_UNIT, reflection);
+            LoadUniformBool(_locIsReflected, reflection != 0);
             Gl.ActiveTexture(TextureUnit.Texture0);
         }
 
@@ -101,6 +107,8 @@ namespace Structures
             _locRipple = GetUniformLocation("uRipple");
             _locSky = GetUniformLocation("uSkyLut");
             _locAir = GetUniformLocation("uAirLut");
+            _locReflect = GetUniformLocation("uReflect");
+            _locIsReflected = GetUniformLocation("uIsReflected");
             _locScreenSize = GetUniformLocation("uScreenSize");
             _locTime = GetUniformLocation("uTime");
             _locDrift = GetUniformLocation("uDrift");

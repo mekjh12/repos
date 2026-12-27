@@ -84,6 +84,7 @@
     <Compile Include="Abstractions\Transformable\ISizable.cs" />
     <Compile Include="Abstractions\Transformable\ITransformable.cs" />
     <Compile Include="Abstractions\UniformLoader.cs" />
+    <Compile Include="CloudView.cs" />
     <Compile Include="Constants.cs" />
     <Compile Include="Core\GUID.cs" />
     <Compile Include="Enum\StructureBufferEnum.cs" />

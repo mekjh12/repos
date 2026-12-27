@@ -1,4 +1,5 @@
-﻿using Common.Abstractions;
+﻿using Common;
+using Common.Abstractions;
 using OpenGL;
 using Shader;
 using System;
@@ -181,9 +182,24 @@ namespace Renderer
                 return;
             }
 
-            shader.LoadCloudMap(_maps[_prev], _maps[_cur], (float)_tile / TILE_COUNT,
-                GetOffset(_captures[_prev]), GetOffset(_captures[_cur]),
-                CLOUD_REF_ALTITUDE - _cameraPos.z);
+            CloudView view = GetView();
+            shader.LoadCloudMap(view.PreviousMap, view.CurrentMap, view.Blend, view.PreviousOffset, view.CurrentOffset, view.Height);
+        }
+
+        /// <summary>이번 프레임의 구름. 디퍼드 밖에서 구름을 읽는 셰이더에 넘긴다. 구름이 없으면 `Height` 가 0 이다.</summary>
+        public CloudView GetView()
+        {
+            if (!_isReady) return new CloudView();
+
+            return new CloudView
+            {
+                PreviousMap = _maps[_prev],
+                CurrentMap = _maps[_cur],
+                Blend = (float)_tile / TILE_COUNT,
+                PreviousOffset = GetOffset(_captures[_prev]),
+                CurrentOffset = GetOffset(_captures[_cur]),
+                Height = CLOUD_REF_ALTITUDE - _cameraPos.z,
+            };
         }
 
         public void Dispose()

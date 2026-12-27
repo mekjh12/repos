@@ -19,6 +19,9 @@ namespace Structures
     /// 지형을 다시 구우면 저절로 다시 만든다. 다 만들 때까지는 물이 보이지 않는다
     /// 지도가 생기면 `RiverBed` 에 넘긴다. 강바닥과 강가의 땅이 수면에 맞춰진다
     ///
+    /// ## 비친 풍경 (`IsReflected`)
+    /// 산, 나무, 집, 구름을 절반 해상도로 먼저 구해 둔다 (`RenderReflection`, `inc_water_trace.glsl`). 끄면 하늘만 비치고 비용도 없다
+    ///
     /// ## 그리기
     /// 1. 화면에 들어온 존이 있으면 지금까지 그린 화면을 텍스처로 베낀다. 물 밑의 바닥을 여기서 읽는다
     /// 2. 먼 물을 지평선 아래에 한 번 그린다 (`FarWater.frag`). 물이라고 표시한 픽셀만 칠한다
@@ -52,6 +55,9 @@ namespace Structures
         private readonly RiverBed _bed;                             // 수면에 맞춰 땅을 다듬는 것
         private readonly RiverShader _shader;                       // 수면 셰이더
         private readonly FarWaterShader _farShader;                 // 먼 물 셰이더
+        private readonly WaterReflectShader _reflectShader;         // 가까운 수면에 비친 풍경 찾기
+        private readonly WaterReflectShader _farReflectShader;      // 먼 물에 비친 풍경 찾기
+        private readonly RiverReflection _reflection;               // 비친 풍경의 텍스처
         private readonly uint _farVao;                              // 먼 물을 그릴 빈 VAO
         private readonly int _zoneSize;                             // 존 한 변 (m)
         private readonly Dictionary<(int, int), Surface> _surfaces = new Dictionary<(int, int), Surface>();     // 올린 존
@@ -62,6 +68,8 @@ namespace Structures
         private uint _scene;                                        // 물을 그리기 전의 화면을 베낀 텍스처
         private int _sceneWidth;                                    // 베낀 텍스처의 너비 (픽셀)
         private int _sceneHeight;                                   // 베낀 텍스처의 높이 (픽셀)
+        private bool _isSceneCopied;                                // 이번 프레임에 화면을 이미 베꼈는가
+        private bool _isReflectionReady;                            // 이번 프레임에 비친 풍경을 구했는가
         private bool _isLaid;                                       // 둘레의 존에 수면을 다 놓았는가
         private int _laidX;                                         // 다 놓았을 때 캐릭터의 존 X
         private int _laidY;                                         // 다 놓았을 때 캐릭터의 존 Y
@@ -70,6 +78,9 @@ namespace Structures
 
         /// <summary>수면을 그리는가</summary>
         public bool IsEnabled { get; set; } = true;
+
+        /// <summary>산, 나무, 집, 구름을 강에 비추는가. 끄면 하늘만 비친다</summary>
+        public bool IsReflected { get; set; } = true;
 
         /// <summary>풀과 나무가 함께 읽는 바람. 잔물결을 민다</summary>
         public Wind Wind { get; set; }
@@ -102,6 +113,9 @@ namespace Structures
             _zoneSize = zoneSize;
             _shader = new RiverShader(projectPath);
             _farShader = new FarWaterShader(projectPath);
+            _reflectShader = new WaterReflectShader(projectPath, false);
+            _farReflectShader = new WaterReflectShader(projectPath, true);
+            _reflection = new RiverReflection();
             _farVao = Gl.GenVertexArray();
             _ripple = UploadRipple(RiverRipple.Make());
 
@@ -156,6 +170,69 @@ namespace Structures
             _laidY = centerY;
         }
 
+        /// <summary>
+        /// 수면에 비친 풍경을 절반 해상도로 구해 둔다. 디퍼드 뒤, `Render` 앞에 부른다.
+        /// 비침을 껐거나 얼마 전의 화면에 물이 없었으면 아무것도 하지 않는다. 끝나면 `target` 과 전체 화면의 뷰포트를 다시 붙인다
+        /// </summary>
+        /// <param name="target">디퍼드로 그린 화면의 프레임버퍼</param>
+        /// <param name="viewProj">월드 기준의 투영 x 뷰 행렬</param>
+        /// <param name="eye">카메라 자리 (월드)</param>
+        /// <param name="normal">G-버퍼의 법선 텍스처</param>
+        /// <param name="depth">G-버퍼의 선형 깊이 텍스처</param>
+        /// <param name="skyLut">하늘 LUT (`SkyLutShader.LutTexture`)</param>
+        /// <param name="cloud">이번 프레임의 구름</param>
+        /// <param name="width">화면 너비 (픽셀)</param>
+        /// <param name="height">화면 높이 (픽셀)</param>
+        public void RenderReflection(uint target, Matrix4x4f viewProj, Vertex3f eye, uint normal, uint depth, uint skyLut, in CloudView cloud, int width, int height)
+        {
+            _isReflectionReady = false;
+            _isSceneCopied = false;
+            _reflection.Poll();
+            if (!IsEnabled || !IsReflected)
+            {
+                _reflection.Release();
+                return;
+            }
+            if (!_reflection.IsWaterSeen || width <= 0 || height <= 0) return;
+
+            CopyScene(width, height);
+            if (_reflection.Begin(width, height))
+            {
+                bool isDepthTested = Gl.IsEnabled(EnableCap.DepthTest);
+                bool isCulled = Gl.IsEnabled(EnableCap.CullFace);
+                Gl.Disable(EnableCap.DepthTest);
+                Gl.Disable(EnableCap.CullFace);
+                Gl.Disable(EnableCap.Blend);
+
+                _farReflectShader.Bind();
+                _farReflectShader.LoadFrame(normal, depth, _scene, skyLut, cloud, width, height);
+                Gl.BindVertexArray(_farVao);
+                Gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
+                _farReflectShader.Unbind();
+
+                Select(viewProj);
+                if (_keys.Count > 0)
+                {
+                    _reflectShader.Bind();
+                    _reflectShader.LoadFrame(normal, depth, _scene, skyLut, cloud, width, height);
+                    foreach ((int x, int y) key in _keys)
+                    {
+                        Surface surface = _surfaces[key];
+                        _reflectShader.LoadZone(eye.x - key.x * (float)_zoneSize, eye.y - key.y * (float)_zoneSize);
+                        Gl.BindVertexArray(surface.Vao);
+                        Gl.DrawElements(PrimitiveType.Triangles, surface.Count, DrawElementsType.UnsignedInt, IntPtr.Zero);
+                    }
+                    _reflectShader.Unbind();
+                }
+                Gl.BindVertexArray(0);
+                if (isDepthTested) Gl.Enable(EnableCap.DepthTest);
+                if (isCulled) Gl.Enable(EnableCap.CullFace);
+                _isReflectionReady = true;
+            }
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, target);
+            Gl.Viewport(0, 0, width, height);
+        }
+
         /// <summary>먼 물과 수면을 그린다. 디퍼드로 그린 화면이 붙어 있고 뷰포트가 그 크기여야 한다.</summary>
         /// <param name="duration">이번 프레임 시간 (초)</param>
         /// <param name="viewProj">월드 기준의 투영 x 뷰 행렬. 화면에 들어온 존을 고르는 데 쓴다</param>
@@ -173,12 +250,11 @@ namespace Structures
             Advance(duration);
             if (!IsEnabled || width <= 0 || height <= 0) return;
 
-            _keys.Clear();
-            foreach (KeyValuePair<(int x, int y), Surface> pair in _surfaces)
-                if (pair.Value.Count > 0 && _ground.IsHighDrawn(pair.Key.x, pair.Key.y, _zoneSize) && IsVisible(viewProj, pair.Key.x, pair.Key.y, pair.Value)) _keys.Add(pair.Key);
+            Select(viewProj);
             DrawnCount = _keys.Count;
 
-            if (_keys.Count > 0) CopyScene(width, height);      // 먼 물을 그리기 전에 베낀다. 가까운 물의 바닥에 먼 물이 비치지 않는다
+            uint reflection = _isReflectionReady ? _reflection.Texture : 0;
+            if (_keys.Count > 0 && !_isSceneCopied) CopyScene(width, height);      // 먼 물을 그리기 전에 베낀다. 가까운 물의 바닥에 먼 물이 비치지 않는다
             bool isDepthTested = Gl.IsEnabled(EnableCap.DepthTest);
             bool isCulled = Gl.IsEnabled(EnableCap.CullFace);
             Gl.Disable(EnableCap.DepthTest);        // 가려졌는지는 셰이더가 G-버퍼의 깊이로 본다
@@ -186,13 +262,17 @@ namespace Structures
             Gl.Enable(EnableCap.Blend);
             Gl.BlendFuncSeparate(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha, BlendingFactor.Zero, BlendingFactor.One);
 
+            if (IsReflected) _reflection.BeginCount();
             _farShader.Bind();
-            _farShader.LoadFrame(albedo, normal, depth, skyLut, airLut, width, height);
+            _farShader.LoadFrame(albedo, normal, depth, skyLut, airLut, reflection, width, height);
             Gl.BindVertexArray(_farVao);
             Gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
             _farShader.Unbind();
-            if (_keys.Count > 0) RenderSurfaces(eye, depth, skyLut, airLut, width, height);
+            if (_keys.Count > 0) RenderSurfaces(eye, depth, skyLut, airLut, reflection, width, height);
+            _reflection.EndCount();
             Gl.BindVertexArray(0);
+            _isSceneCopied = false;         // 다음 프레임에는 다시 베낀다
+            _isReflectionReady = false;
 
             Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
             Gl.Disable(EnableCap.Blend);
@@ -207,6 +287,9 @@ namespace Structures
             _surfaces.Clear();
             _shader.Dispose();
             _farShader.Dispose();
+            _reflectShader.Dispose();
+            _farReflectShader.Dispose();
+            _reflection.Dispose();
             Gl.DeleteVertexArrays(_farVao);
             Gl.DeleteTextures(_ripple);
             if (_scene != 0) Gl.DeleteTextures(_scene);
@@ -215,11 +298,19 @@ namespace Structures
             _loading = null;
         }
 
+        /// <summary>화면에 들어올 수 있는 존을 고른다 (`_keys`).</summary>
+        private void Select(Matrix4x4f viewProj)
+        {
+            _keys.Clear();
+            foreach (KeyValuePair<(int x, int y), Surface> pair in _surfaces)
+                if (pair.Value.Count > 0 && _ground.IsHighDrawn(pair.Key.x, pair.Key.y, _zoneSize) && IsVisible(viewProj, pair.Key.x, pair.Key.y, pair.Value)) _keys.Add(pair.Key);
+        }
+
         /// <summary>고른 존(`_keys`)의 수면을 그린다.</summary>
-        private void RenderSurfaces(Vertex3f eye, uint depth, uint skyLut, uint airLut, int width, int height)
+        private void RenderSurfaces(Vertex3f eye, uint depth, uint skyLut, uint airLut, uint reflection, int width, int height)
         {
             _shader.Bind();
-            _shader.LoadTextures(depth, _scene, _ripple, skyLut, airLut);
+            _shader.LoadTextures(depth, _scene, _ripple, skyLut, airLut, reflection);
             _shader.LoadFrame(_ground, eye, width, height, _time, _drift);
             foreach ((int x, int y) key in _keys)
             {
@@ -304,6 +395,7 @@ namespace Structures
             else Gl.BindTexture(TextureTarget.Texture2d, _scene);
             Gl.CopyTexSubImage2D(TextureTarget.Texture2d, 0, 0, 0, 0, 0, width, height);
             Gl.BindTexture(TextureTarget.Texture2d, 0);
+            _isSceneCopied = true;
         }
 
         private void RemoveFar(int centerX, int centerY)

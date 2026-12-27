@@ -31,6 +31,9 @@ namespace Renderer
         /// <summary>계단을 줄일 것인가</summary>
         public bool IsEnabled { get; set; } = true;
 
+        /// <summary>지금 3D 화면을 그리는 프레임버퍼. `Begin` 과 `End` 사이에서 다른 곳에 그렸다가 돌아올 때 붙인다</summary>
+        public uint Target => _isDrawing ? _framebuffer : 0;
+
         /// <summary>
         /// 생성자 (GL 컨텍스트 필요)
         /// </summary>

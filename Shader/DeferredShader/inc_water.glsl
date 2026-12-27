@@ -62,7 +62,23 @@ vec3 GetWaterSky(vec3 dir)
     return SkyToneMap(AddNightSky(hdr, dir.z));
 }
 
-/// 물속의 색과 비친 하늘을 섞고 해의 반짝임을 더한다 (화면 값)
+// ── 비친 풍경 ────────────────────────────────────────────────
+// 절반 해상도로 구해 둔 것 (WaterReflect.frag). a 가 0 인 곳은 구하지 않은 곳이다. 쓰지 않으면 하늘만 비춘다
+uniform sampler2D uReflect;
+uniform int   uIsReflected = 0;             // 1 = uReflect 를 읽는다
+uniform float uReflectSway = 0.6;           // 잔물결이 비친 모습을 흔드는 정도 (1 = 아주 먼 풍경이 흔들리는 만큼)
+
+/// 구해 둔 비친 모습 (화면 값). uv = 이 픽셀의 자리, moved = 잔물결에 흔들린 자리, dir = 비친 방향
+vec3 GetMirrored(vec2 uv, vec2 moved, vec3 dir)
+{
+    if (uIsReflected == 0) return GetWaterSky(dir);
+
+    vec4 found = textureLod(uReflect, moved, 0.0);
+    if (found.a < 0.5) found = textureLod(uReflect, uv, 0.0);       // 흔들린 자리가 물 밖이다
+    return found.a < 0.05 ? GetWaterSky(dir) : found.rgb / found.a;
+}
+
+/// 물속의 색과 비친 것을 섞고 해의 반짝임을 더한다 (화면 값)
 vec3 MixWater(vec3 body, vec3 mirrored, float mirror, vec3 dir)
 {
     float glint = pow(max(dot(dir, normalize(lighting.lightDirection.xyz)), 0.0), WATER_GLINT) * 16.0;
