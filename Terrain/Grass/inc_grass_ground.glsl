@@ -16,7 +16,7 @@
 struct GrassClearRect
 {
     vec4 place;     // xy = 중심 (월드), zw = cos, sin (수직축 회전)
-    vec4 size;      // xy = 가로, 세로 절반 (m)
+    vec4 size;      // xy = 가로, 세로 절반 (m), z = 바위인가 (0, 1)
 };
 layout(std430, binding = 14) readonly buffer GrassClearRects { GrassClearRect clearRects[]; };
 uniform int uGrassClearCount = 0;                 // 사각형 수, 0 = 없음
@@ -29,10 +29,12 @@ bool IsInClearRect(GrassClearRect r, vec2 worldXY)
 }
 
 // 사각형까지의 거리 (m). 안이면 0 이하이다
+// 바위는 덮은 자리(타원)의 안팎만 가른다. 바위 옆에는 집 둘레와 달리 키 큰 풀도 난다
 float GetClearRectDistance(GrassClearRect r, vec2 worldXY)
 {
     vec2 rel  = worldXY - r.place.xy;
     vec2 p    = vec2(rel.x * r.place.z + rel.y * r.place.w, -rel.x * r.place.w + rel.y * r.place.z);
+    if (r.size.z > 0.5) return length(p / r.size.xy) < 1.0 ? -1.0 : 1.0e9;
     vec2 away = abs(p) - r.size.xy;
     return length(max(away, vec2(0.0))) + min(max(away.x, away.y), 0.0);
 }

@@ -22,6 +22,7 @@ namespace csgl3d
     // 지우기: Delete 를 누르고 있으면 화면 가운데로 겨눈 조각이나 건물이 빨갛게 보이고, 떼면 지워진다. 빈 곳을 보고 떼면 아무것도 지우지 않는다
     // 풀기: Shift + Delete. 겨눈 건물이 노랗게 보이고, 떼면 낱개 조각으로 풀린다
     // 땅 고르기는 FormTerrain2.Pad.cs 에 있다. 도면을 고르고 Shift 를 누른 채 놓으면 터를 닦고 놓는다
+    // 바위: 핫바에서 고르고 놓는다. Ctrl + 휠 = 크기, Ctrl + Shift + 휠 = 방향. 저절로 난 바위도 Delete 로 지울 수 있고, 지운 것은 다시 나지 않는다
     // 놓거나 지운 것은 저절로 저장되고, 다음에 켜면 다시 나온다 (Saves\{지형 이름}\structures)
     // 집을 통째로 저장하고 놓기는 FormTerrain2.Blueprint.cs 에 있다
     // 가까운 건물은 그림자를 드리운다 (STRUCTURE_SHADOW_CASCADE_COUNT). 메뉴의 그림자 = 모두, 개발자 키 Ctrl + M = 구조물의 그림자만
@@ -35,6 +36,8 @@ namespace csgl3d
         private const float CHARACTER_STEP_HEIGHT = 0.4f;        // 캐릭터가 걸어서 올라설 수 있는 턱 높이 (m)
         private const float ERASE_DISTANCE = 8.0f;               // 지울 조각을 찾는 거리 (캐릭터 머리에서, m)
         private const int STRUCTURE_YAW_STEP = 15;               // 휠 한 칸에 돌리는 각도 (도)
+        private const int ROCK_SCALE_STEP = 10;                  // 휠 한 칸에 바꾸는 바위의 크기 (%)
+        private const float ROCK_PLACE_GAP = 1.2f;               // 캐릭터와 놓을 바위의 가장자리 사이의 거리 (m)
         private const int WHEEL_NOTCH = 120;                     // 휠 한 칸의 Delta
         private const float STRUCTURE_AIM_RAISE = 0.5f;          // 겨눈 높이에 더하는 값 (m). 살짝 내려다볼 때(약 7도)부터 천장이 되게 한다
 
@@ -62,6 +65,8 @@ namespace csgl3d
         private long _structureShadowTriangles;                  // 이번 프레임에 섀도맵에 그린 삼각형 수의 합 (요청이 있을 때만 센다)
         private bool _isStructureCountRequested;                 // 이번에 그린 구조물의 수를 HUD 에 보여 줄 것인가 (HiZ 확인용)
         private StructureGroundCover _structureGroundCover;      // 풀과 나무를 비울 자리
+        private RockField _rocks;                                // 저절로 난 바위
+        private int _rockScalePercent = 100;                     // 놓을 바위의 크기 (%)
         private StructureGround _structureGround;                // 화면에 그려지는 땅. 먼 집을 거친 지형에 맞춘다
         private Piece _piecePreview;                             // 놓일 자리 미리보기 (null = 구조물을 고르지 않았거나 놓을 수 없음)
         private bool _isPieceSnapped;                            // 미리보기가 옆 조각에 붙은 자리인가
@@ -96,11 +101,12 @@ namespace csgl3d
             InitFarms();   // 논밭 (FormTerrain2.Farm.cs). 월드 마을이 닦은 땅을 보므로 먼저 만든다
             _worldVillages = new WorldVillageMaker(_structures, _structureStreamer, _terrainStreamer);
             InitTrees();   // 나무 심기와 베기 (FormTerrain2.Tree.cs)
+            _rocks = new RockField(_structures, _structureStreamer, _terrainStreamer, _structureGroundCover, _farms) { Density = _theme.Ground.BoulderDensity };
             _terrainStreamer.NearZoneStreamer.GroundCover = _structureGroundCover;   // 마당과 고샅의 흙바닥
             _terrainRenderer.Plants.GroundCover = _structureGroundCover;   // 나무는 숲을 만든 뒤에 잇는다 (Start)
             _structureGround = new StructureGround(zoneHeight, (x, y) => _terrainStreamer.SampleTileHeight(x, y),
                 (zoneX, zoneY) => _terrainStreamer.GetZoneBlendFactor(zoneX, zoneY), NearTerrainRenderer.OUTER_BLEND_WIDTH);
-            _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH) { Streamer = _structureStreamer, Ground = _structureGround };
+            _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH, _theme.FindGround(_theme.Ground.Boulder)) { Streamer = _structureStreamer, Ground = _structureGround };
             _chimneySmoke = new ChimneySmoke(StrRes.PROJECT_PATH, _structures, _structureStreamer, _structureGround) { Wind = _wind };
             _structureOccluders = new StructureOccluders(_structureRenderer, _structures);
             _hiZ.AttachRenderer(_structureOccluders);   // 지형 다음에 이어 그린다
@@ -111,6 +117,10 @@ namespace csgl3d
         private void StreamStructures(float worldX, float worldY)
         {
             _structureStreamer?.Update(worldX, worldY);
+            using (new Probe("Update_Rock"))
+            {
+                _rocks?.Update(worldX, worldY);
+            }
         }
 
         /// <summary>구조물 놓기를 요청한다. 실제로 놓는 일은 UpdateStructures 가 한다.</summary>
@@ -140,8 +150,8 @@ namespace csgl3d
         }
 
         /// <summary>
-        /// 핫바에서 구조물이나 도면을 골랐고 Ctrl 을 누르고 있으면 휠로 놓을 방향을 돌리고(나무, 터, 논밭이면 크기를 바꾸고) true (줌을 하지 않는다).
-        /// 터와 논밭의 방향은 Ctrl + Shift 를 누르고 돌린다. 집을 놓을 방향과 같은 값이다.
+        /// 핫바에서 구조물이나 도면을 골랐고 Ctrl 을 누르고 있으면 휠로 놓을 방향을 돌리고(나무, 터, 논밭, 바위이면 크기를 바꾸고) true (줌을 하지 않는다).
+        /// 터와 논밭, 바위의 방향은 Ctrl + Shift 를 누르고 돌린다. 집을 놓을 방향과 같은 값이다.
         /// 아니면 false (평소처럼 줌).
         /// </summary>
         private bool HandleStructureWheel(int delta)
@@ -168,6 +178,11 @@ namespace csgl3d
             if (IsFarmSelected() && (ModifierKeys & Keys.Shift) == 0)
             {
                 ChangeFarmSize(notches);
+                return true;
+            }
+            if (GetSelectedPieceKind()?.IsRock == true && (ModifierKeys & Keys.Shift) == 0)
+            {
+                ChangeRockScale(notches);
                 return true;
             }
             _structureYawDegree = ((_structureYawDegree + notches * STRUCTURE_YAW_STEP) % 360 + 360) % 360;
@@ -222,6 +237,12 @@ namespace csgl3d
             PieceKind kind = GetSelectedPieceKind();
             if (kind == null) return;
 
+            if (kind.IsRock)
+            {
+                UpdateRockPlacing(camera, kind, isPlaceRequested);
+                return;
+            }
+
             float length = GetHorizontalForward(camera, out float dirX, out float dirY);
             Vertex3f pivot = camera.PivotPosition;   // 발에서 ACTOR_CAMERA_HEIGHT 위에 있다
             float distance = kind.Role == PieceRole.Roof ? ROOF_PLACE_DISTANCE : STRUCTURE_PLACE_DISTANCE;
@@ -259,6 +280,38 @@ namespace csgl3d
             _structures.Add(_piecePreview);
             _hudGroup.SetText("culled",
                 $"{kind.Name} 놓음 (둘레에 {_structures.Count}개), 윗면 {_piecePreview.TopZ:F2}m{(_isPieceSnapped ? ", 붙임" : "")}");
+        }
+
+        /// <summary>놓을 바위의 크기를 휠 칸 수만큼 바꾼다.</summary>
+        private void ChangeRockScale(int notches)
+        {
+            _rockScalePercent = Math.Max(PieceKind.ROCK_SCALE_MIN, Math.Min(PieceKind.ROCK_SCALE_MAX, _rockScalePercent + notches * ROCK_SCALE_STEP));
+            _hudGroup.SetText("culled", $"놓을 바위의 크기 {_rockScalePercent}%  (Ctrl + Shift + 휠 = 방향)");
+        }
+
+        /// <summary>바위가 놓일 자리를 보여 주고 놓기 요청을 처리한다. 큰 바위일수록 캐릭터에서 멀리 놓는다.</summary>
+        private void UpdateRockPlacing(Camera camera, PieceKind kind, bool isPlaceRequested)
+        {
+            GetHorizontalForward(camera, out float dirX, out float dirY);
+            float distance = kind.Radius * _rockScalePercent * 0.01f + ROCK_PLACE_GAP;
+            float x = camera.PivotPosition.x + dirX * distance, y = camera.PivotPosition.y + dirY * distance;
+            string problem = null;
+            if (!_piecePlacer.TryCreateRock(kind, x, y, _structureYawDegree * (float)Math.PI / 180.0f, _rockScalePercent, out Piece rock)) problem = "땅이 너무 가파름";
+            else if (!_structureStreamer.IsLoaded(rock.ZoneX, rock.ZoneY)) problem = "아직 불러오는 중";
+            else
+            {
+                _piecePreview = rock;
+                _pieceConflict = problem = _piecePlacer.FindConflict(rock);
+            }
+            if (!isPlaceRequested) return;
+
+            if (problem != null)
+            {
+                _hudGroup.SetText("culled", $"{kind.Name}: 놓을 수 없음. {problem}");
+                return;
+            }
+            _structures.Add(rock);
+            _hudGroup.SetText("culled", $"{kind.Name} 놓음 ({rock.Width:F1} x {rock.Depth:F1} m, 높이 {rock.Rise:F1} m)  Ctrl + 휠 = 크기, Delete = 지우기");
         }
 
         /// <summary>Delete 를 누르고 있으면 겨눈 것을 찾고, 뗐으면 지우거나 푼다. 지우는 중이면 true.</summary>
@@ -315,8 +368,9 @@ namespace csgl3d
             }
             else
             {
-                _structures.Remove(target);
-                _hudGroup.SetText("culled", $"{target.Kind.Name} 지움 (둘레에 {_structures.Count}개)");
+                if (target.IsWild) _structures.RemoveWild(target);
+                else _structures.Remove(target);
+                _hudGroup.SetText("culled", target.IsWild ? $"{target.Kind.Name} 지움 (저절로 난 것)" : $"{target.Kind.Name} 지움 (둘레에 {_structures.Count}개)");
             }
             return true;
         }
@@ -349,7 +403,7 @@ namespace csgl3d
         private void RenderStructures(Camera camera)
         {
             if (_structures == null) return;
-            if (_structures.Count == 0 && _structures.BuildingCount == 0 && _structureStreamer.FarZoneCount == 0
+            if (_structures.Count == 0 && _rocks.Count == 0 && _structures.BuildingCount == 0 && _structureStreamer.FarZoneCount == 0
                 && _piecePreview == null && _buildingPreview == null && _treeMarker == null && _padLines.Count == 0) return;
 
             Gl.Enable(EnableCap.DepthTest);
@@ -494,6 +548,8 @@ namespace csgl3d
             _worldVillages?.Dispose();   // 백그라운드에서 존 파일과 지형 파일을 읽으므로 가장 먼저 멈춘다
             _worldVillages = null;
             DisposeFarms();
+            _rocks?.Dispose();
+            _rocks = null;
             _terrainStreamer?.NearTreeStreamer?.SaveEdits();
             _structureStreamer?.Dispose();
             _structureStreamer = null;

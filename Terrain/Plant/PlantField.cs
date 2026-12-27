@@ -158,7 +158,7 @@ namespace Terrain.Plant
             _slots[slot] = new Slot { X = x, Y = y, IsUsed = true };
         }
 
-        /// <summary>존에 심을 수 있는가와, 땅이 바뀔 때마다 달라지는 값. 그림이 새로 올라오거나, 땅을 고치거나, 흙바닥을 다시 그리면 달라진다.</summary>
+        /// <summary>존에 심을 수 있는가와, 땅이 바뀔 때마다 달라지는 값. 그림이 새로 올라오거나, 땅을 고치거나, 흙바닥을 다시 그리거나, 바위가 새로 깔리면 달라진다.</summary>
         private ZoneState GetZoneState(int zoneX, int zoneY)
         {
             ZoneStreamer zones = _streamer.NearZoneStreamer;
@@ -168,6 +168,7 @@ namespace Terrain.Plant
                 int version = zones.GetEditVersion(zoneX, zoneY);
                 version = version * 31 + zones.GetYardVersion(zoneX, zoneY);
                 version = version * 31 + zones.GetFarmVersion(zoneX, zoneY);
+                version = version * 31 + (GroundCover?.GetWildRockVersion(zoneX, zoneY) ?? 0);
                 version = version * 31 + height.GetHashCode();
                 version = version * 31 + _streamer.GetZoneNormalHandle(zoneX, zoneY).GetHashCode();
                 version = version * 31 + zones.GetFeatureHandle(zoneX, zoneY).GetHashCode();
@@ -199,20 +200,21 @@ namespace Terrain.Plant
             Gl.MemoryBarrier(MemoryBarrierMask.ShaderStorageBarrierBit | MemoryBarrierMask.BufferUpdateBarrierBit);
         }
 
-        /// <summary>셀의 풀에 영향을 주는 구조물 자리를 올리고 그 수를 돌려준다.</summary>
+        /// <summary>셀의 풀에 영향을 주는 구조물과 바위의 자리를 올리고 그 수를 돌려준다.</summary>
         private int UploadClears(int x, int y)
         {
             const float HALF = CELL_SIZE * 0.5f;
 
             _clears.Clear();
             GroundCover?.CollectBases(x * CELL_SIZE + HALF, y * CELL_SIZE + HALF, HALF + _layer.StructureReach, _clears);
+            GroundCover?.CollectWildRocks(x * CELL_SIZE + HALF, y * CELL_SIZE + HALF, HALF, _clears);
 
             int count = 0;
             if (_clearData.Length < _clears.Count * CLEAR_FLOATS) _clearData = new float[_clears.Count * 2 * CLEAR_FLOATS];
             for (int i = 0; i < _clears.Count; i++)
             {
                 GroundRect rect = _clears[i];
-                float reach = rect.HalfX + rect.HalfY + HALF + _layer.StructureReach;
+                float reach = rect.HalfX + rect.HalfY + HALF + (rect.IsRock ? 0.0f : _layer.StructureReach);
                 if (Math.Abs(rect.X - x * CELL_SIZE - HALF) > reach || Math.Abs(rect.Y - y * CELL_SIZE - HALF) > reach) continue;
 
                 int k = count++ * CLEAR_FLOATS;
@@ -222,6 +224,7 @@ namespace Terrain.Plant
                 _clearData[k + 3] = rect.Sin;
                 _clearData[k + 4] = rect.HalfX;
                 _clearData[k + 5] = rect.HalfY;
+                _clearData[k + 6] = rect.IsRock ? 1.0f : 0.0f;
             }
 
             // 비어 있어도 버퍼는 묶어 둔다 (셰이더가 선언한 버퍼이므로)

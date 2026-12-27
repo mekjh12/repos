@@ -15,12 +15,13 @@ namespace Structures
         Roof,       // 지붕. 기둥이나 벽 위에만 얹힌다
         Rail,       // 난간. 기단이나 마루의 변에 선다
         Prop,       // 살림과 마을 시설. 땅, 기단, 마루 어디에나 놓고 옆의 것에 붙지 않는다
-        Stair       // 돌계단. 기단이나 다른 돌계단에서 내려온다
+        Stair,      // 돌계단. 기단이나 다른 돌계단에서 내려온다
+        Rock        // 바위. 땅에 박히고 옆의 것에 붙지 않는다. 크기를 바꿀 수 있고(`Piece.Scale`) 윗면이 고르지 않다 (`RockShape`)
     }
 
     /// <summary>
     /// # 부재 종류 (PieceKind)
-    /// 같은 종류의 조각이 함께 쓰는 값. 조각마다 따로 저장하지 않는다. 양반 기와집과 초가집의 부재, 마당 살림과 마을 시설이 있다
+    /// 같은 종류의 조각이 함께 쓰는 값. 조각마다 따로 저장하지 않는다. 양반 기와집과 초가집의 부재, 마당 살림과 마을 시설, 바위가 있다
     ///
     /// ## 치수
     /// - 기둥 사이 한 칸 = `KAN` (8자, 약 2.4 m). 모든 부재가 이 격자에 맞는다
@@ -50,6 +51,8 @@ namespace Structures
         public const float COLUMN_HEIGHT = 2.5f;    // 기둥과 벽의 높이 (m). 같아야 지붕이 고르게 얹힌다
         public const float STAIR_RISE = 0.3f;       // 돌계단 한 단의 높이 (m). 캐릭터가 한 번에 오르는 0.4 m 보다 낮아야 한다
         public const float STAIR_RUN = 0.32f;       // 돌계단 한 단의 깊이 (m). 캐릭터의 반지름보다 커야 두 단 위에 막히지 않는다
+        public const int ROCK_SCALE_MIN = 40;       // 바위의 가장 작은 크기 (%)
+        public const int ROCK_SCALE_MAX = 220;      // 바위의 가장 큰 크기 (%). 파일에 한 바이트로 적으므로 255 를 넘지 않는다
 
         /// <summary>기단 (화강석)</summary>
         public static readonly PieceKind Platform = new PieceKind(1, "기단", PieceRole.Floor, KAN, KAN, 0.3f, 0.3f);
@@ -150,16 +153,38 @@ namespace Structures
         /// <summary>돌계단 네 단. +y 쪽이 높다. 윗면은 이어진 기단의 높이이고, 첫 단은 그보다 한 단 낮다</summary>
         public static readonly PieceKind StoneStairs = new PieceKind(33, "돌계단", PieceRole.Stair, KAN, STAIR_RUN * 4.0f, STAIR_RISE * 4.0f, STAIR_RISE * 4.0f + 0.1f, isFence: true, isSingle: true, turnSymmetry: 1, stepCount: 4);
 
+        /// <summary>둥근 바위. 모서리가 닳았다</summary>
+        public static readonly PieceKind RoundRock = new PieceKind(34, "둥근 바위", PieceRole.Rock, 1.6f, 1.3f, 0.9f, 1.7f);
+
+        /// <summary>모난 바위. 절벽에서 떨어져 나온 덩이</summary>
+        public static readonly PieceKind EdgedRock = new PieceKind(35, "모난 바위", PieceRole.Rock, 2.0f, 1.6f, 1.2f, 2.3f);
+
+        /// <summary>넓적한 바위. 앉기 좋은 높이이다</summary>
+        public static readonly PieceKind FlatRock = new PieceKind(36, "넓적 바위", PieceRole.Rock, 2.8f, 2.0f, 0.6f, 1.7f);
+
+        /// <summary>선바위. 사람보다 높이 솟았다</summary>
+        public static readonly PieceKind StandingRock = new PieceKind(37, "선바위", PieceRole.Rock, 1.5f, 1.2f, 2.4f, 3.5f);
+
+        /// <summary>큰 바위. -x 쪽의 낮은 덩이를 딛고 오른다</summary>
+        public static readonly PieceKind GreatRock = new PieceKind(38, "큰 바위", PieceRole.Rock, 4.2f, 3.4f, 2.7f, 4.7f);
+
+        /// <summary>너럭바위. 여럿이 앉을 만큼 넓고 평평하다</summary>
+        public static readonly PieceKind WideRock = new PieceKind(39, "너럭바위", PieceRole.Rock, 5.0f, 4.0f, 1.0f, 2.7f);
+
+        /// <summary>돌무더기. 크고 작은 돌이 쌓였다</summary>
+        public static readonly PieceKind Rubble = new PieceKind(40, "돌무더기", PieceRole.Rock, 3.4f, 2.6f, 0.7f, 1.5f);
+
         /// <summary>모든 종류. 뒤에만 덧붙인다</summary>
         public static readonly IReadOnlyList<PieceKind> All = new[]
         {
             Platform, Column, PlasterWall, PaperDoor, WoodDeck, TileRoof, YardWall, Gate,
             HipRoof, CornerRoof, PavilionRoof, Railing, RedGate,
             ThatchRoof, ThatchEnd, ThatchCorner, MudWall, MudWindow, MudDoor, PlankDoor, EarthPlatform, BrushFence, BrushGate,
-            JarStand, Well, LowTable, Firewood, Haystack, Chimney, Guardians, SpiritPole, StoneTower, StoneStairs
+            JarStand, Well, LowTable, Firewood, Haystack, Chimney, Guardians, SpiritPole, StoneTower, StoneStairs,
+            RoundRock, EdgedRock, FlatRock, StandingRock, GreatRock, WideRock, Rubble
         };
 
-        /// <summary>가장 큰 부재의 `Radius` (m). 둘레의 조각을 찾을 때 이만큼 넓게 살핀다</summary>
+        /// <summary>가장 큰 부재의 반지름 (m). 바위는 가장 크게 키웠을 때이다. 둘레의 조각을 찾을 때 이만큼 넓게 살핀다</summary>
         public static readonly float MaxRadius = GetMaxRadius();
 
         /// <summary>파일에 저장하는 번호 (1 부터). 부재마다 다르고 바뀌지 않는다</summary>
@@ -210,6 +235,9 @@ namespace Structures
         /// <summary>한 바퀴 도는 동안 모양과 자리가 같아지는 횟수. 4 = 90도마다, 2 = 180도마다, 1 = 방향이 하나뿐</summary>
         public int TurnSymmetry { get; }
 
+        /// <summary>바위인가</summary>
+        public bool IsRock => Role == PieceRole.Rock;
+
         /// <summary>위에서 볼 때 중심에서 모퉁이까지의 거리 (m)</summary>
         public float Radius { get; }
 
@@ -232,10 +260,10 @@ namespace Structures
             IsOpenAtFirst = isOpenAtFirst;
             IsCarrier = isCarrier;
             IsFence = isFence;
-            IsSingle = isSingle || role == PieceRole.Post;
+            IsSingle = isSingle || role == PieceRole.Post || role == PieceRole.Rock;
             IsThatched = isThatched;
             StepCount = stepCount;
-            TurnSymmetry = turnSymmetry > 0 ? turnSymmetry : role == PieceRole.Floor || role == PieceRole.Deck || role == PieceRole.Post ? 4 : 2;
+            TurnSymmetry = turnSymmetry > 0 ? turnSymmetry : role == PieceRole.Rock ? 1 : role == PieceRole.Floor || role == PieceRole.Deck || role == PieceRole.Post ? 4 : 2;
             Radius = (float)Math.Sqrt(width * width + depth * depth) * 0.5f;
         }
 
@@ -250,7 +278,7 @@ namespace Structures
         private static float GetMaxRadius()
         {
             float max = 0.0f;
-            for (int i = 0; i < All.Count; i++) max = Math.Max(max, All[i].Radius);
+            for (int i = 0; i < All.Count; i++) max = Math.Max(max, All[i].Radius * (All[i].IsRock ? ROCK_SCALE_MAX * 0.01f : 1.0f));
             return max;
         }
     }

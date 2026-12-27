@@ -25,12 +25,13 @@ namespace Structures
     ///
     /// ## 본문 (나중에 만들 원본 pack 의 항목과 같은 형식)
     /// 1. 머리말 20 바이트: 버전 u16, 건물 기록 크기 u16, 조각 기록 크기 u16, 예약 u16, 지운 수 u32, 건물 수 u32, 조각 수 u32
-    /// 2. 원본에서 지운 번호 (u32 x 지운 수)
+    /// 2. 원본에서 지운 번호 (u32 x 지운 수). 저절로 난 바위 가운데 지운 것이다 (`RockField`)
     /// 3. 건물 (32 바이트 x 건물 수): 번호 u32, 도면 번호 u32, LocalX, LocalY, BaseZ, BottomZ, Yaw (f32), 표시 u32 (`Building.Flags`)
-    /// 4. 조각 (28 바이트 x 조각 수): 번호 u32, 종류 u16, 표시 u8, 변화 u8, LocalX, LocalY, TopZ, BottomZ, Yaw (f32)
+    /// 4. 조각 (28 바이트 x 조각 수): 번호 u32, 종류 u16, 표시 u8, 크기 u8 (%, 0 = 100), LocalX, LocalY, TopZ, BottomZ, Yaw (f32)
+    ///    - 바위는 BottomZ 의 자리에 기울기를 적는다 (`PackTilt`). 바닥 높이는 꼭대기와 크기에서 나온다
     ///
     /// ---
-    /// > 지운 번호(아직 쓰지 않음), 모르는 종류의 조각, 도면을 찾을 수 없는 건물은 그대로 보관했다가 다시 쓴다 (`StructureZone`)
+    /// > 모르는 종류의 조각, 도면을 찾을 수 없는 건물은 그대로 보관했다가 다시 쓴다 (`StructureZone`)
     /// > 임시 파일에 쓴 뒤 바꾸므로 쓰는 도중에 꺼져도 앞의 파일이 남는다
     /// </summary>
     public static class StructureZoneFile
@@ -46,6 +47,7 @@ namespace Structures
         private const byte FLAG_GROUNDED = 1;               // 조각 표시: 땅까지 기초가 내려간다
         private const byte FLAG_GENERATED = 2;              // 조각 표시: 마을 만들기가 놓았다 (`Piece.IsGenerated`)
         private const byte FLAG_DOOR_FLIPPED = 4;           // 조각 표시: 문이 처음과 반대로 되어 있다 (`Piece.IsDoorFlipped`)
+        private const float TILT_BASE = -100000.0f;         // 바위의 기울기를 적을 때 빼는 기준. 바닥 높이는 꼭대기보다 낮아야 읽을 때 걸러지지 않는다
         private const string EXTENSION = ".struct";         // 확장자
         private const string TEMP_EXTENSION = ".tmp";       // 쓰는 중인 파일의 확장자
         private const string BAD_EXTENSION = ".bad";        // 읽지 못한 파일에 덧붙이는 확장자
@@ -307,11 +309,11 @@ namespace Structures
             writer.Write((ushort)piece.Kind.Id);
             writer.Write((byte)((piece.IsGrounded ? FLAG_GROUNDED : 0) | (piece.IsGenerated ? FLAG_GENERATED : 0)
                 | (piece.IsDoorFlipped ? FLAG_DOOR_FLIPPED : 0)));
-            writer.Write((byte)0);
+            writer.Write((byte)(piece.ScalePercent == 100 ? 0 : piece.ScalePercent));
             writer.Write(piece.LocalX);
             writer.Write(piece.LocalY);
             writer.Write(piece.TopZ);
-            writer.Write(piece.BottomZ);
+            writer.Write(piece.Kind.IsRock ? PackTilt(piece) : piece.BottomZ);
             writer.Write(piece.Yaw);
         }
 
@@ -321,6 +323,7 @@ namespace Structures
             uint id = BitConverter.ToUInt32(record, 0);
             PieceKind kind = PieceKind.Find(BitConverter.ToUInt16(record, 4));
             bool isGrounded = (record[6] & FLAG_GROUNDED) != 0;
+            int scale = record[7] == 0 ? 100 : record[7];
             float localX = BitConverter.ToSingle(record, 8);
             float localY = BitConverter.ToSingle(record, 12);
             float topZ = BitConverter.ToSingle(record, 16);
@@ -330,12 +333,34 @@ namespace Structures
             isDamaged = !IsPlaceValid(localX, localY, topZ, bottomZ, yaw, zoneSize);
             if (isDamaged || kind == null) return null;
 
-            return new Piece(kind, zoneX, zoneY, localX, localY, topZ, bottomZ, yaw, isGrounded)
+            float tiltX = 0.0f, tiltY = 0.0f;
+            if (kind.IsRock)
+            {
+                scale = Math.Max(PieceKind.ROCK_SCALE_MIN, Math.Min(PieceKind.ROCK_SCALE_MAX, scale));
+                UnpackTilt(bottomZ, out tiltX, out tiltY);
+                bottomZ = topZ - kind.Thickness * scale * 0.01f;
+            }
+            return new Piece(kind, zoneX, zoneY, localX, localY, topZ, bottomZ, yaw, isGrounded, scale, tiltX, tiltY)
             {
                 Id = id,
                 IsGenerated = (record[6] & FLAG_GENERATED) != 0,
                 IsDoorFlipped = kind.IsDoor && (record[6] & FLAG_DOOR_FLIPPED) != 0
             };
+        }
+
+        /// <summary>바위의 기울기를 float 하나에 담는다. 0.01 씩 끊어 두 바이트로 적는다</summary>
+        private static float PackTilt(Piece rock)
+        {
+            int x = Math.Max(0, Math.Min(255, (int)Math.Round(rock.TiltX * 100.0f) + 128));
+            int y = Math.Max(0, Math.Min(255, (int)Math.Round(rock.TiltY * 100.0f) + 128));
+            return TILT_BASE - (x * 256 + y);
+        }
+
+        private static void UnpackTilt(float packed, out float tiltX, out float tiltY)
+        {
+            int code = Math.Max(0, Math.Min(65535, (int)(TILT_BASE - packed)));
+            tiltX = (code / 256 - 128) * 0.01f;
+            tiltY = (code % 256 - 128) * 0.01f;
         }
 
         private static void WriteBuilding(BinaryWriter writer, Building building)

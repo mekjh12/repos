@@ -15,6 +15,7 @@ namespace Common.Abstractions
         public float Sin;       // sin(수직축 회전)
         public float HalfX;     // 회전 전 가로 절반 (m)
         public float HalfY;     // 회전 전 세로 절반 (m)
+        public bool IsRock;     // 바위인가. 풀은 바위에 덮인 곳에만 나지 않고, 바로 옆에는 난다
 
         /// <summary>월드 (x, y) 가 사각형 안에 있는가</summary>
         public bool Contains(float x, float y)
@@ -49,6 +50,18 @@ namespace Common.Abstractions
         /// <param name="zoneY">존 Y</param>
         /// <param name="output">채울 목록 (먼저 비운다)</param>
         void CollectTreeless(int zoneX, int zoneY, List<GroundRect> output);
+
+        /// <summary>
+        /// 저절로 난 바위가 덮은 자리를 덧붙인다. 풀만 쓴다. 터를 닦거나 논밭을 놓을 때는 바위가 비켜나므로 보지 않는다.
+        /// </summary>
+        /// <param name="worldX">중심 X (월드)</param>
+        /// <param name="worldY">중심 Y (월드)</param>
+        /// <param name="reach">중심에서 살필 거리 (m)</param>
+        /// <param name="output">덧붙일 목록 (비우지 않는다)</param>
+        void CollectWildRocks(float worldX, float worldY, float reach, List<GroundRect> output);
+
+        /// <summary>존의 저절로 난 바위가 바뀔 때마다 달라지는 값. 없으면 0</summary>
+        int GetWildRockVersion(int zoneX, int zoneY);
 
         /// <summary>존과 그 이웃의 내용이 바뀔 때마다 달라지는 값. 달라졌으면 그 존의 나무를 다시 심고 흙바닥을 다시 그려야 한다</summary>
         int GetVersion(int zoneX, int zoneY);

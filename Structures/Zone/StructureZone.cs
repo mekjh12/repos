@@ -13,9 +13,11 @@ namespace Structures
     /// - 셀 i 의 조각 = `_cellItems` 의 [`_cellStart[i]`, `_cellStart[i + 1]`)
     /// - 넣거나 빼면 다음에 찾을 때 이 존의 색인만 다시 만든다
     ///
+    /// ## 지운 바위
+    /// 저절로 난 바위(`RockField`)는 저장하지 않는다. 사용자가 지운 것의 번호만 `RemovedIds` 에 적어 두고 다시 만들 때 뺀다
+    ///
     /// ## 쓰지 않고 보관하는 것
     /// 파일에 있었지만 이 프로그램이 모르는 것은 버리지 않고 두었다가 그대로 다시 저장한다
-    /// - `RemovedIds` 원본에서 지운 번호 (아직 만들지 않은 기능)
     /// - `UnknownBuildings` 도면을 찾을 수 없는 건물. 도면 파일을 되돌려 놓으면 다시 나온다
     /// - `UnknownPieces` 모르는 종류의 조각
     ///
@@ -26,7 +28,7 @@ namespace Structures
     {
         public const int CELLS_PER_SIDE = 64;     // 존 한 변의 셀 수 (256 m / 64 = 4 m)
 
-        private const uint FIRST_USER_ID = 0x80000000;                       // 사용자가 놓은 조각과 건물의 첫 번호. 이보다 작은 번호는 원본 몫이다
+        private const uint FIRST_USER_ID = 0x80000000;                       // 사용자가 놓은 조각과 건물의 첫 번호. 이보다 작은 번호는 저절로 난 바위의 것이다
         private const int CELL_COUNT = CELLS_PER_SIDE * CELLS_PER_SIDE;     // 존의 셀 수
 
         private static int s_version;                                       // 마지막으로 쓴 버전. 모든 존이 함께 쓴다 (파일 스레드에서도 올린다)
@@ -63,7 +65,7 @@ namespace Structures
 
         int IStructureContent.DrawCount => DrawCount;
 
-        /// <summary>원본에서 지운 번호 (보관만 한다)</summary>
+        /// <summary>저절로 난 바위 가운데 지운 것의 번호 (`RockField`)</summary>
         public uint[] RemovedIds { get; set; } = new uint[0];
 
         /// <summary>도면을 찾을 수 없는 건물 기록 (보관만 한다)</summary>

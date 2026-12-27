@@ -8,7 +8,7 @@ namespace Structures
     /// <summary>
     /// # 구조물 인스턴스 버퍼 (StructureInstanceBuffer)
     /// 저장소에 올라온 모든 조각과 먼 존의 이어 붙인 부재를 GPU 버퍼 하나에 담는다. 바뀐 존만 다시 올린다
-    /// 건물은 부재로 펼쳐서 담는다. 존의 구간에서 조각이 앞, 건물의 부재가 뒤이다
+    /// 건물은 부재로 펼쳐서 담는다. 존의 구간에서 조각이 앞, 건물의 부재가 뒤이다. 저절로 난 바위(`StructureStore.Wild`)는 존마다 구간을 따로 가진다
     ///
     /// ## 자리
     /// - 존마다 이어진 구간 하나를 가진다. 조금 넉넉하게 잡아 조각을 더 놓아도 그 자리에서 고친다
@@ -20,7 +20,7 @@ namespace Structures
     /// |---|---|
     /// | 0 ~ 3 | LocalX, LocalY, TopZ, BottomZ |
     /// | 4 ~ 7 | cos, sin, 모델 번호와 이은 수(`PackModel`), 존 자리 번호와 겉모습(`PackSlot`) |
-    /// | 8 ~ 11 | 거친 땅까지 옮기는 거리, 묶음의 자리 X, Y, 거친 땅에서 기초를 더 내리는 깊이 (`StructureGround`) |
+    /// | 8 ~ 11 | 거친 땅까지 옮기는 거리, 묶음의 자리 X, Y (바위는 기울기 X, Y), 거친 땅에서 기초를 더 내리는 깊이 (`StructureGround`) |
     ///
     /// ## 문이 열린 정도
     /// 조각마다 float 하나를 다른 버퍼(`DoorBuffer`)에 둔다. 문을 여닫는 동안에는 이것만 고친다 (`SetDoorOpen`). 존은 다시 올리지 않는다
@@ -54,9 +54,9 @@ namespace Structures
         }
 
         private readonly List<Piece> _near = new List<Piece>();     // 지붕 둘레의 조각 (재사용)
-        private readonly Dictionary<(int, int), Range> _ranges = new Dictionary<(int, int), Range>();   // 존마다의 구간
+        private readonly Dictionary<(int, int, bool), Range> _ranges = new Dictionary<(int, int, bool), Range>();   // 존마다의 구간 (존 X, 존 Y, 저절로 난 바위인가)
         private readonly List<(int first, int capacity)> _holes = new List<(int, int)>();           // 비어 있는 구간
-        private readonly List<(int, int)> _keys = new List<(int, int)>();   // 뺄 존 (재사용)
+        private readonly List<(int, int, bool)> _keys = new List<(int, int, bool)>();   // 뺄 존 (재사용)
         private readonly List<IStructureContent> _slots = new List<IStructureContent>();    // 존 자리 번호 -> 존의 내용 (빈 자리는 null)
         private readonly int[] _counts = new int[PieceModel.Count];         // 모델마다의 전체 조각 수
         private float[] _scratch = new float[RANGE_STEP * FLOATS_PER_PIECE];    // 올릴 내용을 만드는 배열 (재사용)
@@ -109,15 +109,17 @@ namespace Structures
             _zoneSize = store.ZoneSize;
             _store = store;
 
-            foreach (StructureZone zone in store.Zones) isChanged |= SyncZone(zone);
-            for (int i = 0; i < farZones.Count; i++) isChanged |= SyncZone(farZones[i]);
+            foreach (StructureZone zone in store.Zones) isChanged |= SyncZone(zone, false);
+            for (int i = 0; i < farZones.Count; i++) isChanged |= SyncZone(farZones[i], false);
+            if (store.Wild != null)
+                foreach (StructureZone zone in store.Wild.Zones) isChanged |= SyncZone(zone, true);
 
             _keys.Clear();
-            foreach (KeyValuePair<(int, int), Range> pair in _ranges)
+            foreach (KeyValuePair<(int, int, bool), Range> pair in _ranges)
             {
                 if (pair.Value.Mark != _mark) _keys.Add(pair.Key);
             }
-            foreach ((int, int) key in _keys)
+            foreach ((int, int, bool) key in _keys)
             {
                 isChanged = true;
                 RemoveRange(key);
@@ -128,7 +130,7 @@ namespace Structures
         /// <summary>조각이 있는 자리의 번호. 올라가 있지 않으면 -1.</summary>
         public int FindIndex(Piece piece)
         {
-            if (piece == null || !_ranges.TryGetValue((piece.ZoneX, piece.ZoneY), out Range range)) return -1;
+            if (piece == null || !_ranges.TryGetValue((piece.ZoneX, piece.ZoneY, piece.IsWild), out Range range)) return -1;
 
             if (!(range.Content is StructureZone zone)) return -1;
 
@@ -140,7 +142,7 @@ namespace Structures
         /// <summary>건물의 부재가 이어져 있는 구간의 첫 번호. 올라가 있지 않으면 -1. 길이는 도면의 부재 수이다.</summary>
         public int FindIndex(Building building)
         {
-            if (building == null || !_ranges.TryGetValue((building.ZoneX, building.ZoneY), out Range range)) return -1;
+            if (building == null || !_ranges.TryGetValue((building.ZoneX, building.ZoneY, false), out Range range)) return -1;
 
             if (!(range.Content is StructureZone zone)) return -1;
 
@@ -205,16 +207,16 @@ namespace Structures
             return model + (Math.Min(countX, 512) - 1) * 64 + (Math.Min(countY, 256) - 1) * 32768;
         }
 
-        /// <summary>존 자리 번호(12비트)와 건물의 겉모습(`Building.Look`, 12비트)을 float 하나에 담는다.</summary>
+        /// <summary>존 자리 번호(12비트)와 건물의 겉모습(`Building.Look`, 12비트)을 float 하나에 담는다. 바위는 겉모습 대신 크기(%)를 담는다.</summary>
         private static float PackSlot(int slot, int look)
         {
             return slot + look * MAX_SLOTS;
         }
 
         /// <summary>존 하나를 맞춘다. 다시 올렸으면 true.</summary>
-        private bool SyncZone(IStructureContent content)
+        private bool SyncZone(IStructureContent content, bool isWild)
         {
-            _ranges.TryGetValue((content.ZoneX, content.ZoneY), out Range range);
+            _ranges.TryGetValue((content.ZoneX, content.ZoneY, isWild), out Range range);
             bool isSame = range != null && range.Content == content && range.Version == content.Version
                 && (!range.HasLooseRoof || range.NeighborVersion == GetNeighborVersion(content));
             // 필요한 높이를 다 읽고 올린 존은 땅을 다시 묻지 않는다. 먼 존은 묶음마다 땅의 높이가 있어 거친 높이만 있으면 된다
@@ -227,7 +229,7 @@ namespace Structures
                 return false;
             }
 
-            if (range == null) range = AddRange(content);
+            if (range == null) range = AddRange(content, isWild);
             range.Mark = _mark;
             range.Content = content;
             range.Ground = state;
@@ -237,7 +239,7 @@ namespace Structures
             return true;
         }
 
-        private Range AddRange(IStructureContent content)
+        private Range AddRange(IStructureContent content, bool isWild)
         {
             Range range = new Range { Content = content, Slot = _slots.IndexOf(null) };
             if (range.Slot < 0)
@@ -246,11 +248,11 @@ namespace Structures
                 range.Slot = _slots.Count;
                 _slots.Add(null);
             }
-            _ranges.Add((content.ZoneX, content.ZoneY), range);
+            _ranges.Add((content.ZoneX, content.ZoneY, isWild), range);
             return range;
         }
 
-        private void RemoveRange((int, int) key)
+        private void RemoveRange((int, int, bool) key)
         {
             Range range = _ranges[key];
             AddCounts(range, -1);
@@ -362,7 +364,7 @@ namespace Structures
                     range.HasLooseRoof = true;
                 }
                 if (piece.Kind.IsDoor && piece.IsDoorOpen) _doorScratch[next] = 1.0f;
-                WritePiece(next++, range, piece, model, isTurned, 0, GetPieceLift(zone, piece));
+                WritePiece(next++, range, piece, model, isTurned, piece.Kind.IsRock ? piece.ScalePercent : 0, GetPieceLift(zone, piece));
             }
             for (int i = 0; i < zone.Buildings.Count; i++)
             {
@@ -468,7 +470,8 @@ namespace Structures
         /// <summary>낱개 조각을 거친 땅에 앉히는 값. 그 자리의 두 높이 차이만큼 옮긴다.</summary>
         private Vertex4f GetPieceLift(IStructureContent zone, Piece piece)
         {
-            Vertex4f lift = new Vertex4f(0.0f, piece.LocalX, piece.LocalY, LOW_FOUNDATION);
+            bool isRock = piece.Kind.IsRock;
+            Vertex4f lift = new Vertex4f(0.0f, isRock ? piece.TiltX : piece.LocalX, isRock ? piece.TiltY : piece.LocalY, LOW_FOUNDATION);
             if (_ground == null) return lift;
 
             float x = zone.ZoneX * _zoneSize + piece.LocalX;
@@ -477,7 +480,7 @@ namespace Structures
             if (!low.HasValue) return lift;
 
             // 정밀한 높이를 아직 읽지 못했으면 조각에서 어림한다. 읽고 나면 다시 올린다 (`SyncZone`)
-            float high = _ground.GetHigh(x, y) ?? (piece.IsGrounded ? piece.BottomZ + PiecePlacer.FOUNDATION_DEPTH : piece.TopZ - piece.Kind.Rise);
+            float high = _ground.GetHigh(x, y) ?? (piece.IsGrounded && !piece.Kind.IsRock ? piece.BottomZ + PiecePlacer.FOUNDATION_DEPTH : piece.TopZ - piece.Rise);
             lift.x = low.Value - high;
             return lift;
         }

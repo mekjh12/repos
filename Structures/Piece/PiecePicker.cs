@@ -78,7 +78,7 @@ namespace Structures
         {
             float halfX = direction.x * maxDistance * 0.5f;
             float halfY = direction.y * maxDistance * 0.5f;
-            _store.CollectNear(origin.x + halfX, origin.y + halfY, Math.Abs(halfX), Math.Abs(halfY), _near);
+            _store.CollectSolid(origin.x + halfX, origin.y + halfY, Math.Abs(halfX), Math.Abs(halfY), _near);
 
             Piece best = null;
             for (int i = 0; i < _near.Count; i++)
@@ -111,12 +111,26 @@ namespace Structures
             float enter = float.MinValue;
             float exit = float.MaxValue;
             distance = 0.0f;
-            if (!ClipAxis(x, dirX, -piece.Kind.Width * 0.5f, piece.Kind.Width * 0.5f, ref enter, ref exit)) return false;
-            if (!ClipAxis(y, dirY, -piece.Kind.Depth * 0.5f, piece.Kind.Depth * 0.5f, ref enter, ref exit)) return false;
-            if (!ClipAxis(origin.z, direction.z, piece.BottomZ, piece.TopZ, ref enter, ref exit)) return false;
+            if (!ClipAxis(x, dirX, -piece.Width * 0.5f, piece.Width * 0.5f, ref enter, ref exit)) return false;
+            if (!ClipAxis(y, dirY, -piece.Depth * 0.5f, piece.Depth * 0.5f, ref enter, ref exit)) return false;
+            if (!ClipAxis(origin.z, direction.z, piece.BottomZ, piece.HighestZ, ref enter, ref exit)) return false;
 
             distance = enter;
-            return enter > 0.0f;
+            return piece.Kind.IsRock ? TryHitRock(piece, x, y, origin.z, dirX, dirY, direction.z, Math.Max(enter, 0.0f), exit, out distance) : enter > 0.0f;
+        }
+
+        /// <summary>상자 안을 조금씩 나아가며 바위의 겉면을 찾는다. 상자의 빈 모퉁이만 지나가면 false.</summary>
+        private static bool TryHitRock(Piece rock, float x, float y, float z, float dirX, float dirY, float dirZ, float from, float to, out float distance)
+        {
+            const float STEP = 0.05f;      // 나아가는 거리 (m)
+            RockShape shape = RockShape.Of(rock.Kind);
+            for (distance = from; distance <= to; distance += STEP)
+            {
+                float px = x + dirX * distance, py = y + dirY * distance;
+                float height = shape.GetHeight(px / rock.Scale, py / rock.Scale);
+                if (height != RockShape.EMPTY && z + dirZ * distance <= rock.TopZ + height * rock.Scale + rock.GetTiltHeight(px, py)) return true;
+            }
+            return false;
         }
 
         /// <summary>한 축에서 광선이 [min, max] 안에 있는 구간으로 [enter, exit] 를 좁힌다. 남는 구간이 없으면 false.</summary>

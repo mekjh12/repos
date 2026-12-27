@@ -17,6 +17,7 @@ namespace Structures
     /// - 건물은 그 자리에서 도면 좌표로 옮겨 도면의 부재와 검사한다. 건물이 늘어도 도면은 하나이다
     /// - 문은 열려 있으면 뚫린 곳(`OpeningWidth`)으로 지나갈 수 있고, 닫혀 있으면 벽과 같다. 열린 문짝은 막지 않는다. 건물의 문은 건물마다 다르므로 도면을 검사할 때 건물에 묻는다
     /// - 지붕은 옆을 막지도 받치지도 않고, 밑에서 뛰어오를 때만 머리를 막는다
+    /// - 바위는 상자가 아니라 겉면의 높이로 본다 (`RockShape`). 완만한 쪽으로는 걸어 오르고, 가파른 쪽은 막힌다. 저절로 난 바위도 같다
     /// - 돌계단은 단마다 높이가 다른 바닥으로 본다. 올라설 수 없는 단부터 위쪽만 막는다
     ///
     /// ---
@@ -26,6 +27,7 @@ namespace Structures
     public sealed class StructureCollision
     {
         private const int RESOLVE_ITERATIONS = 3;        // 여러 조각에 동시에 닿을 때 밀어내기를 되풀이하는 최대 횟수
+        private const int ROCK_PROBES = 4;               // 바위의 옆면을 찾을 때 반지름 안을 나누어 살피는 수
 
         private readonly StructureStore _store;                         // 구조물 저장소
         private readonly List<Piece> _near = new List<Piece>(32);       // 둘레의 조각 (재사용)
@@ -51,20 +53,20 @@ namespace Structures
         {
             const float SEAM = 1.0e-3f;     // 이음선 바로 위에 섰을 때 양쪽 모두에서 빠지지 않게 한다 (m)
 
-            _store.CollectNear(worldX, worldY, 0.0f, 0.0f, _near);
+            _store.CollectSolid(worldX, worldY, 0.0f, 0.0f, _near);
 
             float? best = null;
             for (int i = 0; i < _near.Count; i++)
             {
                 Piece piece = _near[i];
-                if (piece.Kind.Role == PieceRole.Roof || (piece.Kind.StepCount == 0 && piece.TopZ > maxTopZ)) continue;
-                if (best.HasValue && piece.TopZ <= best.Value) continue;
+                if (piece.Kind.Role == PieceRole.Roof || (piece.Kind.StepCount == 0 && !piece.Kind.IsRock && piece.TopZ > maxTopZ)) continue;
+                if (best.HasValue && piece.HighestZ <= best.Value) continue;
 
                 _store.ToPieceSpace(piece, worldX, worldY, out float x, out float y);
-                if (Math.Abs(x) > piece.Kind.Width * 0.5f + SEAM || Math.Abs(y) > piece.Kind.Depth * 0.5f + SEAM) continue;
+                if (Math.Abs(x) > piece.Width * 0.5f + SEAM || Math.Abs(y) > piece.Depth * 0.5f + SEAM) continue;
 
-                float topZ = GetTopZ(piece, y);
-                if (topZ <= maxTopZ && (!best.HasValue || topZ > best.Value)) best = topZ;
+                float topZ = piece.Kind.IsRock ? GetRockTop(piece, x, y) : GetTopZ(piece, y);
+                if (topZ != RockShape.EMPTY && topZ <= maxTopZ && (!best.HasValue || topZ > best.Value)) best = topZ;
             }
 
             _store.CollectBuildingsNear(worldX, worldY, 0.0f, 0.0f, _nearBuildings);
@@ -143,18 +145,18 @@ namespace Structures
         /// <param name="owner">이 저장소가 도면의 것이면, 지금 검사하는 건물. 월드의 저장소이면 null</param>
         private bool PushOutOnce(ref float worldX, ref float worldY, float footZ, float height, float radius, float stepHeight, Building owner)
         {
-            _store.CollectNear(worldX, worldY, radius, radius, _near);
+            _store.CollectSolid(worldX, worldY, radius, radius, _near);
             bool moved = false;
 
             for (int i = 0; i < _near.Count; i++)
             {
                 Piece piece = _near[i];
                 if (piece.Kind.Role == PieceRole.Roof) continue;
-                if (piece.TopZ <= footZ + stepHeight) continue;   // 올라설 수 있다
+                if (piece.HighestZ <= footZ + stepHeight) continue;   // 올라설 수 있다
                 if (piece.BottomZ >= footZ + height) continue;    // 머리 위에 있다
 
-                bool isPushed = piece.Kind.StepCount > 0
-                    ? PushOutOfStairs(piece, footZ + stepHeight, radius, ref worldX, ref worldY)
+                bool isPushed = piece.Kind.StepCount > 0 ? PushOutOfStairs(piece, footZ + stepHeight, radius, ref worldX, ref worldY)
+                    : piece.Kind.IsRock ? PushOutOfRock(piece, footZ + stepHeight, radius, ref worldX, ref worldY)
                     : PushOutOfPiece(piece, IsPassable(piece, owner), radius, ref worldX, ref worldY);
                 if (isPushed) moved = true;
             }
@@ -207,6 +209,52 @@ namespace Structures
 
             float halfY = blocked * PieceKind.STAIR_RUN * 0.5f;
             return PushOutOfRect(piece, 0.0f, piece.Kind.Width * 0.5f, piece.Kind.Depth * 0.5f - halfY, halfY, radius, ref worldX, ref worldY);
+        }
+
+        /// <summary>
+        /// 바위에서 maxTopZ 보다 높이 솟은 곳 밖으로 민다. 겹치지 않으면 false.
+        /// - 원 안을 촘촘히 살펴 높은 곳을 찾고, 그 자리들에서 멀어지는 쪽으로 가장 깊이 들어간 만큼 민다
+        /// </summary>
+        private bool PushOutOfRock(Piece piece, float maxTopZ, float radius, ref float worldX, ref float worldY)
+        {
+            const float EPSILON = 1.0e-3f;
+            _store.ToPieceSpace(piece, worldX, worldY, out float x, out float y);
+            if (Math.Abs(x) > piece.Width * 0.5f + radius || Math.Abs(y) > piece.Depth * 0.5f + radius) return false;
+
+            float step = radius / ROCK_PROBES;
+            float awayX = 0.0f, awayY = 0.0f, nearest = float.MaxValue;
+            for (int j = -ROCK_PROBES; j <= ROCK_PROBES; j++)
+            {
+                for (int i = -ROCK_PROBES; i <= ROCK_PROBES; i++)
+                {
+                    float dx = i * step, dy = j * step, distance = (float)Math.Sqrt(dx * dx + dy * dy);
+                    if (distance >= radius - EPSILON) continue;
+                    float top = GetRockTop(piece, x + dx, y + dy);
+                    if (top == RockShape.EMPTY || top <= maxTopZ) continue;
+
+                    nearest = Math.Min(nearest, distance);
+                    if (distance < EPSILON) continue;
+                    float weight = (radius - distance) / distance;      // 깊이 들어간 자리일수록 세게 민다
+                    awayX -= dx * weight;
+                    awayY -= dy * weight;
+                }
+            }
+            if (nearest == float.MaxValue) return false;
+
+            float length = (float)Math.Sqrt(awayX * awayX + awayY * awayY);
+            if (length < EPSILON)
+            {
+                // 둘레가 모두 높으면 바위의 가운데에서 멀어지는 쪽으로 나간다
+                awayX = x;
+                awayY = y;
+                length = (float)Math.Sqrt(x * x + y * y);
+                if (length < EPSILON) { awayX = 1.0f; awayY = 0.0f; length = 1.0f; }
+            }
+            float push = (radius - nearest) / length;
+            float cos = (float)Math.Cos(piece.Yaw), sin = (float)Math.Sin(piece.Yaw);
+            worldX += (awayX * cos - awayY * sin) * push;
+            worldY += (awayX * sin + awayY * cos) * push;
+            return true;
         }
 
         /// <summary>원을 조각의 일부(중심 center, 절반 크기 half)의 사각형 밖으로 민다. 겹치지 않으면 false.</summary>
@@ -263,6 +311,13 @@ namespace Structures
             if (piece.Kind.OpeningWidth <= 0.0f) return false;
             if (!piece.Kind.IsDoor) return true;
             return owner != null ? owner.IsDoorOpen(owner.Blueprint.FindDoor(piece)) : piece.IsDoorOpen;
+        }
+
+        /// <summary>바위 좌표 (x, y) 에서 겉면의 높이 (월드). 바위가 없는 자리이면 `RockShape.EMPTY`</summary>
+        private static float GetRockTop(Piece rock, float x, float y)
+        {
+            float height = RockShape.Of(rock.Kind).GetHeight(x / rock.Scale, y / rock.Scale);
+            return height == RockShape.EMPTY ? height : rock.TopZ + height * rock.Scale + rock.GetTiltHeight(x, y);
         }
 
         /// <summary>조각의 세로 자리 y 에서 디디는 높이. 돌계단만 자리마다 다르다</summary>

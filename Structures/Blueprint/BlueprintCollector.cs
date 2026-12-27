@@ -55,9 +55,9 @@ namespace Structures
             blueprint = null;
             problem = null;
             _found.Clear();
-            if (start.Kind.IsFence)
+            if (start.Kind.IsFence || start.Kind.IsRock)
             {
-                problem = "담장과 대문은 도면에 넣지 않음. 집을 겨눠야 한다";
+                problem = "담장과 대문, 바위는 도면에 넣지 않음. 집을 겨눠야 한다";
                 return false;
             }
 
@@ -135,7 +135,7 @@ namespace Structures
                 for (int k = 0; k < _near.Count; k++)
                 {
                     Piece other = _near[k];
-                    if (other.Kind.IsFence || _visited.Contains(other)) continue;
+                    if (other.Kind.IsFence || other.Kind.IsRock || _visited.Contains(other)) continue;
                     if (other.BottomZ > piece.TopZ + TOUCH_GAP || piece.BottomZ > other.TopZ + TOUCH_GAP) continue;
                     if (!area.IsOverlapping(Footprint.Of(other, _store.ZoneSize), -TOUCH_GAP)) continue;
 

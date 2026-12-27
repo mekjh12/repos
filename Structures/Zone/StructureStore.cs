@@ -15,6 +15,7 @@ namespace Structures
     /// | 도면으로 건물 놓기 | `BuildingPlacer` |
     /// | 겨눈 조각 찾기 | `PiecePicker` |
     /// | 캐릭터 충돌 | `StructureCollision` |
+    /// | 저절로 난 바위 | `RockField` (`Wild` 에 넣는다) |
     /// | 파일에서 읽고 저장하기 | `StructureStreamer` |
     ///
     /// ---
@@ -28,6 +29,7 @@ namespace Structures
         private readonly Dictionary<(int, int), StructureZone> _zones
             = new Dictionary<(int, int), StructureZone>();      // 조각이 있는 존
         private readonly List<Building> _floorBuildings = new List<Building>();   // 기단을 찾는 건물 (재사용)
+        private readonly List<Piece> _wildNear = new List<Piece>();     // 둘레의 저절로 난 바위 (재사용)
 
         /// <summary>조각을 놓거나 지우거나 문을 여닫아 존이 바뀌었다 (존 X, 존 Y). 파일에서 읽어 올린 것은 알리지 않는다</summary>
         public event Action<int, int> ZoneChanged;
@@ -37,6 +39,9 @@ namespace Structures
 
         /// <summary>올라와 있는 건물 수</summary>
         public int BuildingCount { get; private set; }
+
+        /// <summary>저절로 난 바위를 담은 저장소 (`RockField`). 저장하지 않으며, 여기의 바위와 섞이지 않는다. 없으면 null</summary>
+        public StructureStore Wild { get; internal set; }
 
         /// <summary>존 한 변의 길이 (m)</summary>
         public int ZoneSize => _zoneSize;
@@ -93,6 +98,25 @@ namespace Structures
             if (zone.IsEmpty) _zones.Remove((piece.ZoneX, piece.ZoneY));
             Count--;
             ZoneChanged?.Invoke(piece.ZoneX, piece.ZoneY);
+            return true;
+        }
+
+        /// <summary>
+        /// 저절로 난 바위를 지우고 번호를 적어 둔다. 다시 와도 나지 않는다.
+        /// </summary>
+        /// <param name="rock">지울 바위 (`Piece.IsWild`)</param>
+        /// <returns>지웠으면 true</returns>
+        public bool RemoveWild(Piece rock)
+        {
+            if (rock == null) throw new ArgumentNullException(nameof(rock));
+            if (Wild == null || !Wild.Remove(rock)) return false;
+
+            StructureZone zone = GetOrAddZone(rock.ZoneX, rock.ZoneY);
+            uint[] ids = new uint[zone.RemovedIds.Length + 1];
+            Array.Copy(zone.RemovedIds, ids, zone.RemovedIds.Length);
+            ids[ids.Length - 1] = rock.Id;
+            zone.RemovedIds = ids;
+            ZoneChanged?.Invoke(rock.ZoneX, rock.ZoneY);
             return true;
         }
 
@@ -204,13 +228,23 @@ namespace Structures
                     for (int i = first; i < output.Count; i++)
                     {
                         Piece piece = output[i];
-                        if (Math.Abs(piece.LocalX - localX) > extentX + piece.Kind.Radius) continue;
-                        if (Math.Abs(piece.LocalY - localY) > extentY + piece.Kind.Radius) continue;
+                        if (Math.Abs(piece.LocalX - localX) > extentX + piece.Radius) continue;
+                        if (Math.Abs(piece.LocalY - localY) > extentY + piece.Radius) continue;
                         output[kept++] = piece;
                     }
                     output.RemoveRange(kept, output.Count - kept);
                 }
             }
+        }
+
+        /// <summary>`CollectNear` 에 저절로 난 바위까지 더한다. 부딪히는 것과 겨눈 것을 찾을 때 쓴다.</summary>
+        internal void CollectSolid(double worldX, double worldY, float extentX, float extentY, List<Piece> output)
+        {
+            CollectNear(worldX, worldY, extentX, extentY, output);
+            if (Wild == null || Wild.Count == 0) return;
+
+            Wild.CollectNear(worldX, worldY, extentX, extentY, _wildNear);
+            output.AddRange(_wildNear);
         }
 
         /// <summary>
@@ -298,7 +332,7 @@ namespace Structures
             if (stepX == 0 && stepY == 0) return piece;
 
             return new Piece(piece.Kind, piece.ZoneX + stepX, piece.ZoneY + stepY, piece.LocalX - stepX * _zoneSize, piece.LocalY - stepY * _zoneSize,
-                piece.TopZ, piece.BottomZ, piece.Yaw, piece.IsGrounded)
+                piece.TopZ, piece.BottomZ, piece.Yaw, piece.IsGrounded, piece.ScalePercent, piece.TiltX, piece.TiltY)
             { IsGenerated = piece.IsGenerated, IsDoorFlipped = piece.IsDoorFlipped };
         }
 

@@ -86,8 +86,8 @@ namespace csgl3d
                 Note("Esc", "고른 것 놓기. 고른 것이 없으면 끝내기"),
 
                 Title("짓기"),
-                Note("Ctrl + 휠", "방향 돌리기. 나무, 터, 논밭은 크기"),
-                Note("Ctrl + Shift + 휠", "터와 논밭의 방향 돌리기"),
+                Note("Ctrl + 휠", "방향 돌리기. 나무, 터, 논밭, 바위는 크기"),
+                Note("Ctrl + Shift + 휠", "터와 논밭, 바위의 방향 돌리기"),
                 Note("Shift + 클릭", "붙이지 않고 놓기, 기단 쌓기"),
                 Note("Shift + 클릭 (도면)", "터를 닦고 놓기"),
                 Note("Shift + 클릭 (터, 논밭)", "원래 땅으로 되돌리기"),

@@ -23,7 +23,7 @@ namespace Structures
     /// | `NormalTexture` | 법선 (R = 오른쪽, G = 위쪽, B = 바깥쪽) | 시차로 파이는 깊이 (mm, 0 = 시차 없음) |
     ///
     /// ---
-    /// > 파일은 `{폴더}\{재질}_color.png`, `_normal.png`, `_height.png` 이다
+    /// > 파일은 `{폴더}\{재질}_color.png`, `_normal.png`, `_height.png` 이다. 바위처럼 테마가 정하는 재질은 테마의 그림 `{이름}.png`, `{이름}_normal.png` 를 읽는다
     /// > 그림의 첫 줄이 v = 0 이고 벽의 위쪽이다
     /// ! 색 파일이 없으면 그 레이어를 회색으로 채우고 계속 진행한다 (콘솔에 경고)
     /// > 깊이는 `{재질}.json` 의 `reliefM` (높이 0 과 1 의 실제 차이) 이다
@@ -51,7 +51,9 @@ namespace Structures
         /// <param name="folder">재질 폴더</param>
         /// <param name="materials">재질 이름. 순서가 레이어 번호가 된다</param>
         /// <param name="parallaxMaterials">시차를 쓰는 재질 이름과, 실제 깊이에 곱하는 값</param>
-        public StructureTextureArray(string folder, IReadOnlyList<string> materials, IReadOnlyDictionary<string, float> parallaxMaterials)
+        /// <param name="files">폴더가 아닌 곳에 있는 재질의 이름과 색 그림 (전체 경로). 법선은 같은 이름에 `_normal` 을 붙인 것이다</param>
+        public StructureTextureArray(string folder, IReadOnlyList<string> materials, IReadOnlyDictionary<string, float> parallaxMaterials,
+            IReadOnlyDictionary<string, string> files)
         {
             List<byte[]> colors = new List<byte[]>();
             List<byte[]> normals = new List<byte[]>();
@@ -59,9 +61,11 @@ namespace Structures
             for (int i = 0; i < materials.Count; i++)
             {
                 string path = Path.Combine(folder, materials[i]);
-                byte[] color = LoadPixels(path + "_color.png") ?? CreateFlat(128, 128, 128);
+                bool isOutside = files.TryGetValue(materials[i], out string file);
+                if (isOutside) path = Path.Combine(Path.GetDirectoryName(file) ?? "", Path.GetFileNameWithoutExtension(file) ?? "");
+                byte[] color = LoadPixels(isOutside ? file : path + "_color.png") ?? CreateFlat(128, 128, 128);
                 byte[] normal = LoadPixels(path + "_normal.png") ?? CreateFlat(128, 128, 255);
-                byte[] height = LoadPixels(path + "_height.png");
+                byte[] height = isOutside ? null : LoadPixels(path + "_height.png");
 
                 // 픽셀은 B, G, R, A 순서이다. 높이를 색의 A 에 넣는다 (높이가 없으면 평평하게)
                 for (int k = 0; k < color.Length; k += 4) color[k + 3] = height != null ? height[k + 2] : (byte)255;
@@ -138,7 +142,7 @@ namespace Structures
         /// <summary>그림을 LAYER_SIZE 크기의 B, G, R, A 바이트로 읽는다. 읽지 못하면 null.</summary>
         private static byte[] LoadPixels(string path)
         {
-            if (!File.Exists(path))
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
                 Console.WriteLine($"[Structure] 재질 텍스처 없음: {path}");
                 return null;

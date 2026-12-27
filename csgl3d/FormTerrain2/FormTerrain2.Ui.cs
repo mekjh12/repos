@@ -23,7 +23,7 @@ namespace csgl3d
     /// 단축키(FormTerrain2.Keys.cs)와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
     /// 버튼·체크박스에는 툴팁이 있고, 지우는 버튼은 확인 대화상자(모달)를 거친다.
-    /// 화면 하단 핫바(SlotBar): 1 도구, 2 바닥, 3 기둥과 벽, 4 문, 5 기와지붕, 6 초가지붕, 7 담장과 대문, 8 마당과 마을, 9 나무, 0 도면 (HOTBAR_GROUPS).
+    /// 화면 하단 핫바(SlotBar): 1 도구, 2 바닥, 3 기둥과 벽, 4 문, 5 지붕, 6 바위, 7 담장과 대문, 8 마당과 마을, 9 나무, 0 도면 (HOTBAR_GROUPS).
     /// 처음에는 고른 칸이 없다. 고른 뒤 Esc 를 누르면 다시 고른 것이 없게 된다 (HandleEscape). 왼쪽 클릭이 하는 일은 FormTerrain2.Interact.cs 에 있다.
     /// 숫자 키로 칸을 고르면 그 위에 세부 칸이 펼쳐지고, 다시 숫자를 누르면 그 아이템이 칸에 들어간다. 세부 칸 수보다 큰 숫자는 다른 칸을 고른다.
     /// 세부 칸은 고르거나, 왼쪽 클릭으로 사용하거나, 잠시(SUBBAR_CLOSE_MS) 지나면 닫힌다. 닫혀도 칸에 든 아이템은 그대로 쓸 수 있다.
@@ -83,7 +83,8 @@ namespace csgl3d
         private static readonly Vertex4f THROW_COLOR = new Vertex4f(0.36f, 0.42f, 0.30f, 1f);           // 던지는 물체의 아이콘 색
         private static readonly Vertex4f BLUEPRINT_COLOR = new Vertex4f(0.25f, 0.45f, 0.62f, 1f);       // 도면의 아이콘 색
         private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문", "팔", "모", "사", "난", "홍", "초", "끝", "꺾", "흙", "봉", "방", "널", "토", "싸", "립",
-            "독", "우", "평", "장", "짚", "굴", "승", "솟", "탑", "계" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
+            "독", "우", "평", "장", "짚", "굴", "승", "솟", "탑", "계",
+            "둥", "각", "넓", "선", "큰", "럭", "돌" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f[] STRUCTURE_COLORS =   // PieceKind.All 의 순서 → 아이콘 색
         {
             new Vertex4f(0.62f, 0.61f, 0.58f, 1f),   // 기단
@@ -119,6 +120,13 @@ namespace csgl3d
             new Vertex4f(0.44f, 0.36f, 0.30f, 1f),   // 솟대
             new Vertex4f(0.46f, 0.46f, 0.42f, 1f),   // 돌탑
             new Vertex4f(0.60f, 0.60f, 0.58f, 1f),   // 돌계단
+            new Vertex4f(0.52f, 0.52f, 0.49f, 1f),   // 둥근 바위
+            new Vertex4f(0.56f, 0.55f, 0.52f, 1f),   // 모난 바위
+            new Vertex4f(0.48f, 0.49f, 0.45f, 1f),   // 넓적 바위
+            new Vertex4f(0.60f, 0.58f, 0.54f, 1f),   // 선바위
+            new Vertex4f(0.45f, 0.45f, 0.43f, 1f),   // 큰 바위
+            new Vertex4f(0.54f, 0.53f, 0.48f, 1f),   // 너럭바위
+            new Vertex4f(0.50f, 0.47f, 0.42f, 1f),   // 돌무더기
         };
         private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다. 쓸 때는 _hotbarGroups 를 읽는다
         {
@@ -126,8 +134,8 @@ namespace csgl3d
             new HotbarGroup("바닥", PieceKind.Platform, PieceKind.EarthPlatform, PieceKind.WoodDeck, PieceKind.Railing, PieceKind.StoneStairs),
             new HotbarGroup("기둥과 벽", PieceKind.Column, PieceKind.PlasterWall, PieceKind.MudWall, PieceKind.MudWindow),
             new HotbarGroup("문", PieceKind.PaperDoor, PieceKind.MudDoor, PieceKind.PlankDoor),
-            new HotbarGroup("기와지붕", PieceKind.TileRoof, PieceKind.HipRoof, PieceKind.CornerRoof, PieceKind.PavilionRoof),
-            new HotbarGroup("초가지붕", PieceKind.ThatchRoof, PieceKind.ThatchEnd, PieceKind.ThatchCorner),
+            new HotbarGroup("지붕", PieceKind.TileRoof, PieceKind.HipRoof, PieceKind.CornerRoof, PieceKind.PavilionRoof, PieceKind.ThatchRoof, PieceKind.ThatchEnd, PieceKind.ThatchCorner),
+            new HotbarGroup("바위", PieceKind.RoundRock, PieceKind.EdgedRock, PieceKind.FlatRock, PieceKind.WideRock, PieceKind.StandingRock, PieceKind.GreatRock, PieceKind.Rubble),
             new HotbarGroup("담장과 대문", PieceKind.YardWall, PieceKind.Gate, PieceKind.BrushFence, PieceKind.BrushGate, PieceKind.RedGate),
             new HotbarGroup("마당과 마을", PieceKind.JarStand, PieceKind.Well, PieceKind.LowTable, PieceKind.Firewood, PieceKind.Haystack, PieceKind.Chimney,
                 PieceKind.Guardians, PieceKind.SpiritPole, PieceKind.StoneTower),

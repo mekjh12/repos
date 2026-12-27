@@ -23,6 +23,7 @@ namespace Structures
         private const float GRASS_GAP = 0.05f;          // 기단에서 이만큼 더 풀을 비운다 (m)
         private const float TREE_GAP = 2.5f;            // 집에서 이만큼 더 나무를 비운다 (m)
         private const float FENCE_TREE_GAP = 0.6f;      // 담장과 마당 살림에서 이만큼 더 나무를 비운다 (m)
+        private const float ROCK_COVER = 0.9f;          // 바위가 땅을 덮는 정도. 가장자리에는 풀이 붙어 난다 (바위의 크기에 대한 비율)
         private const int YARD_CACHE_SIDE = 8;          // 흙바닥을 기억하는 존의 한 변의 수. 근거리 지형과 숲의 7×7 존보다 커야 서로 밀어내지 않는다 (2의 거듭제곱)
 
         /// <summary>기억해 둔 존 하나의 흙바닥</summary>
@@ -56,10 +57,25 @@ namespace Structures
         {
             _store.CollectNear(worldX, worldY, reach, reach, _pieces);
             for (int i = 0; i < _pieces.Count; i++)
-                if (_pieces[i].IsGrounded) output.Add(ToRect(Footprint.Of(_pieces[i], _store.ZoneSize), GRASS_GAP));
+                if (_pieces[i].IsGrounded) output.Add(_pieces[i].Kind.IsRock ? ToRockRect(_pieces[i]) : ToRect(Footprint.Of(_pieces[i], _store.ZoneSize), GRASS_GAP));
 
             _store.CollectBuildingsNear(worldX, worldY, reach, reach, _buildings);
             for (int i = 0; i < _buildings.Count; i++) AddBuildingBases(_buildings[i], output);
+        }
+
+        /// <summary>저절로 난 바위의 자리를 덧붙인다. (풀)</summary>
+        public void CollectWildRocks(float worldX, float worldY, float reach, List<GroundRect> output)
+        {
+            if (_store.Wild == null) return;
+
+            _store.Wild.CollectNear(worldX, worldY, reach, reach, _pieces);
+            for (int i = 0; i < _pieces.Count; i++) output.Add(ToRockRect(_pieces[i]));
+        }
+
+        /// <summary>존의 저절로 난 바위가 바뀔 때마다 달라지는 값</summary>
+        public int GetWildRockVersion(int zoneX, int zoneY)
+        {
+            return _store.Wild?.FindZone(zoneX, zoneY)?.Version ?? 0;
         }
 
         /// <summary>존 안에서 나무가 없어야 하는 자리를 채운다.</summary>
@@ -75,7 +91,7 @@ namespace Structures
             for (int i = 0; i < _pieces.Count; i++)
             {
                 if (!_pieces[i].IsGrounded) continue;
-                bool isYard = _pieces[i].Kind.IsFence || _pieces[i].Kind.Role == PieceRole.Prop;
+                bool isYard = _pieces[i].Kind.IsFence || _pieces[i].Kind.Role == PieceRole.Prop || _pieces[i].Kind.IsRock;
                 output.Add(ToRect(Footprint.Of(_pieces[i], _store.ZoneSize), isYard ? FENCE_TREE_GAP : TREE_GAP));
             }
 
@@ -138,6 +154,15 @@ namespace Structures
                     building.ZoneY * (double)_store.ZoneSize + building.LocalY + y,
                     area.HalfX * 2.0f, area.HalfY * 2.0f, building.Yaw + area.Yaw), GRASS_GAP));
             }
+        }
+
+        private GroundRect ToRockRect(Piece rock)
+        {
+            GroundRect rect = ToRect(Footprint.Of(rock, _store.ZoneSize), 0.0f);
+            rect.HalfX *= ROCK_COVER;
+            rect.HalfY *= ROCK_COVER;
+            rect.IsRock = true;
+            return rect;
         }
 
         private static GroundRect ToRect(Footprint area, float gap)

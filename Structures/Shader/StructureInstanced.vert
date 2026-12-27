@@ -31,7 +31,7 @@ struct PieceInstance        // 48 B
 {
     vec4 place;             // xy = 존 원점 기준 중심, z = 윗면 높이, w = 기초 바닥 높이
     vec4 turn;              // x = cos, y = sin, z = 모델 번호와 이은 수 (음수 = 빈 자리), w = 존 자리 번호 (12비트)와 건물의 겉모습 (GetLook)
-    vec4 lift;              // x = 거친 땅까지 옮기는 거리, yz = 묶음의 자리 (존 원점 기준), w = 거친 땅에서 기초를 더 내리는 깊이
+    vec4 lift;              // x = 거친 땅까지 옮기는 거리, yz = 묶음의 자리 (존 원점 기준. 바위는 기울기), w = 거친 땅에서 기초를 더 내리는 깊이
 };
 
 struct ZoneSlot             // 144 B
@@ -44,7 +44,7 @@ struct ZoneSlot             // 144 B
 struct PieceModel           // 80 B
 {
     vec4 size;              // x = 가로 절반, y = 세로 절반, z = 몸체 높이, w = 기초에 입힐 재질 번호
-    vec4 bounds;            // x = 메시의 수평 반지름 (처마 포함), y = 텍스처의 세로 기준이 월드 높이인가 (0, 1), z = LOD2 에서 다음으로 갈 때 없어지는 세부의 크기 (m)
+    vec4 bounds;            // x = 메시의 수평 반지름 (처마 포함), y = 텍스처의 세로 기준이 월드 높이인가 (0, 1), z = LOD2 에서 다음으로 갈 때 없어지는 세부의 크기 (m), w = 바위인가 (0, 1)
     vec4 lod;               // xy = LOD0, LOD1 에서 다음으로 갈 때 없어지는 세부의 크기 (m), z = 나무 면, w = 그 밖의 면의 깊이 순서 (GetDepthOrder)
     vec4 boxMin;            // 쓰지 않는다 (StructureCull.comp)
     vec4 boxMax;            // 쓰지 않는다
@@ -55,6 +55,13 @@ int GetModel(float code)  { return int(code) & 63; }
 int GetSlot(float code)   { return int(code) & 4095; }       // turn.w 의 존 자리 번호 (StructureInstanceBuffer.PackSlot)
 int GetLook(float code)   { return int(code) >> 12; }        // turn.w 의 겉모습 번호 (Building.Look). 0 = 색을 바꾸지 않는다
 ivec2 GetCount(float code) { return ivec2((int(code) >> 6) & 511, int(code) >> 15) + 1; }
+
+// 바위의 크기 (배). 바위는 겉모습 대신 크기(%)를 담는다. 나머지는 언제나 1 (StructureInstanceBuffer.PackSlot)
+float GetScale(PieceInstance piece, PieceModel model) { return model.bounds.w > 0.5 ? float(int(piece.turn.w) >> 12) * 0.01 : 1.0; }
+// 땅을 따라 기운 정도 (월드 x, y 로 1 m 갈 때 오르는 높이). 바위는 묶음의 자리 대신 이것을 담는다 (StructureInstanceBuffer.GetPieceLift)
+vec2 GetTilt(PieceInstance piece, PieceModel model)   { return model.bounds.w > 0.5 ? piece.lift.yz : vec2(0.0); }
+// 묶음의 자리 (존 원점 기준). 바위는 제 자리
+vec2 GetAnchor(PieceInstance piece, PieceModel model) { return model.bounds.w > 0.5 ? piece.place.xy : piece.lift.yz; }
 
 layout(std430, binding = 0) readonly buffer Instances { PieceInstance instances[]; };
 layout(std430, binding = 2) readonly buffer Zones     { ZoneSlot      zones[];     };
@@ -101,13 +108,13 @@ void main()
     ZoneSlot zone = zones[GetSlot(piece.turn.w)];
 
     // 지형이 거친 높이로 그려지는 만큼 옮긴다 (StructureCull.comp 와 같게)
-    float low = 1.0 - GetHighWeight(piece.lift.yz, zone.eye.xy, zone.eye.w - 1.0);
+    float low = 1.0 - GetHighWeight(GetAnchor(piece, model), zone.eye.xy, zone.eye.w - 1.0);
     piece.place.zw += piece.lift.x * low;
     if (isFoundation) piece.place.w -= piece.lift.w * low;
     float topZ = piece.place.z;
 
     // 몸체는 윗면에, 기초는 몸체 밑과 땅 사이에 늘여서 놓는다
-    vec3 scale = vec3(1.0);
+    vec3 scale = vec3(GetScale(piece, model));
     float z = topZ;
     vLayer = aMaterial.x;
     if (isFoundation)
@@ -141,7 +148,11 @@ void main()
         vTint = vec4(lodColor, 0.5);
     }
 
-    vWorldPos = turn * SwingPosition(meters, open) + vec3(piece.place.xy, z);
+    vWorldPos = turn * SwingPosition(meters, open);
+    vec2 tilt = GetTilt(piece, model);
+    vWorldPos.z += dot(tilt, vWorldPos.xy);
+    vNormal.xy -= tilt * vNormal.z;
+    vWorldPos += vec3(piece.place.xy, z);
     vToEye = zone.eye.xyz - vWorldPos;
     gl_Position = zone.viewProj * vec4(vWorldPos, 1.0);
     vViewZ = gl_Position.w;

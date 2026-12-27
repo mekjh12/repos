@@ -68,11 +68,12 @@ namespace Common.Theme
                 ThemeCount++;
                 GroundTextures ground = theme.Ground;
                 if (ground.Levels == null || ground.Levels.Length != 5) _problems.Add($"{name}: 땅(levels)은 다섯 장이어야 함");
-                string[] grounds = (ground.Levels ?? new string[0]).Concat(new[] { ground.Rock, ground.MossRock, ground.Road, ground.River, ground.Detail, ground.WaterNormal }).ToArray();
+                string[] grounds = (ground.Levels ?? new string[0]).Concat(new[] { ground.Rock, ground.Boulder, ground.MossRock, ground.Road, ground.River, ground.Detail, ground.WaterNormal }).ToArray();
                 foreach (string item in grounds)
                     if (string.IsNullOrEmpty(item)) _problems.Add($"{name}: 땅 텍스처의 이름이 빠짐");
                     else Use(name, theme.FindGround(item));
 
+                if (!string.IsNullOrEmpty(ground.Boulder)) Use(name, theme.FindGround(ground.Boulder + "_normal"));
                 foreach (TreeModel tree in theme.TreeTable.Where(tree => tree != null).Distinct()) Use(name, tree.FilePath);
                 foreach (ActorModel actor in theme.Actors)
                 {

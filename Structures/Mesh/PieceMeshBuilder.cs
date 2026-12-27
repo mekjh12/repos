@@ -37,7 +37,8 @@ namespace Structures
     ///
     /// ---
     /// > 추녀가 있는 지붕(팔작, 모퉁이, 사모)은 `PieceMeshBuilder.Roof.cs`, 난간과 홍살문은 `PieceMeshBuilder.Wood.cs`,
-    /// > 초가지붕은 `PieceMeshBuilder.Thatch.cs`, 흙벽과 싸리울은 `PieceMeshBuilder.Mud.cs`, 마당 살림과 마을 시설은 `PieceMeshBuilder.Props.cs` 에 있다
+    /// > 초가지붕은 `PieceMeshBuilder.Thatch.cs`, 흙벽과 싸리울은 `PieceMeshBuilder.Mud.cs`, 마당 살림과 마을 시설은 `PieceMeshBuilder.Props.cs`,
+    /// > 바위는 `PieceMeshBuilder.Rock.cs` 에 있다
     /// > 바깥 크기는 `PieceKind` 의 값을 따른다. 처마, 주춧돌, 대문 지붕처럼 조금 튀어나온 것은 충돌에 넣지 않는다
     /// ! 창호, 마루, 박석 그림은 부재의 치수에 맞춰 그려져 있다. 치수를 바꾸면 그림도 바꿔야 한다
     /// ! 면의 감는 방향은 맞추지 않으므로 면 제거를 끄고 그린다
@@ -48,6 +49,7 @@ namespace Structures
         public const float NO_LAYER = -1.0f;           // 텍스처가 없는 면의 재질 번호
         public const float MIN_FOUNDATION = 0.01f;     // 이보다 얇은 기초는 그리지 않는다 (m). StructureCull.comp 와 같게
         public const int LOD_COUNT = 4;                // 종류마다 만드는 메시의 수
+        public const string ROCK_MATERIAL = "rock";    // 바위 재질의 이름. 그림은 `Res\Structure` 가 아니라 테마의 `Ground` 에 있다
 
         // 재질 번호. MATERIALS 의 순서와 같아야 한다
         private const float LAYER_YARD_WALL = 0.0f;    // 토석담
@@ -66,6 +68,7 @@ namespace Structures
         private const float LAYER_FIELD_STONE = 13.0f; // 막돌 (진흙 없이 쌓은 돌)
         private const float LAYER_LOG_END = 14.0f;     // 장작 마구리
         private const float LAYER_ONGGI = 15.0f;       // 옹기
+        private const float LAYER_ROCK = 16.0f;        // 바위. 그림은 테마의 것을 쓴다. Structure.frag 와 같게
 
         private const float EAVE = 0.9f;               // 지붕 처마가 벽 중심선 밖으로 나온 길이 (m)
         private const float ROOF_RIDGE = 1.75f;        // 기둥 위에서 기와면 꼭대기까지의 높이 (m)
@@ -95,7 +98,7 @@ namespace Structures
         public static readonly string[] MATERIALS =
         {
             "yardwall", "paving", "stonebase", "plaster", "wood", "deck", "gateplank", "changho", "rooftile", "ridgetile",
-            "thatch", "mudwall", "brush", "fieldstone", "logend", "onggi"
+            "thatch", "mudwall", "brush", "fieldstone", "logend", "onggi", ROCK_MATERIAL
         };
 
         /// <summary>
@@ -183,6 +186,7 @@ namespace Structures
             else if (kind == PieceKind.SpiritPole) BuildSpiritPole(kind);
             else if (kind == PieceKind.StoneTower) BuildStoneTower(kind);
             else if (kind == PieceKind.StoneStairs) BuildStoneStairs(kind);
+            else if (kind.IsRock) BuildRock(kind);
             else throw new ArgumentException("메시가 없는 종류입니다: " + kind.Name, nameof(kind));
         }
 
@@ -272,6 +276,7 @@ namespace Structures
         /// <param name="lod">지금 LOD (0 ~ 2)</param>
         public static float GetLodDetail(PieceKind kind, int lod)
         {
+            if (kind.IsRock) return lod == 0 ? 0.03f : lod == 1 ? 0.08f : 0.2f;                                      // 겉면의 굴곡. 바위의 크기를 곱해 쓴다
             if (lod == 0) return 0.06f;                                                                             // 수키와의 높이, 인방이 튀어나온 깊이
             if (lod == 2) return 1.0f;                                                                              // 처마 두께, 용마루의 줄. 900 m 쯤에서 바꾸려고 정한 값이다
             return kind.Role == PieceRole.Wall && kind != PieceKind.YardWall && kind != PieceKind.BrushFence ? 0.4f : 0.18f;     // 벽의 뼈대, 나머지는 처마 두께와 주춧돌

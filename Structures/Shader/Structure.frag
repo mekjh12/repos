@@ -7,11 +7,13 @@
 //
 //  재질 번호가 0 이상 : 텍스처 배열의 색(꼭짓점 색을 곱한다)과 법선
 //  재질 번호가 음수   : 꼭짓점 색과 면의 법선 (화면 미분)
+//  바위 (LAYER_ROCK)  : 세 방향에서 그림을 입히고, 윗면에 이끼를 얹는다 (inc_structure_rock.glsl)
 //  가까운 면          : 높이로 텍스처 좌표를 밀어 틈이 파여 보이게 한다 (시차)
 // =====================================================================
 
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"
 #include "inc_structure.glsl"
+#include "inc_structure_rock.glsl"
 
 in vec3 vWorldPos;
 in vec3 vColor;
@@ -107,7 +109,11 @@ void main()
     float lod = textureQueryLod(uColorMaps, vTexCoord).x;
 
     vec3 baseColor = vColor;
-    if (vLayer >= 0.0)
+    if (vLayer == LAYER_ROCK)
+    {
+        N = GetRockSurface(uColorMaps, uNormalMaps, vWorldPos, normalize(vNormal), baseColor);
+    }
+    else if (vLayer >= 0.0)
     {
         vec3 face = normalize(vNormal);
         vec3 right = normalize(vTangent);

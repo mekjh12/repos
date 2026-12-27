@@ -28,6 +28,7 @@ namespace Structures
     /// | 돌계단 | 높은 쪽에 맞닿은 기단 (건물의 것도) | 그 기단과 같은 높이 | 기준 + `STAIR_REACH` |
     /// | 돌계단 | 맞닿은 돌계단 | 아래로, 옆으로, 위로 이어지는 높이 | 기준 + `STAIR_REACH` |
     /// | 지붕 | 기둥, 벽 | 가장 높은 것의 윗면 + 지붕 높이 | 기준 + `ROOF_REACH` |
+    /// | 바위 | - | 땅에만 박힌다 (`TryCreateRock`) | - |
     ///
     /// - 벽과 기둥은 마루를 못 본 체한다. 마루를 먼저 깔아도 기둥 높이가 달라지지 않게 하려는 것이다. 난간은 마루 위에 선다
     /// - 지붕은 받치는 것이 없으면 놓을 수 없다
@@ -136,6 +137,30 @@ namespace Structures
             int zoneY = _store.ToZone(worldY);
             piece = new Piece(kind, zoneX, zoneY,
                 (float)(worldX - zoneX * (double)_store.ZoneSize), (float)(worldY - zoneY * (double)_store.ZoneSize), topZ, bottomZ, yaw, isGrounded);
+            return true;
+        }
+
+        /// <summary>
+        /// 놓일 바위를 계산한다. 저장하지는 않는다. 바위는 땅에만 박히고, 다른 조각 위에는 얹히지 않는다.
+        /// </summary>
+        /// <param name="kind">바위 종류</param>
+        /// <param name="worldX">중심 X (월드)</param>
+        /// <param name="worldY">중심 Y (월드)</param>
+        /// <param name="yaw">수직축 회전 (라디안)</param>
+        /// <param name="scalePercent">크기 (%)</param>
+        /// <param name="rock">놓일 바위. 놓을 수 없으면 null</param>
+        /// <returns>놓을 수 있으면 true. 지형 높이가 없거나 땅이 너무 가파르면 false</returns>
+        public bool TryCreateRock(PieceKind kind, double worldX, double worldY, float yaw, int scalePercent, out Piece rock)
+        {
+            if (kind == null) throw new ArgumentNullException(nameof(kind));
+
+            scalePercent = Math.Max(PieceKind.ROCK_SCALE_MIN, Math.Min(PieceKind.ROCK_SCALE_MAX, scalePercent));
+            rock = null;
+            if (!RockPlanner.TryFindTop(kind, scalePercent, worldX, worldY, yaw, _heightQuery, out float topZ, out float tiltX, out float tiltY)) return false;
+
+            int zoneX = _store.ToZone(worldX), zoneY = _store.ToZone(worldY);
+            rock = new Piece(kind, zoneX, zoneY, (float)(worldX - zoneX * (double)_store.ZoneSize), (float)(worldY - zoneY * (double)_store.ZoneSize),
+                topZ, topZ - kind.Thickness * scalePercent * 0.01f, yaw, true, scalePercent, tiltX, tiltY);
             return true;
         }
 
@@ -353,6 +378,7 @@ namespace Structures
         {
             PieceRole role = piece.Kind.Role;
             if (other.Kind.Role != role) return false;
+            if (role == PieceRole.Rock) return IsSameRock(piece, other);
 
             // 기초는 빼고 몸체끼리만 견준다. 쌓은 기단은 높이가 맞닿기만 하므로 괜찮다
             if (piece.TopZ - piece.Kind.Thickness > other.TopZ - MIN_OVERLAP || other.TopZ - other.Kind.Thickness > piece.TopZ - MIN_OVERLAP) return false;
@@ -363,13 +389,22 @@ namespace Structures
             return area.IsOverlappingHalf(otherArea) && otherArea.IsOverlappingHalf(area);
         }
 
+        /// <summary>두 바위의 가운데가 거의 같은 자리인가. 바위끼리는 겹쳐도 되지만 한 자리에 두 번 놓지는 않는다</summary>
+        private bool IsSameRock(Piece rock, Piece other)
+        {
+            const float MIN_DISTANCE = 0.25f;      // 작은 바위의 반지름에 대한 비율
+            _store.ToPieceSpace(other, rock.ZoneX * _store.ZoneSize + rock.LocalX, rock.ZoneY * _store.ZoneSize + rock.LocalY, out float x, out float y);
+            float limit = Math.Min(rock.Radius, other.Radius) * MIN_DISTANCE;
+            return x * x + y * y < limit * limit;
+        }
+
         /// <summary>건물의 부재 가운데 자리가 겹치는 것이 있는가. 도면 좌표로 옮겨 견준다.</summary>
         private bool IsInBuilding(Piece piece, Building building)
         {
             float x = (piece.ZoneX - building.ZoneX) * _store.ZoneSize + piece.LocalX - building.LocalX;
             float y = (piece.ZoneY - building.ZoneY) * _store.ZoneSize + piece.LocalY - building.LocalY;
             building.RotateToBlueprint(ref x, ref y);
-            Footprint area = new Footprint(x + Blueprint.ORIGIN, y + Blueprint.ORIGIN, piece.Kind.Width, piece.Kind.Depth, piece.Yaw - building.Yaw);
+            Footprint area = new Footprint(x + Blueprint.ORIGIN, y + Blueprint.ORIGIN, piece.Width, piece.Depth, piece.Yaw - building.Yaw);
 
             // 돌계단은 기단의 윗면보다 낮다. 기단의 변에 선 기둥과 벽은 자리가 겹쳐도 위에 있으므로 뺀다
             bool isStair = piece.Kind.Role == PieceRole.Stair;

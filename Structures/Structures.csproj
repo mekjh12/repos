@@ -69,7 +69,11 @@
     <Compile Include="Farm\FarmOutline.cs" />
     <Compile Include="Farm\FarmPlanner.cs" />
     <Compile Include="Farm\FarmPlotMaker.cs" />
+    <Compile Include="Mesh\PieceMeshBuilder.Rock.cs" />
     <Compile Include="Render\ChimneySmoke.cs" />
+    <Compile Include="Rock\RockField.cs" />
+    <Compile Include="Rock\RockPlanner.cs" />
+    <Compile Include="Rock\RockShape.cs" />
     <Compile Include="Shader\ChimneySmokeShader.cs" />
     <Compile Include="Zone\Chimney.cs" />
     <Compile Include="Zone\IStructureContent.cs" />
@@ -135,6 +139,7 @@
     <None Include="Shader\inc_structure_door.glsl" />
     <None Include="Shader\inc_structure_ground.glsl" />
     <None Include="Shader\inc_structure_look.glsl" />
+    <None Include="Shader\inc_structure_rock.glsl" />
     <None Include="Shader\Structure.frag" />
     <None Include="Shader\Structure.vert" />
     <None Include="Shader\StructureCull.comp" />

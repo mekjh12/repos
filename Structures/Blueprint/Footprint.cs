@@ -72,7 +72,7 @@ namespace Structures
         public static Footprint Of(Piece piece, int zoneSize)
         {
             return new Footprint(piece.ZoneX * (double)zoneSize + piece.LocalX, piece.ZoneY * (double)zoneSize + piece.LocalY,
-                piece.Kind.Width, piece.Kind.Depth, piece.Yaw);
+                piece.Width, piece.Depth, piece.Yaw);
         }
 
         /// <summary>건물의 자리. 모든 부재를 감싸는 사각형이다 (처마는 뺀다)</summary>

@@ -55,6 +55,7 @@ namespace Structures
     /// 카메라를 멀리 빼면 중거리 지형은 다른 클립으로 그려진다. 그 위의 존은 같은 클립의 행렬로 그린다
     ///
     /// ---
+    /// > 바위(`PieceKind.IsRock`)도 함께 그린다. 바위만 크기가 조각마다 다르고, 화면에서 몇 픽셀이 안 되는 바위는 그리지 않는다
     /// > 모든 종류의 메시를 버퍼 하나에 이어 담는다
     /// > 존 원점 기준 좌표로 그린다. 월드 원점에서 멀어도 꼭짓점이 떨리지 않는다
     /// ! 깊이 검사, 클립 범위 같은 GL 상태는 부르는 쪽이 정한다
@@ -136,14 +137,16 @@ namespace Structures
         /// 생성자 (GL 4.3 컨텍스트 필요). 재질 텍스처를 읽고 모든 종류의 메시를 만든다.
         /// </summary>
         /// <param name="projectPath">프로젝트 폴더 (`StrRes.PROJECT_PATH`)</param>
-        public StructureRenderer(string projectPath)
+        /// <param name="rockTexture">바위의 그림 (전체 경로). 테마가 정한다. 없으면 회색으로 그린다</param>
+        public StructureRenderer(string projectPath, string rockTexture)
         {
             _shader = new StructureShader(projectPath);
             _instancedShader = new StructureInstancedShader(projectPath);
             _cullShader = new StructureCullShader(projectPath);
             _depthShader = new StructureDepthShader(projectPath, false);
             _shadowShader = new StructureDepthShader(projectPath, true);
-            _textures = new StructureTextureArray(Path.Combine(projectPath, TEXTURE_FOLDER), PieceMeshBuilder.MATERIALS, PieceMeshBuilder.PARALLAX_MATERIALS);
+            _textures = new StructureTextureArray(Path.Combine(projectPath, TEXTURE_FOLDER), PieceMeshBuilder.MATERIALS, PieceMeshBuilder.PARALLAX_MATERIALS,
+                new Dictionary<string, string> { { PieceMeshBuilder.ROCK_MATERIAL, rockTexture } });
             _instances = new StructureInstanceBuffer();
 
             // 메시: 모델마다 LOD 순서로, 마지막에 상자
@@ -174,6 +177,7 @@ namespace Structures
                 models[k + 4] = Math.Max(kind.Radius, builder.GetRadius(firstVertex));
                 models[k + 5] = PieceMeshBuilder.IsTextureWorldAligned(kind) ? 1.0f : 0.0f;
                 models[k + 6] = PieceMeshBuilder.GetLodDetail(kind, 2);
+                models[k + 7] = kind.IsRock ? 1.0f : 0.0f;
                 models[k + 8] = PieceMeshBuilder.GetLodDetail(kind, 0);
                 models[k + 9] = PieceMeshBuilder.GetLodDetail(kind, 1);
                 models[k + 10] = PieceMeshBuilder.GetDepthOrder(kind, true);
@@ -563,9 +567,9 @@ namespace Structures
             _shader.LoadTint(tint, PREVIEW_TINT);
             _shader.LoadDoorOpen(piece.Kind.IsDoor && piece.IsDoorOpen ? 1.0f : 0.0f);
             float turn = isTurned ? -1.0f : 1.0f;     // 가로와 세로를 함께 뒤집으면 180도 돌린 것과 같다
-            Draw(_meshes[model], piece, 0.0f, 0.0f, piece.TopZ, turn, turn, 1.0f, PieceMeshBuilder.NO_LAYER);
+            Draw(_meshes[model], piece, 0.0f, 0.0f, piece.TopZ, turn * piece.Scale, turn * piece.Scale, piece.Scale, PieceMeshBuilder.NO_LAYER);
 
-            float bodyBottom = piece.TopZ - piece.Kind.Thickness;
+            float bodyBottom = piece.TopZ - piece.Thickness;
             if (piece.BottomZ >= bodyBottom - PieceMeshBuilder.MIN_FOUNDATION) return;
 
             Draw(_cube, piece, 0.0f, 0.0f, (piece.BottomZ + bodyBottom) * 0.5f,
@@ -645,8 +649,8 @@ namespace Structures
         private void DrawEdges(Piece piece, Vertex3f color)
         {
             const float R = PREVIEW_EDGE_RADIUS;
-            float halfX = piece.Kind.Width * 0.5f;
-            float halfY = piece.Kind.Depth * 0.5f;
+            float halfX = piece.Width * 0.5f;
+            float halfY = piece.Depth * 0.5f;
             float halfZ = (piece.TopZ - piece.BottomZ) * 0.5f;
             float centerZ = (piece.TopZ + piece.BottomZ) * 0.5f;
 
@@ -684,6 +688,8 @@ namespace Structures
             model[0, 1] = sin * scaleX;
             model[1, 0] = -sin * scaleY;
             model[1, 1] = cos * scaleY;
+            model[0, 2] = piece.TiltX * model[0, 0] + piece.TiltY * model[0, 1];     // 기운 바위
+            model[1, 2] = piece.TiltX * model[1, 0] + piece.TiltY * model[1, 1];
             model[2, 2] = scaleZ;
             model[3, 0] = piece.LocalX + offsetX * cos - offsetY * sin;
             model[3, 1] = piece.LocalY + offsetX * sin + offsetY * cos;

@@ -38,6 +38,7 @@ namespace Structures
             for (int i = 0; i < pieces.Count; i++)
             {
                 Piece piece = pieces[i];
+                if (piece.Kind.IsRock) continue;     // 바위는 멀리서 그리지 않는다
                 if (piece.Kind.Role == PieceRole.Deck || piece.Kind.Role == PieceRole.Rail || piece.Kind.Role == PieceRole.Stair) continue;
                 if (piece.Kind.Role == PieceRole.Prop && piece.Kind.Width * piece.Kind.Rise < FAR_PROP_AREA) continue;
                 if (piece.Kind.Role == PieceRole.Post && IsHiddenByWall(piece, pieces)) continue;
