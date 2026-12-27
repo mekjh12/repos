@@ -95,6 +95,7 @@ void main()
 
     // ── 피처 (비트플래그 직접 샘플링) ────────────────────────
     FeatureMasks masks = NearBitFeatureMasks(uv);
+    RoughenRoadEdge(masks, worldPos.xy);
 
     // ── 법선 ─────────────────────────────────────────────────
     vec3 normal = NearNormal(uv, worldPos, frag_in.hiWeight);

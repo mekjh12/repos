@@ -8,14 +8,17 @@
     "animal": "donkey"
   },
 
-  // 땅 (Ground 폴더의 그림 이름). levels 는 낮은 곳부터 다섯 장. 지금은 톨레도의 그림을 빌려 쓴다
+  // 땅 (Ground 폴더의 그림 이름). levels 는 낮은 곳부터 다섯 장
+  //   들 100 m, 산기슭 300 m, 산허리 1000 m, 산등성이 1700 m, 봉우리 2600 m 무렵에서 바뀐다
+  //   levels 와 rock 은 125 m, road 와 river 는 6.25 m, detail 은 8.33 m 마다 되풀이된다. detail 은 모든 땅에 곱하므로 평균 밝기가 0.5 여야 한다
   "ground": {
-    "levels": [ "Ground103", "lowestTile", "lowTile", "toledo_arid_clay_hill", "highestTile" ],
-    "rock": "cv_toledo_fortress_cliff",
-    "mossRock": "rock",
-    "road": "grass_1",
-    "river": "stone",
-    "detail": "detailMap",
+    "levels": [ "field_earth", "hill_earth", "forest_floor", "ridge_scrub", "bare_granite" ],
+    "rock": "granite_cliff",
+    "strata": 0.0,             // 바위의 가로 줄무늬. 화강암에는 없다
+    "mossRock": "granite_cliff",
+    "road": "dirt_road",
+    "river": "river_sand",
+    "detail": "soil_grain",
     "waterNormal": "water339_normal"
   },
 

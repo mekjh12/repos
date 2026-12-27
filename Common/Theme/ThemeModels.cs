@@ -63,6 +63,9 @@ namespace Common.Theme
         /// <summary>바위</summary>
         [JsonProperty("rock")] public string Rock { get; private set; }
 
+        /// <summary>바위의 지층 줄무늬 세기 (0 ~ 1). 쌓인 바위(퇴적암)는 1, 화강암은 0</summary>
+        [JsonProperty("strata")] public float Strata { get; private set; } = 1.0f;
+
         /// <summary>이끼 낀 바위</summary>
         [JsonProperty("mossRock")] public string MossRock { get; private set; }
 

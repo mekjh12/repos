@@ -49,7 +49,7 @@ namespace Terrain
             [FieldOffset(64)] public int IsDetailMap;              // 디테일맵 활성 (0/1)
             [FieldOffset(68)] public int DebugMode;                // 디버그 렌더 모드 (MODE_*)
             [FieldOffset(72)] public int ShowGridLines;            // 격자선 오버레이 (0/1)
-            [FieldOffset(76)] public int Pad;                      // std140 패딩 (미사용)
+            [FieldOffset(76)] public float StrataStrength;         // 바위의 지층 줄무늬 세기 (0 = 없음)
         }
 
         private uint _uboHandle;
@@ -79,6 +79,7 @@ namespace Terrain
                 IsDetailMap = 1,
                 DebugMode = 7,       // MODE_NORMAL
                 ShowGridLines = 0,
+                StrataStrength = 1.0f,
             };
 
             _uboHandle = Gl.GenBuffer();
@@ -151,6 +152,10 @@ namespace Terrain
 
         public void SetShowGridLines(bool v)
         { _data.ShowGridLines = v ? 1 : 0; _isDirty = true; }
+
+        /// <summary>바위의 지층 줄무늬 세기 (0 ~ 1). 쌓인 바위(퇴적암)는 1, 화강암은 0 이다.</summary>
+        public void SetStrataStrength(float v)
+        { _data.StrataStrength = v; _isDirty = true; }
 
         public void Dispose()
         {

@@ -252,6 +252,8 @@ namespace csgl3d
                 [TerrainTextureSlot.WaterNormal] = _theme.FindGround(ground.WaterNormal),
             }.WithGrounds(Array.ConvertAll(ground.Levels, _theme.FindGround)));
 
+            _terrainRenderer.TerrainParams.SetStrataStrength(ground.Strata);
+
             GlErrorLog.Check("지형 텍스처");
 
             foreach (var missing in _terrainRenderer.BindlessTerrainTextures.GetMissingSlots())

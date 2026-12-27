@@ -34,15 +34,20 @@ namespace csgl3d
         private void LoadWorld()
         {
             string name = IniFile.GetPrivateProfileString(INI_WORLD, "name", DEFAULT_WORLD);
+            string[] missing = WorldProfile.FindMissingFiles(ProjectFolder.Terrain, name);
+            if (missing.Length > 0 && name != DEFAULT_WORLD)
+            {
+                Console.WriteLine($"[월드] {name} 지형을 켤 수 없어 {DEFAULT_WORLD} 으로 켬. 없는 파일: {string.Join(", ", missing)}");
+                name = DEFAULT_WORLD;
+                IniFile.WritePrivateProfileString(INI_WORLD, "name", name);
+            }
             if (!Directory.Exists(Path.Combine(ProjectFolder.Terrain, name)))
             {
-                string missing = name;
-                name = Array.IndexOf(WorldProfile.FindNames(ProjectFolder.Terrain), DEFAULT_WORLD) >= 0 ? DEFAULT_WORLD : WorldProfile.FindNames(ProjectFolder.Terrain).FirstOrDefault();
-                if (name == null) throw new DirectoryNotFoundException($"지형이 없음: {ProjectFolder.Terrain}. move_resources.bat 을 먼저 실행할 것");
-                Console.WriteLine($"[월드] 지형 폴더가 없음: {missing}. {name} 으로 켬");
+                string[] folders = Directory.Exists(ProjectFolder.Terrain) ? Array.ConvertAll(Directory.GetDirectories(ProjectFolder.Terrain), Path.GetFileName) : new string[0];
+                throw new DirectoryNotFoundException($"지형 {name} 이 없음: {ProjectFolder.Terrain} (있는 것: {string.Join(", ", folders)}). 지형 폴더를 여기에 넣을 것");
             }
-            if (Directory.Exists(ProjectFolder.OldTerrain) && WorldProfile.FindNames(ProjectFolder.OldTerrain).Length > 0)
-                Console.WriteLine($"[월드] 옮기지 않은 지형이 남아 있음: {ProjectFolder.OldTerrain}. 판 자국(edits)도 그 안에 있을 수 있다. move_resources.bat 을 실행할 것");
+            if (Directory.Exists(ProjectFolder.OldTerrain) && Directory.GetFiles(ProjectFolder.OldTerrain, "*.pack", SearchOption.AllDirectories).Length > 0)
+                Console.WriteLine($"[월드] 옮기지 않은 지형이 남아 있음: {ProjectFolder.OldTerrain}. 판 자국(edits)도 그 안에 있을 수 있다. 지형은 Res\\Terrain 으로, edits 는 Saves\\{{지형}} 으로 옮길 것");
 
             _world = WorldProfile.Load(name);
             _theme = ThemeProfile.Load(_world.ThemeName);
@@ -72,7 +77,11 @@ namespace csgl3d
         private void CycleWorld()
         {
             string[] names = WorldProfile.FindNames(ProjectFolder.Terrain);
-            if (names.Length == 0) return;
+            if (names.All(name => name == _nextWorldName))
+            {
+                _hudGroup.SetText("culled", $"바꿀 수 있는 다른 지형이 없음 ({_nextWorldName}). 까닭은 메뉴의 테마 검사와 콘솔에 나옴");
+                return;
+            }
 
             _nextWorldName = names[(Array.IndexOf(names, _nextWorldName) + 1) % names.Length];
             IniFile.WritePrivateProfileString(INI_WORLD, "name", _nextWorldName);

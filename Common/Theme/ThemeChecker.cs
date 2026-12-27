@@ -15,7 +15,7 @@ namespace Common.Theme
     /// - 겹친 나무 번호. 번호는 온 세계에서 하나이다
     ///
     /// ## 알림
-    /// - 아무 테마도 쓰지 않는 것, `theme.json` 이 없는 지역 폴더, 지형이 없는 월드
+    /// - 아무 테마도 쓰지 않는 것, `theme.json` 이 없는 지역 폴더, 지형이 없는 월드, 파일이 모자라 켤 수 없는 지형
     /// </summary>
     public sealed class ThemeChecker
     {
@@ -122,6 +122,13 @@ namespace Common.Theme
 
         private void CheckWorlds()
         {
+            if (Directory.Exists(ProjectFolder.Terrain))
+                foreach (string name in Directory.GetDirectories(ProjectFolder.Terrain).Select(Path.GetFileName))
+                {
+                    string[] missing = WorldProfile.FindMissingFiles(ProjectFolder.Terrain, name);
+                    if (missing.Length > 0) _notices.Add($"지형 {name}: 켤 수 없음. 없는 파일 {string.Join(", ", missing)}");
+                }
+
             if (!Directory.Exists(ProjectFolder.Worlds)) return;
             foreach (string path in Directory.GetFiles(ProjectFolder.Worlds, "*.json"))
                 Try(() =>

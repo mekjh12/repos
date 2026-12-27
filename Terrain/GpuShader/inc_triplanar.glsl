@@ -9,6 +9,10 @@
 
 bool IsValid(uvec2 h) { return (h.x | h.y) != 0u; }
 
+// 절벽 면의 자리 (가로, 높이) → 그림의 자리. 그림의 첫 줄이 위로 가게 세운다
+// 그래야 물때가 흐른 자국처럼 위아래가 있는 그림이 어느 쪽 절벽에서나 바로 선다
+vec2 WallUV(vec2 sideAndHeight) { return vec2(sideAndHeight.x, -sideAndHeight.y); }
+
 vec4 GetTriplanar(sampler2D tex, vec3 p, vec3 n, float scale, vec3 camPos, float fadeDistance)
 {
     vec3 w = pow(abs(n), vec3(4.0));
@@ -18,8 +22,8 @@ vec4 GetTriplanar(sampler2D tex, vec3 p, vec3 n, float scale, vec3 camPos, float
     float fade    = clamp(camDist / fadeDistance, 0.0, 1.0);
     float s       = mix(scale, scale * 0.1, fade);
 
-    return texture(tex, p.zy * s) * w.x
-         + texture(tex, p.xz * s) * w.y
+    return texture(tex, WallUV(p.yz) * s) * w.x
+         + texture(tex, WallUV(p.xz) * s) * w.y
          + texture(tex, p.xy * s) * w.z;
 }
 
@@ -35,8 +39,8 @@ vec4 GetTriplanar(uvec2 handle, vec3 p, vec3 n, float scale)
     w /= (w.x + w.y + w.z);
 
     sampler2D tex = sampler2D(handle);
-    return texture(tex, p.zy * s) * w.x
-         + texture(tex, p.xz * s) * w.y
+    return texture(tex, WallUV(p.yz) * s) * w.x
+         + texture(tex, WallUV(p.xz) * s) * w.y
          + texture(tex, p.xy * s) * w.z;
 }
 
@@ -64,8 +68,8 @@ vec3 TriplanarWeights(vec3 n)
 // 단일 스케일 3면 샘플
 vec4 TriplanarSample(sampler2D tex, vec3 p, vec3 w, float s)
 {
-    return texture(tex, p.zy * s) * w.x
-         + texture(tex, p.xz * s) * w.y
+    return texture(tex, WallUV(p.yz) * s) * w.x
+         + texture(tex, WallUV(p.xz) * s) * w.y
          + texture(tex, p.xy * s) * w.z;
 }
 
@@ -73,8 +77,8 @@ vec4 TriplanarSample(sampler2D tex, vec3 p, vec3 w, float s)
 // dpdx, dpdy : 분기 밖에서 구한 dFdx(p), dFdy(p)
 vec4 TriplanarSampleGrad(sampler2D tex, vec3 p, vec3 dpdx, vec3 dpdy, vec3 w, float s)
 {
-    return textureGrad(tex, p.zy * s, dpdx.zy * s, dpdy.zy * s) * w.x
-         + textureGrad(tex, p.xz * s, dpdx.xz * s, dpdy.xz * s) * w.y
+    return textureGrad(tex, WallUV(p.yz) * s, WallUV(dpdx.yz) * s, WallUV(dpdy.yz) * s) * w.x
+         + textureGrad(tex, WallUV(p.xz) * s, WallUV(dpdx.xz) * s, WallUV(dpdy.xz) * s) * w.y
          + textureGrad(tex, p.xy * s, dpdx.xy * s, dpdy.xy * s) * w.z;
 }
 

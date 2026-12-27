@@ -9,14 +9,15 @@
 #include "inc_triplanar.glsl"
 #include "inc_feature_masks.glsl"
 #include "inc_terrain_blend.glsl"
+#include "./../Grass/inc_grass_noise.glsl"      // GNoise()
 
 // ══════════════════════════════════════════════════════════════
 //  근거리(존) 피처 — 존 피처맵 비트플래그 직접 샘플링
 //
 //  피처맵 : R8ui (WATER_DIST[7:4] WATER[3] ROAD[2:1] ROAD[0])
 //           픽셀 단위 이진 분류 → SDF 없이 마스크 직접 생성
-//  도로   : worldPos.xy UV 탑다운 샘플 (존 경계 이음새 없음)
-//  강     : 수면(bed) / 강변(bank) 비트플래그로 구분
+//  길     : 테마의 길 텍스처를 worldPos.xy 로 탑다운 샘플 (존 경계 이음새 없음). 가장자리는 풀이 먹어 들어온 것처럼 흔든다
+//  강     : 강변(bank) = 강변 텍스처, 수면(bed) = 같은 것을 물에 젖은 색으로
 // ══════════════════════════════════════════════════════════════
 
 // ── 파라미터 ──────────────────────────────────────────────────
@@ -24,12 +25,12 @@ uniform uvec2 uZoneFeatureHandle;               // 존 피처맵 R8ui
 
 uniform float uNearRoadSlopeStart = 0.766;      // 도로 페이드 시작 normal.z (≈40°)
 uniform float uNearRoadSlopeEnd = 0.966;        // 도로 완전 표시 normal.z (≈15°)
-uniform float uNearRoadTint = 1.0;              // 도로 텍스처 → 등급색 틴트 강도 (0=텍스처, 1=단색)
 
 // ── 파라미터 ──────────────────────────────────────────────────
 uniform float uFeatStep; //=1.0          // 인접 피처 조회 간격 (월드 m)
 
 const float FEAT_ZONE_SIZE = 256.0;      // Constants.TERRAIN_ZONE_SIZE
+const vec3  WET_TONE = vec3(0.46, 0.55, 0.52);   // 물 밑의 모래. 강변의 색에 곱한다
 
 // ── 비트 → 피처별 강도 ───────────────────────────────────────
 // wmrp : (water, motorway, road, path) 0/1
@@ -90,10 +91,26 @@ FeatureMasks NearBitFeatureMasks(vec2 zoneUV)
     return m;
 }
 
-// ── 도로 텍스처 틴트 ─────────────────────────────────────────
-vec3 TintRoad(vec3 roadTex, vec3 classColor)
+// ── 길의 가장자리 ────────────────────────────────────────────
+// 1 m 격자로 잘린 가장자리를 노이즈로 흔든다. 길 안쪽(1)과 바깥(0)은 그대로이다
+// ! 풀밭 색도 이 값을 읽으므로, 마스크를 쓰기 전에 한 번 부른다
+void RoughenRoadEdge(inout FeatureMasks m, vec2 xy)
 {
-    return mix(roadTex, classColor, uNearRoadTint);
+    vec3 road = vec3(m.path, m.road, m.motorway);
+    float any = max(max(road.x, road.y), road.z);
+    if (any <= 0.0 || any >= 1.0) return;
+    float edge = GNoise(xy * 0.9 + 4.7) * 0.4 + GNoise(xy * 2.9 + 8.3) * 0.35 + GNoise(xy * 9.0 + 1.9) * 0.25 - 0.5;
+    float rough = smoothstep(0.25, 0.75, any + edge * 1.6 * (1.0 - any * any));
+    road *= rough / any;
+    m.path = road.x; m.road = road.y; m.motorway = road.z;
+}
+
+// ── 흙길의 색 ────────────────────────────────────────────────
+// 텍스처(6.25 m)의 되풀이를 숨기려고 넓은 얼룩을 곱한다. 평균은 1 이라 먼 땅의 길 색과 이어진다
+vec3 GetRoadSoil(vec3 roadTex, vec2 xy)
+{
+    float patches = GNoise(xy * 0.11 + 6.1) * 0.55 + GNoise(xy.yx * 0.37 + 2.9) * 0.45 - 0.5;   // 밟힌 곳과 젖은 곳
+    return roadTex * (1.0 + patches * vec3(0.30, 0.33, 0.38));
 }
 
 // ── 텍스처 오버레이 ──────────────────────────────────────────
@@ -120,16 +137,17 @@ vec4 ApplyTexturedFeatureOverlay(vec4 color, vec3 worldPos, vec3 normal,
     if (roadAny > 0.0)
     {
         vec3 roadTex = textureGrad(sampler2D(terrainHandles[H_ROAD]), worldPos.xy * uvScale, dpdx.xy * uvScale, dpdy.xy * uvScale).rgb;
-        color.rgb = mix(color.rgb, TintRoad(roadTex, ROAD_LOW_COLOR),  m.path     * slopeFade);
-        color.rgb = mix(color.rgb, TintRoad(roadTex, ROAD_MID_COLOR),  m.road     * slopeFade);
-        color.rgb = mix(color.rgb, TintRoad(roadTex, ROAD_HIGH_COLOR), m.motorway * slopeFade);
+        roadTex = GetRoadSoil(roadTex, worldPos.xy);
+        color.rgb = mix(color.rgb, roadTex * ROAD_LOW_TONE,  m.path     * slopeFade);
+        color.rgb = mix(color.rgb, roadTex * ROAD_MID_TONE,  m.road     * slopeFade);
+        color.rgb = mix(color.rgb, roadTex * ROAD_HIGH_TONE, m.motorway * slopeFade);
     }
 
     // ── 강 : 수면(bed) / 강변(bank) ──────────────────────────
     if (m.water > 0.0 || m.riverBank > 0.0)
     {
-        vec4 bankTex = GetTriplanarMicroMacro(terrainHandles[H_RIVER],   worldPos, dpdx, dpdy, normal, uvScale);
-        vec4 bedTex  = GetTriplanarMicroMacro(terrainHandles[H_GROUND1], worldPos, dpdx, dpdy, normal, uvScale);
+        vec4 bankTex = GetTriplanarMicroMacro(terrainHandles[H_RIVER], worldPos, dpdx, dpdy, normal, uvScale);
+        vec4 bedTex  = vec4(bankTex.rgb * WET_TONE, bankTex.a);
 
         // 수면 픽셀 → 강바닥, 강변 픽셀 → 강둑
         vec4  inner      = mix(bankTex, bedTex, m.water);

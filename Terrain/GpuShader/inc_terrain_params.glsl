@@ -22,7 +22,7 @@ layout(std140, binding = 3) uniform TerrainParamBlock
     int   uIsDetailMap;             // 디테일 맵 활성 여부 (0/1)
     int   uDebugMode;               // 디버그 렌더 모드 (MODE_* 참조)
     int   uShowGridLines;           // 격자선 오버레이 표시 여부 (0/1)
-    int   _pad;                     // std140 패딩 (80바이트 정렬)
+    float uStrataStrength;          // 바위의 지층 줄무늬 세기 (0 = 없음). 테마가 정한다
 };
 
 // ── 전역 상수 ─────────────────────────────────────────────────
@@ -39,8 +39,10 @@ const float FAR_WORLD_SIZE     =  9.0 * REGION_SIZE;        // 전체 월드 크
 
 // ── 피처 색상 상수 ────────────────────────────────────────────
 const vec3 WATERWAY_COLOR  = vec3(0.15, 0.35, 0.65); // 수로 (파란계열)
-const vec3 ROAD_HIGH_COLOR = vec3(0.3);               // 고속도로 (어두운 회색)
-const vec3 ROAD_MID_COLOR  = vec3(0.5);               // 주요도로 (중간 회색)
-const vec3 ROAD_LOW_COLOR  = vec3(0.65, 0.62, 0.58); // 일반도로 (밝은 황토색)
+
+// 길의 색은 테마의 길 텍스처(H_ROAD)이다. 등급마다 밝기만 다르다. 많이 밟은 길일수록 밝다
+const float ROAD_HIGH_TONE = 1.05;                    // 큰길
+const float ROAD_MID_TONE  = 1.00;                    // 마을 길
+const float ROAD_LOW_TONE  = 0.93;                    // 소로
 
 #endif // INC_TERRAIN_PARAMS

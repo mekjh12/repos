@@ -12,12 +12,11 @@
 #include "inc_feature_masks.glsl"
 
 uniform float uWaterTerrainBlend = 0.1;
-uniform float uRoadTerrainBlend = 0.0;
 
 // ══════════════════════════════════════════════════════════════
 //  구성
 //    TerrainBaseColor        : 높이색 + 바위(지층·단층) + 경사 합성   ← near/mid/far 공통
-//    ApplyFlatFeatureOverlay : SDF 마스크 단색 오버레이                ← mid/far
+//    ApplyFlatFeatureOverlay : SDF 마스크 단색 오버레이 (길 = 길 텍스처의 평균색)  ← mid/far
 //    (near 는 inc_feature_near.glsl 의 텍스처 오버레이 사용)
 //    ApplyDetailMap          : 디테일맵 곱                             ← 공통
 //    BlendTerrain            : 위 3단계를 순서대로 호출 (기존 시그니처)
@@ -33,18 +32,21 @@ float TerrainTexScale()
 // rockColor : 트라이플래너로 샘플한 바위 색
 // worldPos  : 월드 좌표
 // dpdx, dpdy: worldPos 의 화면 미분 (분기 밖에서 구한 것)
+// uStrataStrength 가 0 이면 줄무늬와 단층을 계산하지 않는다 (화강암). 평균 밝기는 같다
 // 반환값    : 지층 줄무늬와 단층 구역 어둡게 처리가 적용된 바위 색
 vec4 ApplyRockStrata(vec4 rockColor, vec3 worldPos, vec3 dpdx, vec3 dpdy)
 {
+    if (uStrataStrength <= 0.0) return vec4(rockColor.rgb * 0.88, rockColor.a);
+
     float camDist = length(cameraPos - worldPos);
     float faultZoneMask;
     vec3  displacedPos    = ApplyFaultSystem(terrainHandles[H_FAULT], worldPos, dpdx, dpdy, faultZoneMask);
     float distBlendFactor = 1.0 - smoothstep(200.0, 300.0, camDist);
     float strataInput     = (displacedPos.z + displacedPos.y * 0.2) * 10.0;
-    float strataPattern   = 0.9 + 0.1 * sin(strataInput) * distBlendFactor
-                          + sin(displacedPos.z * 2.0 + displacedPos.x * 0.5) * 0.05;
+    float strataPattern   = 0.9 + (0.1 * sin(strataInput) * distBlendFactor
+                          + sin(displacedPos.z * 2.0 + displacedPos.x * 0.5) * 0.05) * uStrataStrength;
     vec3  strataColor     = mix(vec3(0.9, 0.8, 0.7), vec3(1.0), strataPattern);
-    strataColor           = mix(strataColor, vec3(0.45, 0.4, 0.35), faultZoneMask * uFaultZoneIntensity);
+    strataColor           = mix(strataColor, vec3(0.45, 0.4, 0.35), faultZoneMask * uFaultZoneIntensity * uStrataStrength);
     rockColor.rgb        *= strataPattern * strataColor;
     return rockColor;
 }
@@ -82,6 +84,13 @@ vec4 TerrainBaseColor(vec3 worldPos, vec3 normal, bool useMicroMacro)
     return mix(heightColor, rockColor, slopeBlend);
 }
 
+// 길 텍스처의 평균색. 가장 작은 밉을 읽으므로 테마가 바뀌면 먼 길의 색도 따라 바뀐다
+vec3 GetRoadAverage()
+{
+    if (!IsValid(terrainHandles[H_ROAD])) return MISSING_TEX.rgb;
+    return textureLod(sampler2D(terrainHandles[H_ROAD]), vec2(0.5), 20.0).rgb;
+}
+
 // ── 5. 도로/수계 단색 오버레이 (mid/far) ─────────────────────
 // color       : 기본 지형 색
 // masks       : SDF 피처 마스크
@@ -99,9 +108,13 @@ vec4 ApplyFlatFeatureOverlay(vec4 color, FeatureMasks masks, float waterFade, fl
 
     // 5. 오버레이
     vec3 terrainColor = color.rgb;
-    color.rgb = mix(color.rgb, mix(ROAD_LOW_COLOR,  terrainColor, uRoadTerrainBlend),  masks.path);
-    color.rgb = mix(color.rgb, mix(ROAD_MID_COLOR,  terrainColor, uRoadTerrainBlend),  masks.road);
-    color.rgb = mix(color.rgb, mix(ROAD_HIGH_COLOR, terrainColor, uRoadTerrainBlend),  masks.motorway);
+    if (max(max(masks.path, masks.road), masks.motorway) > 0.0)
+    {
+        vec3 roadColor = GetRoadAverage();
+        color.rgb = mix(color.rgb, roadColor * ROAD_LOW_TONE,  masks.path);
+        color.rgb = mix(color.rgb, roadColor * ROAD_MID_TONE,  masks.road);
+        color.rgb = mix(color.rgb, roadColor * ROAD_HIGH_TONE, masks.motorway);
+    }
     color.rgb = mix(color.rgb, mix(WATERWAY_COLOR,  terrainColor, uWaterTerrainBlend), masks.water * waterFade);
     return color;
 }
