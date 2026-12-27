@@ -75,6 +75,9 @@ namespace Common.Theme
         /// <summary>절벽에서 돌기둥과 촛대바위가 튀어나오는 정도 (배). 0 이면 절벽 메시를 만들지 않는다</summary>
         [JsonProperty("crags")] public float CragStrength { get; private set; } = 1.0f;
 
+        /// <summary>절벽이 저절로 생기기 시작하는 땅의 경사 (도). 클수록 가파른 곳에만 생긴다</summary>
+        [JsonProperty("cragSlope")] public float CragSlope { get; private set; } = 55.0f;
+
         /// <summary>이끼 낀 바위</summary>
         [JsonProperty("mossRock")] public string MossRock { get; private set; }
 

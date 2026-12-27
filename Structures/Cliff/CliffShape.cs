@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 
 namespace Structures
 {
@@ -8,7 +9,8 @@ namespace Structures
     /// 땅의 높이에서 절벽을 찾아, 갈라진 돌기둥과 층이 진 바위가 튀어나온 모습을 식으로 만든다. 어느 점이 바위 속인지 답한다 (`GetDepth`)
     ///
     /// ## 모양을 만드는 법
-    /// 1. **찾기**: 가파르고 높이 차가 큰 곳에만 만든다. 나머지는 땅속에 묻힌다 (`_steep`)
+    /// 1. **찾기**: 가파르고 높이 차가 큰 곳에만 만든다. 나머지는 땅속에 묻힌다 (`_steep`). 가파른지는 둘레의 평균으로 본다 -> 거친 비탈의 턱 하나에 기둥이 서지 않는다
+    ///    - 손으로 세운 절벽(`Crag`)은 그 자리의 땅이 솟은 것으로 보고 같은 식으로 만든다 (`_solid`). 땅은 그대로 있고 메시만 솟는다
     /// 2. **덩이와 기둥**: 땅을 위에서 보아 큰 칸(덩이)과 작은 칸(기둥)으로 나눈다. 칸의 경계는 세로 틈이 된다
     /// 3. **들고 남**: 칸마다 절벽의 면을 앞으로 옮긴다. 덩이는 크게, 기둥은 작게 들고 난다
     /// 4. **가로 틈**: 기둥을 높이로 다시 나눈다. 토막마다 조금씩 어긋나 쌓아 올린 돌처럼 보인다
@@ -29,10 +31,15 @@ namespace Structures
 
         private const float COLUMN = 6.6f;          // 기둥의 평균 너비 (m)
         private const float MASS = 18.0f;           // 덩이의 평균 너비 (m)
-        private const float SLOPE_FROM = 0.95f;     // 절벽으로 보기 시작하는 기울기 (1 m 에 오르는 높이)
-        private const float SLOPE_TO = 1.65f;       // 온전한 절벽으로 보는 기울기
-        private const float RELIEF_FROM = 6.0f;     // 절벽으로 보기 시작하는 높이 차 (둘레 5 m 안, m)
-        private const float RELIEF_TO = 11.0f;      // 온전한 절벽으로 보는 높이 차 (m)
+        private const float SLOPE_RANGE = 0.65f;    // 절벽으로 보기 시작하는 기울기에서 온전한 절벽까지의 차이 (1 m 에 오르는 높이)
+        private const float RELIEF_REACH = 7.5f;    // 절벽으로 보기 시작하는 높이 차 = 기울기 x 이 거리 (둘레 5 m 안에서 잰다, m)
+        private const float RELIEF_RANGE = 5.0f;    // 절벽으로 보기 시작하는 높이 차에서 온전한 절벽까지의 차이 (m)
+        private const float CRAG_RISE = 1.6f;       // 손으로 세운 절벽의 가장자리에서 이 폭 안에 든 기둥은 덜 솟는다 (m)
+        private const float CRAG_LOWEST = 1.5f;     // 손으로 세운 절벽에서 이보다 낮은 기둥은 만들지 않는다 (m). 땅에 얇은 판이 깔리지 않게 한다
+        private const float CRAG_STEP = 0.20f;      // 손으로 세운 절벽에서 기둥마다 높이가 다른 정도 (절벽의 높이 대비)
+        private const int CORE_INSET = 2;           // 솟은 바위의 속심이 겉면보다 작은 폭 (m)
+        private const float CORE_DROP = 0.8f;       // 솟은 바위의 속심이 윗면보다 낮은 정도 (m)
+        private const float CRAG_REACH = 8.0f;      // 손으로 세운 절벽 둘레의 이 거리 안에 있는 기둥은 조금만 나온다 (m)
         private const float MAX_PUSH = 10.0f;       // 기둥이 앞으로 나오는 가장 먼 거리 (m)
         private const float BACK_PUSH = 0.7f;       // 받치는 벽이 앞으로 나오는 거리 (m)
         private const float ROUND = 0.45f;          // 모서리를 둥글리는 폭 (m)
@@ -89,8 +96,11 @@ namespace Structures
         private readonly int _originY;          // 자료의 첫 자리 (월드, m)
         private readonly int _side;             // 자료 한 변의 수 (1 m 간격)
         private readonly float _strength;       // 앞으로 나오는 정도 (배)
+        private readonly IReadOnlyList<Crag> _crags;    // 손으로 세운 절벽. 없으면 null
         private readonly float[] _heights;      // 땅의 높이
-        private readonly float[] _slopes;       // 기울기
+        private readonly float[] _solid;        // 손으로 세운 절벽만큼 솟은 땅. 하나도 없으면 `_heights` 와 같은 배열이다
+        private readonly float[] _backing;      // 받치는 벽이 되는 땅. 솟은 바위의 속심이라 `_solid` 보다 안쪽으로 작다. 세운 것이 없으면 `_heights` 와 같은 배열이다
+        private readonly float[] _slopes;       // 솟은 땅의 기울기
         private readonly float[] _steep;        // 가파른 정도 (0 ~ 1)
         private readonly float[] _wall;         // 받치는 벽이 드러나는 정도 (0 ~ 1). 절벽의 발치까지 닿게 조금 넓다
         private readonly float[] _smooth;       // 넓게 고른 높이. 오르막 쪽을 구한다
@@ -110,8 +120,10 @@ namespace Structures
         /// <param name="originY">첫 값의 월드 Y (m)</param>
         /// <param name="side">한 변의 수</param>
         /// <param name="strength">앞으로 나오는 정도 (배). 테마가 정한다</param>
+        /// <param name="steepness">절벽으로 보기 시작하는 기울기 (1 m 에 오르는 높이). 테마가 정한다</param>
+        /// <param name="crags">자료에 닿는 손으로 세운 절벽. 없으면 null</param>
         /// <param name="keep">월드 (x, y) 에 기둥이 나와도 되는 정도 (0 = 비워 둘 곳, 1 = 된다). 절벽 둘레만 묻는다. 없으면 어디나 된다</param>
-        public CliffShape(float[] heights, int originX, int originY, int side, float strength, Func<float, float, float> keep = null)
+        public CliffShape(float[] heights, int originX, int originY, int side, float strength, float steepness, IReadOnlyList<Crag> crags, Func<float, float, float> keep = null)
         {
             _heights = heights ?? throw new ArgumentNullException(nameof(heights));
             _originX = originX;
@@ -119,27 +131,31 @@ namespace Structures
             _side = side;
             _strength = strength;
 
-            _slopes = Rent(side * side);
-            Array.Clear(_slopes, 0, _slopes.Length);        // 가장자리 한 줄은 아래에서 채우지 않는다
-            float steepest = 0.0f;
-            for (int y = 1; y < side - 1; y++)
+            _solid = _backing = heights;
+            float[] natural = GetSlopes(heights, out float steepest), raised = null;
+            _slopes = natural;
+            if (strength <= 0.0f) return;
+            if (crags != null && crags.Count > 0)
             {
-                for (int x = 1; x < side - 1; x++)
-                {
-                    int i = y * side + x;
-                    float dx = (heights[i + 1] - heights[i - 1]) * 0.5f, dy = (heights[i + side] - heights[i - side]) * 0.5f;
-                    _slopes[i] = (float)Math.Sqrt(dx * dx + dy * dy);
-                    steepest = Math.Max(steepest, _slopes[i]);
-                }
-            }
-            if (steepest < SLOPE_FROM || strength <= 0.0f) return;
+                _crags = crags;
+                _solid = Raise(keep, out raised);
+                _slopes = GetSlopes(_solid, out _);
 
-            float[] slope = Spread(_slopes, 5, true);
+                // 속심이 겉으로 드러나면 기둥과 틈이 덮여 밋밋한 덩어리가 된다. 안으로 물린다
+                _backing = Spread(_solid, CORE_INSET, false);
+                for (int i = 0; i < _backing.Length; i++) _backing[i] = raised[i] > 0.0f ? Math.Max(heights[i], _backing[i] - CORE_DROP) : heights[i];
+            }
+            else if (steepest < steepness) return;
+
+            // 절벽은 원래의 땅에서 찾는다. 손으로 세운 것의 옆면까지 보면 그 바깥의 평지에도 기둥이 선다
+            float[] even = Blur(natural, 2), slope = Spread(even, 4, true);
+            Return(even);
             float[] top = Spread(heights, 5, true), bottom = Spread(heights, 5, false);
             float[] steep = Rent(side * side);
             for (int i = 0; i < steep.Length; i++)
             {
-                steep[i] = Ramp(SLOPE_FROM, SLOPE_TO, slope[i]) * Ramp(RELIEF_FROM, RELIEF_TO, top[i] - bottom[i]);
+                steep[i] = Ramp(steepness, steepness + SLOPE_RANGE, slope[i]) * Ramp(steepness * RELIEF_REACH, steepness * RELIEF_REACH + RELIEF_RANGE, top[i] - bottom[i]);
+                if (raised != null) steep[i] = Math.Max(steep[i], Ramp(-1.0f, 0.5f, raised[i]));
                 HasCliff |= steep[i] > 0.05f;
             }
             Return(slope);
@@ -148,12 +164,20 @@ namespace Structures
             if (!HasCliff)
             {
                 Return(steep);
+                if (raised != null) Return(raised);
+                if (_slopes != natural) Return(natural);
                 return;
             }
 
             _steep = Blur(steep, 2);
-            float[] steepNear = Spread(_steep, 5, true), slopeNear = Spread(_slopes, 2, true);
-            for (int i = 0; i < steep.Length; i++) steep[i] = Ramp(0.02f, 0.12f, steepNear[i]) * Ramp(0.55f, 0.95f, slopeNear[i]);
+            float[] steepNear = Spread(_steep, 5, true), slopeNear = Spread(natural, 2, true);
+            if (_slopes != natural) Return(natural);
+            for (int i = 0; i < steep.Length; i++)
+            {
+                steep[i] = Ramp(0.02f, 0.12f, steepNear[i]) * Ramp(0.55f, 0.95f, slopeNear[i]);
+                if (raised != null && raised[i] > 0.0f) steep[i] = _backing[i] > heights[i] + 1.0f ? 1.0f : 0.0f;       // 솟은 바위의 속심. 땅에 붙은 곳까지 덮으면 얇은 판이 깔린다
+            }
+            if (raised != null) Return(raised);
             _wall = Blur(steep, 1);
             Return(steepNear);
             Return(slopeNear);
@@ -162,11 +186,11 @@ namespace Structures
             for (int i = 0; i < steep.Length; i++) steep[i] = keep == null || _around[i] < 0.01f ? 1.0f : keep(originX + i % side, originY + i / side);
             _keep = Blur(steep, 1);
             Return(steep);
-            float[] coarse = Blur(heights, 4);
+            float[] coarse = Blur(_solid, 4);
             _smooth = Blur(coarse, 4);
             Return(coarse);
-            _low = Spread(heights, 9, false);
-            _high = Spread(heights, 9, true);
+            _low = Spread(_solid, 9, false);
+            _high = Spread(_solid, 9, true);
         }
 
         /// <summary>배열을 돌려준다. 그 뒤에는 이 절벽을 쓰지 않는다.</summary>
@@ -174,6 +198,9 @@ namespace Structures
         {
             foreach (float[] data in new[] { _heights, _slopes, _steep, _wall, _smooth, _keep, _low, _high, _around })
                 if (data != null) Return(data);
+            if (_solid == _heights) return;
+            Return(_solid);
+            Return(_backing);
         }
 
         /// <summary>그 자리의 땅 높이</summary>
@@ -199,7 +226,7 @@ namespace Structures
 
             float reach = MAX_PUSH * _strength + 1.0f;
             bottom = column.Ground - 2.5f;
-            top = Math.Max(column.Ground, Sample(_heights, column.X + column.UpX * reach, column.Y + column.UpY * reach)) + 2.0f;
+            top = Math.Max(column.Ground, Sample(_solid, column.X + column.UpX * reach, column.Y + column.UpY * reach)) + 2.0f;
             top = Math.Max(top, Sample(_high, column.X, column.Y) + 1.0f);
             if (column.Spire > 0.0f) top = Math.Max(top, column.SpireTop + 1.5f);
             return true;
@@ -240,21 +267,39 @@ namespace Structures
             c.UpX = length > 1.0e-4f ? dx / length : 1.0f;
             c.UpY = length > 1.0e-4f ? dy / length : 0.0f;
 
-            float low = Sample(_low, seedX, seedY), high = Sample(_high, seedX, seedY), ground = Sample(_heights, seedX, seedY);
+            float low = Sample(_low, seedX, seedY), high = Sample(_high, seedX, seedY), ground = Sample(_solid, seedX, seedY);
             float push = 1.1f + 7.0f * heavy * heavy + 2.2f * own * own;
+            Crag crag = FindCrag(seedX, seedY, out float inside);
+            if (crag != null) push = 0.5f + 1.3f * own;     // 놓은 자리에서 크게 벗어나지 않게 한다
             c.Push = Math.Min(MAX_PUSH, push) * _strength * c.Act;
 
             // 머리: 앞으로 많이 나온 덩이일수록 낮은 것이 많다
             float massLow = Sample(_low, mass.SeedX, mass.SeedY), massHigh = Sample(_high, mass.SeedX, mass.SeedY);
             float level = tall > 0.58f ? 1.1f : 0.28f + 1.05f * tall;
-            float face = Sample(_heights, seedX + c.UpX * c.Push, seedY + c.UpY * c.Push);
+            float face = Sample(_solid, seedX + c.UpX * c.Push, seedY + c.UpY * c.Push);
             c.Cap = Math.Min(massLow + (massHigh - massLow) * level, face + 7.0f) + 1.0f - Math.Min(6.0f, (high - low) * 0.22f) * Hash(c.IdX, c.IdY, 5);
+            if (crag != null && inside > 0.0f)
+            {
+                c.Cap = ground + 0.3f;                          // 옆의 높은 기둥을 따라 솟지 않게 제 높이에서 자른다
+                c.Edge += 1.2f * Math.Max(0.0f, cleft);         // 작은 바위가 덩이 사이의 넓은 틈으로 쪼개지지 않게 한다
+            }
             c.JointStep = 2.6f + 4.2f * Hash(c.IdX, c.IdY, 6);
             c.JointShift = Hash(c.IdX, c.IdY, 7) * c.JointStep;
 
             // 촛대바위: 벽 앞에 선 것은 벽의 꼭대기 언저리까지, 벽 위에 선 것은 그보다 몇 m 더 솟는다
+            if (crag != null && crag.Kind == CragKind.Pillars && inside > 0.3f)
+            {
+                // 손으로 세운 돌기둥: 안쪽의 기둥이 모두 촛대바위가 된다. 가운데가 높다
+                float middle = Math.Min(1.0f, inside / (Math.Min(crag.Width, crag.Depth) * 0.35f));
+                c.Spire = 0.022f + 0.022f * Hash(c.IdX, c.IdY, 9);
+                c.SpireBase = ground;
+                c.SpireLean = seedX * c.UpX + seedY * c.UpY;
+                c.SpireTop = Math.Min(crag.Base + crag.Height * (0.45f + 0.30f * middle + 0.25f * Hash(c.IdX, c.IdY, 10)), ground + (column.Core - 1.6f) / c.Spire);
+                if (c.SpireTop < ground + 2.0f) c.Spire = 0.0f;
+            }
+
             float rise = high - low, patch = Ramp(0.05f, 0.45f, Noise(seedX / SPIRE_PATCH, seedY / SPIRE_PATCH, 3.3f, 41));
-            if (rise > 8.0f && c.Act > 0.3f && Hash(c.IdX, c.IdY, 8) < SPIRE_CHANCE * (0.14f + 1.3f * patch))
+            if (crag == null && rise > 8.0f && c.Act > 0.3f && Hash(c.IdX, c.IdY, 8) < SPIRE_CHANCE * (0.14f + 1.3f * patch))
             {
                 bool isOnTop = ground > low + rise * 0.72f;
                 float size = Hash(c.IdX, c.IdY, 10);
@@ -267,7 +312,7 @@ namespace Structures
             }
 
             float back = BACK_PUSH * _strength;
-            c.Back = Sample(_heights, x + c.UpX * back, y + c.UpY * back);
+            c.Back = Sample(_backing, x + c.UpX * back, y + c.UpY * back);
             c.BackSlope = Sample(_slopes, x + c.UpX * back, y + c.UpY * back);
             return c;
         }
@@ -291,7 +336,7 @@ namespace Structures
 
                 float push = c.Push + slip * 2.6f * c.Act * _strength;
                 float faceX = c.X + c.UpX * push, faceY = c.Y + c.UpY * push;
-                float face = GetFaceDepth(Sample(_heights, faceX, faceY), Sample(_slopes, faceX, faceY), z);
+                float face = GetFaceDepth(Sample(_solid, faceX, faceY), Sample(_slopes, faceX, faceY), z);
                 float side = c.Edge + (slip - 0.5f) * 0.3f;
                 float column = SmoothMin(SmoothMin(face, side), c.Cap - z) - groove - c.Seam * Math.Max(0.0f, 1.0f - (c.Edge - 0.15f) / 0.6f);
 
@@ -311,6 +356,83 @@ namespace Structures
             float rough = Noise(c.X * 0.45f, c.Y * 0.45f, z * 0.55f, 22);
             depth += 0.30f * rough - 0.85f * Math.Max(0.0f, hollow - 0.12f);
             return Math.Min(4.0f, Math.Max(depth, back + 0.15f * rough));      // 받치는 벽까지 파이면 뒤의 땅이 드러난다
+        }
+
+        /// <summary>그 자리를 덮거나 바로 곁에 있는, 손으로 세운 절벽. 없으면 null.</summary>
+        /// <param name="inside">둘레에서 안쪽으로 들어온 거리 (m, 밖은 음수)</param>
+        private Crag FindCrag(float x, float y, out float inside)
+        {
+            Crag best = null;
+            inside = -CRAG_REACH;
+            for (int i = 0; _crags != null && i < _crags.Count; i++)
+            {
+                float depth = _crags[i].GetInside(x, y);
+                if (depth <= inside) continue;
+                inside = depth;
+                best = _crags[i];
+            }
+            return best;
+        }
+
+        /// <summary>자리가 든 기둥의 칸. 칸의 경계가 곧지 않게 자리를 흔들어 찾는다</summary>
+        private static Cell FindColumnCell(float x, float y)
+        {
+            return FindCell(x + Noise(x * 0.21f, y * 0.21f, 0.5f, 31) * 0.9f, y + Noise(x * 0.21f, y * 0.21f, 7.5f, 32) * 0.9f, COLUMN, 0);
+        }
+
+        /// <summary>손으로 세운 절벽만큼 솟은 땅을 만든다.</summary>
+        /// <param name="keep">바위가 솟아도 되는 정도. 길과 집, 논밭에 걸린 곳은 솟지 않는다</param>
+        /// <param name="raised">둘레에서 안쪽으로 들어온 거리 (m). 밖은 -2</param>
+        private float[] Raise(Func<float, float, float> keep, out float[] raised)
+        {
+            float[] solid = Rent(_side * _side);
+            raised = Rent(_side * _side);
+            Array.Copy(_heights, solid, solid.Length);
+            for (int i = 0; i < raised.Length; i++) raised[i] = -2.0f;
+            foreach (Crag crag in _crags)
+            {
+                int reach = (int)Math.Ceiling(crag.Radius * 1.15f), centerX = (int)Math.Round(crag.X) - _originX, centerY = (int)Math.Round(crag.Y) - _originY;
+                for (int y = Math.Max(0, centerY - reach); y <= Math.Min(_side - 1, centerY + reach); y++)
+                {
+                    for (int x = Math.Max(0, centerX - reach); x <= Math.Min(_side - 1, centerX + reach); x++)
+                    {
+                        int i = y * _side + x;
+
+                        // 기둥 하나는 높이가 하나이다. 그래서 둘레가 기둥의 모서리를 따라 꺾이고 윗면이 계단처럼 어긋난다
+                        Cell cell = FindColumnCell(_originX + x, _originY + y);
+                        if (!crag.TryGetTop(cell.SeedX, cell.SeedY, out float inside, out float top)) continue;
+                        top += crag.Height * CRAG_STEP * (Hash(cell.X, cell.Y, 13) - 0.6f);
+                        if (top <= _heights[i]) continue;
+                        float allowed = keep?.Invoke(_originX + x, _originY + y) ?? 1.0f;
+                        if (allowed <= 0.0f) continue;
+                        float rise = (top - _heights[i]) * Ramp(0.0f, CRAG_RISE, inside) * allowed;
+                        if (rise < CRAG_LOWEST) continue;
+                        solid[i] = Math.Max(solid[i], _heights[i] + rise);
+                        raised[i] = Math.Max(raised[i], inside);
+                    }
+                }
+            }
+            return solid;
+        }
+
+        /// <summary>땅의 기울기 (1 m 에 오르는 높이)</summary>
+        /// <param name="steepest">가장 가파른 기울기</param>
+        private float[] GetSlopes(float[] heights, out float steepest)
+        {
+            float[] slopes = Rent(_side * _side);
+            Array.Clear(slopes, 0, slopes.Length);      // 가장자리 한 줄은 아래에서 채우지 않는다
+            steepest = 0.0f;
+            for (int y = 1; y < _side - 1; y++)
+            {
+                for (int x = 1; x < _side - 1; x++)
+                {
+                    int i = y * _side + x;
+                    float dx = (heights[i + 1] - heights[i - 1]) * 0.5f, dy = (heights[i + _side] - heights[i - _side]) * 0.5f;
+                    slopes[i] = (float)Math.Sqrt(dx * dx + dy * dy);
+                    steepest = Math.Max(steepest, slopes[i]);
+                }
+            }
+            return slopes;
         }
 
         /// <summary>자리가 든 칸을 찾는다. 가장 가까운 씨앗의 칸이다</summary>
@@ -422,7 +544,8 @@ namespace Structures
             return new float[length];
         }
 
-        private static void Return(float[] data)
+        /// <summary>쓰던 배열을 돌려준다.</summary>
+        internal static void Return(float[] data)
         {
             if (s_free.Count < MAX_FREE) s_free.Add(data);
         }
@@ -430,7 +553,7 @@ namespace Structures
         private static float Hash(int x, int y, int channel) => RockPlanner.Hash(x, y, channel, SEED);
 
         /// <summary>격자마다의 난수를 부드럽게 이은 값 (-1 ~ 1)</summary>
-        private static float Noise(float x, float y, float z, int channel)
+        internal static float Noise(float x, float y, float z, int channel)
         {
             int ix = (int)Math.Floor(x), iy = (int)Math.Floor(y), iz = (int)Math.Floor(z);
             float s = x - ix, t = y - iy, u = z - iz;

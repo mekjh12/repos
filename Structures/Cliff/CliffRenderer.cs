@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Threading;
 using Terrain.Farm;
 using Terrain.Streamer;
@@ -27,7 +28,8 @@ namespace Structures
     /// - 이웃 존의 땅과 구조물까지 다 올라온 뒤에 만든다. 올라오는 도중에 만들면 두 번 세 번 다시 만들게 된다
     /// - 존 둘레의 땅을 파거나 닦으면, 절벽 곁에 집을 지으면 그 존만 다시 만든다. 다 만들 때까지는 앞의 것을 그린다
     /// - 길에서 `WAY_GAP`, 집과 담장에서 `STRUCTURE_GAP`, 논밭에서 `FARM_GAP` 안으로는 기둥이 나오지 않는다
-    /// - 저장하지 않는다. 같은 땅에서는 언제나 같은 절벽이 나온다
+    /// - 같은 땅에서는 언제나 같은 절벽이 나온다. 만든 것은 존마다 파일로 남겨 두고 다음에는 읽기만 한다 (`CliffCache`)
+    /// - 손으로 세운 절벽(`CragStore`)도 같은 메시에 함께 만든다. 놓거나 지우면 기다리지 않고 그 둘레의 존을 다시 만든다
     ///
     /// ## 그리기
     /// - 존을 64 m 타일로 나누어, 화면에 들어온 타일만 거리에 맞는 LOD 로, 가까운 것부터 그린다
@@ -47,6 +49,7 @@ namespace Structures
         private const int REST_FRAMES = 8;                              // 다시 살피기까지 쉬는 프레임 수
         private const int STEADY_SCANS = 8;                             // 땅이나 구조물이 바뀐 존은 이만큼 살피는 동안 그대로일 때 다시 만든다 (약 1초)
         private const int EDGE_STEP = 8;                                // 높이가 없는 자리를 거친 높이로 채울 때의 간격 (m)
+        private const float DEFAULT_STEEPNESS = 1.428f;                 // 절벽으로 보기 시작하는 기울기 (55도)
         private const float WAY_GAP = 3.0f;                             // 길에서 비워 두는 거리 (m)
         private const float STRUCTURE_GAP = 2.5f;                       // 집과 담장에서 비워 두는 거리 (m)
         private const float FARM_GAP = 2.0f;                            // 논밭에서 비워 두는 거리 (m)
@@ -60,6 +63,7 @@ namespace Structures
             public int Y;                       // 존 Y
             public int Stamp;                   // 만들 때의 `GetStamp`
             public int CoverVersion;            // 만들 때의 둘레 구조물의 버전
+            public int CragVersion;             // 만들 때의 손으로 세운 절벽의 버전
             public int Finest;                  // 만든 가장 자세한 LOD
             public bool HasCliff;               // 절벽이 있는가
             public CliffShape Shape;            // 모양. 절벽이 없거나 멀면 null
@@ -79,7 +83,10 @@ namespace Structures
             public int ZoneY;                   // 존 Y
             public int Stamp;                   // 맡길 때의 `GetStamp`
             public int CoverVersion;            // 맡길 때의 둘레 구조물의 버전
+            public int CragVersion;             // 맡길 때의 손으로 세운 절벽의 버전
             public int Finest;                  // 만들 가장 자세한 LOD
+            public bool IsSettled;              // 이웃의 땅과 구조물까지 올라온 존인가
+            public List<Crag> Crags;            // 닿는 손으로 세운 절벽
             public float[] Heights;             // 존과 그 둘레의 땅
             public List<Footprint> Areas;       // 비워 둘 집과 조각
             public List<FarmPlot> Plots;        // 비워 둘 배미
@@ -91,6 +98,7 @@ namespace Structures
         {
             public Job Job;                     // 맡긴 일
             public bool HasCliff;               // 절벽이 있는가
+            public bool IsLoaded;               // 만들지 않고 파일에서 읽었는가
             public CliffShape Shape;            // 모양. 가까운 존만
             public CliffMesher.Result Mesh;     // 메시. 만들다 실패했으면 null. 올린 뒤 `_results` 로 돌려준다
         }
@@ -107,6 +115,9 @@ namespace Structures
         private readonly StructureStreamer _streamer;                   // 구조물을 다 읽었는지 묻는 곳
         private readonly IGroundCover _cover;                           // 구조물의 버전
         private readonly FarmStore _farms;                              // 논밭
+        private readonly CragStore _crags;                              // 손으로 세운 절벽
+        private readonly string _cacheFolder;                           // 만든 절벽을 남기는 폴더
+        private readonly string _tileFolder;                            // 지형의 타일 폴더. 지형이 바뀌었는지 볼 때만 쓴다
         private readonly StructureGround _ground;                       // 화면에 그려지는 땅
         private readonly StructureRenderer _materials;                  // 재질을 빌리는 렌더러
         private readonly CliffShader _shader;                           // G-버퍼 셰이더
@@ -127,7 +138,9 @@ namespace Structures
         private readonly float[] _planes = new float[24];               // 월드 기준 프러스텀 평면 여섯 (재사용)
         private readonly float[] _edges;                                // 성기게 읽은 거친 높이 (재사용)
         private readonly Stopwatch _watch = new Stopwatch();            // 둘레의 존을 모두 만드는 데 걸린 시간
-        private int _bakedCount;                                        // 그동안 만든 존의 수
+        private int _bakedCount;                                        // 그동안 새로 만든 존의 수
+        private int _loadedCount;                                       // 그동안 파일에서 읽은 존의 수
+        private CliffCache _cache;                                      // 남겨 둔 절벽 (만드는 스레드만 쓴다)
         private int _rest;                                              // 남은 쉬는 프레임 수
         private volatile bool _isDisposed;                              // 끝냈는가
 
@@ -136,6 +149,12 @@ namespace Structures
 
         /// <summary>돌기둥이 튀어나오는 정도 (배). 0 이면 만들지 않는다. 처음에 한 번만 정한다</summary>
         public float Strength { get; set; } = 1.0f;
+
+        /// <summary>절벽으로 보기 시작하는 기울기 (1 m 에 오르는 높이). 클수록 가파른 곳에만 생긴다. 처음에 한 번만 정한다</summary>
+        public float Steepness { get; set; } = DEFAULT_STEEPNESS;
+
+        /// <summary>손으로 세운 절벽. 놓거나 지우면 저절로 다시 만든다</summary>
+        public CragStore Crags => _crags;
 
         /// <summary>마지막으로 화면에 그린 삼각형의 수</summary>
         public int DrawnTriangles { get; private set; }
@@ -151,13 +170,20 @@ namespace Structures
         /// <param name="streamer">구조물 스트리머. 다 읽은 존만 만든다</param>
         /// <param name="cover">구조물이 바뀌었는지 묻는 곳</param>
         /// <param name="farms">논밭</param>
+        /// <param name="crags">손으로 세운 절벽</param>
+        /// <param name="tileFolder">지형의 타일 폴더. 지형이 바뀌었는지 볼 때만 쓴다</param>
+        /// <param name="cacheFolder">만든 절벽을 남기는 폴더</param>
         public CliffRenderer(string projectPath, TerrainStreamingManager2 terrain, StructureGround ground, StructureRenderer materials,
-            StructureStore store, StructureStreamer streamer, IGroundCover cover, FarmStore farms)
+            StructureStore store, StructureStreamer streamer, IGroundCover cover, FarmStore farms,
+            CragStore crags, string tileFolder, string cacheFolder)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _streamer = streamer ?? throw new ArgumentNullException(nameof(streamer));
             _cover = cover ?? throw new ArgumentNullException(nameof(cover));
             _farms = farms ?? throw new ArgumentNullException(nameof(farms));
+            _crags = crags ?? throw new ArgumentNullException(nameof(crags));
+            _tileFolder = tileFolder ?? throw new ArgumentNullException(nameof(tileFolder));
+            _cacheFolder = cacheFolder ?? throw new ArgumentNullException(nameof(cacheFolder));
             _terrain = terrain ?? throw new ArgumentNullException(nameof(terrain));
             _ground = ground ?? throw new ArgumentNullException(nameof(ground));
             _materials = materials ?? throw new ArgumentNullException(nameof(materials));
@@ -197,22 +223,29 @@ namespace Structures
                             isWaiting |= HasGround(key.x, key.y);
                             continue;
                         }
-                        int stamp = GetStamp(key.x, key.y), cover = _cover.GetVersion(key.x, key.y);
-                        if (!IsOutdated(key, radius, stamp, cover)) continue;
+                        int stamp = GetStamp(key.x, key.y), cover = _cover.GetVersion(key.x, key.y), crags = GetCragVersion(key.x, key.y);
+                        if (!IsOutdated(key, radius, stamp, cover, crags)) continue;
 
                         // 집을 짓거나 땅을 파는 동안 몇 번씩 다시 만들지 않게, 한동안 그대로일 때 만든다. 처음 만드는 존은 바로 만든다
                         isWaiting = true;
-                        int state = unchecked(stamp * 31 + cover);
+                        int state = unchecked((stamp * 31 + cover) * 31 + crags);
                         int scans = _seen.TryGetValue(key, out (int state, int scans) last) && last.state == state ? last.scans + 1 : 1;
                         _seen[key] = (state, scans);
-                        bool isChanged = _zones.TryGetValue(key, out Zone zone) && zone.Finest <= GetFinest(radius);
+                        bool isChanged = _zones.TryGetValue(key, out Zone zone) && zone.Finest <= GetFinest(radius) && zone.CragVersion == crags;     // 손으로 세운 절벽은 기다리지 않는다
                         if ((isChanged && scans < STEADY_SCANS) || _baking.Count >= MAX_JOBS) continue;
                         _seen.Remove(key);
-                        Request(key.x, key.y, stamp, cover, GetFinest(radius));
+                        Request(key.x, key.y, stamp, cover, crags, radius);
                     }
                 }
             }
             if (!isWaiting && _baking.Count == 0) Report();
+        }
+
+        /// <summary>그 존의 절벽이 아직 지금의 것이 아닌가. 손으로 세운 절벽이 나올 때까지 자리를 보여 주는 데 쓴다</summary>
+        public bool IsPending(float worldX, float worldY)
+        {
+            int zoneX = (int)Math.Floor(worldX / _zoneSize), zoneY = (int)Math.Floor(worldY / _zoneSize);
+            return Strength > 0.0f && !(_zones.TryGetValue((zoneX, zoneY), out Zone zone) && zone.CragVersion == GetCragVersion(zoneX, zoneY));
         }
 
         /// <summary>절벽을 G-버퍼에 그린다. 깊이 검사, 클립 범위 같은 GL 상태는 부르는 쪽이 정한다.</summary>
@@ -290,15 +323,17 @@ namespace Structures
         }
 
         /// <summary>존 하나를 만들도록 맡긴다.</summary>
-        private void Request(int zoneX, int zoneY, int stamp, int coverVersion, int finest)
+        private void Request(int zoneX, int zoneY, int stamp, int coverVersion, int cragVersion, int radius)
         {
+            List<Crag> crags = new List<Crag>();
+            _crags.Collect(zoneX * _zoneSize - CliffShape.MARGIN, zoneY * _zoneSize - CliffShape.MARGIN, _side, crags);
             float[] heights = CliffShape.Rent(_side * _side);
             _terrain.NearZoneStreamer.CopyHeights(zoneX * _zoneSize - CliffShape.MARGIN, zoneY * _zoneSize - CliffShape.MARGIN, _side, heights);
             FillEdges(zoneX, zoneY, heights);
             if (!_watch.IsRunning)
             {
                 _watch.Restart();
-                _bakedCount = 0;
+                _bakedCount = _loadedCount = 0;
             }
             _baking.Add((zoneX, zoneY));
             _jobs.Add(new Job
@@ -307,7 +342,10 @@ namespace Structures
                 ZoneY = zoneY,
                 Stamp = stamp,
                 CoverVersion = coverVersion,
-                Finest = finest,
+                CragVersion = cragVersion,
+                Finest = GetFinest(radius),
+                IsSettled = radius <= SETTLED_RADIUS,
+                Crags = crags,
                 Heights = heights,
                 Areas = CollectAreas(zoneX, zoneY),
                 Plots = CollectPlots(zoneX, zoneY),
@@ -339,6 +377,8 @@ namespace Structures
         private void Work()
         {
             CliffMesher.Workspace work = new CliffMesher.Workspace();
+            long signature = RiverMapMaker.GetSignature(Path.Combine(_tileFolder, "near_elev.pack"), Path.Combine(_tileFolder, "mid_feature.pack"));
+            _cache = new CliffCache(_cacheFolder, CliffCache.Mix(CliffCache.Mix(signature, (double)Strength), (double)Steepness));
             foreach (Job job in _jobs.GetConsumingEnumerable())
             {
                 if (_isDisposed) return;
@@ -355,23 +395,59 @@ namespace Structures
             }
         }
 
-        /// <summary>존 하나를 만든다. (만드는 스레드)</summary>
+        /// <summary>존 하나를 파일에서 읽거나, 없으면 만들어 남긴다. (만드는 스레드)</summary>
         private void Bake(Job job, CliffMesher.Workspace work, ref Baked baked)
         {
             int originX = job.ZoneX * _zoneSize - CliffShape.MARGIN, originY = job.ZoneY * _zoneSize - CliffShape.MARGIN;
+            if (!_results.TryTake(out CliffMesher.Result mesh)) mesh = new CliffMesher.Result();
+            baked.Mesh = mesh;
+            long own = GetOwnHash(job), all = job.IsSettled ? GetAllHash(job, own) : 0;
+            baked.IsLoaded = _cache.TryLoad(job.ZoneX, job.ZoneY, own, all, job.Finest, mesh, out baked.HasCliff);
+            if (baked.IsLoaded && !(baked.HasCliff && job.Finest == 0))     // 가까운 존은 부딪히는 모양도 있어야 하므로 땅은 살핀다
+            {
+                CliffShape.Return(job.Heights);
+                return;
+            }
+
             bool isRead = false;
-            CliffShape shape = new CliffShape(job.Heights, originX, originY, _side, Strength, (x, y) =>
+            CliffShape shape = new CliffShape(job.Heights, originX, originY, _side, Strength, Steepness, job.Crags, (x, y) =>
             {
                 // 절벽이 있는 존만 길의 그림을 읽는다
                 while (!isRead && !_isDisposed && !(isRead = job.Ways.Prepare(originX + _side * 0.5, originY + _side * 0.5, _side * 0.5f))) Thread.Sleep(2);
                 return GetKeep(x, y, job.Ways, job.Areas, job.Plots);
             });
-            if (!_results.TryTake(out CliffMesher.Result mesh)) mesh = new CliffMesher.Result();
-            CliffMesher.Build(shape, job.ZoneX, job.ZoneY, _zoneSize, job.Finest, work, mesh);
-            baked.Mesh = mesh;
-            baked.HasCliff = shape.HasCliff;
+            if (!baked.IsLoaded)
+            {
+                CliffMesher.Build(shape, job.ZoneX, job.ZoneY, _zoneSize, job.Finest, work, mesh);
+                baked.HasCliff = shape.HasCliff;
+                if (!_isDisposed) _cache.Save(job.ZoneX, job.ZoneY, own, all, job.Finest, baked.HasCliff, mesh);     // 끝내는 중이면 길의 그림을 다 읽지 못했을 수 있다
+            }
             if (shape.HasCliff && job.Finest == 0) baked.Shape = shape;
             else shape.Release();
+        }
+
+        /// <summary>존 안의 땅과 손으로 세운 절벽의 표시. 이웃이 올라왔는지에 따라 달라지지 않는다 (만드는 스레드)</summary>
+        private long GetOwnHash(Job job)
+        {
+            long crags = 0;
+            foreach (Crag crag in job.Crags) crags += CragStore.GetHash(crag);
+            return CliffCache.Mix(CliffCache.Mix(17, unchecked((int)crags)), job.Heights, _side, CliffShape.MARGIN, _zoneSize);      // 맞닿은 줄은 이웃의 것이라 뺀다
+        }
+
+        /// <summary>이웃까지의 땅, 비워 둘 집과 논밭까지의 표시. 0 이 되지 않는다 (만드는 스레드)</summary>
+        private long GetAllHash(Job job, long own)
+        {
+            // 집과 논밭은 읽은 차례가 다를 수 있으므로 하나씩 구해 더한다
+            long areas = 0, plots = 0;
+            foreach (Footprint area in job.Areas)
+                areas = unchecked(areas + CliffCache.Mix(CliffCache.Mix(CliffCache.Mix(CliffCache.Mix(CliffCache.Mix(17, area.X), area.Y), area.HalfX), area.HalfY), area.Yaw));
+            foreach (FarmPlot plot in job.Plots)
+            {
+                long hash = CliffCache.Mix(CliffCache.Mix(17, plot.X), plot.Y);
+                foreach (short point in plot.Points) hash = CliffCache.Mix(hash, (int)point);
+                plots = unchecked(plots + hash);
+            }
+            return unchecked((CliffCache.Mix(own, job.Heights, _side, 0, _side) * 31 + areas) * 31 + plots) | 1;
         }
 
         /// <summary>존 둘레의 집과, 땅에 닿은 조각의 자리. 바위는 뺀다</summary>
@@ -426,7 +502,8 @@ namespace Structures
             Job job = baked.Job;
             (int, int) key = (job.ZoneX, job.ZoneY);
             _baking.Remove(key);
-            _bakedCount++;
+            if (baked.IsLoaded) _loadedCount++;
+            else _bakedCount++;
             if (_zones.TryGetValue(key, out Zone old)) Release(old);
 
             Zone zone = new Zone
@@ -435,6 +512,7 @@ namespace Structures
                 Y = job.ZoneY,
                 Stamp = job.Stamp,
                 CoverVersion = job.CoverVersion,
+                CragVersion = job.CragVersion,
                 Finest = job.Finest,
                 HasCliff = baked.HasCliff,
                 Shape = baked.Shape
@@ -516,9 +594,9 @@ namespace Structures
         private Vertex3f ToLocal(Zone zone, Vertex3f point) => new Vertex3f(point.x - zone.X * _zoneSize, point.y - zone.Y * _zoneSize, point.z);
 
         /// <summary>그 존을 만들어야 하는가: 아직 없거나, 더 자세해야 하거나, 땅이나 둘레의 구조물이 바뀌었다</summary>
-        private bool IsOutdated((int, int) key, int radius, int stamp, int coverVersion)
+        private bool IsOutdated((int, int) key, int radius, int stamp, int coverVersion, int cragVersion)
         {
-            if (!_zones.TryGetValue(key, out Zone zone) || zone.Stamp != stamp) return true;
+            if (!_zones.TryGetValue(key, out Zone zone) || zone.Stamp != stamp || zone.CragVersion != cragVersion) return true;
             if (radius <= SETTLED_RADIUS && zone.Finest > GetFinest(SETTLED_RADIUS)) return true;      // 이웃의 정밀한 땅을 모르고 만든 것이다
             if (!zone.HasCliff) return false;
             if (zone.Finest > GetFinest(radius) || (radius <= SHAPE_RADIUS && zone.Shape == null)) return true;
@@ -552,7 +630,7 @@ namespace Structures
                 if (zone.HasCliff) count++;
                 bytes += zone.Bytes;
             }
-            Console.WriteLine($"[Cliff] {_bakedCount}존을 {_watch.Elapsed.TotalSeconds:F1}초에 만듦. 지금 절벽이 있는 존 {count}개, 메시 {bytes / 1048576.0f:F1} MB");
+            Console.WriteLine($"[Cliff] {_bakedCount}존을 만들고 {_loadedCount}존을 읽음, {_watch.Elapsed.TotalSeconds:F1}초. 지금 절벽이 있는 존 {count}개, 메시 {bytes / 1048576.0f:F1} MB");
         }
 
         /// <summary>존과 이웃 여덟 존의 땅을 파거나 닦을 때마다 달라지는 값</summary>
@@ -563,6 +641,12 @@ namespace Structures
                 for (int dx = -1; dx <= 1; dx++)
                     stamp = unchecked(stamp * 31 + _terrain.GetZoneEditVersion(zoneX + dx, zoneY + dy));
             return stamp;
+        }
+
+        /// <summary>존과 그 둘레에 닿는 손으로 세운 절벽을 놓거나 지우면 달라지는 값</summary>
+        private int GetCragVersion(int zoneX, int zoneY)
+        {
+            return _crags.GetVersion(zoneX * _zoneSize - CliffShape.MARGIN, zoneY * _zoneSize - CliffShape.MARGIN, _side);
         }
 
         private bool HasHeight(int zoneX, int zoneY)

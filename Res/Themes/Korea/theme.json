@@ -18,6 +18,7 @@
     "boulder": "granite_boulder",   // 땅 위에 놓인 바위. 4 m 마다 되풀이된다. granite_boulder_normal 이 함께 있어야 한다
     "boulders": 1.0,           // 저절로 나는 바위의 양 (배). 0 이면 나지 않는다
     "crags": 1.0,              // 절벽의 돌기둥과 촛대바위가 튀어나오는 정도 (배). 0 이면 밋밋한 땅 그대로이다
+    "cragSlope": 55,           // 절벽이 저절로 생기기 시작하는 땅의 경사 (도). 클수록 가파른 곳에만 생긴다. 50 = 많게, 60 = 드물게
     "mossRock": "granite_cliff",
     "road": "dirt_road",
     "river": "river_sand",

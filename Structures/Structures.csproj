@@ -65,10 +65,13 @@
     <Compile Include="Blueprint\BuildingPlacer.cs" />
     <Compile Include="Blueprint\Footprint.cs" />
     <Compile Include="Blueprint\StructureDoors.cs" />
+    <Compile Include="Cliff\CliffCache.cs" />
     <Compile Include="Cliff\CliffCollision.cs" />
     <Compile Include="Cliff\CliffRenderer.cs" />
     <Compile Include="Cliff\CliffShape.cs" />
     <Compile Include="Cliff\CliffMesher.cs" />
+    <Compile Include="Cliff\Crag.cs" />
+    <Compile Include="Cliff\CragStore.cs" />
     <Compile Include="Farm\FarmMaker.cs" />
     <Compile Include="Farm\FarmOutline.cs" />
     <Compile Include="Farm\FarmPlanner.cs" />

@@ -49,6 +49,9 @@ namespace Common
         /// <summary>강의 지도. 지우면 다시 만든다</summary>
         public static string RiverCache { get; } = Path.Combine(StrRes.PROJECT_PATH, "Cache", "River");
 
+        /// <summary>만든 절벽의 메시. 지형마다 폴더 하나이고, 지우면 다시 만든다</summary>
+        public static string CliffCache { get; } = Path.Combine(StrRes.PROJECT_PATH, "Cache", "Cliff");
+
         /// <summary>예전에 지형을 두던 곳. 옮기지 않은 것이 남아 있는지 볼 때만 쓴다</summary>
         public static string OldTerrain { get; } = Path.Combine(StrRes.PROJECT_PATH, "csgl3d", "bin", "Debug", "Res", "Terrain");
 

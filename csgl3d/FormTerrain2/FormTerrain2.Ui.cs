@@ -69,6 +69,7 @@ namespace csgl3d
         private const int ITEM_PAD = 101;           // 아이템 번호: 터 닦기 (FormTerrain2.Pad.cs)
         private const int ITEM_PADDY = 102;         // 아이템 번호: 논 놓기 (FormTerrain2.Farm.cs)
         private const int ITEM_FIELD = 103;         // 아이템 번호: 밭 놓기
+        private const int ITEM_CRAG = 104;          // 아이템 번호: 첫 절벽. CragKind 의 순서대로 이어진다 (FormTerrain2.Cliff.cs)
         private const int ITEM_THROW = 110;         // 아이템 번호: 첫 던지는 물체. THROW_KEYS 의 순서대로 이어진다
         private const int ITEM_TREE = 120;          // 아이템 번호: 첫 나무. ITEM_TREE + 데이터 수종 번호
         private const string TREE_GROUP = "나무";   // 나무를 묶은 핫바 칸의 이름
@@ -80,6 +81,8 @@ namespace csgl3d
         private static readonly Vertex4f PAD_COLOR = new Vertex4f(0.66f, 0.50f, 0.30f, 1f);             // 터 닦기의 아이콘 색
         private static readonly Vertex4f PADDY_COLOR = new Vertex4f(0.72f, 0.60f, 0.22f, 1f);           // 논의 아이콘 색
         private static readonly Vertex4f FIELD_COLOR = new Vertex4f(0.42f, 0.29f, 0.18f, 1f);           // 밭의 아이콘 색
+        private static readonly string[] CRAG_LABELS = { "절", "봉", "주" };                            // CragKind 의 순서 → 아이콘 대용 글자
+        private static readonly Vertex4f CRAG_COLOR = new Vertex4f(0.40f, 0.42f, 0.44f, 1f);            // 절벽의 아이콘 색
         private static readonly Vertex4f THROW_COLOR = new Vertex4f(0.36f, 0.42f, 0.30f, 1f);           // 던지는 물체의 아이콘 색
         private static readonly Vertex4f BLUEPRINT_COLOR = new Vertex4f(0.25f, 0.45f, 0.62f, 1f);       // 도면의 아이콘 색
         private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문", "팔", "모", "사", "난", "홍", "초", "끝", "꺾", "흙", "봉", "방", "널", "토", "싸", "립",
@@ -135,7 +138,8 @@ namespace csgl3d
             new HotbarGroup("기둥과 벽", PieceKind.Column, PieceKind.PlasterWall, PieceKind.MudWall, PieceKind.MudWindow),
             new HotbarGroup("문", PieceKind.PaperDoor, PieceKind.MudDoor, PieceKind.PlankDoor),
             new HotbarGroup("지붕", PieceKind.TileRoof, PieceKind.HipRoof, PieceKind.CornerRoof, PieceKind.PavilionRoof, PieceKind.ThatchRoof, PieceKind.ThatchEnd, PieceKind.ThatchCorner),
-            new HotbarGroup("바위", PieceKind.RoundRock, PieceKind.EdgedRock, PieceKind.FlatRock, PieceKind.WideRock, PieceKind.StandingRock, PieceKind.GreatRock, PieceKind.Rubble),
+            new HotbarGroup("바위와 절벽", GetPieceItem(PieceKind.RoundRock), GetPieceItem(PieceKind.EdgedRock), GetPieceItem(PieceKind.FlatRock), GetPieceItem(PieceKind.WideRock),
+                GetPieceItem(PieceKind.StandingRock), GetPieceItem(PieceKind.GreatRock), GetPieceItem(PieceKind.Rubble), ITEM_CRAG, ITEM_CRAG + 1, ITEM_CRAG + 2),
             new HotbarGroup("담장과 대문", PieceKind.YardWall, PieceKind.Gate, PieceKind.BrushFence, PieceKind.BrushGate, PieceKind.RedGate),
             new HotbarGroup("마당과 마을", PieceKind.JarStand, PieceKind.Well, PieceKind.LowTable, PieceKind.Firewood, PieceKind.Haystack, PieceKind.Chimney,
                 PieceKind.Guardians, PieceKind.SpiritPole, PieceKind.StoneTower),
@@ -521,6 +525,11 @@ namespace csgl3d
                 content.IconLabel = itemId == ITEM_PADDY ? "논" : "밭";
                 content.IconColor = itemId == ITEM_PADDY ? PADDY_COLOR : FIELD_COLOR;
             }
+            else if (itemId >= ITEM_CRAG && itemId < ITEM_CRAG + CRAG_LABELS.Length)
+            {
+                content.IconLabel = CRAG_LABELS[itemId - ITEM_CRAG];
+                content.IconColor = CRAG_COLOR;
+            }
             else if (itemId >= ITEM_TREE)
             {
                 content.IconLabel = _theme.GetTree(itemId - ITEM_TREE).Label;
@@ -545,6 +554,7 @@ namespace csgl3d
             if (itemId == ITEM_BLUEPRINT) return "도면";
             if (itemId == ITEM_PAD) return "터 닦기";
             if (itemId == ITEM_PADDY || itemId == ITEM_FIELD) return itemId == ITEM_PADDY ? "논 놓기" : "밭 놓기";
+            if (itemId >= ITEM_CRAG && itemId < ITEM_CRAG + CRAG_LABELS.Length) return Crag.GetName((CragKind)(itemId - ITEM_CRAG + 1)) + " 세우기";
             if (itemId >= ITEM_TREE) return GetTreeName(itemId - ITEM_TREE);
             if (itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_NAMES.Length) return THROW_NAMES[itemId - ITEM_THROW];
             return itemId == ITEM_PICKAXE ? "곡괭이" : GetPieceKind(itemId)?.Name ?? "";

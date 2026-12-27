@@ -55,6 +55,7 @@ namespace Structures
             public readonly int[] First = new int[LOD_COUNT];       // LOD 마다 첫 인덱스의 자리
             public readonly int[] Count = new int[LOD_COUNT];       // LOD 마다 인덱스의 수
             public readonly int[] FirstVertex = new int[LOD_COUNT]; // LOD 마다 첫 꼭짓점의 자리. 인덱스에 더한다
+            public readonly int[] VertexCount = new int[LOD_COUNT]; // LOD 마다 꼭짓점의 수
 
             /// <summary>다른 상자까지 감싸게 넓힌다.</summary>
             public void Include(Tile other)
@@ -124,6 +125,7 @@ namespace Structures
                         tile.FirstVertex[lod] = result.VertexCount;
                         AddTile(result, tile, shape, zoneX * zoneSize, zoneY * zoneSize, tx * TILE_SIZE, ty * TILE_SIZE, CELLS[lod], work);
                         tile.Count[lod] = result.IndexCount - tile.First[lod];
+                        tile.VertexCount[lod] = result.VertexCount - tile.FirstVertex[lod];
                         isEmpty &= tile.Count[lod] == 0;
                     }
                     if (!isEmpty) result.Tiles.Add(tile);

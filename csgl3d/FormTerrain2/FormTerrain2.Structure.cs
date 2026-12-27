@@ -23,7 +23,8 @@ namespace csgl3d
     // 풀기: Shift + Delete. 겨눈 건물이 노랗게 보이고, 떼면 낱개 조각으로 풀린다
     // 땅 고르기는 FormTerrain2.Pad.cs 에 있다. 도면을 고르고 Shift 를 누른 채 놓으면 터를 닦고 놓는다
     // 바위: 핫바에서 고르고 놓는다. Ctrl + 휠 = 크기, Ctrl + Shift + 휠 = 방향. 저절로 난 바위도 Delete 로 지울 수 있고, 지운 것은 다시 나지 않는다
-    // 절벽: 가파른 땅 앞에 돌기둥과 촛대바위의 메시를 덮는다 (CliffRenderer). 양은 테마의 crags 이다. 턱에 올라설 수 있다
+    // 절벽: 가파른 땅 앞에 돌기둥과 촛대바위의 메시를 덮는다 (CliffRenderer). 튀어나오는 정도는 테마의 crags, 저절로 생기는 경사는 cragSlope 이다. 턱에 올라설 수 있다
+    //   만든 메시는 Cache/Cliff 에 남겨 다음에는 읽기만 한다. 손으로 세우는 절벽은 FormTerrain2.Cliff.cs 에 있다
     // 놓거나 지운 것은 저절로 저장되고, 다음에 켜면 다시 나온다 (Saves\{지형 이름}\structures)
     // 집을 통째로 저장하고 놓기는 FormTerrain2.Blueprint.cs 에 있다
     // 가까운 건물은 그림자를 드리운다 (STRUCTURE_SHADOW_CASCADE_COUNT). 메뉴의 그림자 = 모두, 개발자 키 Ctrl + M = 구조물의 그림자만
@@ -112,8 +113,10 @@ namespace csgl3d
                 (zoneX, zoneY) => _terrainStreamer.GetZoneBlendFactor(zoneX, zoneY), NearTerrainRenderer.OUTER_BLEND_WIDTH);
             _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH, _theme.FindGround(_theme.Ground.Boulder)) { Streamer = _structureStreamer, Ground = _structureGround };
             _cliffs = new CliffRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, _structureRenderer,
-                _structures, _structureStreamer, _structureGroundCover, _farms)
-            { Strength = _theme.Ground.CragStrength };
+                _structures, _structureStreamer, _structureGroundCover, _farms,
+                new CragStore(Path.Combine(GetSaveFolder(CRAG_SAVE_FOLDER), CRAG_SAVE_FILE)),
+                Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"), Path.Combine(ProjectFolder.CliffCache, _world.Name))
+            { Strength = _theme.Ground.CragStrength, Steepness = (float)Math.Tan(_theme.Ground.CragSlope * Math.PI / 180.0) };
             _chimneySmoke = new ChimneySmoke(StrRes.PROJECT_PATH, _structures, _structureStreamer, _structureGround) { Wind = _wind };
             _river = new RiverRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"),
                 Path.Combine(ProjectFolder.RiverCache, _world.Name + ".river"), Constants.TERRAIN_ZONE_SIZE)
@@ -159,13 +162,14 @@ namespace csgl3d
         }
 
         /// <summary>
-        /// 핫바에서 구조물이나 도면을 골랐고 Ctrl 을 누르고 있으면 휠로 놓을 방향을 돌리고(나무, 터, 논밭, 바위이면 크기를 바꾸고) true (줌을 하지 않는다).
-        /// 터와 논밭, 바위의 방향은 Ctrl + Shift 를 누르고 돌린다. 집을 놓을 방향과 같은 값이다.
+        /// 핫바에서 구조물이나 도면을 골랐고 Ctrl 을 누르고 있으면 휠로 놓을 방향을 돌리고(나무, 터, 논밭, 바위, 절벽이면 크기를 바꾸고) true (줌을 하지 않는다).
+        /// 터와 논밭, 바위, 절벽의 방향은 Ctrl + Shift 를 누르고 돌린다. 집을 놓을 방향과 같은 값이다.
         /// 아니면 false (평소처럼 줌).
         /// </summary>
         private bool HandleStructureWheel(int delta)
         {
-            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && GetSelectedTreeSpecies() < 0)) return false;
+            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected()
+                && !GetSelectedCragKind().HasValue && GetSelectedTreeSpecies() < 0)) return false;
             if ((ModifierKeys & Keys.Control) == 0) return false;
 
             // 한 칸(120)보다 잘게 오는 휠은 모았다가 한 칸이 되면 돌린다
@@ -187,6 +191,11 @@ namespace csgl3d
             if (IsFarmSelected() && (ModifierKeys & Keys.Shift) == 0)
             {
                 ChangeFarmSize(notches);
+                return true;
+            }
+            if (GetSelectedCragKind().HasValue && (ModifierKeys & Keys.Shift) == 0)
+            {
+                ChangeCragScale(notches);
                 return true;
             }
             if (GetSelectedPieceKind()?.IsRock == true && (ModifierKeys & Keys.Shift) == 0)
@@ -215,6 +224,7 @@ namespace csgl3d
             UpdateVillage(camera);
             UpdateWorldVillages(camera);
             UpdateFarms(camera);
+            UpdateCragPending();                 // FormTerrain2.Cliff.cs
             if (UpdateErasing(camera)) return;   // 지우는 동안에는 놓지 않는다
 
             if (IsBlueprintSelected())
@@ -233,6 +243,14 @@ namespace csgl3d
             {
                 if ((ModifierKeys & Keys.Shift) != 0) UpdateFarmRemoving(camera, isPlaceRequested);   // FormTerrain2.Farm.cs
                 else UpdateFarmPlacing(camera, isPlaceRequested);
+                return;
+            }
+
+            CragKind? crag = GetSelectedCragKind();
+            if (crag.HasValue)
+            {
+                if ((ModifierKeys & Keys.Shift) != 0) UpdateCragRemoving(camera, isPlaceRequested);
+                else UpdateCragPlacing(camera, crag.Value, isPlaceRequested);
                 return;
             }
 
