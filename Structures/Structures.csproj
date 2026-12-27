@@ -89,6 +89,7 @@
     <Compile Include="Rock\RockShape.cs" />
     <Compile Include="Shader\ChimneySmokeShader.cs" />
     <Compile Include="Shader\CliffShader.cs" />
+    <Compile Include="Shader\FarWaterShader.cs" />
     <Compile Include="Shader\RiverShader.cs" />
     <Compile Include="Zone\Chimney.cs" />
     <Compile Include="Zone\IStructureContent.cs" />
@@ -152,6 +153,8 @@
     <None Include="Shader\ChimneySmoke.vert" />
     <None Include="Shader\Cliff.frag" />
     <None Include="Shader\Cliff.vert" />
+    <None Include="Shader\FarWater.frag" />
+    <None Include="Shader\FarWater.vert" />
     <None Include="Shader\inc_structure.glsl" />
     <None Include="Shader\inc_structure_door.glsl" />
     <None Include="Shader\inc_structure_ground.glsl" />

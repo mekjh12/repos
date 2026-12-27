@@ -5,7 +5,7 @@
 #include "inc_terrain_blend.glsl"
 #include "inc_far_surface.glsl"
 #include "inc_sdf_near.glsl"
-#include "inc_water_normal.glsl"
+#include "inc_water_surface.glsl"   // MarkWater() — 먼 물의 표시
 #include "inc_lod_normal.glsl"
 #include "inc_terrain_debug.glsl"
 #include "./../Grass/inc_grass_density.glsl"   // GrassGroundCover(), ApplyGrassGround() — 포기 심기·near 지형과 같은 밀도
@@ -87,7 +87,7 @@ void main()
     uvec2 nh       = normalHandles[frag_in.tileIndex];
 
     // ── SDF 캐시 초기화 ──────────────────────────────────────
-    InitSdfNear(sdfHandles[frag_in.tileIndex], uv);
+    InitSdfNear(sdfHandles[frag_in.tileIndex], uv, WATER_FAR_WIDEN * frag_in.outerBlendT);
     FeatureMasks masks = MakeFeatureMasks();
 
     // ── 법선 (타일 → Mid → Far 순 블렌딩) ───────────────────
@@ -120,10 +120,7 @@ void main()
 
     if (any(isnan(albedo)) || any(isinf(albedo))) albedo = vec3(1.0, 0.0, 1.0);
 
-    // ── 수면 법선 애니메이션 ─────────────────────────────────
-    normal = ApplyWaterNormal(sampler2D(nh), uv,
-                              normal, worldPos.xy,
-                              masks.water, uNearNormalStrength);
+    float waterCover = masks.water;
 
     // ── 신규 타일 페이드인 ───────────────────────────────────
     if (frag_in.isNewTile != 0 && frag_in.fadeT < 1.0
@@ -133,6 +130,7 @@ void main()
         FarTerrainSurface(worldPos, farAlbedo, farNormal);
         float t = smoothstep(0.0, 1.0, frag_in.fadeT);
         albedo  = mix(farAlbedo, albedo, t);
+        waterCover *= t;
         normal  = normalize(mix(farNormal, normal, t));
     }
 
@@ -140,7 +138,7 @@ void main()
     gAlbedo = vec4(albedo, 1.0);
     gNormal = GBufPackNormal(normal, GM_OPAQUE, 0.0);
     gDepth  = GBufEncodeDepth(frag_in.viewDepth);
-
+    MarkWater(gAlbedo, gNormal, waterCover, gWaterShore);
 
     // 강제 바다색 (추후 수정)
     if (worldPos.z < 1) gAlbedo = vec4(0.30, 0.65, 0.85, 1.0);

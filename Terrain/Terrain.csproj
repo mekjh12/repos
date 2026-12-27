@@ -183,6 +183,7 @@
     <None Include="app.config" />
     <Compile Include="Streamer\ZoneStreamer.ErrorMap.cs" />
     <None Include="GpuShader\inc_farm_ground.glsl" />
+    <None Include="GpuShader\inc_water_surface.glsl" />
     <None Include="GpuShader\inc_wind.glsl" />
     <None Include="GpuShader\inc_yard_ground.glsl" />
     <None Include="GpuShader\terrain_shadow.frag" />

@@ -12,7 +12,7 @@ namespace Structures
 {
     /// <summary>
     /// # 강의 수면 (RiverRenderer)
-    /// 둘레의 존에 강의 수면을 놓고, 디퍼드가 끝난 화면 위에 그린다
+    /// 둘레의 존에 강의 수면을 놓고, 디퍼드가 끝난 화면 위에 그린다. 그 밖의 먼 강은 땅 셰이더가 표시한 픽셀을 칠한다
     ///
     /// ## 강의 지도
     /// 처음 켤 때 백그라운드에서 만들어 `Cache/River` 에 남기고(`RiverMapMaker`), 다음부터는 그 파일을 읽는다
@@ -21,10 +21,11 @@ namespace Structures
     ///
     /// ## 그리기
     /// 1. 화면에 들어온 존이 있으면 지금까지 그린 화면을 텍스처로 베낀다. 물 밑의 바닥을 여기서 읽는다
-    /// 2. 존마다 수면을 그린다. 가려졌는지는 셰이더가 G-버퍼의 깊이로 본다
+    /// 2. 먼 물을 화면 전체에 한 번 그린다 (`FarWater.frag`). 물이라고 표시한 픽셀만 칠한다
+    /// 3. 존마다 수면을 그린다. 가려졌는지는 셰이더가 G-버퍼의 깊이로 본다
     ///
     /// ---
-    /// > 정밀한 땅이 있는 곳(약 900 m)까지만 그린다. 그 밖의 강은 땅에 칠한 색이다
+    /// > 수면은 정밀한 땅이 있는 곳(약 900 m)까지만 놓는다. 그 가장자리에서 수면이 사라지는 만큼 밑에 그린 먼 물이 드러난다
     /// ! 디퍼드가 올린 UBO 를 읽는다. 디퍼드 뒤, 연기 앞에 그린다
     /// ! 메인 스레드 전용이다
     /// </summary>
@@ -50,6 +51,8 @@ namespace Structures
         private readonly StructureGround _ground;                   // 화면에 그려지는 땅
         private readonly RiverBed _bed;                             // 수면에 맞춰 땅을 다듬는 것
         private readonly RiverShader _shader;                       // 수면 셰이더
+        private readonly FarWaterShader _farShader;                 // 먼 물 셰이더
+        private readonly uint _farVao;                              // 먼 물을 그릴 빈 VAO
         private readonly int _zoneSize;                             // 존 한 변 (m)
         private readonly Dictionary<(int, int), Surface> _surfaces = new Dictionary<(int, int), Surface>();     // 올린 존
         private readonly List<(int, int)> _keys = new List<(int, int)>();       // 치울 존, 그릴 존 (재사용)
@@ -98,6 +101,8 @@ namespace Structures
             _bed = bed ?? throw new ArgumentNullException(nameof(bed));
             _zoneSize = zoneSize;
             _shader = new RiverShader(projectPath);
+            _farShader = new FarWaterShader(projectPath);
+            _farVao = Gl.GenVertexArray();
             _ripple = UploadRipple(RiverRipple.Make());
 
             TilePackReader elevation = terrain.NearElevationPack, feature = terrain.MidFeaturePack;
@@ -151,16 +156,18 @@ namespace Structures
             _laidY = centerY;
         }
 
-        /// <summary>수면을 그린다. 디퍼드로 그린 화면이 붙어 있고 뷰포트가 그 크기여야 한다.</summary>
+        /// <summary>먼 물과 수면을 그린다. 디퍼드로 그린 화면이 붙어 있고 뷰포트가 그 크기여야 한다.</summary>
         /// <param name="duration">이번 프레임 시간 (초)</param>
         /// <param name="viewProj">월드 기준의 투영 x 뷰 행렬. 화면에 들어온 존을 고르는 데 쓴다</param>
         /// <param name="eye">카메라 자리 (월드)</param>
+        /// <param name="albedo">G-버퍼의 알베도 텍스처</param>
+        /// <param name="normal">G-버퍼의 법선 텍스처</param>
         /// <param name="depth">G-버퍼의 선형 깊이 텍스처</param>
         /// <param name="skyLut">하늘 LUT (`SkyLutShader.LutTexture`)</param>
         /// <param name="airLut">공기의 색 표 (`SkyLutShader.AirTexture`)</param>
         /// <param name="width">화면 너비 (픽셀)</param>
         /// <param name="height">화면 높이 (픽셀)</param>
-        public void Render(float duration, Matrix4x4f viewProj, Vertex3f eye, uint depth, uint skyLut, uint airLut, int width, int height)
+        public void Render(float duration, Matrix4x4f viewProj, Vertex3f eye, uint albedo, uint normal, uint depth, uint skyLut, uint airLut, int width, int height)
         {
             DrawnCount = 0;
             Advance(duration);
@@ -169,29 +176,26 @@ namespace Structures
             _keys.Clear();
             foreach (KeyValuePair<(int x, int y), Surface> pair in _surfaces)
                 if (pair.Value.Count > 0 && _ground.IsHighDrawn(pair.Key.x, pair.Key.y, _zoneSize) && IsVisible(viewProj, pair.Key.x, pair.Key.y, pair.Value)) _keys.Add(pair.Key);
-            if (_keys.Count == 0) return;
             DrawnCount = _keys.Count;
 
-            CopyScene(width, height);
+            if (_keys.Count > 0) CopyScene(width, height);      // 먼 물을 그리기 전에 베낀다. 가까운 물의 바닥에 먼 물이 비치지 않는다
             bool isDepthTested = Gl.IsEnabled(EnableCap.DepthTest);
             bool isCulled = Gl.IsEnabled(EnableCap.CullFace);
             Gl.Disable(EnableCap.DepthTest);        // 가려졌는지는 셰이더가 G-버퍼의 깊이로 본다
             Gl.Disable(EnableCap.CullFace);
-            Gl.Disable(EnableCap.Blend);            // 물 밑의 색은 베낀 화면에서 읽어 셰이더가 섞는다
+            Gl.Enable(EnableCap.Blend);
+            Gl.BlendFuncSeparate(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha, BlendingFactor.Zero, BlendingFactor.One);
 
-            _shader.Bind();
-            _shader.LoadTextures(depth, _scene, _ripple, skyLut, airLut);
-            _shader.LoadFrame(_ground, eye, width, height, _time, _drift);
-            foreach ((int x, int y) key in _keys)
-            {
-                Surface surface = _surfaces[key];
-                _shader.LoadZone(eye.x - key.x * (float)_zoneSize, eye.y - key.y * (float)_zoneSize, _ground.GetZoneBlend(key.x, key.y));
-                Gl.BindVertexArray(surface.Vao);
-                Gl.DrawElements(PrimitiveType.Triangles, surface.Count, DrawElementsType.UnsignedInt, IntPtr.Zero);
-            }
+            _farShader.Bind();
+            _farShader.LoadFrame(albedo, normal, depth, skyLut, airLut, width, height);
+            Gl.BindVertexArray(_farVao);
+            Gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
+            _farShader.Unbind();
+            if (_keys.Count > 0) RenderSurfaces(eye, depth, skyLut, airLut, width, height);
             Gl.BindVertexArray(0);
-            _shader.Unbind();
 
+            Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+            Gl.Disable(EnableCap.Blend);
             if (isDepthTested) Gl.Enable(EnableCap.DepthTest);
             if (isCulled) Gl.Enable(EnableCap.CullFace);
         }
@@ -202,11 +206,29 @@ namespace Structures
             foreach (Surface surface in _surfaces.Values) Release(surface);
             _surfaces.Clear();
             _shader.Dispose();
+            _farShader.Dispose();
+            Gl.DeleteVertexArrays(_farVao);
             Gl.DeleteTextures(_ripple);
             if (_scene != 0) Gl.DeleteTextures(_scene);
             _scene = 0;
             _map = null;
             _loading = null;
+        }
+
+        /// <summary>고른 존(`_keys`)의 수면을 그린다.</summary>
+        private void RenderSurfaces(Vertex3f eye, uint depth, uint skyLut, uint airLut, int width, int height)
+        {
+            _shader.Bind();
+            _shader.LoadTextures(depth, _scene, _ripple, skyLut, airLut);
+            _shader.LoadFrame(_ground, eye, width, height, _time, _drift);
+            foreach ((int x, int y) key in _keys)
+            {
+                Surface surface = _surfaces[key];
+                _shader.LoadZone(eye.x - key.x * (float)_zoneSize, eye.y - key.y * (float)_zoneSize, _ground.GetZoneBlend(key.x, key.y));
+                Gl.BindVertexArray(surface.Vao);
+                Gl.DrawElements(PrimitiveType.Triangles, surface.Count, DrawElementsType.UnsignedInt, IntPtr.Zero);
+            }
+            _shader.Unbind();
         }
 
         /// <summary>시계와 바람의 자리를 옮긴다.</summary>

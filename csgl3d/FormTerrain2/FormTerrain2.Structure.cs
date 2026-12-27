@@ -485,7 +485,8 @@ namespace csgl3d
         /// <param name="height">화면 높이 (픽셀)</param>
         private void RenderRiver(float duration, Camera camera, int width, int height)
         {
-            _river?.Render(duration, camera.VPMatrix, camera.Position, _gbuffer.DepthTextureId, _skyLutShader.LutTexture, _skyLutShader.AirTexture, width, height);
+            _river?.Render(duration, camera.VPMatrix, camera.Position, _gbuffer.AlbedoTextureId, _gbuffer.NormalTextureId, _gbuffer.DepthTextureId,
+                _skyLutShader.LutTexture, _skyLutShader.AirTexture, width, height);
         }
 
         /// <summary>굴뚝의 연기를 그린다. 디퍼드로 그린 화면 위에 덮으므로 디퍼드 뒤, 계단 줄이기(`_antiAliasing.End`) 앞에 부른다.</summary>

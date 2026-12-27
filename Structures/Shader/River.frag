@@ -2,7 +2,8 @@
 // ══════════════════════════════════════════════════════════════
 //  River.frag — 강의 수면
 //
-//  디퍼드로 그린 화면을 베껴 둔 것(uScene)에서 물 밑의 바닥을 읽어 물의 색을 입힌다. 블렌드를 쓰지 않는다
+//  디퍼드로 그린 화면을 베껴 둔 것(uScene)에서 물 밑의 바닥을 읽어 물의 색을 입히고, 지금 화면에 알파로 덮는다
+//  정밀한 땅이 거친 땅으로 바뀌는 곳에서는 먼저 그린 먼 물(FarWater.frag)이 밑에서 이어받는다
 //  물가의 선은 그리지 않는다. 땅이 수면보다 높으면 G-버퍼의 깊이가 가까워 저절로 가려진다
 //
 //  구워 둔 강은 얕은 곳이 많다. 얕은 곳은 물이 엷어지며 젖은 모래로 이어진다
@@ -98,5 +99,5 @@ void main()
     float uneven = texture(uRipple, base * 0.6).r + texture(uRipple, base * 2.0 + 0.3).g - 1.0;
     float cover = smoothstep(0.0, THIN_WATER, depth + uneven * 0.10) * (1.0 - smoothstep(SHORE_FADE.x, SHORE_FADE.y, vFlow.z));
     cover *= GetHighWeight(vLocal.xy, uZoneEye, uZoneBlend);        // 정밀한 땅이 거친 땅으로 바뀌는 곳에서 사라진다
-    fragColor = vec4(mix(textureLod(uScene, uv, 0.0).rgb, color, cover), 1.0);
+    fragColor = vec4(color, cover);
 }

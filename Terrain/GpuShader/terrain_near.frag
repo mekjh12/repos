@@ -7,7 +7,7 @@
 #include "inc_terrain_blend.glsl"   // TerrainBaseColor(), ApplyDetailMap()
 #include "inc_feature_near.glsl"    // NearBitFeatureMasks(), ApplyTexturedFeatureOverlay()
 #include "inc_zone_low.glsl"        // LowTileUV(), SampleLowNormal()
-#include "inc_water_normal.glsl"    // ApplyWaterNormal()
+#include "inc_water_surface.glsl"   // MarkWater() — 먼 물의 표시
 #include "inc_terrain_debug.glsl"   // DebugAlbedo(), IndexColor()
 #include "./../Grass/inc_grass_density.glsl"   // GrassGroundCover(), ApplyGrassGround() — 포기 심기와 같은 밀도
 #include "./../Grass/inc_grass_place.glsl"     // GetFieldShare(), GetFieldTint() — 억새밭의 땅색
@@ -53,7 +53,11 @@ uniform uvec2 uNormalHandle;    // 존 법선맵 (RGBA8 257×257, 없으면 0)
 uniform uvec2 uEditMaskHandle;  // 존 편집 마스크 (R8 257×257, 파거나 올린 곳 > 0, 없으면 0)
 uniform uvec2 uYardMaskHandle;  // 존 마당 마스크 (R8 257×257, 마당과 고샅 > 0, 없으면 0)
 
+uniform uvec2 uSdfHandle;       // 존이 속한 mid 타일의 SDF (R = 물가까지의 거리, 없으면 0)
+
 const float NEAR_ZONE_SIZE = 256.0;     // Constants.TERRAIN_ZONE_SIZE
+const float LOW_SDF_RANGE = 160.0;      // mid 타일 SDF 가 나타내는 가장 먼 거리 (m). FeatureSdfStreamer.SDF_RANGE
+const vec2  FAR_WATER_FADE = vec2(0.8, 1.0);    // 정밀한 땅의 비율이 이 사이일 때 먼 물이 사라진다. 그 안쪽은 수면 메시(River.frag)가 그린다
 const vec3  EDIT_SOIL_COLOR = vec3(0.38, 0.28, 0.20);   // 파거나 올린 곳의 흙색 (단색)
 
 // ── 법선 ─────────────────────────────────────────────────────
@@ -203,6 +207,14 @@ void main()
 
     // ── G-Buffer ─────────────────────────────────────────────
     WriteGBuffer(albedo, normal);
+
+    // 정밀한 땅이 거친 땅으로 바뀌는 곳에서는 수면 메시가 사라진다. 먼 물이 이어받는다
+    float farWater = masks.water * (1.0 - smoothstep(FAR_WATER_FADE.x, FAR_WATER_FADE.y, frag_in.hiWeight));
+    if (farWater > 0.0 && IsValid(uSdfHandle))
+    {
+        float shore = (textureLod(sampler2D(uSdfHandle), LowTileUV(worldPos.xy), 0.0).r - 0.5) * 2.0 * LOW_SDF_RANGE;
+        MarkWater(gAlbedo, gNormal, farWater, shore);
+    }
 
     // 강제 바다색 (mid 와 동일, 추후 수정)
     if (worldPos.z < 1.0) gAlbedo = vec4(0.30, 0.65, 0.85, 1.0);

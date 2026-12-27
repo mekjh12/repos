@@ -38,8 +38,6 @@ const float FAR_WORLD_ORIGIN   = -4.0 * REGION_SIZE;        // 월드 원점 (�
 const float FAR_WORLD_SIZE     =  9.0 * REGION_SIZE;        // 전체 월드 크기(m), 9×9 리전
 
 // ── 피처 색상 상수 ────────────────────────────────────────────
-const vec3 WATERWAY_COLOR  = vec3(0.15, 0.35, 0.65); // 수로 (파란계열)
-
 // 길의 색은 테마의 길 텍스처(H_ROAD)이다. 등급마다 밝기만 다르다. 많이 밟은 길일수록 밝다
 const float ROAD_HIGH_TONE = 1.05;                    // 큰길
 const float ROAD_MID_TONE  = 1.00;                    // 마을 길

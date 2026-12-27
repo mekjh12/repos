@@ -11,12 +11,12 @@
 #include "inc_camera.glsl"
 #include "inc_feature_masks.glsl"
 
-uniform float uWaterTerrainBlend = 0.1;
+const vec3 WET_TONE = vec3(0.80, 0.83, 0.80);   // 물 밑의 모래. 강변의 색에 곱한다. 물에 잠긴 곳은 수면(River.frag, FarWater.frag)이 어둡게 하고, 드러난 곳은 모래톱이 된다
 
 // ══════════════════════════════════════════════════════════════
 //  구성
 //    TerrainBaseColor        : 높이색 + 바위(지층·단층) + 경사 합성   ← near/mid/far 공통
-//    ApplyFlatFeatureOverlay : SDF 마스크 단색 오버레이 (길 = 길 텍스처의 평균색)  ← mid/far
+//    ApplyFlatFeatureOverlay : SDF 마스크 단색 오버레이 (길, 강변 = 텍스처의 평균색)  ← mid/far
 //    (near 는 inc_feature_near.glsl 의 텍스처 오버레이 사용)
 //    ApplyDetailMap          : 디테일맵 곱                             ← 공통
 //    BlendTerrain            : 위 3단계를 순서대로 호출 (기존 시그니처)
@@ -91,10 +91,18 @@ vec3 GetRoadAverage()
     return textureLod(sampler2D(terrainHandles[H_ROAD]), vec2(0.5), 20.0).rgb;
 }
 
+// 강변 텍스처의 평균색
+vec3 GetRiverAverage()
+{
+    if (!IsValid(terrainHandles[H_RIVER])) return MISSING_TEX.rgb;
+    return textureLod(sampler2D(terrainHandles[H_RIVER]), vec2(0.5), 20.0).rgb;
+}
+
 // ── 5. 도로/수계 단색 오버레이 (mid/far) ─────────────────────
+// 물에는 물 밑의 모래를 칠한다. 물의 색은 강을 그리는 패스가 입힌다 (inc_water_surface.glsl)
 // color       : 기본 지형 색
 // masks       : SDF 피처 마스크
-// waterFade   : 수계 색상 혼합 강도 (법선 기울기 기반)
+// waterFade   : 강변의 모래가 남는 정도 (법선 기울기 기반). 가파른 곳에는 칠하지 않는다
 // slopeFactor : 1=평지(폭 그대로), 0=수직(폭 최소)
 vec4 ApplyFlatFeatureOverlay(vec4 color, FeatureMasks masks, float waterFade, float slopeFactor)
 {
@@ -107,7 +115,6 @@ vec4 ApplyFlatFeatureOverlay(vec4 color, FeatureMasks masks, float waterFade, fl
     masks.riverBank = pow(masks.riverBank, squeezePow);
 
     // 5. 오버레이
-    vec3 terrainColor = color.rgb;
     if (max(max(masks.path, masks.road), masks.motorway) > 0.0)
     {
         vec3 roadColor = GetRoadAverage();
@@ -115,7 +122,8 @@ vec4 ApplyFlatFeatureOverlay(vec4 color, FeatureMasks masks, float waterFade, fl
         color.rgb = mix(color.rgb, roadColor * ROAD_MID_TONE,  masks.road);
         color.rgb = mix(color.rgb, roadColor * ROAD_HIGH_TONE, masks.motorway);
     }
-    color.rgb = mix(color.rgb, mix(WATERWAY_COLOR,  terrainColor, uWaterTerrainBlend), masks.water * waterFade);
+    float sand = max(masks.water, masks.riverBank * waterFade);
+    if (sand > 0.0) color.rgb = mix(color.rgb, GetRiverAverage() * mix(vec3(1.0), WET_TONE, masks.water), sand);
     return color;
 }
 

@@ -2,9 +2,9 @@
 //  inc_gbuffer.glsl — G-버퍼 인코딩 (기록하는 셰이더와 디퍼드가 함께 쓴다)
 //
 //  G-버퍼 레이아웃 (픽셀당 12B)
-//    location 0 : RGBA8     gAlbedo   RGB = 알베도, A = 식생이면 스스로 가리고 남는 햇빛의 비율 (풀 = 1), 나머지는 예비
+//    location 0 : RGBA8     gAlbedo   RGB = 알베도, A = 식생이면 스스로 가리고 남는 햇빛의 비율 (풀 = 1), 물이면 덮는 정도, 나머지는 예비
 //    location 1 : RGB10A2   gNormal   RG = 팔면체 법선 (각 10비트)
-//                                     B  = 모델별 값 (10비트, 0~1)   식생 = 투과 세기
+//                                     B  = 모델별 값 (10비트, 0~1)   식생 = 투과 세기, 물 = 깊이 / GBUF_WATER_DEPTH
 //                                     A  = 셰이딩 모델 (2비트, 값 = 모델 / 3)
 //    location 2 : R32F      gDepth    선형 깊이 = viewZ / GBUF_DEPTH_SCALE
 //
@@ -12,7 +12,7 @@
 //    0 GM_EMPTY   : 아무것도 안 그려진 픽셀 (클리어 값 A = 0)
 //    1 GM_OPAQUE  : 지형 · 일반 불투명
 //    2 GM_FOLIAGE : 식생 (풀, 나뭇잎). B = 투과 세기
-//    3 예약
+//    3 GM_WATER   : 먼 물. 디퍼드는 물 밑의 모래를 불투명한 땅으로 그리고, 강을 그리는 패스(FarWater.frag)가 그 위에 물을 칠한다
 //
 //  ※ 월드 위치와 Structure 는 저장하지 않는다. 위치가 필요하면 gDepth 로 복원한다.
 //  ※ 기록하는 셰이더는 아래 선언을 각자 둔다.
@@ -32,6 +32,9 @@
 const int GM_EMPTY   = 0;
 const int GM_OPAQUE  = 1;
 const int GM_FOLIAGE = 2;
+const int GM_WATER   = 3;
+
+const float GBUF_WATER_DEPTH = 8.0;     // GM_WATER 의 모델별 값이 1 일 때의 깊이 (m)
 
 // ── 선형 깊이 ────────────────────────────────────────────────
 // 저장값 = camera.view 로 변환한 뷰 공간 Z / GBUF_DEPTH_SCALE (이 엔진은 앞쪽이 +Z)

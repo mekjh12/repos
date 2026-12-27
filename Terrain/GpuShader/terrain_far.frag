@@ -3,7 +3,7 @@
 
 #include "inc_sdf_feature.glsl"
 #include "inc_terrain_blend.glsl"
-#include "inc_water_normal.glsl"
+#include "inc_water_surface.glsl"   // MarkWater() — 먼 물의 표시
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 인코딩 (팔면체 법선, 셰이딩 모델, 깊이)
 
 // ── G-Buffer 출력 (inc_gbuffer.glsl) ─────────────────────────
@@ -42,11 +42,6 @@ void main()
     vec4  sdfPP     = clamp(fwidth(sdfDist), vec4(1e-3), vec4(pixelM));
     FeatureMasks masks = SampleFeatureMasks(sdfDist, sdfPP, waterFade, camDist);
 
-    // ── 수면 법선 애니메이션 ──────────────────────────────────
-    normal = ApplyWaterNormal(sampler2D(uNormalHandle), mapUV,
-                              normal, worldPos.xy,
-                              masks.water, uFarNormalStrength);
-
     // ── 지형 블렌딩 ──────────────────────────────────────────
     vec4 finalColor = TerrainBaseColor(worldPos, normal, false);
     finalColor      = ApplyFlatFeatureOverlay(finalColor, masks, waterFade, nor.z);
@@ -59,6 +54,7 @@ void main()
     gAlbedo = vec4(finalColor.rgb, 1.0);
     gNormal = GBufPackNormal(normal, GM_OPAQUE, 0.0);
     gDepth  = GBufEncodeDepth(viewDepth);
+    if (worldPos.z >= 1.0) MarkWater(gAlbedo, gNormal, masks.water, sdfDist.r - WATER_FAR_WIDEN);
 
     // 현재 리전이 몇 번째인지: FAR_WORLD_ORIGIN 기준 리전 인덱스
     vec2 regionIdx = floor((fragPos.xy - FAR_WORLD_ORIGIN) / REGION_SIZE);
