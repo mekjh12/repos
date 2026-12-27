@@ -642,6 +642,12 @@ namespace csgl3d
                     _deferredRenderer.Render(w, h);
                 }
 
+                // 강의 수면 (FormTerrain2.Structure.cs): 지금까지 그린 화면을 물 밑의 바닥으로 읽는다. 연기는 그 위에 덮는다
+                using (new Probe("Blit_Water"))
+                {
+                    RenderRiver(deltaTime * 0.001f, camera, w, h);
+                }
+
                 // 굴뚝 연기 (FormTerrain2.Structure.cs): 반투명이라 G-버퍼에 넣지 않고 디퍼드 위에 덮는다
                 using (new Probe("Blit_Smoke"))
                 {

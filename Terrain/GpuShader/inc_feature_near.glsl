@@ -32,7 +32,7 @@ uniform float uNearBankSlopeEnd = 0.65;         // 강변과 물을 다 칠하�
 uniform float uFeatStep; //=1.0          // 인접 피처 조회 간격 (월드 m)
 
 const float FEAT_ZONE_SIZE = 256.0;      // Constants.TERRAIN_ZONE_SIZE
-const vec3  WET_TONE = vec3(0.46, 0.55, 0.52);   // 물 밑의 모래. 강변의 색에 곱한다
+const vec3  WET_TONE = vec3(0.80, 0.83, 0.80);   // 물 밑의 모래. 강변의 색에 곱한다. 물에 잠긴 곳은 수면(River.frag)이 어둡게 하고, 드러난 곳은 모래톱이 된다
 
 // ── 비트 → 피처별 강도 ───────────────────────────────────────
 // wmrp : (water, motorway, road, path) 0/1

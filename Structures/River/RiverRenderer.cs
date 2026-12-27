@@ -1,0 +1,377 @@
+﻿using Common;
+using OpenGL;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using Terrain.Streamer;
+
+namespace Structures
+{
+    /// <summary>
+    /// # 강의 수면 (RiverRenderer)
+    /// 둘레의 존에 강의 수면을 놓고, 디퍼드가 끝난 화면 위에 그린다
+    ///
+    /// ## 강의 지도
+    /// 처음 켤 때 백그라운드에서 만들어 `Cache/River` 에 남기고(`RiverMapMaker`), 다음부터는 그 파일을 읽는다
+    /// 지형을 다시 구우면 저절로 다시 만든다. 다 만들 때까지는 물이 보이지 않는다
+    ///
+    /// ## 그리기
+    /// 1. 화면에 들어온 존이 있으면 지금까지 그린 화면을 텍스처로 베낀다. 물 밑의 바닥을 여기서 읽는다
+    /// 2. 존마다 수면을 그린다. 가려졌는지는 셰이더가 G-버퍼의 깊이로 본다
+    ///
+    /// ---
+    /// > 정밀한 땅이 있는 곳(약 900 m)까지만 그린다. 그 밖의 강은 땅에 칠한 색이다
+    /// ! 디퍼드가 올린 UBO 를 읽는다. 디퍼드 뒤, 연기 앞에 그린다
+    /// ! 메인 스레드 전용이다
+    /// </summary>
+    public sealed class RiverRenderer : IDisposable
+    {
+        private const int RADIUS = ZoneStreamer.RADIUS_NORMAL;      // 수면을 놓는 거리 (존)
+        private const int FLOATS_PER_VERTEX = 6;                    // 자리 3, 흐름 2, 물가까지의 거리 1
+        private const float DRY_SHORE = 7.0f;                       // 물가의 바깥으로 이보다 먼 칸은 그리지 않는다 (m). River.frag 의 SHORE_FADE 보다 커야 한다
+        private const float DRIFT_SPEED = 0.012f;                   // 바람의 빠르기 가운데 잔물결이 밀리는 정도
+        private const float TIME_RANGE = 4200.0f;                   // 시계가 처음으로 돌아가는 간격 (초). River.frag 의 두 주기(3, 2.1)로 나누어떨어진다
+
+        /// <summary>존 하나의 수면</summary>
+        private struct Surface
+        {
+            public uint Vao;            // 꼭짓점 배열
+            public uint Vertices;       // 꼭짓점 버퍼
+            public uint Indices;        // 인덱스 버퍼
+            public int Count;           // 인덱스 수. 0 이면 그릴 것이 없다
+            public float MinZ;          // 가장 낮은 수면 (m)
+            public float MaxZ;          // 가장 높은 수면 (m)
+        }
+
+        private readonly StructureGround _ground;                   // 화면에 그려지는 땅
+        private readonly RiverShader _shader;                       // 수면 셰이더
+        private readonly int _zoneSize;                             // 존 한 변 (m)
+        private readonly Dictionary<(int, int), Surface> _surfaces = new Dictionary<(int, int), Surface>();     // 올린 존
+        private readonly List<(int, int)> _keys = new List<(int, int)>();       // 치울 존, 그릴 존 (재사용)
+        private Task<RiverMap> _loading;                            // 지도를 읽거나 만드는 일 (null = 끝남)
+        private RiverMap _map;                                      // 강의 지도 (null = 아직 없음)
+        private readonly uint _ripple;                              // 잔물결 텍스처
+        private uint _scene;                                        // 물을 그리기 전의 화면을 베낀 텍스처
+        private int _sceneWidth;                                    // 베낀 텍스처의 너비 (픽셀)
+        private int _sceneHeight;                                   // 베낀 텍스처의 높이 (픽셀)
+        private float _time;                                        // 시계 (초)
+        private Vertex2f _drift;                                    // 바람이 잔물결을 민 정도 (0 ~ 1)
+
+        /// <summary>수면을 그리는가</summary>
+        public bool IsEnabled { get; set; } = true;
+
+        /// <summary>풀과 나무가 함께 읽는 바람. 잔물결을 민다</summary>
+        public Wind Wind { get; set; }
+
+        /// <summary>강의 지도. 아직 만드는 중이거나 만들지 못했으면 null</summary>
+        public RiverMap Map => _map;
+
+        /// <summary>지도를 만드는 중인가</summary>
+        public bool IsLoading => _loading != null;
+
+        /// <summary>마지막으로 그린 존의 수</summary>
+        public int DrawnCount { get; private set; }
+
+        /// <summary>
+        /// 생성자 (GL 컨텍스트 필요). 강의 지도를 읽거나 만들기 시작한다
+        /// </summary>
+        /// <param name="projectPath">프로젝트 폴더 (`StrRes.PROJECT_PATH`)</param>
+        /// <param name="terrain">지형. 고도와 물의 자리를 읽는다</param>
+        /// <param name="ground">화면에 그려지는 땅</param>
+        /// <param name="tileFolder">지형의 타일 폴더. 지형이 바뀌었는지 볼 때만 쓴다</param>
+        /// <param name="cachePath">강의 지도를 남길 파일. 같은 이름의 `.png` 도 남긴다</param>
+        /// <param name="zoneSize">존 한 변의 길이 (m)</param>
+        public RiverRenderer(string projectPath, TerrainStreamingManager2 terrain, StructureGround ground, string tileFolder, string cachePath, int zoneSize)
+        {
+            if (terrain == null) throw new ArgumentNullException(nameof(terrain));
+
+            _ground = ground ?? throw new ArgumentNullException(nameof(ground));
+            _zoneSize = zoneSize;
+            _shader = new RiverShader(projectPath);
+            _ripple = UploadRipple(RiverRipple.Make());
+
+            TilePackReader elevation = terrain.NearElevationPack, feature = terrain.MidFeaturePack;
+            if (elevation == null || feature == null)
+            {
+                Console.WriteLine("[River] near_elev.pack 이나 mid_feature.pack 이 없어 강을 그리지 않는다");
+                return;
+            }
+            _loading = Task.Run(() => LoadOrMake(elevation, feature, tileFolder, cachePath));
+        }
+
+        /// <summary>다 만든 지도를 받고, 둘레의 존에 수면을 놓는다. 매 프레임 부른다.</summary>
+        /// <param name="worldX">캐릭터의 월드 X</param>
+        /// <param name="worldY">캐릭터의 월드 Y</param>
+        public void Update(float worldX, float worldY)
+        {
+            if (_loading != null)
+            {
+                if (!_loading.IsCompleted) return;
+                if (_loading.IsFaulted) Console.WriteLine($"[River] 강의 지도를 만들지 못함: {_loading.Exception.InnerException}");
+                else _map = _loading.Result;
+                _loading = null;
+            }
+            if (_map == null) return;
+
+            int centerX = (int)Math.Floor(worldX / _zoneSize), centerY = (int)Math.Floor(worldY / _zoneSize);
+            RemoveFar(centerX, centerY);
+            for (int radius = 0; radius <= RADIUS; radius++)
+            {
+                for (int dy = -radius; dy <= radius; dy++)
+                {
+                    for (int dx = -radius; dx <= radius; dx++)
+                    {
+                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius || _surfaces.ContainsKey((centerX + dx, centerY + dy))) continue;
+
+                        RiverMap.Zone zone = _map.Find(centerX + dx, centerY + dy);
+                        _surfaces.Add((centerX + dx, centerY + dy), zone == null ? new Surface() : Upload(zone));
+                        if (zone != null) return;       // 한 프레임에 하나만 올린다
+                    }
+                }
+            }
+        }
+
+        /// <summary>수면을 그린다. 디퍼드로 그린 화면이 붙어 있고 뷰포트가 그 크기여야 한다.</summary>
+        /// <param name="duration">이번 프레임 시간 (초)</param>
+        /// <param name="viewProj">월드 기준의 투영 x 뷰 행렬. 화면에 들어온 존을 고르는 데 쓴다</param>
+        /// <param name="eye">카메라 자리 (월드)</param>
+        /// <param name="depth">G-버퍼의 선형 깊이 텍스처</param>
+        /// <param name="skyLut">하늘 LUT (`SkyLutShader.LutTexture`)</param>
+        /// <param name="airLut">공기의 색 표 (`SkyLutShader.AirTexture`)</param>
+        /// <param name="width">화면 너비 (픽셀)</param>
+        /// <param name="height">화면 높이 (픽셀)</param>
+        public void Render(float duration, Matrix4x4f viewProj, Vertex3f eye, uint depth, uint skyLut, uint airLut, int width, int height)
+        {
+            DrawnCount = 0;
+            Advance(duration);
+            if (!IsEnabled || width <= 0 || height <= 0) return;
+
+            _keys.Clear();
+            foreach (KeyValuePair<(int x, int y), Surface> pair in _surfaces)
+                if (pair.Value.Count > 0 && _ground.IsHighDrawn(pair.Key.x, pair.Key.y, _zoneSize) && IsVisible(viewProj, pair.Key.x, pair.Key.y, pair.Value)) _keys.Add(pair.Key);
+            if (_keys.Count == 0) return;
+            DrawnCount = _keys.Count;
+
+            CopyScene(width, height);
+            bool isDepthTested = Gl.IsEnabled(EnableCap.DepthTest);
+            bool isCulled = Gl.IsEnabled(EnableCap.CullFace);
+            Gl.Disable(EnableCap.DepthTest);        // 가려졌는지는 셰이더가 G-버퍼의 깊이로 본다
+            Gl.Disable(EnableCap.CullFace);
+            Gl.Disable(EnableCap.Blend);            // 물 밑의 색은 베낀 화면에서 읽어 셰이더가 섞는다
+
+            _shader.Bind();
+            _shader.LoadTextures(depth, _scene, _ripple, skyLut, airLut);
+            _shader.LoadFrame(_ground, eye, width, height, _time, _drift);
+            foreach ((int x, int y) key in _keys)
+            {
+                Surface surface = _surfaces[key];
+                _shader.LoadZone(eye.x - key.x * (float)_zoneSize, eye.y - key.y * (float)_zoneSize, _ground.GetZoneBlend(key.x, key.y));
+                Gl.BindVertexArray(surface.Vao);
+                Gl.DrawElements(PrimitiveType.Triangles, surface.Count, DrawElementsType.UnsignedInt, IntPtr.Zero);
+            }
+            Gl.BindVertexArray(0);
+            _shader.Unbind();
+
+            if (isDepthTested) Gl.Enable(EnableCap.DepthTest);
+            if (isCulled) Gl.Enable(EnableCap.CullFace);
+        }
+
+        /// <summary>GL 자원을 해제한다. 만들던 지도는 버린다.</summary>
+        public void Dispose()
+        {
+            foreach (Surface surface in _surfaces.Values) Release(surface);
+            _surfaces.Clear();
+            _shader.Dispose();
+            Gl.DeleteTextures(_ripple);
+            if (_scene != 0) Gl.DeleteTextures(_scene);
+            _scene = 0;
+            _map = null;
+            _loading = null;
+        }
+
+        /// <summary>시계와 바람의 자리를 옮긴다.</summary>
+        private void Advance(float duration)
+        {
+            _time = (_time + duration) % TIME_RANGE;
+            if (Wind == null) return;
+
+            Vertex4f flow = Wind.Flow;
+            float move = Wind.Speed * DRIFT_SPEED * duration;
+            _drift = new Vertex2f((_drift.x + flow.x * move) % 10.0f, (_drift.y + flow.y * move) % 10.0f);      // 셰이더가 1.7 을 곱해 읽으므로 10 마다 돌아가야 이어진다
+        }
+
+        /// <summary>존 하나의 수면을 올린다.</summary>
+        private Surface Upload(RiverMap.Zone zone)
+        {
+            const int SIDE = RiverMap.SIDE;
+            const int STRIDE = FLOATS_PER_VERTEX * sizeof(float);
+            int[] numbers = new int[SIDE * SIDE];       // 칸 -> 꼭짓점 번호 + 1
+            List<float> vertices = new List<float>();
+            List<uint> indices = new List<uint>();
+            Surface surface = new Surface { MinZ = float.MaxValue, MaxZ = float.MinValue };
+
+            for (int y = 0; y < SIDE - 1; y++)
+            {
+                for (int x = 0; x < SIDE - 1; x++)
+                {
+                    int corner = y * SIDE + x;
+                    if (!IsWet(zone.Data, corner, corner + 1, corner + SIDE, corner + SIDE + 1)) continue;
+
+                    uint a = AddVertex(zone.Data, x, y, numbers, vertices, ref surface), b = AddVertex(zone.Data, x + 1, y, numbers, vertices, ref surface);
+                    uint c = AddVertex(zone.Data, x, y + 1, numbers, vertices, ref surface), d = AddVertex(zone.Data, x + 1, y + 1, numbers, vertices, ref surface);
+                    indices.AddRange(new[] { a, b, d, a, d, c });
+                }
+            }
+            if (indices.Count == 0) return new Surface();
+
+            surface.Count = indices.Count;
+            surface.Vao = Gl.GenVertexArray();
+            surface.Vertices = Gl.GenBuffer();
+            surface.Indices = Gl.GenBuffer();
+            Gl.BindVertexArray(surface.Vao);
+            Gl.BindBuffer(BufferTarget.ArrayBuffer, surface.Vertices);
+            StructureInstanceBuffer.SetData(BufferTarget.ArrayBuffer, vertices.ToArray(), vertices.Count * sizeof(float), BufferUsage.StaticDraw);
+            Gl.VertexAttribPointer(0, 3, VertexAttribType.Float, false, STRIDE, IntPtr.Zero);
+            Gl.EnableVertexAttribArray(0);
+            Gl.VertexAttribPointer(1, 3, VertexAttribType.Float, false, STRIDE, (IntPtr)(3 * sizeof(float)));
+            Gl.EnableVertexAttribArray(1);
+            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, surface.Indices);
+            StructureInstanceBuffer.SetData(BufferTarget.ElementArrayBuffer, indices.ToArray(), indices.Count * sizeof(uint), BufferUsage.StaticDraw);
+            Gl.BindVertexArray(0);
+            Gl.BindBuffer(BufferTarget.ArrayBuffer, 0);
+            Gl.BindBuffer(BufferTarget.ElementArrayBuffer, 0);
+            return surface;
+        }
+
+        /// <summary>지금까지 그린 화면을 베낀다.</summary>
+        private void CopyScene(int width, int height)
+        {
+            if (_scene == 0 || _sceneWidth != width || _sceneHeight != height)
+            {
+                if (_scene != 0) Gl.DeleteTextures(_scene);
+                _scene = Gl.GenTexture();
+                _sceneWidth = width;
+                _sceneHeight = height;
+                Gl.BindTexture(TextureTarget.Texture2d, _scene);
+                Gl.TexImage2D(TextureTarget.Texture2d, 0, InternalFormat.Rgba8, width, height, 0, PixelFormat.Rgba, PixelType.UnsignedByte, IntPtr.Zero);
+                Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+                Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+                Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
+                Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
+            }
+            else Gl.BindTexture(TextureTarget.Texture2d, _scene);
+            Gl.CopyTexSubImage2D(TextureTarget.Texture2d, 0, 0, 0, 0, 0, width, height);
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+        }
+
+        private void RemoveFar(int centerX, int centerY)
+        {
+            _keys.Clear();
+            foreach ((int x, int y) key in _surfaces.Keys)
+                if (Math.Max(Math.Abs(key.x - centerX), Math.Abs(key.y - centerY)) > RADIUS + 1) _keys.Add(key);
+            foreach ((int, int) key in _keys)
+            {
+                Release(_surfaces[key]);
+                _surfaces.Remove(key);
+            }
+        }
+
+        /// <summary>존의 상자가 화면에 들어올 수 있는가. 여덟 꼭짓점이 모두 한쪽 면의 밖이면 아니다</summary>
+        private bool IsVisible(Matrix4x4f viewProj, int zoneX, int zoneY, Surface surface)
+        {
+            int left = 0, right = 0, below = 0, above = 0, behind = 0;
+            for (int i = 0; i < 8; i++)
+            {
+                float x = (zoneX + (i & 1)) * (float)_zoneSize, y = (zoneY + ((i >> 1) & 1)) * (float)_zoneSize, z = (i & 4) == 0 ? surface.MinZ : surface.MaxZ;
+                float clipX = viewProj[0, 0] * x + viewProj[1, 0] * y + viewProj[2, 0] * z + viewProj[3, 0];
+                float clipY = viewProj[0, 1] * x + viewProj[1, 1] * y + viewProj[2, 1] * z + viewProj[3, 1];
+                float clipW = viewProj[0, 3] * x + viewProj[1, 3] * y + viewProj[2, 3] * z + viewProj[3, 3];
+                if (clipX < -clipW) left++;
+                if (clipX > clipW) right++;
+                if (clipY < -clipW) below++;
+                if (clipY > clipW) above++;
+                if (clipW <= 0.0f) behind++;
+            }
+            return left < 8 && right < 8 && below < 8 && above < 8 && behind < 8;
+        }
+
+        /// <summary>지도 파일을 읽는다. 없거나 지형이 바뀌었으면 새로 만든다 (백그라운드)</summary>
+        private static RiverMap LoadOrMake(TilePackReader elevation, TilePackReader feature, string tileFolder, string cachePath)
+        {
+            long signature = RiverMapMaker.GetSignature(Path.Combine(tileFolder, "near_elev.pack"), Path.Combine(tileFolder, "mid_feature.pack"));
+            RiverMap map = RiverMap.Load(cachePath, signature);
+            if (map != null) return map;
+
+            Stopwatch watch = Stopwatch.StartNew();
+            RiverMapMaker maker = new RiverMapMaker(elevation, feature);
+            map = maker.Make();
+            if (map.Zones.Count == 0)
+            {
+                Console.WriteLine("[River] 정밀한 땅에 물이 없다");
+                return map;
+            }
+            Console.WriteLine($"[River] 강의 지도를 만듦: 물길 {maker.RiverCount}개, 가장 긴 것 {maker.LongestLength / 1000.0f:F1} km, "
+                + $"수면 {maker.LowestLevel:F1} ~ {maker.HighestLevel:F1} m, 존 {map.Zones.Count}개, {watch.ElapsedMilliseconds} ms");
+            try
+            {
+                map.Save(cachePath, signature);
+                RiverMapPicture.Save(map, Path.ChangeExtension(cachePath, ".png"));
+            }
+            catch (Exception e) { Console.WriteLine($"[River] 강의 지도를 남기지 못함 (그리는 데는 문제없다): {e.Message}"); }
+            return map;
+        }
+
+        /// <summary>네 칸에 모두 수면이 있고, 적어도 하나는 물가에서 가까운가</summary>
+        private static bool IsWet(float[] data, int a, int b, int c, int d)
+        {
+            const int CHANNELS = RiverMap.Zone.CHANNELS;
+            if (float.IsNaN(data[a * CHANNELS] + data[b * CHANNELS] + data[c * CHANNELS] + data[d * CHANNELS])) return false;
+            return Math.Min(Math.Min(data[a * CHANNELS + 3], data[b * CHANNELS + 3]), Math.Min(data[c * CHANNELS + 3], data[d * CHANNELS + 3])) < DRY_SHORE;
+        }
+
+        private static uint AddVertex(float[] data, int x, int y, int[] numbers, List<float> vertices, ref Surface surface)
+        {
+            int cell = y * RiverMap.SIDE + x, index = cell * RiverMap.Zone.CHANNELS;
+            if (numbers[cell] == 0)
+            {
+                vertices.Add(x * RiverMap.CELL);
+                vertices.Add(y * RiverMap.CELL);
+                for (int i = 0; i < RiverMap.Zone.CHANNELS; i++) vertices.Add(data[index + i]);
+                numbers[cell] = vertices.Count / FLOATS_PER_VERTEX;
+                surface.MinZ = Math.Min(surface.MinZ, data[index]);
+                surface.MaxZ = Math.Max(surface.MaxZ, data[index]);
+            }
+            return (uint)(numbers[cell] - 1);
+        }
+
+        private static uint UploadRipple(byte[] pixels)
+        {
+            uint texture = Gl.GenTexture();
+            Gl.BindTexture(TextureTarget.Texture2d, texture);
+            GCHandle handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+            try
+            {
+                Gl.TexImage2D(TextureTarget.Texture2d, 0, InternalFormat.Rg8, RiverRipple.SIZE, RiverRipple.SIZE, 0, PixelFormat.Rg, PixelType.UnsignedByte, handle.AddrOfPinnedObject());
+            }
+            finally { handle.Free(); }
+
+            Gl.GenerateMipmap(TextureTarget.Texture2d);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.LinearMipmapLinear);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
+            Gl.TexParameter(TextureTarget.Texture2d, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+            return texture;
+        }
+
+        private static void Release(Surface surface)
+        {
+            if (surface.Vao == 0) return;
+            Gl.DeleteVertexArrays(surface.Vao);
+            Gl.DeleteBuffers(surface.Vertices, surface.Indices);
+        }
+    }
+}

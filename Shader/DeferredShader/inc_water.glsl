@@ -1,0 +1,73 @@
+﻿//? #version 430 core
+// ══════════════════════════════════════════════════════════════
+//  inc_water.glsl — 물의 색
+//
+//  수면을 그리는 셰이더가 함께 쓴다. 가까운 강과 (나중에) 먼 강, 물 댄 논의 색이 어긋나지 않게 한다
+//
+//    물속의 색 = 바닥의 빛 × 남은 빛 + 물이 흩은 빛 × (1 - 남은 빛)
+//    보이는 색 = 물속의 색 × (1 - 비치는 정도) + 하늘빛 × 비치는 정도 + 해의 반짝임
+//
+//  쓰는 쪽은 하늘 LUT 를 uSkyLut 에 붙인다 (SkyLutShader.LutTexture)
+//  하늘빛은 하늘의 곡선(SkyToneMap)으로, 물속은 땅의 곡선(ToneMap)으로 화면 값을 만든 뒤 섞는다. 하늘에 보이는 색이 그대로 비친다
+//
+//  ※ include 경로 : Structures/Shader 에서는 "./../../Shader/DeferredShader/inc_water.glsl"
+// ══════════════════════════════════════════════════════════════
+#ifndef INC_WATER_GLSL
+#define INC_WATER_GLSL
+
+#include "inc_sky_light.glsl"   // lighting, ToLinear(), ToneMap(), SkyToneMap(), SkyRadiance(), ApplyAir()
+
+const vec3  WATER_ABSORB   = vec3(0.62, 0.20, 0.23);    // 1 m 를 지날 때 사라지는 빛 (빨강이 먼저 사라진다)
+const vec3  WATER_SCATTER  = vec3(0.017, 0.043, 0.037); // 깊은 물이 되돌려 보내는 빛의 비율. 초록이 도는 청록이다
+const float WATER_ETA      = 1.33;                      // 굴절률
+const float WATER_ROUGH    = 0.05;                      // 잔물결 때문에 비스듬한 곳이 덜 비치는 정도
+const float WATER_SUN_PEAK = 6.0;                       // 비친 하늘에서 해 둘레의 밝은 봉우리를 여기까지만 쓴다. 해는 따로 더한다
+const float WATER_GLINT    = 700.0;                     // 해의 반짝임이 모이는 정도
+
+/// 화면 값 -> 빛 (ToneMap 의 역)
+vec3 WaterToLight(vec3 screen)
+{
+    return -log(max(1.0 - pow(clamp(screen, 0.0, 1.0), vec3(GetGamma())), vec3(0.002))) / lighting.skyParams.x;
+}
+
+/// 수면에서 바닥까지 내려갔다가 눈으로 올라오는 길이 (m). upEye = 눈 쪽 방향의 z
+float GetWaterPath(float depth, float upEye)
+{
+    float down = sqrt(1.0 - (1.0 - upEye * upEye) / (WATER_ETA * WATER_ETA));
+    return depth * (1.0 + 1.0 / down);
+}
+
+/// 물속의 색 (화면 값). under = 물이 없을 때의 바닥 (화면 값), path = 빛이 물속을 지나는 길이 (m)
+vec3 GetWaterBody(vec3 under, float path)
+{
+    vec3 left = exp(-WATER_ABSORB * path);
+    vec3 sun  = lighting.lightColor.rgb * lighting.lightColor.a * max(normalize(lighting.lightDirection.xyz).z, 0.0);
+    vec3 sky  = lighting.ambientColor.rgb * lighting.ambientColor.a;
+    return ToneMap(WaterToLight(under) * left + WATER_SCATTER * (sun + sky) * (1.0 - left));
+}
+
+/// 하늘을 비추는 정도 (0 ~ 1). facing = 수면의 법선과 눈 쪽 방향의 내적
+float GetWaterMirror(float facing)
+{
+    float away = 1.0 - clamp(facing + WATER_ROUGH, 0.0, 1.0);
+    float away2 = away * away;
+    return 0.02 + 0.98 * away2 * away2 * away;
+}
+
+/// 수면에 비친 하늘 (화면 값). dir = 비친 방향 (단위벡터). 구름은 넣지 않는다
+vec3 GetWaterSky(vec3 dir)
+{
+    vec3 sunDir = normalize(lighting.lightDirection.xyz);
+    vec3 hdr = SkyRadiance(textureLod(uSkyLut, SkyDirToUv(dir, sunDir), 0.0).rgb, dir, sunDir, WATER_SUN_PEAK);
+    return SkyToneMap(AddNightSky(hdr, dir.z));
+}
+
+/// 물속의 색과 비친 하늘을 섞고 해의 반짝임을 더한다 (화면 값)
+vec3 MixWater(vec3 body, vec3 mirrored, float mirror, vec3 dir)
+{
+    float glint = pow(max(dot(dir, normalize(lighting.lightDirection.xyz)), 0.0), WATER_GLINT) * 16.0;
+    vec3  sun   = lighting.lightColor.rgb * lighting.lightColor.a * glint * mirror;
+    return 1.0 - (1.0 - mix(body, mirrored, mirror)) * exp(-lighting.skyParams.x * sun);
+}
+
+#endif

@@ -177,6 +177,7 @@ namespace csgl3d
         private UiCheckBox _uiChkGrid;               // 그리드 체크박스
         private UiCheckBox _uiChkCloud;              // 구름 체크박스
         private UiCheckBox _uiChkSmoke;              // 연기 체크박스
+        private UiCheckBox _uiChkRiver;              // 강 체크박스
         private RadioGroup _uiMoveGroup;             // 이동 속도 라디오 그룹 (번호 = MOVE_SPEEDS 번호)
         private TextControl _uiTermCaption;          // 절기의 이름을 적는 줄
         private Slider _uiTermSlider;                // 절기 슬라이더
@@ -248,8 +249,9 @@ namespace csgl3d
             _uiChkTrees = AddMenuCheck("chkTrees", "나무", ToggleTrees, "나무 켜기/끄기", SplitRow(greenRow, 0, 2));
             _uiChkPlants = AddMenuCheck("chkPlants", "들풀", TogglePlants, "억새, 갈대, 들꽃, 잡초 켜기/끄기", SplitRow(greenRow, 1, 2));
             Rect skyRow = NextRowRect(0);
-            _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기", SplitRow(skyRow, 0, 2));
-            _uiChkSmoke = AddMenuCheck("chkSmoke", "연기", ToggleSmoke, "굴뚝의 연기 켜기/끄기", SplitRow(skyRow, 1, 2));
+            _uiChkCloud = AddMenuCheck("chkCloud", "구름", ToggleCloud, "구름 켜기/끄기", SplitRow(skyRow, 0, 3));
+            _uiChkSmoke = AddMenuCheck("chkSmoke", "연기", ToggleSmoke, "굴뚝의 연기 켜기/끄기", SplitRow(skyRow, 1, 3));
+            _uiChkRiver = AddMenuCheck("chkRiver", "강", ToggleRiver, "강의 수면 켜기/끄기", SplitRow(skyRow, 2, 3));
             Rect devRow = NextRowRect(0);
             _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다", SplitRow(devRow, 0, 2));
             _uiChkDevKeys = AddMenuCheck("chkDevKeys", "개발자 키", ToggleDevKeys, "확인과 측정에 쓰는 단축키를 켭니다 (F12). 도움말에 목록이 나옵니다", SplitRow(devRow, 1, 2));
@@ -343,6 +345,7 @@ namespace csgl3d
             _uiChkGrid.IsChecked = _glControl3.IsVisibleGrid;
             _uiChkCloud.IsChecked = _cloudRenderer != null && _cloudRenderer.IsEnabled;
             _uiChkSmoke.IsChecked = _chimneySmoke != null && _chimneySmoke.IsEnabled;
+            _uiChkRiver.IsChecked = _river != null && _river.IsEnabled;
 
             _uiMoveGroup.SelectedIndex = _moveSpeedIndex;
 
@@ -662,6 +665,15 @@ namespace csgl3d
 
             _chimneySmoke.IsEnabled = !_chimneySmoke.IsEnabled;
             _hudGroup.SetText("culled", _chimneySmoke.IsEnabled ? $"연기 ON (둘레의 굴뚝 {_chimneySmoke.LitCount}개)" : "연기 OFF");
+        }
+
+        /// <summary>강의 수면 켜기/끄기. 강의 지도를 아직 만드는 중이면 그렇다고 알린다.</summary>
+        private void ToggleRiver()
+        {
+            if (_river == null) return;
+
+            _river.IsEnabled = !_river.IsEnabled;
+            _hudGroup.SetText("culled", _river.IsLoading ? "강의 지도를 만드는 중" : $"강 {(_river.IsEnabled ? "ON" : "OFF")}");
         }
 
         /// <summary>성능 HUD 켜기/끄기.</summary>

@@ -28,6 +28,7 @@ namespace csgl3d
     // 집을 통째로 저장하고 놓기는 FormTerrain2.Blueprint.cs 에 있다
     // 가까운 건물은 그림자를 드리운다 (STRUCTURE_SHADOW_CASCADE_COUNT). 메뉴의 그림자 = 모두, 개발자 키 Ctrl + M = 구조물의 그림자만
     // 문 여닫기는 FormTerrain2.Door.cs 에 있다
+    // 강의 수면은 디퍼드 뒤, 연기 앞에 그린다 (RenderRiver). 수면의 높이는 처음 켤 때 지형에서 구해 Cache/River 에 남긴다. 메뉴의 강 = 켜기/끄기
     // 굴뚝의 연기는 디퍼드 뒤에 화면 위로 덮는다 (RenderSmoke). 메뉴의 연기 = 켜기/끄기
     // 캐릭터는 윗면을 밟고 높은 옆면에 막힌다. 던진 물체는 아직 통과한다.
     public partial class FormTerrain2
@@ -61,6 +62,7 @@ namespace csgl3d
         private StructureRenderer _structureRenderer;            // 구조물 렌더러
         private StructureOccluders _structureOccluders;          // 카메라 둘레의 건물을 HiZ 에 그리는 것
         private ChimneySmoke _chimneySmoke;                      // 굴뚝의 연기
+        private RiverRenderer _river;                            // 강의 수면
         private bool _isStructureShadowed = true;                // 구조물이 그림자를 드리우는가
         private bool _isStructureShadowCountRequested;           // 이번에 섀도맵에 그린 구조물의 수를 HUD 에 보여 줄 것인가
         private long _structureShadowTriangles;                  // 이번 프레임에 섀도맵에 그린 삼각형 수의 합 (요청이 있을 때만 센다)
@@ -113,6 +115,9 @@ namespace csgl3d
                 _structures, _structureGroundCover, _farms)
             { Strength = _theme.Ground.CragStrength };
             _chimneySmoke = new ChimneySmoke(StrRes.PROJECT_PATH, _structures, _structureStreamer, _structureGround) { Wind = _wind };
+            _river = new RiverRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"),
+                Path.Combine(ProjectFolder.RiverCache, _world.Name + ".river"), Constants.TERRAIN_ZONE_SIZE)
+            { Wind = _wind };
             _structureOccluders = new StructureOccluders(_structureRenderer, _structures);
             _hiZ.AttachRenderer(_structureOccluders);   // 지형 다음에 이어 그린다
             _glControl3.MouseWheelFilter = HandleStructureWheel;
@@ -126,6 +131,7 @@ namespace csgl3d
             {
                 _rocks?.Update(worldX, worldY);
                 _cliffs?.Update(worldX, worldY);
+                _river?.Update(worldX, worldY);
             }
         }
 
@@ -454,6 +460,15 @@ namespace csgl3d
             ShowStructureCount();
         }
 
+        /// <summary>강의 수면을 그린다. 디퍼드로 그린 화면을 읽어 덮으므로 디퍼드 뒤, 연기 앞에 부른다.</summary>
+        /// <param name="duration">이번 프레임 시간 (초)</param>
+        /// <param name="width">화면 너비 (픽셀)</param>
+        /// <param name="height">화면 높이 (픽셀)</param>
+        private void RenderRiver(float duration, Camera camera, int width, int height)
+        {
+            _river?.Render(duration, camera.VPMatrix, camera.Position, _gbuffer.DepthTextureId, _skyLutShader.LutTexture, _skyLutShader.AirTexture, width, height);
+        }
+
         /// <summary>굴뚝의 연기를 그린다. 디퍼드로 그린 화면 위에 덮으므로 디퍼드 뒤, 계단 줄이기(`_antiAliasing.End`) 앞에 부른다.</summary>
         /// <param name="duration">이번 프레임 시간 (초)</param>
         /// <param name="width">화면 너비 (픽셀)</param>
@@ -570,6 +585,8 @@ namespace csgl3d
             _terrainStreamer?.NearTreeStreamer?.SaveEdits();
             _structureStreamer?.Dispose();
             _structureStreamer = null;
+            _river?.Dispose();
+            _river = null;
             _chimneySmoke?.Dispose();
             _chimneySmoke = null;
             _structureRenderer?.Dispose();
