@@ -79,6 +79,22 @@ vec3 NearNormal(vec2 uv, vec3 worldPos, float hiWeight)
     return normalize(mix(loN, hiN, w));
 }
 
+// ── 가파른 면의 법선 ─────────────────────────────────────────
+// 절벽 밑에서는 삼각형 하나가 평지에서 벽 위까지 걸친다. 법선맵(1 m)은 그 아래쪽을 평지로 보므로,
+// 그대로 쓰면 풀과 모래의 색이 벽을 타고 톱니처럼 솟는다. 면은 가파른데 법선맵이 평평하다고 하면 면의 법선을 따른다
+// ! 가까운 곳에서는 월드 좌표의 float 가 모자라 면의 법선이 떨리므로 쓰지 않는다
+vec3 FixSteepNormal(vec3 normal, vec3 worldPos, float eyeDistance)
+{
+    vec3 face = cross(dFdx(worldPos), dFdy(worldPos));
+    float size = length(face);
+    if (size <= 0.0) return normal;
+    face /= face.z < 0.0 ? -size : size;                                    // 위를 보게 한다
+
+    float steep = smoothstep(0.35, 0.55, 1.0 - face.z);                     // 49 ~ 63 도부터
+    float wrong = smoothstep(0.10, 0.30, normal.z - face.z);
+    return normalize(mix(normal, face, steep * wrong * smoothstep(4.0, 9.0, eyeDistance)));
+}
+
 // ── G-Buffer 공통 기록 ────────────────────────────────────────
 void WriteGBuffer(vec3 albedo, vec3 normal)
 {
@@ -98,7 +114,7 @@ void main()
     RoughenRoadEdge(masks, worldPos.xy);
 
     // ── 법선 ─────────────────────────────────────────────────
-    vec3 normal = NearNormal(uv, worldPos, frag_in.hiWeight);
+    vec3 normal = FixSteepNormal(NearNormal(uv, worldPos, frag_in.hiWeight), worldPos, distance(worldPos, cameraPos));
 
     // ── 색상 ─────────────────────────────────────────────────
     vec4 color = TerrainBaseColor(worldPos, normal, true);

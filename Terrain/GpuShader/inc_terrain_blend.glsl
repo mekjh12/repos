@@ -32,11 +32,11 @@ float TerrainTexScale()
 // rockColor : 트라이플래너로 샘플한 바위 색
 // worldPos  : 월드 좌표
 // dpdx, dpdy: worldPos 의 화면 미분 (분기 밖에서 구한 것)
-// uStrataStrength 가 0 이면 줄무늬와 단층을 계산하지 않는다 (화강암). 평균 밝기는 같다
+// uStrataStrength 가 0 이면 줄무늬와 단층을 계산하지 않는다 (화강암). 바위 그림의 색 그대로이다
 // 반환값    : 지층 줄무늬와 단층 구역 어둡게 처리가 적용된 바위 색
 vec4 ApplyRockStrata(vec4 rockColor, vec3 worldPos, vec3 dpdx, vec3 dpdy)
 {
-    if (uStrataStrength <= 0.0) return vec4(rockColor.rgb * 0.88, rockColor.a);
+    if (uStrataStrength <= 0.0) return rockColor;
 
     float camDist = length(cameraPos - worldPos);
     float faultZoneMask;

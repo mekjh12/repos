@@ -25,6 +25,8 @@ uniform uvec2 uZoneFeatureHandle;               // 존 피처맵 R8ui
 
 uniform float uNearRoadSlopeStart = 0.766;      // 도로 페이드 시작 normal.z (≈40°)
 uniform float uNearRoadSlopeEnd = 0.966;        // 도로 완전 표시 normal.z (≈15°)
+uniform float uNearBankSlopeStart = 0.40;       // 강변과 물을 칠하기 시작하는 normal.z (≈66°). 절벽에는 칠하지 않는다
+uniform float uNearBankSlopeEnd = 0.65;         // 강변과 물을 다 칠하는 normal.z (≈49°)
 
 // ── 파라미터 ──────────────────────────────────────────────────
 uniform float uFeatStep; //=1.0          // 인접 피처 조회 간격 (월드 m)
@@ -151,7 +153,7 @@ vec4 ApplyTexturedFeatureOverlay(vec4 color, vec3 worldPos, vec3 normal,
 
         // 수면 픽셀 → 강바닥, 강변 픽셀 → 강둑
         vec4  inner      = mix(bankTex, bedTex, m.water);
-        float waterBlend = max(m.water, m.riverBank);
+        float waterBlend = max(m.water, m.riverBank) * smoothstep(uNearBankSlopeStart, uNearBankSlopeEnd, normal.z);
         color = mix(color, inner, clamp(waterBlend, 0.0, 1.0));
     }
 
