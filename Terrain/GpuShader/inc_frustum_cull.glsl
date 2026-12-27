@@ -31,7 +31,9 @@ bool IsAABBVisible(mat4 view, mat4 vp, vec3 boxMin, vec3 boxMax)
     boxMin = c - e;
     boxMax = c + e;
 
-    // ── 기존 outcode 테스트 (그대로) ──
+    // ── 꼭짓점 여덟이 모두 한 면의 밖이면 보이지 않는다 ──
+    // 면의 식은 카메라 뒤(w <= 0)에서도 그대로 맞으므로 뒤에 있는 꼭짓점도 센다.
+    // 전에는 건너뛰어서, 카메라 옆이나 뒤에 걸친 상자는 하나도 걸러지지 않았다 (하늘만 볼 때 땅 전체를 쪼갰다)
     int outCode[6];
     outCode[0]=0; outCode[1]=0; outCode[2]=0;
     outCode[3]=0; outCode[4]=0; outCode[5]=0;
@@ -45,7 +47,7 @@ bool IsAABBVisible(mat4 view, mat4 vp, vec3 boxMin, vec3 boxMax)
             (i & 4) != 0 ? boxMax.z : boxMin.z,
             1.0);
 
-        if (p.w <= 0.0) { behind++; continue; }
+        if (p.w <= 0.0) behind++;
 
         float npad = ndcPadding * p.w;
         if (p.x < -p.w - npad) outCode[0]++;

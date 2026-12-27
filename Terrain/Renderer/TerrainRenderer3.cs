@@ -331,8 +331,6 @@ namespace Terrain
                 using (PerfTimer.Measure("Plant")) _plantRenderer.Render(camera);
                 GpuTimerManager.End("Plant");
 
-                // 존 CPU 컬링도 근거리 패스 클립으로 만든 프러스텀을 쓴다
-                _nearRenderer.SetFrustumPlanes(ViewFrustum.BuildFrustumPolyhedron(camera).Planes);
                 GpuTimerManager.Begin("NearTerrain");
                 using (PerfTimer.Measure("NearTerrain")) _nearRenderer.Render(camera, cameraUBO);
                 GpuTimerManager.End("NearTerrain");

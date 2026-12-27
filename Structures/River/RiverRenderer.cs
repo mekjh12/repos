@@ -21,7 +21,7 @@ namespace Structures
     ///
     /// ## 그리기
     /// 1. 화면에 들어온 존이 있으면 지금까지 그린 화면을 텍스처로 베낀다. 물 밑의 바닥을 여기서 읽는다
-    /// 2. 먼 물을 화면 전체에 한 번 그린다 (`FarWater.frag`). 물이라고 표시한 픽셀만 칠한다
+    /// 2. 먼 물을 지평선 아래에 한 번 그린다 (`FarWater.frag`). 물이라고 표시한 픽셀만 칠한다
     /// 3. 존마다 수면을 그린다. 가려졌는지는 셰이더가 G-버퍼의 깊이로 본다
     ///
     /// ---
@@ -189,7 +189,7 @@ namespace Structures
             _farShader.Bind();
             _farShader.LoadFrame(albedo, normal, depth, skyLut, airLut, width, height);
             Gl.BindVertexArray(_farVao);
-            Gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
+            Gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
             _farShader.Unbind();
             if (_keys.Count > 0) RenderSurfaces(eye, depth, skyLut, airLut, width, height);
             Gl.BindVertexArray(0);

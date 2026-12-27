@@ -9,7 +9,7 @@ namespace Structures
     /// `FarWater.vert`, `FarWater.frag`. 땅 셰이더가 G-버퍼에 물이라고 표시한 픽셀을 물의 색으로 덮는다
     ///
     /// - 카메라, 조명, 대기는 디퍼드가 올린 UBO 를 그대로 읽는다
-    /// - 꼭짓점 버퍼가 없다. 빈 VAO 를 붙이고 삼각형 하나를 그린다
+    /// - 꼭짓점 버퍼가 없다. 빈 VAO 를 붙이고 꼭짓점 넷을 띠(TriangleStrip)로 그린다. 하늘만 보이면 덮는 픽셀이 없다
     /// </summary>
     public sealed class FarWaterShader : ShaderProgramBase
     {

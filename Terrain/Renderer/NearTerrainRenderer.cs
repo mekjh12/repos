@@ -2,6 +2,7 @@
 using Common;
 using Common.Abstractions;
 using OpenGL;
+using System;
 using System.IO;
 using Terrain.Farm;
 using Terrain.Grass;
@@ -35,6 +36,8 @@ namespace Terrain
         // ── 윈도우 경계 블렌딩 폭 (m) ────────────────────────────────
         public const float OUTER_BLEND_WIDTH = 160.0f;
 
+        private const float HEIGHT_MARGIN = 2.0f;               // 화면에 들어오는지 볼 때 존의 높이 범위에 두는 여유 (m)
+
         // ── 존 ↔ mid 타일 비율 (1024 / 256 = 4) ─────────────────────
         private const int ZONES_PER_TILE = Constants.TERRAIN_TILE_SIZE / Constants.TERRAIN_ZONE_SIZE;
 
@@ -56,7 +59,6 @@ namespace Terrain
         private readonly FarmSoilTexture _farmSoil; // 논밭의 흙 무늬
 
         // ── 프레임 상태 ──────────────────────────────────────────────
-        private Plane[] _frustumPlanes;
         private bool _enableCellCulling = true;
 
         // ── mid 타일 uniform 캐시 (같은 타일 존끼리 재업로드 생략) ──
@@ -83,8 +85,6 @@ namespace Terrain
         }
 
         // ── 공개 메서드 / 속성 ───────────────────────────────────────
-        public void SetFrustumPlanes(Plane[] planes) => _frustumPlanes = planes;
-
         /// <summary>셀 단위 프러스텀 컬링 (TCS). 구멍이 보이면 끈다.</summary>
         public bool EnableCellCulling
         {
@@ -108,7 +108,7 @@ namespace Terrain
         public void Render(Camera camera, CameraUBO cameraUBO)
         {
             _bindlessTerrainTextures.BindUBO();
-            DrawZones(_zoneShader, _enableCellCulling, null);
+            DrawZones(_zoneShader, _enableCellCulling, null, _enableCellCulling ? camera.VPMatrix : (Matrix4x4f?)null);
             _bindlessTerrainTextures.UnbindUBO();
         }
 
@@ -120,10 +120,11 @@ namespace Terrain
         public void RenderShadow(Vertex4f[] lightCullPlanes)
         {
             // TCS 셀 컬링은 camera.view/vp(= 광원 행렬)로 판정하므로 그림자 패스에서는 끈다.
-            DrawZones(_zoneShadowShader, false, lightCullPlanes);
+            DrawZones(_zoneShadowShader, false, lightCullPlanes, null);
         }
 
-        private void DrawZones(TerrainZoneShader shader, bool cellCulling, Vertex4f[] lightPlanes)
+        /// <summary>창 안의 존을 그린다. `viewProj` 를 주면 화면 밖의 존을, `lightPlanes` 를 주면 광원 상자 밖의 존을 건너뛴다.</summary>
+        private void DrawZones(TerrainZoneShader shader, bool cellCulling, Vertex4f[] lightPlanes, Matrix4x4f? viewProj)
         {
             int cx = _streamingManager.CurrentZoneX;
             int cy = _streamingManager.CurrentZoneY;
@@ -161,7 +162,7 @@ namespace Terrain
             // ── 현재 윈도우 ──────────────────────────────────────────
             for (int dy = -R; dy <= R; dy++)
                 for (int dx = -R; dx <= R; dx++)
-                    RenderZone(shader, cx + dx, cy + dy, lightPlanes);
+                    RenderZone(shader, cx + dx, cy + dy, rawT < 1f || Math.Max(Math.Abs(dx), Math.Abs(dy)) == R, lightPlanes, viewProj);
 
             // ── 이전 윈도우에만 속한 존 (전환 중에만) ────────────────
             if (rawT < 1f)
@@ -171,8 +172,8 @@ namespace Terrain
                     {
                         int zx = px + dx;
                         int zy = py + dy;
-                        if (System.Math.Max(System.Math.Abs(zx - cx), System.Math.Abs(zy - cy)) <= R) continue;
-                        RenderZone(shader, zx, zy, lightPlanes);
+                        if (Math.Max(Math.Abs(zx - cx), Math.Abs(zy - cy)) <= R) continue;
+                        RenderZone(shader, zx, zy, true, lightPlanes, viewProj);
                     }
             }
 
@@ -181,20 +182,38 @@ namespace Terrain
         }
 
         // ── 내부 ─────────────────────────────────────────────────────
-        private void RenderZone(TerrainZoneShader shader, int zx, int zy, Vertex4f[] lightPlanes)
+        /// <summary>존 하나를 그린다.</summary>
+        /// <param name="isBlended">창의 가장자리라 거친 높이가 섞이는 존인가. 높이 범위를 mid 타일까지 넓힌다</param>
+        /// <param name="lightPlanes">광원 상자의 평면. 화면을 그릴 때는 null</param>
+        /// <param name="viewProj">화면의 투영 x 뷰 행렬. 화면 밖의 존을 거르지 않으면 null</param>
+        private void RenderZone(TerrainZoneShader shader, int zx, int zy, bool isBlended, Vertex4f[] lightPlanes, Matrix4x4f? viewProj)
         {
             ulong elevHandle = _streamingManager.GetZoneElevHandle(zx, zy);
             if (elevHandle == 0) return;
 
-            AABB3f aabb = _streamingManager.GetZoneAABB(zx, zy);
-            aabb.Min.z = 0;
-            aabb.Max.z = 8000;
-            //if (_frustumPlanes != null && !aabb.IsVisibleInFrustum(_frustumPlanes)) return;
-
             float blendFactor = _streamingManager.GetZoneBlendFactor(zx, zy);
             if (blendFactor <= 0f) return;
 
-            // 섀도맵: 광원 상자 밖의 존은 건너뛴다 (Z 는 존 전체 범위라 보수적)
+            // 높이 범위. 셀을 거르는 셰이더(terrain_zone.tcs)도 이 범위를 쓴다. 넓게 잡으면 하늘만 볼 때도 땅을 쪼갠다
+            AABB3f aabb = _streamingManager.GetZoneAABB(zx, zy);
+            if (isBlended || blendFactor < 1f)
+            {
+                AABB3f low = _streamingManager.GetTileAABB(FloorDiv(zx, ZONES_PER_TILE), FloorDiv(zy, ZONES_PER_TILE));
+                aabb.Min.z = Math.Min(aabb.Min.z, low.Min.z);
+                aabb.Max.z = Math.Max(aabb.Max.z, low.Max.z);
+            }
+            aabb.Min.z -= HEIGHT_MARGIN;
+            aabb.Max.z += HEIGHT_MARGIN;
+            if (lightPlanes != null)        // 섀도맵: 해 쪽으로 높이 솟은 땅이 빠지지 않게 넉넉히 잡는다
+            {
+                aabb.Min.z = 0;
+                aabb.Max.z = 8000;
+            }
+
+            // 화면 밖의 존은 건너뛴다
+            if (viewProj.HasValue && !IsBoxInView(aabb, viewProj.Value)) return;
+
+            // 섀도맵: 광원 상자 밖의 존은 건너뛴다
             if (lightPlanes != null && !IsBoxInsidePlanes(aabb, lightPlanes)) return;
 
             // ── 존 ───────────────────────────────────────────────────
@@ -215,7 +234,7 @@ namespace Terrain
             UploadLowTile(shader, FloorDiv(zx, ZONES_PER_TILE), FloorDiv(zy, ZONES_PER_TILE));
 
             Gl.DrawElements(PrimitiveType.Patches, _indexCount,
-                DrawElementsType.UnsignedInt, System.IntPtr.Zero);
+                DrawElementsType.UnsignedInt, IntPtr.Zero);
         }
 
         /// <summary>
@@ -262,6 +281,25 @@ namespace Terrain
                 if (p.x * x + p.y * y + p.z * z + p.w < 0f) return false;
             }
             return true;
+        }
+
+        /// <summary>상자가 화면에 들어올 수 있는가. 여덟 꼭짓점이 모두 한 면의 밖이면 아니다.</summary>
+        private static bool IsBoxInView(AABB3f b, Matrix4x4f viewProj)
+        {
+            int left = 0, right = 0, below = 0, above = 0, behind = 0;
+            for (int i = 0; i < 8; i++)
+            {
+                float x = (i & 1) != 0 ? b.Max.x : b.Min.x, y = (i & 2) != 0 ? b.Max.y : b.Min.y, z = (i & 4) != 0 ? b.Max.z : b.Min.z;
+                float clipX = viewProj[0, 0] * x + viewProj[1, 0] * y + viewProj[2, 0] * z + viewProj[3, 0];
+                float clipY = viewProj[0, 1] * x + viewProj[1, 1] * y + viewProj[2, 1] * z + viewProj[3, 1];
+                float clipW = viewProj[0, 3] * x + viewProj[1, 3] * y + viewProj[2, 3] * z + viewProj[3, 3];
+                if (clipX < -clipW) left++;
+                if (clipX > clipW) right++;
+                if (clipY < -clipW) below++;
+                if (clipY > clipW) above++;
+                if (clipW <= 0.0f) behind++;
+            }
+            return left < 8 && right < 8 && below < 8 && above < 8 && behind < 8;
         }
 
         /// <summary>음수에서도 내림하는 정수 나눗셈 (예: -1 / 4 = -1).</summary>
