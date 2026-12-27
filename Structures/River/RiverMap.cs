@@ -1,4 +1,5 @@
-﻿using System;
+﻿using OpenGL;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -47,22 +48,39 @@ namespace Structures
         /// <summary>존 하나의 강. 물이 없으면 null.</summary>
         public Zone Find(int zoneX, int zoneY) => _zones.TryGetValue((zoneX, zoneY), out Zone zone) ? zone : null;
 
+        /// <summary>그 자리의 물을 읽는다. 강이 아니면 false. 물가의 바깥 `RiverMapMaker.BANK_REACH` 까지는 true 이다.</summary>
+        /// <param name="worldX">월드 X</param>
+        /// <param name="worldY">월드 Y</param>
+        /// <param name="zoneSize">존 한 변의 길이 (m)</param>
+        /// <param name="level">수면의 높이 (m)</param>
+        /// <param name="flow">흐름 (m/s)</param>
+        /// <param name="shore">물가까지의 거리 (m, 물 안쪽은 음수)</param>
+        public bool TrySample(float worldX, float worldY, int zoneSize, out float level, out Vertex2f flow, out float shore)
+        {
+            level = shore = 0.0f;
+            flow = new Vertex2f();
+            Zone zone = Find((int)Math.Floor(worldX / zoneSize), (int)Math.Floor(worldY / zoneSize));
+            if (zone == null) return false;
+
+            float x = (worldX - zone.X * (float)zoneSize) / CELL, y = (worldY - zone.Y * (float)zoneSize) / CELL;
+            int cellX = Math.Min(SIDE - 2, (int)x), cellY = Math.Min(SIDE - 2, (int)y);
+            float s = x - cellX, t = y - cellY;
+            int index = (cellY * SIDE + cellX) * Zone.CHANNELS;
+            level = Mix(zone.Data, index, s, t);
+            if (float.IsNaN(level)) return false;
+
+            flow = new Vertex2f(Mix(zone.Data, index + 1, s, t), Mix(zone.Data, index + 2, s, t));
+            shore = Mix(zone.Data, index + 3, s, t);
+            return true;
+        }
+
         /// <summary>그 자리의 수면 높이 (m). 강이 아니면 null. 땅이 수면보다 높은 물가에서도 값이 있다.</summary>
         /// <param name="worldX">월드 X</param>
         /// <param name="worldY">월드 Y</param>
         /// <param name="zoneSize">존 한 변의 길이 (m)</param>
         public float? GetLevel(float worldX, float worldY, int zoneSize)
         {
-            Zone zone = Find((int)Math.Floor(worldX / zoneSize), (int)Math.Floor(worldY / zoneSize));
-            if (zone == null) return null;
-
-            float x = (worldX - zone.X * (float)zoneSize) / CELL, y = (worldY - zone.Y * (float)zoneSize) / CELL;
-            int ix = Math.Min(SIDE - 2, (int)x), iy = Math.Min(SIDE - 2, (int)y);
-            float s = x - ix, t = y - iy;
-            int index = (iy * SIDE + ix) * Zone.CHANNELS, row = SIDE * Zone.CHANNELS;
-            float level = (zone.Data[index] * (1.0f - s) + zone.Data[index + Zone.CHANNELS] * s) * (1.0f - t)
-                + (zone.Data[index + row] * (1.0f - s) + zone.Data[index + row + Zone.CHANNELS] * s) * t;
-            return float.IsNaN(level) ? (float?)null : level;
+            return TrySample(worldX, worldY, zoneSize, out float level, out _, out _) ? level : (float?)null;
         }
 
         /// <summary>파일로 남긴다. 임시 파일에 쓴 뒤 바꾸므로 쓰다 멈춰도 깨진 파일이 남지 않는다.</summary>
@@ -88,7 +106,7 @@ namespace Structures
                     {
                         writer.Write(zone.X);
                         writer.Write(zone.Y);
-                        Buffer.BlockCopy(zone.Data, 0, bytes, 0, bytes.Length);
+                        System.Buffer.BlockCopy(zone.Data, 0, bytes, 0, bytes.Length);
                         writer.Write(bytes);
                     }
                 }
@@ -122,7 +140,7 @@ namespace Structures
                             if (bytes.Length != FLOATS * sizeof(float)) return null;
 
                             float[] data = new float[FLOATS];
-                            Buffer.BlockCopy(bytes, 0, data, 0, bytes.Length);
+                            System.Buffer.BlockCopy(bytes, 0, data, 0, bytes.Length);
                             map.Add(new Zone(x, y, data));
                         }
                     }
@@ -134,6 +152,13 @@ namespace Structures
                 Console.WriteLine($"[River] 강의 지도를 읽지 못해 다시 만든다: {e.Message}");
                 return null;
             }
+        }
+
+        /// <summary>네 칸 사이의 값</summary>
+        private static float Mix(float[] data, int index, float s, float t)
+        {
+            const int ROW = SIDE * Zone.CHANNELS;
+            return (data[index] * (1.0f - s) + data[index + Zone.CHANNELS] * s) * (1.0f - t) + (data[index + ROW] * (1.0f - s) + data[index + ROW + Zone.CHANNELS] * s) * t;
         }
     }
 }

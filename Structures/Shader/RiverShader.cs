@@ -9,7 +9,7 @@ namespace Structures
     /// `River.vert`, `River.frag`. 디퍼드로 그린 화면 위에 존마다 한 번씩 그린다
     ///
     /// - 카메라, 조명, 대기는 디퍼드가 올린 UBO 를 그대로 읽는다
-    /// - 물의 색은 `inc_water.glsl`, 물결의 세기는 `River.frag` 의 유니폼 기본값이다
+    /// - 물의 색은 `inc_water.glsl`, 물결과 거품의 세기, 젖은 모래의 높이는 `River.frag` 의 유니폼 기본값이다
     /// </summary>
     public sealed class RiverShader : ShaderProgramBase
     {
@@ -54,7 +54,7 @@ namespace Structures
         /// <summary>읽을 텍스처를 붙인다. `Bind` 한 뒤에 부른다.</summary>
         /// <param name="depth">G-버퍼의 선형 깊이</param>
         /// <param name="scene">물을 그리기 전의 화면</param>
-        /// <param name="ripple">잔물결의 기울기</param>
+        /// <param name="ripple">잔물결과 거품의 무늬 (`RiverRipple`)</param>
         /// <param name="skyLut">하늘 LUT (`SkyLutShader.LutTexture`)</param>
         /// <param name="airLut">공기의 색 표 (`SkyLutShader.AirTexture`)</param>
         /// <param name="reflection">비친 풍경. 0 이면 하늘만 비춘다</param>
@@ -98,6 +98,7 @@ namespace Structures
         {
             BindAttribute(0, "aPosition");
             BindAttribute(1, "aFlow");
+            BindAttribute(2, "aRapid");
         }
 
         protected override void GetAllUniformLocations()

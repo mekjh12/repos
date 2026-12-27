@@ -14,12 +14,13 @@ namespace Structures
     /// | 산등성이 | 둘레보다 솟아 있다 | 너럭바위, 선바위, 큰 바위 |
     /// | 비탈 | 기울기. 가파를수록 많다 | 둥근 바위, 모난 바위, 넓적 바위 |
     /// | 물가 | 물에서 `SHORE_REACH` 안 | 작고 둥근 바위 |
+    /// | 여울 | 강의 물속이고 수면이 가파르다 (`Rapids`) | 둥근 바위. 꼭대기가 물 위로 나온다. 잔잔한 물의 가장자리에도 드물게 난다 |
     /// | 들 | 나머지 | 드문드문 둥근 바위 |
     ///
     /// ## 순서
     /// 1. 땅을 큰 칸과 작은 칸으로 나눈다. 큰 칸에는 큰 것, 작은 칸에는 작은 것이 많아야 하나씩 난다
     /// 2. 칸의 난수가 그 자리의 확률보다 작으면 난다. 확률은 넓은 얼룩(`PATCH_SIZE`)에 따라서도 달라져 바위가 몰려난다
-    /// 3. 물, 길, 막힌 자리(집, 마당, 논밭, 나무)이면 뺀다
+    /// 3. 길, 막힌 자리(집, 마당, 논밭, 나무)이면 뺀다
     ///
     /// ---
     /// > 바위의 번호는 칸의 자리에서 나온다. 땅이 조금 바뀌어도 번호는 그대로이므로, 지운 바위를 번호로 기억한다
@@ -35,6 +36,8 @@ namespace Structures
         private const float SHORE_REACH = 7.0f;             // 물가로 보는 거리 (m)
         private const float PATCH_SIZE = 64.0f;             // 바위가 몰리는 얼룩의 크기 (m)
         private const float WATER_GAP = 0.4f;               // 물에서 띄우는 거리 (m)
+        private const float RIVER_EDGE = 0.6f;              // 물가에서 이만큼 안쪽부터 강의 바위로 본다 (m)
+        private const float RIVER_CALM = 9.0f;              // 잔잔한 물에서는 물가에서 이만큼 안쪽까지만 난다 (m)
         private const float WAY_GAP = 1.2f;                 // 길에서 띄우는 거리 (m)
         private const int SEED = 5381;                      // 난수의 씨앗. 바꾸면 온 세계의 바위가 바뀌고 지운 바위의 기억도 어긋난다
 
@@ -101,6 +104,17 @@ namespace Structures
             new Share(PieceKind.EdgedRock, 0.25f, 0.4f, 0.65f),
             new Share(PieceKind.FlatRock, 0.20f, 0.4f, 0.55f)
         };
+        private static readonly Share[] BIG_RIVER =         // 여울의 큰 것
+        {
+            new Share(PieceKind.RoundRock, 0.55f, 1.0f, 2.1f),
+            new Share(PieceKind.FlatRock, 0.25f, 0.8f, 1.5f),
+            new Share(PieceKind.EdgedRock, 0.20f, 0.8f, 1.5f)
+        };
+        private static readonly Share[] SMALL_RIVER =       // 여울의 작은 것
+        {
+            new Share(PieceKind.RoundRock, 0.75f, 0.5f, 1.1f),
+            new Share(PieceKind.EdgedRock, 0.25f, 0.4f, 0.8f)
+        };
 
         private readonly Func<float, float, float?> _height;                // 땅의 높이. 없으면 null
         private readonly Func<double, double, float> _waterDistance;        // 물가까지의 거리 (m)
@@ -109,6 +123,12 @@ namespace Structures
 
         /// <summary>바위의 양 (배). 테마가 정한다</summary>
         public float Density { get; set; } = 1.0f;
+
+        /// <summary>월드 (x, y) 의 강의 수면 높이. 강이 아니면 null. 이것이 없으면 강에는 놓지 않는다</summary>
+        public Func<float, float, float?> WaterLevel { get; set; }
+
+        /// <summary>월드 (x, y) 의 여울의 세기 (0 ~ 1)</summary>
+        public Func<float, float, float> Rapids { get; set; }
 
         /// <summary>
         /// 생성자
@@ -223,26 +243,32 @@ namespace Structures
                     float localX = (cx + 0.1f + 0.8f * Hash(gridX, gridY, layer, SEED)) * cellSize;
                     float localY = (cy + 0.1f + 0.8f * Hash(gridX, gridY, layer + 2, SEED)) * cellSize;
                     float x = zone.ZoneX * zoneSize + localX, y = zone.ZoneY * zoneSize + localY;
-                    if (!TryLook(x, y, out Spot spot)) continue;
+                    float water = _waterDistance(x, y), rapid = 0.0f;
+                    bool isInRiver = water < -RIVER_EDGE && WaterLevel != null && Rapids != null;
+                    Spot spot = new Spot();
+                    if (isInRiver) rapid = Rapids(x, y);
+                    else if (!TryLook(x, y, out spot)) continue;
 
                     float patch = GetPatch(x, y);
-                    float chance = GetChance(spot, isBig) * (patch + (1.0f - patch) * 0.6f * spot.Cliff) * Density;     // 절벽 밑은 덜 끊어진다
+                    float chance = isInRiver ? GetRiverChance(rapid, -water, patch, isBig) * Density
+                        : GetChance(spot, isBig) * (patch + (1.0f - patch) * 0.6f * spot.Cliff) * Density;     // 절벽 밑은 덜 끊어진다
                     if (Hash(gridX, gridY, layer + 4, SEED) >= chance) continue;
 
                     uint id = (uint)(1 + cy * side + cx + layer * 0x10000);
                     if (removed.Contains(id)) continue;
 
-                    Share share = Pick(GetShares(spot, isBig), Hash(gridX, gridY, layer + 6, SEED));
+                    Share share = Pick(isInRiver ? isBig ? BIG_RIVER : SMALL_RIVER : GetShares(spot, isBig), Hash(gridX, gridY, layer + 6, SEED));
                     float size = Hash(gridX, gridY, layer + 8, SEED);
                     int scale = (int)Math.Round(100.0f * (share.MinScale + (share.MaxScale - share.MinScale) * size * size));      // 작은 것이 많다
                     scale = Math.Max(PieceKind.ROCK_SCALE_MIN, Math.Min(PieceKind.ROCK_SCALE_MAX, scale));
 
                     float radius = share.Kind.Radius * scale * 0.01f * 0.8f;
-                    if (_waterDistance(x, y) < radius + WATER_GAP || _wayDistance(x, y) < radius + WAY_GAP) continue;
+                    if ((!isInRiver && water < radius + WATER_GAP) || _wayDistance(x, y) < radius + WAY_GAP) continue;
                     if (_isBlocked(x, y, radius)) continue;
 
                     float yaw = Hash(gridX, gridY, layer + 10, SEED) * (float)(Math.PI * 2.0);
                     if (!TryFindTop(share.Kind, scale, x, y, yaw, _height, out float topZ, out float tiltX, out float tiltY)) continue;
+                    if (isInRiver && !TryShow(share.Kind, scale, x, y, Hash(gridX, gridY, layer + 12, SEED), ref topZ)) continue;
                     zone.Add(new Piece(share.Kind, zone.ZoneX, zone.ZoneY, localX, localY, topZ, topZ - share.Kind.Thickness * scale * 0.01f, yaw, true,
                         scale, tiltX, tiltY)
                     {
@@ -251,6 +277,19 @@ namespace Structures
                     });
                 }
             }
+        }
+
+        /// <summary>강의 바위를 물 위로 나오게 올린다. 밑동이 강바닥에 박혀 있는 만큼만 올린다. 그래도 물 위로 나오지 못하면 false.</summary>
+        private bool TryShow(PieceKind kind, int scalePercent, float x, float y, float dice, ref float topZ)
+        {
+            const float ROOT = 0.12f;       // 강바닥에 박혀 있어야 하는 깊이 (m)
+            float? level = WaterLevel(x, y), bed = _height(x, y);
+            if (!level.HasValue || !bed.HasValue) return false;
+
+            float scale = scalePercent * 0.01f;
+            float highest = bed.Value - ROOT + kind.Thickness * scale;
+            topZ = Math.Max(topZ, Math.Min(highest, level.Value + kind.Rise * scale * (0.12f + 0.55f * dice)));
+            return topZ > level.Value + kind.Rise * scale * 0.10f;
         }
 
         /// <summary>자리의 생김새를 살핀다. 높이가 없으면 false.</summary>
@@ -293,6 +332,16 @@ namespace Structures
             return isBig
                 ? 0.012f + 0.16f * hill + 1.10f * spot.Cliff + 0.20f * spot.Ridge
                 : 0.004f + 0.045f * hill + 0.70f * spot.Cliff + 0.03f * spot.Ridge + 0.10f * spot.Shore;
+        }
+
+        /// <summary>강의 이 칸에 바위가 날 확률</summary>
+        /// <param name="rapid">여울의 세기 (0 ~ 1)</param>
+        /// <param name="inside">물가에서 안쪽으로 들어간 거리 (m)</param>
+        /// <param name="patch">넓은 얼룩 (`GetPatch`)</param>
+        private static float GetRiverChance(float rapid, float inside, float patch, bool isBig)
+        {
+            float calm = inside < RIVER_CALM ? (isBig ? 0.02f : 0.012f) * patch : 0.0f;
+            return calm + (isBig ? 0.90f : 0.40f) * rapid * (0.60f + 0.40f * Math.Min(1.0f, patch));
         }
 
         /// <summary>그 자리에 나는 종류들. 가장 두드러진 생김새를 따른다</summary>

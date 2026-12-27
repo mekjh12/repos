@@ -19,6 +19,7 @@ namespace Structures
     /// - 둘레의 구조물, 논밭, 파거나 닦은 땅
     /// - 이웃 존의 정밀한 높이가 올라왔는가 (경계에서는 옆 존의 땅도 본다)
     /// - 지운 바위의 수
+    /// - 강의 지도가 생겼는가
     ///
     /// ---
     /// > 집이나 담장을 놓으면 그 자리의 바위가 비켜난다. 지우면 되돌아온다
@@ -45,6 +46,7 @@ namespace Structures
         private readonly FarmStore _farms;                              // 논밭
         private readonly FeatureField _features;                        // 길과 물의 거리
         private readonly RockPlanner _planner;                          // 자리 정하기
+        private RiverBed _river;                                        // 강. 여울에 바위를 박는다 (null = 강에는 놓지 않는다)
         private readonly Dictionary<(int, int), int> _stamps = new Dictionary<(int, int), int>();   // 깔아 둔 존과, 깔 때의 `GetStamp`
         private readonly List<(int, int)> _keys = new List<(int, int)>();                           // 치울 존 (재사용)
         private readonly List<Piece> _pieces = new List<Piece>();       // 둘레의 조각 (재사용)
@@ -52,6 +54,7 @@ namespace Structures
         private readonly byte[] _yard = new byte[YARD_PIXELS * YARD_PIXELS];    // 지금 까는 존의 마당 그림
         private int _rest;                                              // 남은 쉬는 프레임 수
         private bool _hasYard;                                          // 지금 까는 존에 마당이 있는가
+        private float[] _rapids;                                        // 지금 까는 존의 여울의 세기 (null = 강이 없다)
         private int _zoneX;                                             // 지금 까는 존 X
         private int _zoneY;                                             // 지금 까는 존 Y
 
@@ -63,6 +66,18 @@ namespace Structures
         {
             get => _planner.Density;
             set => _planner.Density = value;
+        }
+
+        /// <summary>강의 수면을 아는 것. 지도가 생기면 여울에 바위를 박는다</summary>
+        public RiverBed River
+        {
+            get => _river;
+            set
+            {
+                _river = value;
+                _planner.WaterLevel = (x, y) => _river?.Map?.GetLevel(x, y, _store.ZoneSize);
+                _planner.Rapids = GetRapids;
+            }
         }
 
         /// <summary>
@@ -142,6 +157,9 @@ namespace Structures
             _zoneX = zoneX;
             _zoneY = zoneY;
             _hasYard = _cover.FillYards(zoneX, zoneY, _yard, YARD_PIXELS);
+            RiverMap map = _river?.Map;
+            RiverMap.Zone water = map?.Find(zoneX, zoneY);
+            _rapids = water == null ? null : RiverRapids.Make(map, water);
             StructureZone known = _store.FindZone(zoneX, zoneY);
             StructureZone zone = _planner.Plan(zoneX, zoneY, _store.ZoneSize, new HashSet<uint>(known?.RemovedIds ?? new uint[0]));
 
@@ -173,6 +191,7 @@ namespace Structures
                 stamp = stamp * 31 + _terrain.GetZoneEditVersion(zoneX, zoneY);
                 stamp = stamp * 31 + _farms.GetVersion(zoneX, zoneY);
                 stamp = stamp * 31 + (_store.FindZone(zoneX, zoneY)?.RemovedIds.Length ?? 0);
+                stamp = stamp * 31 + (_river?.Map?.Find(zoneX, zoneY) == null ? 0 : 1);
                 stamp = stamp * 31 + (_terrain.NearTreeStreamer == null || _terrain.NearTreeStreamer.IsReady ? 1 : 0);
             }
             return stamp;
@@ -182,6 +201,15 @@ namespace Structures
         private bool HasHeight(int zoneX, int zoneY)
         {
             return _terrain.SampleZoneHeight((zoneX + 0.5f) * _store.ZoneSize, (zoneY + 0.5f) * _store.ZoneSize).HasValue;
+        }
+
+        /// <summary>그 자리의 여울의 세기 (0 ~ 1). 가장 가까운 칸의 값이다 (지금 까는 존 안에서만 부른다)</summary>
+        private float GetRapids(float worldX, float worldY)
+        {
+            if (_rapids == null) return 0.0f;
+            int x = Math.Max(0, Math.Min(RiverMap.SIDE - 1, (int)Math.Round((worldX - _zoneX * _store.ZoneSize) / RiverMap.CELL)));
+            int y = Math.Max(0, Math.Min(RiverMap.SIDE - 1, (int)Math.Round((worldY - _zoneY * _store.ZoneSize) / RiverMap.CELL)));
+            return _rapids[y * RiverMap.SIDE + x];
         }
 
         /// <summary>그 자리에 마당, 논밭, 집, 놓은 조각, 나무가 있는가 (지금 까는 존 안에서만 부른다)</summary>

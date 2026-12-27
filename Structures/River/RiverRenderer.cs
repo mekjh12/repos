@@ -25,7 +25,8 @@ namespace Structures
     /// ## 그리기
     /// 1. 화면에 들어온 존이 있으면 지금까지 그린 화면을 텍스처로 베낀다. 물 밑의 바닥을 여기서 읽는다
     /// 2. 먼 물을 지평선 아래에 한 번 그린다 (`FarWater.frag`). 물이라고 표시한 픽셀만 칠한다
-    /// 3. 존마다 수면을 그린다. 가려졌는지는 셰이더가 G-버퍼의 깊이로 본다
+    /// 3. 존마다 수면을 그린다. 가려졌는지는 셰이더가 G-버퍼의 깊이로 본다. 여울의 거품과 물가의 젖은 모래도 여기서 칠한다
+    /// 4. 바위와 기둥 둘레의 물살을 그린다 (`RiverWakes`)
     ///
     /// ---
     /// > 수면은 정밀한 땅이 있는 곳(약 900 m)까지만 놓는다. 그 가장자리에서 수면이 사라지는 만큼 밑에 그린 먼 물이 드러난다
@@ -35,7 +36,7 @@ namespace Structures
     public sealed class RiverRenderer : IDisposable
     {
         private const int RADIUS = ZoneStreamer.RADIUS_NORMAL;      // 수면을 놓는 거리 (존)
-        private const int FLOATS_PER_VERTEX = 6;                    // 자리 3, 흐름 2, 물가까지의 거리 1
+        private const int FLOATS_PER_VERTEX = 7;                    // 자리 3, 흐름 2, 물가까지의 거리 1, 여울의 세기 1
         private const float DRY_SHORE = 7.0f;                       // 물가의 바깥으로 이보다 먼 칸은 그리지 않는다 (m). River.frag 의 SHORE_FADE 보다 커야 한다
         private const float DRIFT_SPEED = 0.012f;                   // 바람의 빠르기 가운데 잔물결이 밀리는 정도
         private const float TIME_RANGE = 4200.0f;                   // 시계가 처음으로 돌아가는 간격 (초). River.frag 의 두 주기(3, 2.1)로 나누어떨어진다
@@ -58,18 +59,20 @@ namespace Structures
         private readonly WaterReflectShader _reflectShader;         // 가까운 수면에 비친 풍경 찾기
         private readonly WaterReflectShader _farReflectShader;      // 먼 물에 비친 풍경 찾기
         private readonly RiverReflection _reflection;               // 비친 풍경의 텍스처
+        private readonly RiverWakes _wakes;                         // 바위 둘레의 물살
         private readonly uint _farVao;                              // 먼 물을 그릴 빈 VAO
         private readonly int _zoneSize;                             // 존 한 변 (m)
         private readonly Dictionary<(int, int), Surface> _surfaces = new Dictionary<(int, int), Surface>();     // 올린 존
         private readonly List<(int, int)> _keys = new List<(int, int)>();       // 치울 존, 그릴 존 (재사용)
         private Task<RiverMap> _loading;                            // 지도를 읽거나 만드는 일 (null = 끝남)
         private RiverMap _map;                                      // 강의 지도 (null = 아직 없음)
-        private readonly uint _ripple;                              // 잔물결 텍스처
+        private readonly uint _ripple;                              // 잔물결과 거품의 무늬 텍스처
         private uint _scene;                                        // 물을 그리기 전의 화면을 베낀 텍스처
         private int _sceneWidth;                                    // 베낀 텍스처의 너비 (픽셀)
         private int _sceneHeight;                                   // 베낀 텍스처의 높이 (픽셀)
         private bool _isSceneCopied;                                // 이번 프레임에 화면을 이미 베꼈는가
         private bool _isReflectionReady;                            // 이번 프레임에 비친 풍경을 구했는가
+        private bool _isDescribed;                                  // 여울을 콘솔에 알렸는가
         private bool _isLaid;                                       // 둘레의 존에 수면을 다 놓았는가
         private int _laidX;                                         // 다 놓았을 때 캐릭터의 존 X
         private int _laidY;                                         // 다 놓았을 때 캐릭터의 존 Y
@@ -101,10 +104,11 @@ namespace Structures
         /// <param name="terrain">지형. 고도와 물의 자리를 읽는다</param>
         /// <param name="ground">화면에 그려지는 땅</param>
         /// <param name="bed">수면에 맞춰 땅을 다듬는 것. 지도가 생기면 넘긴다</param>
+        /// <param name="structures">구조물 저장소. 물에 박힌 바위와 기둥을 찾는다</param>
         /// <param name="tileFolder">지형의 타일 폴더. 지형이 바뀌었는지 볼 때만 쓴다</param>
         /// <param name="cachePath">강의 지도를 남길 파일. 같은 이름의 `.png` 도 남긴다</param>
         /// <param name="zoneSize">존 한 변의 길이 (m)</param>
-        public RiverRenderer(string projectPath, TerrainStreamingManager2 terrain, StructureGround ground, RiverBed bed, string tileFolder, string cachePath, int zoneSize)
+        public RiverRenderer(string projectPath, TerrainStreamingManager2 terrain, StructureGround ground, RiverBed bed, StructureStore structures, string tileFolder, string cachePath, int zoneSize)
         {
             if (terrain == null) throw new ArgumentNullException(nameof(terrain));
 
@@ -116,6 +120,7 @@ namespace Structures
             _reflectShader = new WaterReflectShader(projectPath, false);
             _farReflectShader = new WaterReflectShader(projectPath, true);
             _reflection = new RiverReflection();
+            _wakes = new RiverWakes(projectPath, structures);
             _farVao = Gl.GenVertexArray();
             _ripple = UploadRipple(RiverRipple.Make());
 
@@ -146,7 +151,14 @@ namespace Structures
             }
             if (_map == null) return;
 
+            if (!_isDescribed)
+            {
+                _isDescribed = true;
+                RiverMap map = _map;
+                Task.Run(() => Console.WriteLine($"[River] {RiverRapids.Describe(map, worldX, worldY)}"));
+            }
             int centerX = (int)Math.Floor(worldX / _zoneSize), centerY = (int)Math.Floor(worldY / _zoneSize);
+            _wakes.Update(_map, centerX, centerY);
             if (_isLaid && centerX == _laidX && centerY == _laidY) return;      // 이 존에서 할 일은 끝났다
 
             _isLaid = false;
@@ -270,6 +282,7 @@ namespace Structures
             _farShader.Unbind();
             if (_keys.Count > 0) RenderSurfaces(eye, depth, skyLut, airLut, reflection, width, height);
             _reflection.EndCount();
+            if (_keys.Count > 0) _wakes.Render(depth, _ripple, airLut, width, height, _time);
             Gl.BindVertexArray(0);
             _isSceneCopied = false;         // 다음 프레임에는 다시 베낀다
             _isReflectionReady = false;
@@ -290,6 +303,7 @@ namespace Structures
             _reflectShader.Dispose();
             _farReflectShader.Dispose();
             _reflection.Dispose();
+            _wakes.Dispose();
             Gl.DeleteVertexArrays(_farVao);
             Gl.DeleteTextures(_ripple);
             if (_scene != 0) Gl.DeleteTextures(_scene);
@@ -339,6 +353,7 @@ namespace Structures
             const int SIDE = RiverMap.SIDE;
             const int STRIDE = FLOATS_PER_VERTEX * sizeof(float);
             int[] numbers = new int[SIDE * SIDE];       // 칸 -> 꼭짓점 번호 + 1
+            float[] rapids = RiverRapids.Make(_map, zone);
             List<float> vertices = new List<float>();
             List<uint> indices = new List<uint>();
             Surface surface = new Surface { MinZ = float.MaxValue, MaxZ = float.MinValue };
@@ -350,8 +365,8 @@ namespace Structures
                     int corner = y * SIDE + x;
                     if (!IsWet(zone.Data, corner, corner + 1, corner + SIDE, corner + SIDE + 1)) continue;
 
-                    uint a = AddVertex(zone.Data, x, y, numbers, vertices, ref surface), b = AddVertex(zone.Data, x + 1, y, numbers, vertices, ref surface);
-                    uint c = AddVertex(zone.Data, x, y + 1, numbers, vertices, ref surface), d = AddVertex(zone.Data, x + 1, y + 1, numbers, vertices, ref surface);
+                    uint a = AddVertex(zone.Data, rapids, x, y, numbers, vertices, ref surface), b = AddVertex(zone.Data, rapids, x + 1, y, numbers, vertices, ref surface);
+                    uint c = AddVertex(zone.Data, rapids, x, y + 1, numbers, vertices, ref surface), d = AddVertex(zone.Data, rapids, x + 1, y + 1, numbers, vertices, ref surface);
                     indices.AddRange(new[] { a, b, d, a, d, c });
                 }
             }
@@ -368,6 +383,8 @@ namespace Structures
             Gl.EnableVertexAttribArray(0);
             Gl.VertexAttribPointer(1, 3, VertexAttribType.Float, false, STRIDE, (IntPtr)(3 * sizeof(float)));
             Gl.EnableVertexAttribArray(1);
+            Gl.VertexAttribPointer(2, 1, VertexAttribType.Float, false, STRIDE, (IntPtr)(6 * sizeof(float)));
+            Gl.EnableVertexAttribArray(2);
             Gl.BindBuffer(BufferTarget.ElementArrayBuffer, surface.Indices);
             StructureInstanceBuffer.SetData(BufferTarget.ElementArrayBuffer, indices.ToArray(), indices.Count * sizeof(uint), BufferUsage.StaticDraw);
             Gl.BindVertexArray(0);
@@ -459,14 +476,15 @@ namespace Structures
             return Math.Min(Math.Min(data[a * CHANNELS + 3], data[b * CHANNELS + 3]), Math.Min(data[c * CHANNELS + 3], data[d * CHANNELS + 3])) < DRY_SHORE;
         }
 
-        private static uint AddVertex(float[] data, int x, int y, int[] numbers, List<float> vertices, ref Surface surface)
+        private static uint AddVertex(float[] data, float[] rapids, int x, int y, int[] numbers, List<float> vertices, ref Surface surface)
         {
             int cell = y * RiverMap.SIDE + x, index = cell * RiverMap.Zone.CHANNELS;
             if (numbers[cell] == 0)
             {
                 vertices.Add(x * RiverMap.CELL);
                 vertices.Add(y * RiverMap.CELL);
-                for (int i = 0; i < FLOATS_PER_VERTEX - 2; i++) vertices.Add(data[index + i]);
+                for (int i = 0; i < FLOATS_PER_VERTEX - 3; i++) vertices.Add(data[index + i]);
+                vertices.Add(rapids[cell]);
                 numbers[cell] = vertices.Count / FLOATS_PER_VERTEX;
                 surface.MinZ = Math.Min(surface.MinZ, data[index]);
                 surface.MaxZ = Math.Max(surface.MaxZ, data[index]);
@@ -481,7 +499,7 @@ namespace Structures
             GCHandle handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
             try
             {
-                Gl.TexImage2D(TextureTarget.Texture2d, 0, InternalFormat.Rg8, RiverRipple.SIZE, RiverRipple.SIZE, 0, PixelFormat.Rg, PixelType.UnsignedByte, handle.AddrOfPinnedObject());
+                Gl.TexImage2D(TextureTarget.Texture2d, 0, InternalFormat.Rgba8, RiverRipple.SIZE, RiverRipple.SIZE, 0, PixelFormat.Rgba, PixelType.UnsignedByte, handle.AddrOfPinnedObject());
             }
             finally { handle.Free(); }
 

@@ -23,6 +23,7 @@ const float WATER_ETA      = 1.33;                      // 굴절률
 const float WATER_ROUGH    = 0.05;                      // 잔물결 때문에 비스듬한 곳이 덜 비치는 정도
 const float WATER_SUN_PEAK = 6.0;                       // 비친 하늘에서 해 둘레의 밝은 봉우리를 여기까지만 쓴다. 해는 따로 더한다
 const float WATER_GLINT    = 700.0;                     // 해의 반짝임이 모이는 정도
+const vec3  FOAM_ALBEDO    = vec3(0.62, 0.65, 0.66);    // 거품의 색. 공기 방울이 빛을 흩어 희다
 
 /// 화면 값 -> 빛 (ToneMap 의 역)
 vec3 WaterToLight(vec3 screen)
@@ -81,6 +82,28 @@ vec3 GetMirrored(vec2 uv, vec2 moved, vec3 dir)
     // 하늘빛은 무겁다. 부르는 곳을 하나로 두어, 비친 모습이 있을 때 컴파일러가 둘 다 계산하지 않게 한다
     if (found.a < 0.05) return GetWaterSky(dir);
     return found.rgb / found.a;
+}
+
+// ── 거품 ─────────────────────────────────────────────────────
+
+/// 거품이 덮는 정도 (0 ~ 1). amount = 거품의 양 (0 ~ 1), noise = 거품의 무늬 (0 ~ 1, 고르게 퍼진 값), viewZ = 뷰 깊이 (m)
+/// 무늬에서 양만큼만 남긴다. 희게 부서진 거품의 둘레에 공기가 섞인 뿌연 물을 넓게 깐다
+/// 멀면 무늬가 뭉개지므로 가장자리를 무디게 하여 고른 흰빛으로 바꾼다
+float GetFoam(float amount, float noise, float viewZ)
+{
+    float far  = smoothstep(20.0, 160.0, viewZ);
+    float over = amount + clamp((noise - 0.5) * 1.6 + 0.5, 0.0, 1.0) - 1.0;       // 두 장을 섞으면 가운데로 몰리므로 다시 벌린다
+    float milky = smoothstep(-0.55, 0.45, over);
+    float white = smoothstep(-0.06 - 0.45 * far, 0.30 + 0.30 * far, over);
+    return (milky * 0.38 + white * 0.62) * smoothstep(0.0, 0.12, amount);
+}
+
+/// 거품의 색 (화면 값)
+vec3 GetFoamColor()
+{
+    vec3 sun = lighting.lightColor.rgb * lighting.lightColor.a * max(normalize(lighting.lightDirection.xyz).z, 0.0);
+    vec3 sky = lighting.ambientColor.rgb * lighting.ambientColor.a;
+    return ToneMap(FOAM_ALBEDO * (sun + sky));
 }
 
 /// 물속의 색과 비친 것을 섞고 해의 반짝임을 더한다 (화면 값)

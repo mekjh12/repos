@@ -7,6 +7,7 @@
 // ══════════════════════════════════════════════════════════════
 layout(location = 0) in vec3 aPosition;     // 존 원점 기준 자리 (높이는 월드)
 layout(location = 1) in vec3 aFlow;         // xy = 흐름 (m/s), z = 물가까지의 거리 (m, 물 안쪽은 음수)
+layout(location = 2) in float aRapid;       // 여울의 세기 (0 ~ 1)
 
 layout(std140, binding = 0) uniform CameraBlock {
     mat4 view;
@@ -21,12 +22,14 @@ uniform vec2 uZoneEye;                      // 존 원점 기준 카메라 자�
 out vec3  vLocal;                           // 존 원점 기준 자리
 out vec3  vRelative;                        // 카메라 상대 자리 (m)
 out vec3  vFlow;
+out float vRapid;
 out float vViewZ;                           // 뷰 깊이 (m)
 
 void main()
 {
     vLocal = aPosition;
     vFlow = aFlow;
+    vRapid = aRapid;
     vRelative = vec3(aPosition.xy - uZoneEye, aPosition.z - camera.cameraPos.z);
 
     vec4 viewPos = camera.view * vec4(vRelative, 0.0);      // w = 0 : 카메라 상대 자리이므로 돌리기만 한다
