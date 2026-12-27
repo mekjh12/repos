@@ -343,6 +343,7 @@ namespace Foliage
 
             _impostorShader.Bind();
             _impostorShader.UploadVP(vp);
+            _impostorShader.UploadClipDepth(ClipDepth);
             _impostorShader.UploadCamPos(camPos);
             _impostorShader.UploadView(view);
             _impostorShader.UploadSunDir(sunDir);
@@ -366,6 +367,7 @@ namespace Foliage
         {
             shader.UploadPass();
             shader.UploadVP(vp);
+            shader.UploadClipDepth(ClipDepth);
             shader.UploadCamPos(camPos);
             shader.UploadView(view);
             shader.UploadTime(time);

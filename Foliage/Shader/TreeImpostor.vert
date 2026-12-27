@@ -36,6 +36,7 @@ layout(std430, binding = 0) readonly buffer Instances { TreeInstance instances[]
 layout(std430, binding = 2) readonly buffer Species   { TreeSpecies  species[];   };
 
 uniform mat4  uVP;
+uniform vec2  uClipDepth = vec2(0.0);      // 깊이를 구하는 두 값: 클립 z = x * w + y (Camera.ClipDepth). 0 이면 행렬의 깊이를 그대로 쓴다 (섀도맵)
 uniform vec3  uCamPos;
 uniform int   uDebugLodColor;
 
@@ -129,6 +130,7 @@ void main()
     vec3 offsetW = (aCorner.x * rightW + aCorner.y * upW) * Rw;
     vWorldPos    = centerW + offsetW;
     gl_Position  = uVP * vec4(vWorldPos, 1.0);
+    if (uClipDepth.y != 0.0) gl_Position.z = uClipDepth.x * gl_Position.w + uClipDepth.y;      // 땅과 같은 식 (inc_camera.glsl)
 
     // ── ③ 모델 공간 시선 → 4칸 + 가중치 ─────────────────────
     vec3 dirM = vec3( cr * dirW.x + sr * dirW.y,

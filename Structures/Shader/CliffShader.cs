@@ -24,6 +24,7 @@ namespace Structures
         private int _locZoneEye;                // uZoneEye 위치
         private int _locZoneBlend;              // uZoneBlend 위치
         private int _locEye;                    // uEye 위치
+        private int _locClipDepth;              // uClipDepth 위치
         private int _locPullRate;               // uPullRate 위치
         private int _locGroundWindow;           // uGroundWindow 위치
         private int _locGroundPreviousWindow;   // uGroundPreviousWindow 위치
@@ -56,14 +57,21 @@ namespace Structures
             _locZoneEye = GetUniformLocation("uZoneEye");
             _locZoneBlend = GetUniformLocation("uZoneBlend");
             _locEye = GetUniformLocation("uEye");
+            _locClipDepth = GetUniformLocation("uClipDepth");
             _locPullRate = GetUniformLocation("uPullRate");
             _locGroundWindow = GetUniformLocation("uGroundWindow");
             _locGroundPreviousWindow = GetUniformLocation("uGroundPreviousWindow");
             _locGroundBlend = GetUniformLocation("uGroundBlend");
         }
 
-        /// <summary>깊이를 카메라 쪽으로 당기는 정도 (카메라까지의 거리 대비). 땅과 붙은 곳에서 번갈아 보이지 않게 한다. 화면에 그릴 때만 부른다</summary>
-        public void LoadPull(float rate) => LoadUniform1f(_locPullRate, rate);
+        /// <summary>깊이를 땅과 똑같은 식으로 구하고 조금 당겨, 붙은 곳에서 땅과 번갈아 보이지 않게 한다. 화면에 그릴 때만 부른다</summary>
+        /// <param name="clipDepth">땅을 그린 클립의 `Camera.ClipDepth`</param>
+        /// <param name="pullRate">깊이를 카메라 쪽으로 당기는 정도 (카메라까지의 거리 대비)</param>
+        public void LoadDepth(Vertex2f clipDepth, float pullRate)
+        {
+            LoadUniform2f(_locClipDepth, clipDepth);
+            LoadUniform1f(_locPullRate, pullRate);
+        }
 
         /// <summary>정밀한 땅이 그려지는 창. 창의 가장자리에서 절벽이 점점이 사라진다 (`inc_structure_ground.glsl`)</summary>
         /// <param name="ground">화면에 그려지는 땅</param>

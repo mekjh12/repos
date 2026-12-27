@@ -53,6 +53,7 @@ layout(std430, binding = 2) readonly buffer Species   { TreeSpecies  species[]; 
 
 // ── 유니폼 ──────────────────────────────────────────────────────
 uniform mat4  uVP;
+uniform vec2  uClipDepth = vec2(0.0);      // 깊이를 구하는 두 값: 클립 z = x * w + y (Camera.ClipDepth). 0 이면 행렬의 깊이를 그대로 쓴다 (섀도맵)
 uniform float uTime;
 uniform float uWindStrength;
 uniform int   uLeafPass;        // 0 = 줄기 버킷, 1 = 잎 버킷
@@ -205,4 +206,5 @@ void main()
     }
 
     gl_Position = uVP * vec4(world, 1.0);
+    if (uClipDepth.y != 0.0) gl_Position.z = uClipDepth.x * gl_Position.w + uClipDepth.y;      // 땅과 같은 식 (inc_camera.glsl)
 }

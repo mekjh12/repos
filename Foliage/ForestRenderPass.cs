@@ -158,6 +158,7 @@ namespace Foliage
                 camera.FAR = ClipFar;
                 vp = camera.VPMatrix;
                 view = camera.ViewMatrix;
+                _forest.ClipDepth = camera.ClipDepth;
             }
             finally
             {

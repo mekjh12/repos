@@ -98,6 +98,7 @@ namespace Structures
         private readonly List<StructureFarZone> _farZones = new List<StructureFarZone>();   // 이번에 그릴 먼 존 (재사용)
 
         private uint _hiZTexture;                                       // 이번 프레임의 HiZ (SetHiZ)
+        private Vertex2f _clipDepth;                                    // 이번에 그리는 클립의 `Camera.ClipDepth` (미리보기용)
         private int _hiZLevels;                                         // HiZ 의 밉 수. 0 이면 HiZ 가 없다
 
         /// <summary>카메라에서 이 거리(m)보다 먼 조각은 그리지 않는다. 기본 5000. 먼 존을 읽는 거리(타일 7x7)보다 멀리는 그릴 것이 없다</summary>
@@ -228,18 +229,21 @@ namespace Structures
         /// <param name="markColor">그 색</param>
         /// <param name="viewProj">월드 좌표 기준의 투영 x 뷰 행렬. 가까운 지형과 같은 클립이어야 한다</param>
         /// <param name="farViewProj">먼 지형과 같은 클립의 행렬. 화면의 땅이 거친 지형인 존을 그린다. 클립이 같으면 viewProj 를 그대로 준다</param>
+        /// <param name="clipDepth">viewProj 의 클립의 `Camera.ClipDepth`</param>
+        /// <param name="farClipDepth">farViewProj 의 클립의 `Camera.ClipDepth`</param>
         /// <param name="eye">카메라 위치 (월드)</param>
         public void Render(StructureStore store, Piece preview, Building previewBuilding, Vertex3f previewColor,
             Piece marked, Building markedBuilding, Vertex3f markColor,
-            Matrix4x4f viewProj, Matrix4x4f farViewProj, Vertex3f eye)
+            Matrix4x4f viewProj, Matrix4x4f farViewProj, Vertex2f clipDepth, Vertex2f farClipDepth, Vertex3f eye)
         {
+            _clipDepth = clipDepth;
             Gl.Disable(EnableCap.CullFace);
             _shader.BindTextures(_textures);
 
             SyncInstances(store);
             if (_instances.Count > 0)
             {
-                LoadZones(store.ZoneSize, viewProj, farViewProj, eye, RenderDistance);
+                LoadZones(store.ZoneSize, viewProj, farViewProj, eye, RenderDistance, clipDepth, farClipDepth);
                 Cull(GetPixelsPerMeter(viewProj), eye, RenderDistance, IsHiZCulled ? _hiZLevels : 0, 0);
                 DrawInstances(marked, markedBuilding, markColor, eye);
             }
@@ -452,8 +456,8 @@ namespace Structures
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
         }
 
-        /// <summary>존마다의 행렬, 프러스텀 평면, 카메라 자리를 올린다. distance (m) 밖의 존은 끈다.</summary>
-        private void LoadZones(int zoneSize, Matrix4x4f viewProj, Matrix4x4f farViewProj, Vertex3f eye, float distance)
+        /// <summary>존마다의 행렬, 프러스텀 평면, 카메라 자리를 올린다. distance (m) 밖의 존은 끈다. 화면에 그릴 때만 `Camera.ClipDepth` 두 값을 준다.</summary>
+        private void LoadZones(int zoneSize, Matrix4x4f viewProj, Matrix4x4f farViewProj, Vertex3f eye, float distance, Vertex2f clipDepth = default(Vertex2f), Vertex2f farClipDepth = default(Vertex2f))
         {
             IReadOnlyList<IStructureContent> slots = _instances.Slots;
             if (_zones.Length < slots.Count * ZONE_FLOATS) _zones = new float[slots.Count * 2 * ZONE_FLOATS];
@@ -470,7 +474,7 @@ namespace Structures
 
                 // 깊이를 비교할 수 있게, 그 자리의 지형을 그린 것과 같은 클립을 쓴다
                 bool isNearGround = Ground == null || Ground.IsHighDrawn(slots[i].ZoneX, slots[i].ZoneY, zoneSize);
-                WriteZoneMatrix(isNearGround ? viewProj : farViewProj, originX, originY, _zones, k);
+                WriteZoneMatrix(isNearGround ? viewProj : farViewProj, isNearGround ? clipDepth : farClipDepth, originX, originY, _zones, k);
                 WritePlanes(_zones, k, k + 16);
                 _zones[k + 32] = eye.x - originX;
                 _zones[k + 33] = eye.y - originY;
@@ -560,7 +564,7 @@ namespace Structures
         /// <summary>미리보기 셰이더에 존 원점 기준의 행렬과 카메라 자리를 올린다.</summary>
         private void LoadZone(Matrix4x4f viewProj, Vertex3f eye, float originX, float originY)
         {
-            _shader.LoadViewProj(GetZoneMatrix(viewProj, originX, originY));
+            _shader.LoadViewProj(GetZoneMatrix(viewProj, _clipDepth, originX, originY));
             _shader.LoadEye(new Vertex3f(eye.x - originX, eye.y - originY, eye.z));
         }
 
@@ -713,16 +717,19 @@ namespace Structures
             matrix[column, 2] = value.z;
         }
 
-        /// <summary>존 원점 기준 좌표를 쓰도록 투영 x 뷰 행렬에 존 원점 이동을 곱한다.</summary>
-        private static Matrix4x4f GetZoneMatrix(Matrix4x4f viewProj, float originX, float originY)
+        /// <summary>존 원점 기준 좌표를 쓰도록 투영 x 뷰 행렬에 존 원점 이동을 곱하고, 깊이를 지형과 같은 식으로 맞춘다.</summary>
+        private static Matrix4x4f GetZoneMatrix(Matrix4x4f viewProj, Vertex2f clipDepth, float originX, float originY)
         {
             Matrix4x4f zoneToWorld = Matrix4x4f.Identity;
             zoneToWorld.Translate(originX, originY, 0.0f);
-            return viewProj * zoneToWorld;
+            Matrix4x4f matrix = viewProj * zoneToWorld;
+            for (uint column = 0; column < 4; column++) matrix[column, 2] = clipDepth.x * matrix[column, 3] + (column == 3 ? clipDepth.y : 0.0f);
+            return matrix;
         }
 
         /// <summary>`GetZoneMatrix` 와 같은 행렬을 배열에 바로 적는다. 존이 수백 개이므로 행렬 객체를 만들지 않는다.</summary>
-        private static void WriteZoneMatrix(Matrix4x4f viewProj, float originX, float originY, float[] output, int offset)
+        /// <param name="clipDepth">`Camera.ClipDepth`. 0 이면 행렬의 깊이를 그대로 쓴다 (광원, HiZ)</param>
+        private static void WriteZoneMatrix(Matrix4x4f viewProj, Vertex2f clipDepth, float originX, float originY, float[] output, int offset)
         {
             for (uint row = 0; row < 4; row++)
             {
@@ -733,6 +740,11 @@ namespace Structures
                 output[offset + 8 + row] = viewProj[2, row];
                 output[offset + 12 + row] = (float)((double)x * originX + (double)y * originY + viewProj[3, row]);
             }
+            if (clipDepth.y == 0.0f) return;
+
+            // 깊이의 줄을 w 의 줄에서 다시 구한다. 월드 좌표에서 생긴 오차가 깊이와 w 에 따로 실리면, 카메라를 돌릴 때마다 땅과의 앞뒤가 바뀐다
+            for (int column = 0; column < 4; column++) output[offset + column * 4 + 2] = clipDepth.x * output[offset + column * 4 + 3];
+            output[offset + 14] += clipDepth.y;
         }
 
         /// <summary>열 우선으로 적힌 행렬에서 프러스텀의 옆면 4개(좌, 우, 하, 상)를 뽑아 길이를 1 로 맞춰 적는다.</summary>

@@ -31,6 +31,7 @@ namespace Foliage
         private readonly TreeForestPass _pass;
 
         private int _locVP;
+        private int _locClipDepth;
         private int _locTime;
         private int _locWindFlow;
         private int _locWindStrength;
@@ -84,6 +85,7 @@ namespace Foliage
         protected override void GetAllUniformLocations()
         {
             _locVP = GetUniformLocation("uVP");
+            _locClipDepth = GetUniformLocation("uClipDepth");
             _locTime = GetUniformLocation("uTime");
             _locWindFlow = GetUniformLocation("uWindFlow");
             _locWindStrength = GetUniformLocation("uWindStrength");
@@ -100,6 +102,10 @@ namespace Foliage
         // ── 업로드 ───────────────────────────────────────────────────
         /// <summary>camera.VPMatrix (모델 행렬은 셰이더에서 인스턴스로 만든다)</summary>
         public void UploadVP(Matrix4x4f vp) => LoadUniformMatrix4(_locVP, vp);
+
+        /// <summary>깊이를 땅과 같은 식으로 구하는 두 값 (`Camera.ClipDepth`). 섀도맵에서는 부르지 않는다</summary>
+        public void UploadClipDepth(Vertex2f clipDepth) => LoadUniform2f(_locClipDepth, clipDepth);
+
 
         public void UploadTime(float time) => LoadUniform1f(_locTime, time);
 

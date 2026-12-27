@@ -136,5 +136,5 @@ void main()
     tes_out.outerBlendT   = outerBlendT;
     tes_out.debugvalue    = tes_in[0].debugvalue;
 
-    gl_Position = camera.vp * fragPos;
+    gl_Position = GetClipPosition(fragPos.xyz);
 }

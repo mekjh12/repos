@@ -241,6 +241,9 @@ namespace Foliage
         /// <summary>LOD별 보이는 나무 수 (STATS_RING-1 프레임 전 값). [lod]. StatsEnabled 가 false 면 0.</summary>
         public int[] LodVisibleCounts { get; } = new int[MAX_LODS];
 
+        /// <summary>화면에 그릴 때 깊이를 구하는 두 값 (`Camera.ClipDepth`). 땅과 같은 식으로 구해 카메라를 돌려도 앞뒤가 바뀌지 않게 한다. 0 이면 행렬의 깊이를 그대로 쓴다</summary>
+        public Vertex2f ClipDepth { get; set; }
+
         /// <summary>LOD별 색으로 물들이기 (0 초록, 1 노랑, 2 빨강, 3 파랑).</summary>
         public bool DebugLodColor { get; set; }
 

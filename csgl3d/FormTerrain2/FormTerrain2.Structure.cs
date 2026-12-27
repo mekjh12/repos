@@ -451,8 +451,10 @@ namespace csgl3d
             camera.NEAR = ACTOR_CLIP_NEAR;
             camera.FAR = ACTOR_CLIP_FAR;
             Matrix4x4f vp = camera.VPMatrix;
+            Vertex2f clipDepth = camera.ClipDepth;
             TerrainRenderer3.ApplyMidPassClip(camera);
             Matrix4x4f farVp = camera.VPMatrix;
+            Vertex2f farClipDepth = camera.ClipDepth;
             camera.NEAR = baseNear;
             camera.FAR = baseFar;
             _ = camera.VPMatrix;   // 행렬 캐시를 원래 클립으로 되돌린다
@@ -460,7 +462,7 @@ namespace csgl3d
             PrepareStructureView();
             using (new Probe("Cliff_Draw"))      // Render_Structure 안에 들어 있으므로 합계에 두 번 더해지지 않게 접두사를 달리한다
             {
-                _cliffs.Render(vp, camera.Position);
+                _cliffs.Render(vp, clipDepth, camera.Position);
             }
             _structureRenderer.Marker = _treeMarker;
             _structureRenderer.Lines = _padLines;
@@ -469,7 +471,7 @@ namespace csgl3d
             if (_pieceConflict != null) previewColor = ERASE_COLOR;
             if (_buildingPreview != null) previewColor = _canPlaceBuilding ? PREVIEW_COLOR_SNAP : ERASE_COLOR;
             _structureRenderer.Render(_structures, _piecePreview, _buildingPreview, previewColor,
-                _erasePiece, _eraseBuilding, _isSplitting ? SPLIT_COLOR : ERASE_COLOR, vp, farVp, camera.Position);
+                _erasePiece, _eraseBuilding, _isSplitting ? SPLIT_COLOR : ERASE_COLOR, vp, farVp, clipDepth, farClipDepth, camera.Position);
 
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
             ShowStructureCount();

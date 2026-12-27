@@ -251,8 +251,9 @@ namespace Structures
 
         /// <summary>절벽을 G-버퍼에 그린다. 깊이 검사, 클립 범위 같은 GL 상태는 부르는 쪽이 정한다.</summary>
         /// <param name="viewProj">월드 기준의 투영 x 뷰 행렬. 가까운 지형과 같은 클립이어야 한다</param>
+        /// <param name="clipDepth">그 클립의 `Camera.ClipDepth`</param>
         /// <param name="eye">카메라 위치 (월드)</param>
-        public void Render(Matrix4x4f viewProj, Vertex3f eye)
+        public void Render(Matrix4x4f viewProj, Vertex2f clipDepth, Vertex3f eye)
         {
             DrawnTriangles = 0;
             if (!IsEnabled || _zones.Count == 0) return;
@@ -264,7 +265,7 @@ namespace Structures
             _materials.BindMaterials();
             _shader.Bind();
             _shader.LoadGround(_ground, eye);
-            _shader.LoadPull(PULL_RATE);
+            _shader.LoadDepth(clipDepth, PULL_RATE);
             DrawnTriangles = Draw(_shader, viewProj, eye, float.MaxValue, 0);
             _shader.Unbind();
             if (!isCulled) Gl.Disable(EnableCap.CullFace);

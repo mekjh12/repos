@@ -23,5 +23,5 @@ void main()
     vDry       = pose.dry;
     vField     = pose.field;
     vViewDepth = (camera.view * vec4(vWorldPos, 1.0)).z;
-    gl_Position = camera.vp * vec4(vWorldPos, 1.0);
+    gl_Position = GetClipPosition(vWorldPos);
 }

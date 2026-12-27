@@ -151,6 +151,20 @@ namespace Common.Abstractions
         /// <summary>투영 행렬</summary>
         public Matrix4x4f ProjectiveMatrix => Matrix4x4F.CreateProjectionMatrix(FOV, AspectRatio, NEAR, FAR);
 
+        /// <summary>
+        /// 지금 클립에서 깊이를 구하는 두 값. 클립 z = x × (뷰 깊이) + y 이다
+        /// - 뷰 투영 행렬에 월드 좌표를 곱하면 수천 m 짜리 값이 서로 지워지며 끝자리가 틀린다. 그 오차가 z 와 w 에 따로 실려, 350 m 밖에서 깊이가 몇 m 씩 어긋난다
+        /// - 어긋나는 양은 카메라를 돌릴 때마다 달라져, 붙어 있는 두 메시가 번갈아 보인다. z 를 w 에서 다시 구하면 없어진다
+        /// </summary>
+        public Vertex2f ClipDepth
+        {
+            get
+            {
+                Matrix4x4f projection = ProjectiveMatrix;
+                return new Vertex2f(projection[2, 2], projection[3, 2]);
+            }
+        }
+
         /// <summary>모델 행렬 (뷰 행렬의 역행렬)</summary>
         public virtual Matrix4x4f ModelMatrix => ViewMatrix.Inverse;
 

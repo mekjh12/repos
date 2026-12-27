@@ -16,6 +16,7 @@ namespace Foliage
         public const int NORMAL_TEXTURE_UNIT = 3;
 
         private int _locVP;
+        private int _locClipDepth;
         private int _locCamPos;
         private int _locView;
         private int _locSunDir;
@@ -45,6 +46,7 @@ namespace Foliage
         protected override void GetAllUniformLocations()
         {
             _locVP = GetUniformLocation("uVP");
+            _locClipDepth = GetUniformLocation("uClipDepth");
             _locCamPos = GetUniformLocation("uCamPos");
             _locView = GetUniformLocation("uView");
             _locSunDir = GetUniformLocation("uSunDir");
@@ -58,6 +60,10 @@ namespace Foliage
         }
 
         public void UploadVP(Matrix4x4f vp) => LoadUniformMatrix4(_locVP, vp);
+
+        /// <summary>깊이를 땅과 같은 식으로 구하는 두 값 (`Camera.ClipDepth`). 섀도맵에서는 부르지 않는다</summary>
+        public void UploadClipDepth(Vertex2f clipDepth) => LoadUniform2f(_locClipDepth, clipDepth);
+
         public void UploadCamPos(Vertex3f pos) => LoadUniform3f(_locCamPos, pos);
         /// <summary>camera.ViewMatrix. G버퍼 선형 깊이 (뷰 공간 깊이 / 10km) 에 쓴다.</summary>
         public void UploadView(Matrix4x4f view) => LoadUniformMatrix4(_locView, view);
