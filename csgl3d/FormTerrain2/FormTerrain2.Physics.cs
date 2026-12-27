@@ -276,8 +276,8 @@ namespace csgl3d
             // 복사해 온 깊이(지형·풀·캐릭터)는 근거리 패스 클립으로 기록돼 있으므로 같은 클립으로 투영한다 (RenderActor 와 같음)
             float baseNear = camera.NEAR;
             float baseFar = camera.FAR;
-            camera.NEAR = ACTOR_CLIP_NEAR;
-            camera.FAR = ACTOR_CLIP_FAR;
+            camera.NEAR = camera.CloseNear;
+            camera.FAR = Camera.CLOSE_FAR;
             Matrix4x4f vp = camera.VPMatrix;
             camera.NEAR = baseNear;
             camera.FAR = baseFar;

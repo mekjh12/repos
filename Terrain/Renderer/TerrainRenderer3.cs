@@ -45,11 +45,7 @@ namespace Terrain
         private const float NEAR_CULL_INSET = 50f;                                 // 원거리 근거리 컬 사각형을 안쪽으로 들이는 여분 [m]
 
         // ── 패스별 클립 범위 ─────────────────────────────────────────
-        private const float NEAR_PASS_CLIP_NEAR = 0.1f;            // 근거리 패스 NEAR
-        private const float NEAR_PASS_CLIP_FAR = 10_000f;          // 근거리 패스 FAR
         private const float MID_PASS_SWITCH_DISTANCE = 1000f;      // 카메라 거리 이 미만이면 중거리도 근접 클립
-        private const float MID_PASS_CLOSE_NEAR = 0.1f;            // 중거리 패스 NEAR (카메라 근접)
-        private const float MID_PASS_CLOSE_FAR = 10_000f;          // 중거리 패스 FAR (카메라 근접)
         private const float MID_PASS_FAR_NEAR = 500f;              // 중거리 패스 NEAR (카메라 원거리)
         private const float MID_PASS_FAR_FAR = 100_000f;           // 중거리 패스 FAR (카메라 원거리)
 
@@ -306,7 +302,7 @@ namespace Terrain
             _grassGround.Bind();             // 풀밭의 색. 풀을 꺼 두어도 근거리와 중거리 지형이 읽는다
 
             // ── 패스 0: 원거리 → 깊이만 지운다 ───────────────────────
-            //   원거리 클립(500m~)의 깊이가 근거리 클립(0.1~10km) 깊이와 섞이지 않도록, 그린 뒤 깊이를 지운다.
+            //   원거리 클립(500m~)의 깊이가 근거리 클립(CloseNear~10km) 깊이와 섞이지 않도록, 그린 뒤 깊이를 지운다.
             //   색(알베도·법선·선형 깊이)은 남기고, 근·중거리가 그리는 곳만 덮어쓴다.
             if (IsRenderFarTerrain)
             {
@@ -326,7 +322,7 @@ namespace Terrain
 
             if (IsRenderNearTerrain)
             {
-                SetClip(camera, NEAR_PASS_CLIP_NEAR, NEAR_PASS_CLIP_FAR);
+                SetClip(camera, camera.CloseNear, Camera.CLOSE_FAR);
                 cameraUBO.UpdateCameraUbo(camera);
 
                 // 포기를 지형보다 먼저 그린다. 뒤에 가려질 지형 픽셀을 아낀다
@@ -571,14 +567,14 @@ namespace Terrain
         }
 
         /// <summary>
-        /// 중거리 패스 클립. 카메라가 가까우면 근접 클립(0.1~10km),
+        /// 중거리 패스 클립. 카메라가 가까우면 근접 클립(CloseNear~10km),
         /// 멀면 원거리 클립(500m~100km)으로 깊이 정밀도를 확보한다.
         /// 중거리 지형 위의 구조물도 이 클립으로 그려야 깊이를 비교할 수 있다. 부른 쪽이 클립을 되돌려야 한다
         /// </summary>
         public static void ApplyMidPassClip(Camera camera)
         {
             if (camera.Distance < MID_PASS_SWITCH_DISTANCE)
-                SetClip(camera, MID_PASS_CLOSE_NEAR, MID_PASS_CLOSE_FAR);
+                SetClip(camera, camera.CloseNear, Camera.CLOSE_FAR);
             else
                 SetClip(camera, MID_PASS_FAR_NEAR, MID_PASS_FAR_FAR);
         }

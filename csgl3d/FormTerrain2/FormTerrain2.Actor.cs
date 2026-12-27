@@ -25,8 +25,6 @@ namespace csgl3d
         private const float ACTOR_STOP_DELAY = 0.15f; // 멈춘 뒤 대기 동작으로 바꾸기까지의 시간 (초)
         private const float ACTOR_TURN_RATE = 12f; // 이동 방향으로 도는 빠르기
         private const float ACTOR_TRAMPLE_REACH = 0.75f; // 캐릭터의 몸 둘레에서 들풀을 눕히는 거리 (m)
-        private const float ACTOR_CLIP_NEAR = 0.1f; // 지형·풀 근거리 패스와 같은 NEAR
-        private const float ACTOR_CLIP_FAR = 10000f; // 지형·풀 근거리 패스와 같은 FAR
         private const int ACTOR_SHADOW_CASCADE_COUNT = 2; // 캐릭터 그림자를 그리는 캐스케이드 수
         private const float ACTOR_AXIS_LENGTH = 2.0f; // 발밑 좌표축 길이 (m)
         private const float ACTOR_AXIS_WIDTH = 3.0f; // 발밑 좌표축 선 두께 (픽셀)
@@ -310,8 +308,8 @@ namespace csgl3d
             // 지형·풀의 하드웨어 깊이와 비교할 수 있도록 같은 클립 범위를 쓴다.
             float baseNear = camera.NEAR;
             float baseFar = camera.FAR;
-            camera.NEAR = ACTOR_CLIP_NEAR;
-            camera.FAR = ACTOR_CLIP_FAR;
+            camera.NEAR = camera.CloseNear;
+            camera.FAR = Camera.CLOSE_FAR;
             Matrix4x4f vp = camera.VPMatrix;
             _glControl3.CameraUBO.UpdateCameraUbo(camera);
             _glControl3.CameraUBO.Rebind();

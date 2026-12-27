@@ -31,6 +31,8 @@ layout(location = 2) out float gDepth;
 const float CREVICE_DARK = 0.80;            // 가장 깊은 틈이 어두워지는 정도
 const float STREAK_DARK  = 0.45;            // 물때가 어두워지는 정도
 
+const float HIGH_FROM    = 0.75;            // 땅의 정밀한 높이가 이 비율보다 적게 섞인 곳에는 절벽을 그리지 않는다
+
 float GetBayer(ivec2 p)
 {
     const float TABLE[16] = float[](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -39,7 +41,9 @@ float GetBayer(ivec2 p)
 
 void main()
 {
-    if (GetHighWeight(vPosition.xy, uZoneEye, uZoneBlend) < GetBayer(ivec2(gl_FragCoord.xy))) discard;
+    // 땅이 거친 높이로 바뀌어 가는 곳에서는 땅이 절벽 앞뒤로 몇 m 씩 어긋난다. 거의 정밀한 높이일 때만 그린다
+    float high = GetHighWeight(vPosition.xy, uZoneEye, uZoneBlend);
+    if (smoothstep(HIGH_FROM, 1.0, high) < GetBayer(ivec2(gl_FragCoord.xy))) discard;
 
     vec3 face = normalize(vNormal);
     vec3 color = vec3(1.0);

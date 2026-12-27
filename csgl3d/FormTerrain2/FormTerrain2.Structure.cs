@@ -448,8 +448,8 @@ namespace csgl3d
             // 지형 깊이와 비교할 수 있게 같은 클립으로 투영한다. 근거리 지형 위의 것과 중거리 지형 위의 것이 다를 수 있다
             float baseNear = camera.NEAR;
             float baseFar = camera.FAR;
-            camera.NEAR = ACTOR_CLIP_NEAR;
-            camera.FAR = ACTOR_CLIP_FAR;
+            camera.NEAR = camera.CloseNear;
+            camera.FAR = Camera.CLOSE_FAR;
             Matrix4x4f vp = camera.VPMatrix;
             Vertex2f clipDepth = camera.ClipDepth;
             TerrainRenderer3.ApplyMidPassClip(camera);

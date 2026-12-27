@@ -399,6 +399,8 @@ namespace csgl3d
             UpdateStructures(camera);   // 구조물 놓기 요청 처리 (FormTerrain2.Structure.cs)
             UpdateDoors(duration, camera);   // 문 안내와 여닫기 (FormTerrain2.Door.cs)
 
+            camera.UpdateCloseNear(GetCameraClearance(camera));   // 가까운 패스들이 함께 쓰는 NEAR. 카메라 자리가 정해진 뒤에 한다
+
             _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera, scaled: 0.6f);
 
             // 카메라가 지형 위로 보정된 뒤, 태양 방향이 확정된 상태에서 캐스케이드를 계산한다
@@ -453,6 +455,23 @@ namespace csgl3d
             _perfHud?.Update(duration);
 
             UpdateUi();   // 새 UI 테스트 메뉴 표시 여부 (FormTerrain2.Ui.cs)
+        }
+
+        /// <summary>카메라에서 둘레의 가장 높은 땅까지의 높이 (m). 비탈 옆에 떠 있을 때를 위해 옆의 땅도 본다</summary>
+        private float GetCameraClearance(Camera camera)
+        {
+            const float REACH = 24.0f;      // 살피는 거리 (m)
+            Vertex3f eye = camera.Position;
+            float highest = float.MinValue;
+            for (int y = -1; y <= 1; y++)
+            {
+                for (int x = -1; x <= 1; x++)
+                {
+                    float? ground = _terrainStreamer.SampleHeight(eye.x + x * REACH, eye.y + y * REACH);
+                    if (ground.HasValue) highest = Math.Max(highest, ground.Value);
+                }
+            }
+            return highest > float.MinValue ? eye.z - highest : 0.0f;
         }
 
         /// <summary>
@@ -674,12 +693,19 @@ namespace csgl3d
 
             CheckScreen(w, h);   // 요청이 있을 때만 (FormTerrain2.Debug.cs)
 
+            // 복사해 온 깊이와 견주는 것들은 그 깊이를 그린 클립으로 투영한다
+            float baseNear = camera.NEAR, baseFar = camera.FAR;
+            camera.NEAR = camera.CloseNear;
+            camera.FAR = Camera.CLOSE_FAR;
             if (_isVisibleWorldAxis)
                 _worldAxisRenderer.Render(camera.VPMatrix);
 
             //RenderActorAxis(camera);   // 캐릭터 발밑 좌표축 (FormTerrain2.Actor.cs, 숫자패드 2)
             RenderIkTestMarkers(camera);   // 팔 IK 시험 마커 (FormTerrain2.IkTest.cs)
             RenderFootIkTestMarkers(camera);   // 발 IK 시험 마커 (FormTerrain2.FootIkTest.cs)
+            camera.NEAR = baseNear;
+            camera.FAR = baseFar;
+            _ = camera.VPMatrix;   // 행렬 캐시를 원래 클립으로 되돌린다
 
             // ── 2D UI ───────────────────────────────────────────────
             using (new Probe("Blit_UI2D"))

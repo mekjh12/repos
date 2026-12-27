@@ -17,11 +17,9 @@ namespace Foliage
     /// </summary>
     public sealed class ForestRenderPass : IDisposable
     {
-        // near 패스 지형 클립과 반드시 같아야 나무 깊이가 맞는다.
+        // 나무는 near 패스 지형과 같은 클립(Camera.CloseNear ~ CLOSE_FAR)으로 그린다. 그래야 깊이가 맞는다.
         // 알려진 한계: camera.Distance >= 1000 이면 mid 패스가 500~100km 클립을 쓰므로
         // mid 지형 위의 나무는 깊이 테스트가 틀릴 수 있다.
-        public float ClipNear { get; set; } = 0.1f;
-        public float ClipFar { get; set; } = 10_000f;
 
         /// <summary>바람. 풀과 같은 것을 넘긴다</summary>
         public Wind Wind { get; set; } = new Wind();
@@ -154,8 +152,8 @@ namespace Foliage
             Matrix4x4f vp, view;
             try
             {
-                camera.NEAR = ClipNear;
-                camera.FAR = ClipFar;
+                camera.NEAR = camera.CloseNear;
+                camera.FAR = Camera.CLOSE_FAR;
                 vp = camera.VPMatrix;
                 view = camera.ViewMatrix;
                 _forest.ClipDepth = camera.ClipDepth;

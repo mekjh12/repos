@@ -19,6 +19,13 @@ namespace Common.Abstractions
         private static readonly string[] DirectionNames = { "동", "북동", "북", "북서", "서", "남서", "남", "남동" };
 
         private const float MAX_VARIANCE = 20;          // 프레임당 최대 회전 각도 (도)
+        public const float CLOSE_NEAR_MIN = 0.1f;       // 가까운 패스의 가장 작은 NEAR (m). 땅 위에 서 있을 때
+        public const float CLOSE_NEAR_MAX = 5.0f;       // 가까운 패스의 가장 큰 NEAR (m)
+        public const float CLOSE_FAR = 10000.0f;        // 가까운 패스의 FAR (m)
+        private const float CLOSE_NEAR_DISTANCE = 0.01f; // 초점까지의 거리에서 NEAR 로 쓰는 비율
+        private const float CLOSE_NEAR_HEIGHT = 0.1f;   // 비어 있는 높이에서 NEAR 로 쓰는 비율
+        private const float CLOSE_CLEARANCE = 45.0f;    // 땅 위로 이만큼은 나무, 집, 절벽이 있을 수 있다고 본다 (m)
+
         private const float SAME_FORWARD_DOT = 0.99999f; // 이보다 작으면 방향이 바뀐 것으로 간주 (0.999는 수직 이동시 업데이트가 끊김)
 
         protected const float SENSITIVITY = 1.0f;       // 카메라 회전 감도
@@ -152,6 +159,13 @@ namespace Common.Abstractions
         public Matrix4x4f ProjectiveMatrix => Matrix4x4F.CreateProjectionMatrix(FOV, AspectRatio, NEAR, FAR);
 
         /// <summary>
+        /// 가까운 패스(근거리 땅, 풀, 나무, 절벽, 구조물, 캐릭터)가 함께 쓰는 NEAR (m). `UpdateCloseNear` 가 정한다
+        /// - 먼 곳의 깊이 눈금은 (거리 × 거리 ÷ NEAR) 에 비례해 거칠어진다. NEAR 가 0.1 이면 1,200 m 에서 한 칸이 1.7 m 라 붙어 있는 메시가 번갈아 보인다
+        /// ! 이 패스들은 깊이를 서로 비교하므로 반드시 같은 값을 쓴다. 상수를 따로 두지 않는다
+        /// </summary>
+        public float CloseNear { get; private set; } = CLOSE_NEAR_MIN;
+
+        /// <summary>
         /// 지금 클립에서 깊이를 구하는 두 값. 클립 z = x × (뷰 깊이) + y 이다
         /// - 뷰 투영 행렬에 월드 좌표를 곱하면 수천 m 짜리 값이 서로 지워지며 끝자리가 틀린다. 그 오차가 z 와 w 에 따로 실려, 350 m 밖에서 깊이가 몇 m 씩 어긋난다
         /// - 어긋나는 양은 카메라를 돌릴 때마다 달라져, 붙어 있는 두 메시가 번갈아 보인다. z 를 w 에서 다시 구하면 없어진다
@@ -192,6 +206,18 @@ namespace Common.Abstractions
         }
 
         public virtual void Start() { }
+
+        /// <summary>
+        /// 이번 프레임의 `CloseNear` 를 정한다. 카메라가 자리를 잡은 뒤, 그리기 전에 한 번 부른다.
+        /// 초점에서 멀고 땅에서 높이 떠 있을 때만 커진다. 그때는 카메라 바로 앞에 그릴 것이 없다
+        /// </summary>
+        /// <param name="height">카메라에서 둘레의 가장 높은 땅까지의 높이 (m)</param>
+        public void UpdateCloseNear(float height)
+        {
+            float near = Math.Min(Distance * CLOSE_NEAR_DISTANCE, (height - CLOSE_CLEARANCE) * CLOSE_NEAR_HEIGHT);
+            CloseNear = Math.Max(CLOSE_NEAR_MIN, Math.Min(CLOSE_NEAR_MAX, near));
+        }
+
         public virtual void Stop() => _timePaused = true;
         public virtual void Resume() => _timePaused = false;
         public virtual void ShutDown() => _time = 0.0;
