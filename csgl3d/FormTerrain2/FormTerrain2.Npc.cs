@@ -55,6 +55,7 @@ namespace csgl3d
             _animalWays = new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded);
             _livestockFinder = new LivestockFinder(_structures, IsLivestockGround, LIVESTOCK_CLEARANCE);
             _tetherRenderer = new TetherRenderer(StrRes.PROJECT_PATH);
+            _packPlaces = new PackPlaceFinder(_structures);
         }
 
         /// <summary>캐릭터 둘레에 말을 세운다. 시스템이나 플레이어가 없으면 아무것도 하지 않는다.</summary>
@@ -150,22 +151,34 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"마을 가축 {(_isLivestockVisible ? "ON" : "OFF")}");
         }
 
-        /// <summary>말뚝과 줄을 G-버퍼에 그린다. `RenderStructures` 가 구조물과 같은 클립을 넘긴다.</summary>
+        /// <summary>이번 프레임에 그릴 말뚝과 줄, 말 등의 짐을 모아 GPU 에 올린다. 말의 자세와 카메라가 정해진 뒤, 섀도맵을 그리기 전에 부른다.</summary>
+        /// <param name="eye">카메라 자리 (월드)</param>
+        private void PrepareTethers(Vertex3f eye)
+        {
+            if (_tetherRenderer == null) return;
+
+            _tetherRenderer.Begin(eye);
+            if (_livestock != null)
+            {
+                _livestock.CollectLines(_tetherLines, eye, TETHER_DRAW_DISTANCE);
+                for (int i = 0; i < _tetherLines.Count; i++)
+                {
+                    TetherLine line = _tetherLines[i];
+                    _tetherRenderer.AddStake(line.Stake);
+                    if (line.HasRope) _tetherRenderer.AddRope(line.Stake, line.Halter, line.GroundZ, TETHER_LENGTH);
+                }
+                AddHalterRope();     // FormTerrain2.Halter.cs
+                AddPackLoads();
+            }
+            _tetherRenderer.End();
+        }
+
+        /// <summary>말뚝과 줄, 말 등의 짐을 G-버퍼에 그린다. `RenderStructures` 가 구조물과 같은 클립을 넘긴다.</summary>
         /// <param name="viewProj">카메라의 자리를 뺀 뷰-투영 행렬</param>
         /// <param name="eye">카메라 자리 (월드)</param>
         private void RenderTethers(Matrix4x4f viewProj, Vertex3f eye)
         {
-            if (_livestock == null || _tetherRenderer == null || _livestock.Count == 0) return;
-
-            _livestock.CollectLines(_tetherLines, eye, TETHER_DRAW_DISTANCE);
-            _tetherRenderer.Begin(eye);
-            for (int i = 0; i < _tetherLines.Count; i++)
-            {
-                TetherLine line = _tetherLines[i];
-                _tetherRenderer.AddStake(line.Stake);
-                if (line.HasRope) _tetherRenderer.AddRope(line.Stake, line.Halter, line.GroundZ, TETHER_LENGTH);
-            }
-            _tetherRenderer.Render(viewProj);
+            _tetherRenderer?.Render(viewProj, eye);
         }
 
         private void DisposeLivestock()
@@ -174,6 +187,9 @@ namespace csgl3d
             _tetherRenderer = null;
             _livestockFinder = null;
             _animalWays = null;
+            _packPlaces = null;
+            _ledAnimal = null;
+            _nearAnimal = null;
         }
 
         /// <summary>빨리 날아가는 물체를 동물에게 알린다.</summary>
@@ -215,7 +231,7 @@ namespace csgl3d
             if (slopeX * slopeX + slopeY * slopeY > limit * limit) return AnimalGround.Steep;
 
             float? floor = SampleCharacterGround(x, y, height.Value);
-            if (floor.HasValue && floor.Value > height.Value + ANIMAL_FLOOR_HEIGHT) return AnimalGround.Solid;
+            if (floor.HasValue && floor.Value > height.Value + ANIMAL_FLOOR_HEIGHT) return _structures.IsInBuilding(x, y) ? AnimalGround.Floor : AnimalGround.Solid;
             if (ResolveCharacterObstacles(x, y, height.Value, _donkeyKind.Height, radius, out _, out _)) return AnimalGround.Solid;
             if (depth > ANIMAL_DRY_DEPTH) return AnimalGround.Shallow;
 

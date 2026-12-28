@@ -29,6 +29,7 @@ namespace Structures
         private readonly Dictionary<(int, int), StructureZone> _zones
             = new Dictionary<(int, int), StructureZone>();      // 조각이 있는 존
         private readonly List<Building> _floorBuildings = new List<Building>();   // 기단을 찾는 건물 (재사용)
+        private readonly List<Building> _near = new List<Building>();   // 집 안인지 볼 때 모으는 건물 (재사용)
         private readonly List<Piece> _wildNear = new List<Piece>();     // 둘레의 저절로 난 바위 (재사용)
 
         /// <summary>조각을 놓거나 지우거나 문을 여닫아 존이 바뀌었다 (존 X, 존 Y). 파일에서 읽어 올린 것은 알리지 않는다</summary>
@@ -245,6 +246,21 @@ namespace Structures
 
             Wild.CollectNear(worldX, worldY, extentX, extentY, _wildNear);
             output.AddRange(_wildNear);
+        }
+
+        /// <summary>
+        /// 그 자리가 집의 바닥 네모 안인가. 다리와 낱개로 놓은 부재는 집이 아니다.
+        /// </summary>
+        /// <param name="worldX">X (월드)</param>
+        /// <param name="worldY">Y (월드)</param>
+        public bool IsInBuilding(double worldX, double worldY)
+        {
+            const float POINT_SIZE = 0.1f;      // 점으로 보는 네모의 크기 (m)
+            Footprint point = new Footprint(worldX, worldY, POINT_SIZE, POINT_SIZE, 0.0f);
+            CollectBuildingsNear(worldX, worldY, POINT_SIZE, POINT_SIZE, _near);
+            for (int i = 0; i < _near.Count; i++)
+                if (point.IsOverlapping(Footprint.Of(_near[i], _zoneSize), 0.0f)) return true;
+            return false;
         }
 
         /// <summary>

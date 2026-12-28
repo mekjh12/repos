@@ -53,6 +53,9 @@ namespace csgl3d
         private const string ACTOR_DONKEY_GRAZE_MOTION = "H_Eat"; // 풀 뜯기 모션
         private const float ACTOR_DONKEY_GRAZE_SPEED = 0.076f; // 풀을 뜯으며 나아가는 속도 (m/s). 모션 한 번(4.87초)에 0.37 m 간다
         private const string ACTOR_DONKEY_HALTER_BONE = "Jaw"; // 고삐가 달린 뼈 (턱). 매어 둔 줄의 끝이다
+        private const string ACTOR_DONKEY_SADDLE_BONE = "Spine1"; // 짐을 싣는 등의 뼈. 뼈의 X 는 앞, Y 는 아래, Z 는 왼쪽이고 단위는 1 cm 이다
+        private const float ACTOR_DONKEY_SADDLE_RISE = 0.2f; // 그 뼈에서 등의 윗면까지의 높이 (m)
+        private const float ACTOR_DONKEY_LOADED_SPEED = 2.0f; // 짐을 실었을 때의 가장 빠른 속도 (m/s)
         private const string ACTOR_DONKEY_DRINK_MOTION = "H_Drink"; // 물 마시기 모션
         private const string ACTOR_DONKEY_FIDGET_MOTION = "H_Idle_04_Step"; // 쉬면서 발을 구르는 모션
         private const string ACTOR_DONKEY_STARTLE_MOTION = "H_Neigh"; // 놀라 앞발을 드는 모션
@@ -226,10 +229,27 @@ namespace csgl3d
                 GrazeMotion = graze != null ? ACTOR_DONKEY_GRAZE_MOTION : null,
                 GrazeSpeed = ACTOR_DONKEY_GRAZE_SPEED,
                 HalterBone = ACTOR_DONKEY_HALTER_BONE,
+                SaddleBone = ACTOR_DONKEY_SADDLE_BONE,
+                SaddleTransform = CreateDonkeySaddle(),
+                LoadedSpeed = ACTOR_DONKEY_LOADED_SPEED,
                 DrinkMotion = _donkeyRig.GetMotion(ACTOR_DONKEY_DRINK_MOTION) != null ? ACTOR_DONKEY_DRINK_MOTION : null,
                 FidgetMotion = _donkeyRig.GetMotion(ACTOR_DONKEY_FIDGET_MOTION) != null ? ACTOR_DONKEY_FIDGET_MOTION : null,
                 StartleMotion = _donkeyRig.GetMotion(ACTOR_DONKEY_STARTLE_MOTION) != null ? ACTOR_DONKEY_STARTLE_MOTION : null
             };
+        }
+
+        /// <summary>등의 뼈에서 짐을 놓는 자리로 가는 변환</summary>
+        private static Matrix4x4f CreateDonkeySaddle()
+        {
+            const float UNIT = 100.0f;      // 1 m 를 뼈의 단위로 바꾼 것
+            Matrix4x4f saddle = Matrix4x4f.Identity;
+            saddle[0, 0] = UNIT;                                        // 앞 = 뼈의 X
+            saddle[1, 1] = 0.0f;
+            saddle[1, 2] = UNIT;                                        // 왼쪽 = 뼈의 Z
+            saddle[2, 2] = 0.0f;
+            saddle[2, 1] = -UNIT;                                       // 위 = 뼈의 -Y
+            saddle[3, 1] = -UNIT * ACTOR_DONKEY_SADDLE_RISE;
+            return saddle;
         }
 
         /// <summary>
@@ -274,6 +294,7 @@ namespace csgl3d
                     player.Motion.DesiredVelocity = duration > 0f
                         ? new Vertex3f((pivot.x - foot.x) / duration, (pivot.y - foot.y) / duration, 0f)
                         : Vertex3f.Zero;
+                    HoldHalter(duration, player);   // 고삐를 잡고 있으면 줄보다 멀리 가지 못한다 (FormTerrain2.Halter.cs)
                 }
 
                 _characters.Update(duration);
@@ -349,6 +370,7 @@ namespace csgl3d
             _characters.PrepareRender(duration, camera.Position, (center, radius) => IsSphereInView(_vp, center, radius));
             TramplePlants(duration);
             TouchWater(duration);
+            PrepareTethers(camera.Position);   // 말뚝과 줄, 말 등의 짐 (FormTerrain2.Npc.cs)
         }
 
         /// <summary>보이는 캐릭터 둘레의 들풀을 눕힌다. 지나간 자리는 천천히 일어선다.</summary>
@@ -488,6 +510,7 @@ namespace csgl3d
                     c.Model.Render(cam, lightVp, _animateShader);
                 }
 
+                _tetherRenderer?.RenderShadow(lightVp);   // 말뚝과 줄, 말 등의 짐
                 Gl.Disable(EnableCap.CullFace); // 캐스터 규약 상태로 복원
                 Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
             });

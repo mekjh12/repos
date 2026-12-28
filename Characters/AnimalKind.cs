@@ -1,4 +1,6 @@
-﻿namespace Characters
+﻿using OpenGL;
+
+namespace Characters
 {
     /// <summary>
     /// # 동물 종류 (AnimalKind)
@@ -9,6 +11,7 @@
     /// |---|---|
     /// | `Body` | 몸, 걸음, 모델 |
     /// | `WalkSpeed` / `FleeSpeed` | 평소에 걷는 속도 / 달아나는 속도 |
+    /// | `LoadedSpeed` | 짐을 실었을 때의 가장 빠른 속도 |
     /// | `RoamRadius` | 집(세운 자리)에서 돌아다니는 거리 |
     /// | `GrazeMotion`, `DrinkMotion`, `FidgetMotion`, `StartleMotion` | 하는 짓의 모션. null 이면 그 짓을 하지 않거나 서서 한다 |
     /// | `AlertDistance` | 사람이 이 안으로 다가오면 하던 짓을 멈추고 본다 |
@@ -84,6 +87,15 @@
 
         /// <summary>고삐가 달린 뼈의 이름. 매인 줄의 끝이다</summary>
         public string HalterBone { get; set; }
+
+        /// <summary>짐을 실었을 때의 가장 빠른 속도 (m/s). 달리지 않게 `CharacterKind.WalkSpeed` 쯤으로 둔다</summary>
+        public float LoadedSpeed { get; set; } = 2.0f;
+
+        /// <summary>짐을 싣는 등의 뼈 이름. null 이면 짐을 그리지 못한다</summary>
+        public string SaddleBone { get; set; }
+
+        /// <summary>등의 뼈에서 짐을 놓는 자리로 가는 변환. 결과는 원점이 등의 윗면, X 는 앞, Y 는 왼쪽, Z 는 위이고 단위는 m 이다</summary>
+        public Matrix4x4f SaddleTransform { get; set; } = Matrix4x4f.Identity;
 
         /// <summary>한 마리가 달아나면 이 거리(m) 안의 다른 동물도 따라 달아난다</summary>
         public float PanicDistance { get; set; } = 8.0f;

@@ -162,6 +162,47 @@ namespace Characters
             }
         }
 
+        /// <summary>
+        /// 고삐를 잡을 수 있는 가장 가까운 동물을 찾는다. 달아나거나 놀란 동물은 잡을 수 없다.
+        /// </summary>
+        /// <param name="position">사람의 자리 (월드)</param>
+        /// <param name="direction">보는 쪽 (수평 단위 벡터)</param>
+        /// <param name="reach">몸 둘레에서 이 거리(m) 안</param>
+        /// <returns>없으면 null</returns>
+        public Animal FindNear(Vertex3f position, Vertex3f direction, float reach)
+        {
+            const float MIN_FACING = 0.35f;     // 보는 쪽과 동물 쪽 사이 각의 코사인이 이보다 커야 한다
+            Animal nearest = null;
+            float best = reach;
+            for (int i = 0; i < _animals.Count; i++)
+            {
+                Animal animal = _animals[i];
+                if (!animal.Character.IsAlive || animal.IsLed || animal.State == AnimalState.Flee || animal.State == AnimalState.Startle) continue;
+
+                float gap = GetGap(animal, position);
+                if (gap > best) continue;
+
+                Vertex3f foot = animal.Character.FootWorld;
+                Vertex3f head = foot + animal.Character.Forward * animal.Kind.Body.HeadOffset;
+                if (Math.Max(GetFacing(position, direction, foot), GetFacing(position, direction, head)) < MIN_FACING) continue;
+
+                best = gap;
+                nearest = animal;
+            }
+            return nearest;
+        }
+
+        /// <summary>
+        /// 짐을 실은 동물 가운데 이번 프레임에 그리는 것을 모은다. `CharacterManager.PrepareRender` 다음에 부른다.
+        /// </summary>
+        /// <param name="output">채울 목록 (먼저 비운다)</param>
+        public void CollectLoaded(List<Animal> output)
+        {
+            output.Clear();
+            for (int i = 0; i < _animals.Count; i++)
+                if (_animals[i].LoadId != 0 && _animals[i].Character.Lod != CharacterLod.Hidden) output.Add(_animals[i]);
+        }
+
         /// <summary>그 짓을 하고 있는 동물의 수</summary>
         public int CountOf(AnimalState state)
         {
@@ -240,6 +281,15 @@ namespace Characters
             }
             place = center;
             return false;
+        }
+
+        // 보는 쪽과 그 자리 쪽 사이 각의 코사인
+        private static float GetFacing(Vertex3f position, Vertex3f direction, Vertex3f target)
+        {
+            float dx = target.x - position.x;
+            float dy = target.y - position.y;
+            float length = (float)Math.Sqrt(dx * dx + dy * dy);
+            return length > 0.01f ? (dx * direction.x + dy * direction.y) / length : 1.0f;
         }
 
         // 물체에서 동물의 몸까지의 거리 (m). 몸통은 앞뒤로 뻗은 막대로 본다.

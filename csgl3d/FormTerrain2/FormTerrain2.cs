@@ -204,7 +204,7 @@ namespace csgl3d
                 x: 0.7f, y: 0.92f, fontSize: 0.8f);
             _hudGroup.AddText("village", x: 0.01f, y: 0.05f, fontSize: 0.8f, maxChars: 100, initialText: " ");   // 월드 마을의 진행 (FormTerrain2.Blueprint.cs)
             _hudGroup.AddText("missingTrees", x: 0.01f, y: 0.08f, fontSize: 0.8f, maxChars: 200, initialText: " ");   // 불러오지 못한 나무 파일 (FormTerrain2.Tree.cs)
-            _hudGroup.AddText("doorHint", x: 0.45f, y: 0.80f, fontSize: 0.9f, maxChars: 60, initialText: " ");   // 앞에 있는 문의 안내 (FormTerrain2.Door.cs)
+            _hudGroup.AddText("interactHint", x: 0.45f, y: 0.80f, fontSize: 0.9f, maxChars: 60, initialText: " ");   // 앞에 있는 문과 말의 안내 (FormTerrain2.Interact.cs)
             _hudGroup.AddText("camPos", x: 0.6f, y: 0.95f, fontSize: 0.8f, maxChars: 100);
             _hudGroup.AddText("trees", x: 0.26f, y: 0.92f, fontSize: 0.7f, maxChars: 100, color: new Vertex4f(1, 0, 1, 1),
                 initialText: " ");   // 나무 통계. 개발자 키 T 로 켠다
@@ -396,7 +396,7 @@ namespace csgl3d
                 UpdatePhysics(duration, camera);
             }
             UpdateStructures(camera);   // 구조물 놓기 요청 처리 (FormTerrain2.Structure.cs)
-            UpdateDoors(duration, camera);   // 문 안내와 여닫기 (FormTerrain2.Door.cs)
+            UpdateInteract(duration, camera);   // 앞에 있는 문과 말: 안내, 여닫기, 고삐 잡기 (FormTerrain2.Interact.cs)
 
             camera.UpdateCloseNear(GetCameraClearance(camera));   // 가까운 패스들이 함께 쓰는 NEAR. 카메라 자리가 정해진 뒤에 한다
 
@@ -760,7 +760,7 @@ namespace csgl3d
             if (_glControl3.IsUi2dMode) return;   // UI 모드에서는 게임 키 무시 (Tab 은 GlControl3 가 처리)
 
             if (HandleStructureKeyDown(e)) return;   // Delete: 지울 구조물 보기 (FormTerrain2.Structure.cs)
-            if (HandleDoorKeyDown(e)) return;   // Enter: 문 여닫기 (FormTerrain2.Door.cs)
+            if (HandleInteractKeyDown(e)) return;   // Enter: 문 여닫기, 고삐 잡기 (FormTerrain2.Interact.cs)
             if (HandleActorKeyDown(e)) return;   // Space: 점프 (FormTerrain2.Actor.cs)
             HandleShortcutKeyDown(e);   // 나머지 단축키 (FormTerrain2.Keys.cs 의 표)
         }
@@ -770,7 +770,7 @@ namespace csgl3d
             HandleShortcutKeyUp(e);   // UI 모드로 바뀐 뒤에 떼도 알 수 있게 가장 먼저 본다
             if (_glControl3.IsUi2dMode) return;   // UI 모드에서는 게임 키 무시 (Tab 은 GlControl3 가 처리)
 
-            if (HandleDoorKeyUp(e)) return;   // Enter: 문 여닫는 키 떼기 (FormTerrain2.Door.cs)
+            if (HandleInteractKeyUp(e)) return;   // Enter 떼기 (FormTerrain2.Interact.cs)
             if (HandleActorKeyUp(e)) return;   // Space: 점프 키 떼기 (FormTerrain2.Actor.cs)
             if (_isDevKeysOn && HandleFootIkTestKey(e)) return;   // Ctrl+Shift+숫자열: 발 IK 시험 (FormTerrain2.FootIkTest.cs)
             if (_isDevKeysOn && HandleIkTestKey(e)) return;   // Ctrl+숫자열: 팔 IK 시험 (FormTerrain2.IkTest.cs). 핫바보다 먼저 본다
@@ -791,7 +791,7 @@ namespace csgl3d
                 return;
             }
 
-            if (HandleLeftMouseDown(e)) return;   // 왼쪽 클릭: 문 여닫기, 고른 도구 쓰기 (FormTerrain2.Interact.cs)
+            if (HandleLeftMouseDown(e)) return;   // 왼쪽 클릭: 문 여닫기, 고삐 잡기, 고른 도구 쓰기 (FormTerrain2.Interact.cs)
 
             if (e.Button == MouseButtons.Right)
                 _glControl3.MouseMode = GlControl3.MOUSE_GAME_MODE.CAMERA_ROUND_ROT;

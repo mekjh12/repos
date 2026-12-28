@@ -1,5 +1,4 @@
-﻿using Animate;
-using OpenGL;
+﻿using OpenGL;
 using System;
 using System.Collections.Generic;
 
@@ -42,6 +41,7 @@ namespace Characters
     /// - 자리의 목록은 호스트가 준다. 집을 지우면 목록에서 빠지고, 매어 둔 동물도 사라진다
     /// - 같은 자리에는 언제나 다시 나타난다. 그래서 동물을 저장하지 않는다
     /// - 한 번에 `MAX_COUNT` 마리까지 가까운 것부터 둔다
+    /// - 줄을 풀고 끌고 간 동물은 놓은 자리에 남는다. 거기서 멀리 떠나면 사라지고, 다시 오면 제 말뚝에 매여 있다
     ///
     /// ---
     /// > 무엇을 할지는 `AnimalSystem` 이 정한다. 여기서는 나타나고 사라지는 것만 맡는다
@@ -60,6 +60,7 @@ namespace Characters
         {
             public LivestockSpot Spot;      // 자리
             public Animal Animal;           // 동물
+            public bool HasStake;           // 말뚝이 가까이에 있는가. 끌고 멀리 갔거나 집을 지웠으면 false
         }
 
         private readonly CharacterManager _characters;                      // 캐릭터 관리자
@@ -111,10 +112,14 @@ namespace Characters
             _gone.Clear();
             foreach (KeyValuePair<long, Entry> pair in _entries)
             {
+                Entry entry = pair.Value;
                 LivestockSpot spot;
-                bool isKept = pair.Value.Animal.Character.IsAlive && _wanted.TryGetValue(pair.Key, out spot) && GetDistance(spot.Stake, pair.Value.Spot.Stake) < MOVED_DISTANCE;
-                if (isKept) pair.Value.Spot = _wanted[pair.Key];        // 땅을 자세히 읽으면 말뚝의 높이가 바뀐다
-                else _gone.Add(pair.Key);
+                entry.HasStake = _wanted.TryGetValue(pair.Key, out spot) && (!entry.Animal.IsTethered || GetDistance(spot.Stake, entry.Spot.Stake) < MOVED_DISTANCE);
+                if (entry.HasStake) entry.Spot = spot;        // 땅을 자세히 읽으면 말뚝의 높이가 바뀐다
+
+                // 풀려난 동물은 말뚝이 아니라 제 자리로 본다. 고삐를 잡고 있으면 언제나 남는다
+                bool isAway = !entry.Animal.IsTethered && (entry.Animal.IsLed || GetDistance(entry.Animal.Character.FootWorld, center) < LEAVE_DISTANCE);
+                if (!entry.Animal.Character.IsAlive || !(entry.HasStake && entry.Animal.IsTethered || isAway)) _gone.Add(pair.Key);
             }
             for (int i = 0; i < _gone.Count; i++)
             {
@@ -148,6 +153,40 @@ namespace Characters
         }
 
         /// <summary>
+        /// 풀려난 가축의 제 말뚝을 찾는다.
+        /// </summary>
+        /// <param name="animal">가축</param>
+        /// <param name="stake">말뚝의 자리 (월드, 땅 높이)</param>
+        /// <returns>여기서 매어 둔 동물이 아니거나, 이미 매여 있거나, 말뚝이 없으면 false</returns>
+        public bool TryGetStake(Animal animal, out Vertex3f stake)
+        {
+            stake = Vertex3f.Zero;
+            if (animal == null || animal.IsTethered) return false;
+
+            foreach (Entry entry in _entries.Values)
+            {
+                if (entry.Animal != animal) continue;
+
+                stake = entry.Spot.Stake;
+                return entry.HasStake;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 풀려난 가축을 제 말뚝에 다시 맨다.
+        /// </summary>
+        /// <returns>제 말뚝이 없으면 false</returns>
+        public bool TieBack(Animal animal)
+        {
+            Vertex3f stake;
+            if (!TryGetStake(animal, out stake)) return false;
+
+            animal.Tether(stake, _reach);
+            return true;
+        }
+
+        /// <summary>
         /// 그릴 줄을 모은다. 모델이 자세를 정한 뒤(`CharacterManager.PrepareRender`)에 부른다.
         /// </summary>
         /// <param name="output">채울 목록 (먼저 비운다)</param>
@@ -158,11 +197,11 @@ namespace Characters
             output.Clear();
             foreach (Entry entry in _entries.Values)
             {
-                if (GetDistance(entry.Spot.Stake, center) > distance) continue;
+                if (!entry.HasStake || GetDistance(entry.Spot.Stake, center) > distance) continue;
 
                 Character character = entry.Animal.Character;
                 TetherLine line = new TetherLine { Stake = entry.Spot.Stake, GroundZ = character.FootWorld.z };
-                line.HasRope = character.Lod != CharacterLod.Hidden && TryGetHalter(character, out line.Halter);
+                line.HasRope = entry.Animal.IsTethered && character.Lod != CharacterLod.Hidden && entry.Animal.TryGetHalter(out line.Halter);
                 output.Add(line);
             }
         }
@@ -178,20 +217,7 @@ namespace Characters
             character.SetForward(new Vertex3f(-outward.y, outward.x, 0.0f));
             Animal animal = _animals.Add(character, _kind);
             animal.Tether(spot.Stake, _reach);
-            _entries.Add(spot.Key, new Entry { Spot = spot, Animal = animal });
-            return true;
-        }
-
-        // 고삐가 달린 뼈의 월드 자리
-        private bool TryGetHalter(Character character, out Vertex3f halter)
-        {
-            halter = character.FootWorld;
-            IAnimActor model = character.Model;
-            Bone bone = model != null && _kind.HalterBone != null ? model.AniRig.Armature[_kind.HalterBone] : null;
-            if (bone == null) return false;
-
-            Matrix4x4f world = model.ModelMatrix * model.Animator.GetRootTransform(bone);
-            halter = new Vertex3f(world[3, 0], world[3, 1], world[3, 2]);
+            _entries.Add(spot.Key, new Entry { Spot = spot, Animal = animal, HasStake = true });
             return true;
         }
 
