@@ -115,6 +115,9 @@
     <Compile Include="FormTerrain2\FormTerrain2.Blueprint.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormTerrain2\FormTerrain2.Bridge.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="FormTerrain2\FormTerrain2.Cliff.cs">
       <SubType>Form</SubType>
     </Compile>

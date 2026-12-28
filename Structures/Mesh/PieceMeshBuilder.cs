@@ -38,7 +38,7 @@ namespace Structures
     /// ---
     /// > 추녀가 있는 지붕(팔작, 모퉁이, 사모)은 `PieceMeshBuilder.Roof.cs`, 난간과 홍살문은 `PieceMeshBuilder.Wood.cs`,
     /// > 초가지붕은 `PieceMeshBuilder.Thatch.cs`, 흙벽과 싸리울은 `PieceMeshBuilder.Mud.cs`, 마당 살림과 마을 시설은 `PieceMeshBuilder.Props.cs`,
-    /// > 바위는 `PieceMeshBuilder.Rock.cs` 에 있다
+    /// > 바위는 `PieceMeshBuilder.Rock.cs`, 다리는 `PieceMeshBuilder.Bridge.cs` 에 있다
     /// > 바깥 크기는 `PieceKind` 의 값을 따른다. 처마, 주춧돌, 대문 지붕처럼 조금 튀어나온 것은 충돌에 넣지 않는다
     /// ! 창호, 마루, 박석 그림은 부재의 치수에 맞춰 그려져 있다. 치수를 바꾸면 그림도 바꿔야 한다
     /// ! 면의 감는 방향은 맞추지 않으므로 면 제거를 끄고 그린다
@@ -186,6 +186,9 @@ namespace Structures
             else if (kind == PieceKind.SpiritPole) BuildSpiritPole(kind);
             else if (kind == PieceKind.StoneTower) BuildStoneTower(kind);
             else if (kind == PieceKind.StoneStairs) BuildStoneStairs(kind);
+            else if (kind == PieceKind.SteppingStone) BuildSteppingStone(kind);
+            else if (kind == PieceKind.BridgeDeck) BuildBridgeDeck(kind);
+            else if (kind == PieceKind.BridgeLeg) BuildBridgeLeg(kind);
             else if (kind.IsRock) BuildRock(kind);
             else throw new ArgumentException("메시가 없는 종류입니다: " + kind.Name, nameof(kind));
         }

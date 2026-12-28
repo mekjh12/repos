@@ -101,6 +101,7 @@ namespace csgl3d
             _piecePlacer = new PiecePlacer(_structures, zoneHeight);
             _piecePicker = new PiecePicker(_structures, zoneHeight);
             _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
+            _bridgePlanner = new BridgePlanner(_structures, zoneHeight);    // 다리 놓기 (FormTerrain2.Bridge.cs)
             _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
             _villageMaker = new VillageMaker(_structures, _buildingPlacer, _piecePlacer, new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded));
             _structureGroundCover = new StructureGroundCover(_structures);
@@ -257,6 +258,14 @@ namespace csgl3d
                 return;
             }
 
+            BridgeKind? bridge = GetSelectedBridgeKind();
+            if (bridge.HasValue)
+            {
+                if ((ModifierKeys & Keys.Shift) != 0) UpdateBridgeRemoving(camera, isPlaceRequested);   // FormTerrain2.Bridge.cs
+                else UpdateBridgePlacing(camera, bridge.Value, isPlaceRequested);
+                return;
+            }
+
             int species = GetSelectedTreeSpecies();
             if (species >= 0)
             {
@@ -371,6 +380,11 @@ namespace csgl3d
             {
                 _erasePiece = _isSplitting ? null : target;
                 _eraseBuilding = building;
+                if (_erasePiece?.Kind.Role == PieceRole.Bridge)     // 다리는 통째로 지워진다
+                {
+                    _bridgePlanner.CollectBridge(_erasePiece, _bridgePieces);
+                    AddBridgeLines(_bridgePieces, ERASE_COLOR);
+                }
                 return true;
             }
 
@@ -395,6 +409,10 @@ namespace csgl3d
             else if (target == null)
             {
                 _hudGroup.SetText("culled", "지울 구조물이나 나무가 없음");
+            }
+            else if (target.Kind.Role == PieceRole.Bridge)
+            {
+                RemoveBridge(target);
             }
             else
             {

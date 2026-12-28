@@ -65,6 +65,8 @@
     <Compile Include="Blueprint\BuildingPlacer.cs" />
     <Compile Include="Blueprint\Footprint.cs" />
     <Compile Include="Blueprint\StructureDoors.cs" />
+    <Compile Include="Bridge\BridgePlan.cs" />
+    <Compile Include="Bridge\BridgePlanner.cs" />
     <Compile Include="Cliff\CliffCache.cs" />
     <Compile Include="Cliff\CliffCollision.cs" />
     <Compile Include="Cliff\CliffRenderer.cs" />
@@ -76,6 +78,7 @@
     <Compile Include="Farm\FarmOutline.cs" />
     <Compile Include="Farm\FarmPlanner.cs" />
     <Compile Include="Farm\FarmPlotMaker.cs" />
+    <Compile Include="Mesh\PieceMeshBuilder.Bridge.cs" />
     <Compile Include="Mesh\PieceMeshBuilder.Rock.cs" />
     <Compile Include="Render\ChimneySmoke.cs" />
     <Compile Include="River\RiverBed.cs" />

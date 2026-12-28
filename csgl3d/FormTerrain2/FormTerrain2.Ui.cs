@@ -23,7 +23,7 @@ namespace csgl3d
     /// 단축키(FormTerrain2.Keys.cs)와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
     /// 버튼·체크박스에는 툴팁이 있고, 지우는 버튼은 확인 대화상자(모달)를 거친다.
-    /// 화면 하단 핫바(SlotBar): 1 도구, 2 바닥, 3 기둥과 벽, 4 문, 5 지붕, 6 바위, 7 담장과 대문, 8 마당과 마을, 9 나무, 0 도면 (HOTBAR_GROUPS).
+    /// 화면 하단 핫바(SlotBar): 1 도구, 2 바닥과 다리, 3 기둥과 벽, 4 문, 5 지붕, 6 바위, 7 담장과 대문, 8 마당과 마을, 9 나무, 0 도면 (HOTBAR_GROUPS).
     /// 처음에는 고른 칸이 없다. 고른 뒤 Esc 를 누르면 다시 고른 것이 없게 된다 (HandleEscape). 왼쪽 클릭이 하는 일은 FormTerrain2.Interact.cs 에 있다.
     /// 숫자 키로 칸을 고르면 그 위에 세부 칸이 펼쳐지고, 다시 숫자를 누르면 그 아이템이 칸에 들어간다. 세부 칸 수보다 큰 숫자는 다른 칸을 고른다.
     /// 세부 칸은 고르거나, 왼쪽 클릭으로 사용하거나, 잠시(SUBBAR_CLOSE_MS) 지나면 닫힌다. 닫혀도 칸에 든 아이템은 그대로 쓸 수 있다.
@@ -70,6 +70,7 @@ namespace csgl3d
         private const int ITEM_PADDY = 102;         // 아이템 번호: 논 놓기 (FormTerrain2.Farm.cs)
         private const int ITEM_FIELD = 103;         // 아이템 번호: 밭 놓기
         private const int ITEM_CRAG = 104;          // 아이템 번호: 첫 절벽. CragKind 의 순서대로 이어진다 (FormTerrain2.Cliff.cs)
+        private const int ITEM_BRIDGE = 107;        // 아이템 번호: 첫 다리. BridgeKind 의 순서대로 이어진다 (FormTerrain2.Bridge.cs)
         private const int ITEM_THROW = 110;         // 아이템 번호: 첫 던지는 물체. THROW_KEYS 의 순서대로 이어진다
         private const int ITEM_TREE = 120;          // 아이템 번호: 첫 나무. ITEM_TREE + 데이터 수종 번호
         private const string TREE_GROUP = "나무";   // 나무를 묶은 핫바 칸의 이름
@@ -83,11 +84,14 @@ namespace csgl3d
         private static readonly Vertex4f FIELD_COLOR = new Vertex4f(0.42f, 0.29f, 0.18f, 1f);           // 밭의 아이콘 색
         private static readonly string[] CRAG_LABELS = { "절", "봉", "주" };                            // CragKind 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f CRAG_COLOR = new Vertex4f(0.40f, 0.42f, 0.44f, 1f);            // 절벽의 아이콘 색
+        private static readonly string[] BRIDGE_LABELS = { "징", "섶" };                                // BridgeKind 의 순서 → 아이콘 대용 글자
+        private static readonly Vertex4f BRIDGE_COLOR = new Vertex4f(0.40f, 0.50f, 0.56f, 1f);          // 다리의 아이콘 색
         private static readonly Vertex4f THROW_COLOR = new Vertex4f(0.36f, 0.42f, 0.30f, 1f);           // 던지는 물체의 아이콘 색
         private static readonly Vertex4f BLUEPRINT_COLOR = new Vertex4f(0.25f, 0.45f, 0.62f, 1f);       // 도면의 아이콘 색
         private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문", "팔", "모", "사", "난", "홍", "초", "끝", "꺾", "흙", "봉", "방", "널", "토", "싸", "립",
             "독", "우", "평", "장", "짚", "굴", "승", "솟", "탑", "계",
-            "둥", "각", "넓", "선", "큰", "럭", "돌" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
+            "둥", "각", "넓", "선", "큰", "럭", "돌",
+            "딤", "상", "각" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f[] STRUCTURE_COLORS =   // PieceKind.All 의 순서 → 아이콘 색
         {
             new Vertex4f(0.62f, 0.61f, 0.58f, 1f),   // 기단
@@ -130,11 +134,15 @@ namespace csgl3d
             new Vertex4f(0.45f, 0.45f, 0.43f, 1f),   // 큰 바위
             new Vertex4f(0.54f, 0.53f, 0.48f, 1f),   // 너럭바위
             new Vertex4f(0.50f, 0.47f, 0.42f, 1f),   // 돌무더기
+            new Vertex4f(0.56f, 0.56f, 0.54f, 1f),   // 디딤돌 (낱개로 놓지 않는다. 다리는 ITEM_BRIDGE)
+            new Vertex4f(0.52f, 0.46f, 0.34f, 1f),   // 섶다리 상판
+            new Vertex4f(0.50f, 0.40f, 0.28f, 1f),   // 섶다리 다리
         };
         private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다. 쓸 때는 _hotbarGroups 를 읽는다
         {
             new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3, ITEM_PADDY, ITEM_FIELD),
-            new HotbarGroup("바닥", PieceKind.Platform, PieceKind.EarthPlatform, PieceKind.WoodDeck, PieceKind.Railing, PieceKind.StoneStairs),
+            new HotbarGroup("바닥과 다리", GetPieceItem(PieceKind.Platform), GetPieceItem(PieceKind.EarthPlatform), GetPieceItem(PieceKind.WoodDeck), GetPieceItem(PieceKind.Railing),
+                GetPieceItem(PieceKind.StoneStairs), ITEM_BRIDGE, ITEM_BRIDGE + 1),
             new HotbarGroup("기둥과 벽", PieceKind.Column, PieceKind.PlasterWall, PieceKind.MudWall, PieceKind.MudWindow),
             new HotbarGroup("문", PieceKind.PaperDoor, PieceKind.MudDoor, PieceKind.PlankDoor),
             new HotbarGroup("지붕", PieceKind.TileRoof, PieceKind.HipRoof, PieceKind.CornerRoof, PieceKind.PavilionRoof, PieceKind.ThatchRoof, PieceKind.ThatchEnd, PieceKind.ThatchCorner),
@@ -535,6 +543,11 @@ namespace csgl3d
                 content.IconLabel = CRAG_LABELS[itemId - ITEM_CRAG];
                 content.IconColor = CRAG_COLOR;
             }
+            else if (itemId >= ITEM_BRIDGE && itemId < ITEM_BRIDGE + BRIDGE_LABELS.Length)
+            {
+                content.IconLabel = BRIDGE_LABELS[itemId - ITEM_BRIDGE];
+                content.IconColor = BRIDGE_COLOR;
+            }
             else if (itemId >= ITEM_TREE)
             {
                 content.IconLabel = _theme.GetTree(itemId - ITEM_TREE).Label;
@@ -560,6 +573,7 @@ namespace csgl3d
             if (itemId == ITEM_PAD) return "터 닦기";
             if (itemId == ITEM_PADDY || itemId == ITEM_FIELD) return itemId == ITEM_PADDY ? "논 놓기" : "밭 놓기";
             if (itemId >= ITEM_CRAG && itemId < ITEM_CRAG + CRAG_LABELS.Length) return Crag.GetName((CragKind)(itemId - ITEM_CRAG + 1)) + " 세우기";
+            if (itemId >= ITEM_BRIDGE && itemId < ITEM_BRIDGE + BRIDGE_LABELS.Length) return BridgePlan.GetName((BridgeKind)(itemId - ITEM_BRIDGE)) + " 놓기";
             if (itemId >= ITEM_TREE) return GetTreeName(itemId - ITEM_TREE);
             if (itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_NAMES.Length) return THROW_NAMES[itemId - ITEM_THROW];
             return itemId == ITEM_PICKAXE ? "곡괭이" : GetPieceKind(itemId)?.Name ?? "";

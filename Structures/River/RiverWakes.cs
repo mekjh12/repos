@@ -8,7 +8,7 @@ namespace Structures
     /// # 바위 둘레의 물살 (RiverWakes)
     /// 물에 박혀 수면 위로 나온 바위와 기둥을 찾아, 그 둘레의 거품과 하류로 뻗는 꼬리를 그린다 (`RiverWake.frag`)
     ///
-    /// - 저절로 난 바위와 놓은 바위, 기둥을 함께 본다. 물에 다리의 기둥을 세워도 물살이 생긴다
+    /// - 저절로 난 바위와 놓은 바위, 기둥, 다리(디딤돌, 섶다리의 다리)를 함께 본다
     /// - 캐릭터 둘레의 존 아홉 개만 본다. 존이 바뀌었는지는 `StructureZone.Version` 으로 안다
     /// - 바위 하나가 네모 하나이다. 한 번에 모두 그린다
     /// > 가려졌는지는 셰이더가 G-버퍼의 깊이로 본다. 바위에 가려지는 것도 이것으로 된다
@@ -19,6 +19,8 @@ namespace Structures
         private const int FLOATS = 8;                       // 물살 하나의 float 수: 자리 3, 반지름, 흐름 2, 수면의 비탈, 난수
         private const float AWASH = 0.10f;                  // 수면 밑으로 이만큼 잠긴 바위까지 물살을 만든다 (m)
         private const float MIN_RADIUS = 0.12f;             // 가장 작은 반지름 (m)
+        private const float LEG_SPREAD = 0.36f;             // 섶다리의 가운데에서 통나무까지 (다리의 폭에 대한 비율)
+        private const float LEG_RADIUS = 0.13f;             // 통나무 둘레의 물살의 반지름 (m)
         private const float FALL_REACH = 4.0f;              // 수면의 비탈을 재는 거리 (m)
 
         private readonly StructureStore _store;             // 놓은 바위와 기둥
@@ -137,7 +139,7 @@ namespace Structures
             if (zone == null) return;
             foreach (Piece piece in zone.Pieces)
             {
-                if (!piece.Kind.IsRock && piece.Kind.Role != PieceRole.Post) continue;
+                if (!piece.Kind.IsRock && piece.Kind.Role != PieceRole.Post && piece.Kind.Role != PieceRole.Bridge) continue;
 
                 float x = piece.ZoneX * (float)_zoneSize + piece.LocalX, y = piece.ZoneY * (float)_zoneSize + piece.LocalY;
                 if (!map.TrySample(x, y, _zoneSize, out float level, out Vertex2f flow, out float shore) || shore > piece.Radius) continue;
@@ -146,15 +148,29 @@ namespace Structures
                 float speed = (float)Math.Sqrt(flow.x * flow.x + flow.y * flow.y), fall = 0.0f;
                 if (speed > 1.0e-3f && map.TrySample(x + flow.x / speed * FALL_REACH, y + flow.y / speed * FALL_REACH, _zoneSize, out float lower, out _, out _))
                     fall = (lower - level) / FALL_REACH;
-                _wakes.Add(x);
-                _wakes.Add(y);
-                _wakes.Add(level);
-                _wakes.Add(GetRadius(piece, level));
-                _wakes.Add(flow.x);
-                _wakes.Add(flow.y);
-                _wakes.Add(fall);
-                _wakes.Add(RockPlanner.Hash((int)Math.Floor(x * 8.0f), (int)Math.Floor(y * 8.0f), 0, 77));
+                if (piece.Kind != PieceKind.BridgeLeg)
+                {
+                    AddWake(x, y, level, GetRadius(piece, level), flow, fall);
+                    continue;
+                }
+
+                // 섶다리의 다리는 통나무 두 개이다
+                float side = piece.Depth * LEG_SPREAD, sin = (float)Math.Sin(piece.Yaw), cos = (float)Math.Cos(piece.Yaw);
+                AddWake(x - sin * side, y + cos * side, level, LEG_RADIUS, flow, fall);
+                AddWake(x + sin * side, y - cos * side, level, LEG_RADIUS, flow, fall);
             }
+        }
+
+        private void AddWake(float x, float y, float level, float radius, Vertex2f flow, float fall)
+        {
+            _wakes.Add(x);
+            _wakes.Add(y);
+            _wakes.Add(level);
+            _wakes.Add(radius);
+            _wakes.Add(flow.x);
+            _wakes.Add(flow.y);
+            _wakes.Add(fall);
+            _wakes.Add(RockPlanner.Hash((int)Math.Floor(x * 8.0f), (int)Math.Floor(y * 8.0f), 0, 77));
         }
 
         /// <summary>수면에서 잘린 자리와 넓이가 같은 원의 반지름 (m). 기둥은 두께의 절반이다</summary>

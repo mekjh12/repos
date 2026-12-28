@@ -16,12 +16,13 @@ namespace Structures
         Rail,       // 난간. 기단이나 마루의 변에 선다
         Prop,       // 살림과 마을 시설. 땅, 기단, 마루 어디에나 놓고 옆의 것에 붙지 않는다
         Stair,      // 돌계단. 기단이나 다른 돌계단에서 내려온다
-        Rock        // 바위. 땅에 박히고 옆의 것에 붙지 않는다. 크기를 바꿀 수 있고(`Piece.Scale`) 윗면이 고르지 않다 (`RockShape`)
+        Rock,       // 바위. 땅에 박히고 옆의 것에 붙지 않는다. 크기를 바꿀 수 있고(`Piece.Scale`) 윗면이 고르지 않다 (`RockShape`)
+        Bridge      // 다리. 낱개로 놓지 않고 `BridgePlanner` 가 강에 맞춰 여럿을 한 번에 놓는다. 올라설 수 있다
     }
 
     /// <summary>
     /// # 부재 종류 (PieceKind)
-    /// 같은 종류의 조각이 함께 쓰는 값. 조각마다 따로 저장하지 않는다. 양반 기와집과 초가집의 부재, 마당 살림과 마을 시설, 바위가 있다
+    /// 같은 종류의 조각이 함께 쓰는 값. 조각마다 따로 저장하지 않는다. 양반 기와집과 초가집의 부재, 마당 살림과 마을 시설, 바위, 다리가 있다
     ///
     /// ## 치수
     /// - 기둥 사이 한 칸 = `KAN` (8자, 약 2.4 m). 모든 부재가 이 격자에 맞는다
@@ -174,6 +175,15 @@ namespace Structures
         /// <summary>돌무더기. 크고 작은 돌이 쌓였다</summary>
         public static readonly PieceKind Rubble = new PieceKind(40, "돌무더기", PieceRole.Rock, 3.4f, 2.6f, 0.7f, 1.5f);
 
+        /// <summary>징검다리의 디딤돌. 가로가 건너는 쪽이다. 몸체가 물속으로 길게 내려간다</summary>
+        public static readonly PieceKind SteppingStone = new PieceKind(41, "디딤돌", PieceRole.Bridge, 0.72f, 0.62f, 0.25f, 1.9f, isSingle: true);
+
+        /// <summary>섶다리의 상판 한 칸. 가로가 건너는 쪽이다</summary>
+        public static readonly PieceKind BridgeDeck = new PieceKind(42, "섶다리 상판", PieceRole.Bridge, KAN, 1.4f, 0.34f, 0.34f, isSingle: true);
+
+        /// <summary>섶다리의 다리. 상판의 이음매를 받친다. 몸체가 강바닥 속까지 내려간다</summary>
+        public static readonly PieceKind BridgeLeg = new PieceKind(43, "섶다리 다리", PieceRole.Bridge, 0.24f, 1.5f, 0.5f, 6.5f, isSingle: true);
+
         /// <summary>모든 종류. 뒤에만 덧붙인다</summary>
         public static readonly IReadOnlyList<PieceKind> All = new[]
         {
@@ -181,7 +191,8 @@ namespace Structures
             HipRoof, CornerRoof, PavilionRoof, Railing, RedGate,
             ThatchRoof, ThatchEnd, ThatchCorner, MudWall, MudWindow, MudDoor, PlankDoor, EarthPlatform, BrushFence, BrushGate,
             JarStand, Well, LowTable, Firewood, Haystack, Chimney, Guardians, SpiritPole, StoneTower, StoneStairs,
-            RoundRock, EdgedRock, FlatRock, StandingRock, GreatRock, WideRock, Rubble
+            RoundRock, EdgedRock, FlatRock, StandingRock, GreatRock, WideRock, Rubble,
+            SteppingStone, BridgeDeck, BridgeLeg
         };
 
         /// <summary>가장 큰 부재의 반지름 (m). 바위는 가장 크게 키웠을 때이다. 둘레의 조각을 찾을 때 이만큼 넓게 살핀다</summary>
