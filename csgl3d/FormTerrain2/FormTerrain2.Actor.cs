@@ -52,6 +52,7 @@ namespace csgl3d
         private const string ACTOR_DONKEY_BEND_LEFT_MOTION = "Bend_Left"; // 그것을 뒤집어 만드는 모션의 이름
         private const string ACTOR_DONKEY_GRAZE_MOTION = "H_Eat"; // 풀 뜯기 모션
         private const float ACTOR_DONKEY_GRAZE_SPEED = 0.076f; // 풀을 뜯으며 나아가는 속도 (m/s). 모션 한 번(4.87초)에 0.37 m 간다
+        private const string ACTOR_DONKEY_HALTER_BONE = "Jaw"; // 고삐가 달린 뼈 (턱). 매어 둔 줄의 끝이다
         private const string ACTOR_DONKEY_DRINK_MOTION = "H_Drink"; // 물 마시기 모션
         private const string ACTOR_DONKEY_FIDGET_MOTION = "H_Idle_04_Step"; // 쉬면서 발을 구르는 모션
         private const string ACTOR_DONKEY_STARTLE_MOTION = "H_Neigh"; // 놀라 앞발을 드는 모션
@@ -224,6 +225,7 @@ namespace csgl3d
                 Body = _donkeyKind,
                 GrazeMotion = graze != null ? ACTOR_DONKEY_GRAZE_MOTION : null,
                 GrazeSpeed = ACTOR_DONKEY_GRAZE_SPEED,
+                HalterBone = ACTOR_DONKEY_HALTER_BONE,
                 DrinkMotion = _donkeyRig.GetMotion(ACTOR_DONKEY_DRINK_MOTION) != null ? ACTOR_DONKEY_DRINK_MOTION : null,
                 FidgetMotion = _donkeyRig.GetMotion(ACTOR_DONKEY_FIDGET_MOTION) != null ? ACTOR_DONKEY_FIDGET_MOTION : null,
                 StartleMotion = _donkeyRig.GetMotion(ACTOR_DONKEY_STARTLE_MOTION) != null ? ACTOR_DONKEY_STARTLE_MOTION : null

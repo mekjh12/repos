@@ -74,6 +74,18 @@ namespace Characters
         }
 
         /// <summary>
+        /// 동물과 그 몸을 지운다.
+        /// </summary>
+        public void Remove(Animal animal)
+        {
+            if (animal == null) return;
+
+            _characters.Remove(animal.Character);
+            _animals.Remove(animal);
+            _spawned.Remove(animal);
+        }
+
+        /// <summary>
         /// 플레이어 둘레의 다닐 수 있는 땅에 동물을 세운다. 빈 칸이나 자리가 없으면 있는 만큼만.
         /// </summary>
         /// <param name="kind">동물 종류</param>
@@ -215,7 +227,8 @@ namespace Characters
                 if (!height.HasValue) continue;
 
                 place = new Vertex3f(x, y, height.Value);
-                if (GetGround(place, kind) != AnimalGround.Open) continue;
+                AnimalGround ground = GetGround(place, kind);
+                if (ground != AnimalGround.Open && ground != AnimalGround.Bare) continue;
 
                 bool isFree = true;
                 for (int j = 0; j < _animals.Count && isFree; j++)

@@ -82,6 +82,9 @@
         /// <summary>무서운 것에서 이만큼 멀어지면 멈춘다 (m)</summary>
         public float SafeDistance { get; set; } = 20.0f;
 
+        /// <summary>고삐가 달린 뼈의 이름. 매인 줄의 끝이다</summary>
+        public string HalterBone { get; set; }
+
         /// <summary>한 마리가 달아나면 이 거리(m) 안의 다른 동물도 따라 달아난다</summary>
         public float PanicDistance { get; set; } = 8.0f;
     }

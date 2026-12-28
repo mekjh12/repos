@@ -124,6 +124,22 @@ namespace Structures
             return page.HasSoil;
         }
 
+        /// <summary>
+        /// 그 자리에 마당이나 고샅의 흙이 드러난 정도 (0 ~ 1). 땅을 그리려고 만들어 둔 그림만 읽으므로 싸다. 그림이 아직 없으면 0.
+        /// </summary>
+        public float GetSoil(double worldX, double worldY)
+        {
+            int zoneX = _store.ToZone(worldX), zoneY = _store.ToZone(worldY);
+            YardPage page = _yardPages[(zoneY & (YARD_CACHE_SIDE - 1)) * YARD_CACHE_SIDE + (zoneX & (YARD_CACHE_SIDE - 1))];
+            if (page.Version == 0 || page.ZoneX != zoneX || page.ZoneY != zoneY || !page.HasSoil) return 0.0f;
+
+            int pixels = (int)Math.Round(Math.Sqrt(page.Mask.Length));
+            float scale = (pixels - 1) / (float)_store.ZoneSize;
+            int x = Math.Max(0, Math.Min(pixels - 1, (int)((worldX - zoneX * (double)_store.ZoneSize) * scale + 0.5)));
+            int y = Math.Max(0, Math.Min(pixels - 1, (int)((worldY - zoneY * (double)_store.ZoneSize) * scale + 0.5)));
+            return page.Mask[y * pixels + x] / 255.0f;
+        }
+
         /// <summary>존과 이웃 여덟 존의 내용이 바뀔 때마다 달라지는 값</summary>
         public int GetVersion(int zoneX, int zoneY)
         {

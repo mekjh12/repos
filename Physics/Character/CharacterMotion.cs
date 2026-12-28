@@ -89,6 +89,12 @@ namespace Physics.Characters
         /// <summary>빨라지고 느려지는 정도 (m/s²). 0 이면 원하는 속도가 바로 된다. `TurnSpeed` 가 있는 캐릭터만 쓴다. 기본 0.</summary>
         public float Acceleration { get; set; }
 
+        /// <summary>매인 자리 (월드). `TetherLength` 가 0 보다 클 때 쓴다.</summary>
+        public Vertex3f TetherCenter { get; set; }
+
+        /// <summary>매인 자리에서 몸 가운데가 벗어날 수 있는 거리 (m, 수평). 0 이면 매이지 않았다. 기본 0.</summary>
+        public float TetherLength { get; set; }
+
         /// <summary>몸이 앞으로 들린 기울기 (앞으로 1 m 에 올라가는 높이). 몸이 긴 캐릭터가 비탈에 설 때 쓴다. 평지는 0.</summary>
         public float BodySlope { get; internal set; }
 

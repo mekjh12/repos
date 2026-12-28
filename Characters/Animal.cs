@@ -33,6 +33,7 @@ namespace Characters
     /// ---
     /// > 땅을 살피는 일(자리 고르기, 물 찾기)은 비싸서 `AnimalSystem` 이 한 프레임에 한 마리만 하게 한다
     /// > 밤에는 거의 서서 쉰다
+    /// > 줄에 매인 동물(`Tether`)은 줄 안에서만 다니고, 물을 찾아가지 않으며, 놀라도 멀리 달아나지 못한다
     /// </summary>
     public class Animal
     {
@@ -49,6 +50,9 @@ namespace Characters
         const float USED_TIME = 5.0f;               // 사람이 곁에 이만큼 있으면 마음을 놓는다 (초)
         const float USED_FORGET = 8.0f;             // 사람이 이만큼 멀어지면 다시 낯설어한다 (m)
         const float FIDGET_CHANCE = 0.35f;          // 쉴 때 몸짓을 하는 비율
+        const float TETHER_MARGIN = 0.25f;          // 매인 동물이 줄 끝에서 남겨 두는 거리 (m)
+        const float STAKE_DISTANCE = 0.9f;          // 말뚝에서 이만큼 떨어진 곳으로 간다 (m)
+        const float TETHERED_FLEE_SPEED = 2.2f;     // 매인 동물이 놀라 움직이는 속도의 한도 (m/s). 줄에 세게 걸리지 않게 한다
         const float NO_MOTION_TIME = 4.0f;          // 모션이 없을 때 한 번으로 보는 시간 (초)
         const float ACTIVITY_BLEND = 0.35f;         // 몸짓으로 넘어가는 시간 (초)
         const float STARTLE_BLEND = 0.15f;          // 놀라는 몸짓으로 넘어가는 시간 (초)
@@ -71,6 +75,7 @@ namespace Characters
         float _panicDelay;                          // 다른 동물을 따라 놀라기까지 남은 시간 (초). 0 이하이면 없다
         float _calmTime;                            // 놀란 뒤 지난 시간 (초)
         float _nearTime;                            // 사람이 곁에 있은 시간 (초)
+        float _tether;                              // 줄 안에서 몸 가운데가 다닐 수 있는 거리 (m). 0 이면 매이지 않았다
         bool _isUsedToPlayer;                       // 곁의 사람에게 마음을 놓았는가
 
         /// <summary>몸</summary>
@@ -89,6 +94,9 @@ namespace Characters
             set => _home = value;
         }
 
+        /// <summary>줄에 매여 있는가</summary>
+        public bool IsTethered => _tether > 0.0f;
+
         /// <summary>
         /// 생성자
         /// </summary>
@@ -102,6 +110,19 @@ namespace Characters
             _calmTime = FLEE_REST_TIME;
             _thirst = kind.ThirstTime * Next(0.2f, 0.9f);
             _timer = Next(0.5f, 4.0f);      // 함께 세운 동물이 한꺼번에 움직이지 않게 한다
+        }
+
+        /// <summary>
+        /// 말뚝에 맨다. 말뚝이 집이 된다.
+        /// </summary>
+        /// <param name="stake">말뚝의 자리 (월드)</param>
+        /// <param name="reach">말뚝에서 몸 가운데가 벗어날 수 있는 거리 (m). 0 이면 푼다</param>
+        public void Tether(Vertex3f stake, float reach)
+        {
+            _home = stake;
+            _tether = Math.Max(0.0f, reach);
+            _character.Motion.TetherCenter = stake;
+            _character.Motion.TetherLength = _tether;
         }
 
         /// <summary>
@@ -151,7 +172,7 @@ namespace Characters
                     if (_lookTimer <= 0.0f)
                     {
                         _lookTimer = 1.0f;
-                        _goal = _system.GetGround(ahead, _kind) == AnimalGround.Open ? ahead : _character.FootWorld;     // 앞이 막히면 제자리에서 뜯는다
+                        _goal = IsWalkable(ahead) && IsInTether(ahead - _character.Forward) ? ahead : _character.FootWorld;     // 앞이 막히면 제자리에서 뜯는다
                     }
                     bool isOpen = GetDistance(_goal, _character.FootWorld) > ARRIVE_DISTANCE;
                     SetVelocity(_character.Forward, isOpen ? _kind.GrazeSpeed : 0.0f);
@@ -230,7 +251,7 @@ namespace Characters
                 return;
             }
 
-            if (_kind.DrinkMotion != null && _thirst > _kind.ThirstTime)
+            if (_kind.DrinkMotion != null && _thirst > _kind.ThirstTime && !IsTethered)
             {
                 if (TryFindWater(out _goal))
                 {
@@ -241,7 +262,7 @@ namespace Characters
             }
 
             double pick = _random.NextDouble();
-            bool canGraze = _kind.GrazeMotion != null && _system.GetGround(_character.FootWorld, _kind) == AnimalGround.Open;
+            bool canGraze = CanGraze();
             if (canGraze && State != AnimalState.Graze && pick < 0.3) BeginGraze();
             else if (pick < 0.65 && TryPickGoal(out _goal)) BeginWalk(_random.NextDouble() < 0.85 ? AnimalState.Graze : AnimalState.Rest);
             else BeginRest(Next(6.0f, 16.0f), true);
@@ -325,7 +346,7 @@ namespace Characters
                 Vertex3f velocity = _character.Motion.WalkVelocity;
                 if (velocity.x * velocity.x + velocity.y * velocity.y > STOPPED_SPEED * STOPPED_SPEED) return;
 
-                if (_arrival == AnimalState.Graze) BeginGraze();
+                if (_arrival == AnimalState.Graze && CanGraze()) BeginGraze();
                 else if (_arrival == AnimalState.Drink) BeginDrink();
                 else BeginRest(Next(4.0f, 10.0f), true);
                 return;
@@ -336,8 +357,7 @@ namespace Characters
             {
                 _lookTimer = LOOK_INTERVAL;
                 Vertex3f ahead = foot + _character.Forward * Math.Min(LOOK_AHEAD, distance);
-                AnimalGround ground = _system.GetGround(ahead, _kind);
-                bool isBlocked = ground != AnimalGround.Open && _system.GetGround(foot, _kind) == AnimalGround.Open && dx * _character.Forward.x + dy * _character.Forward.y > 0.7f * distance;
+                bool isBlocked = !IsWalkable(ahead) && IsWalkable(foot) && dx * _character.Forward.x + dy * _character.Forward.y > 0.7f * distance;
                 if (isBlocked)
                 {
                     BeginRest(Next(0.5f, 2.0f), false);
@@ -365,7 +385,8 @@ namespace Characters
             _fleeTime += duration;
             _calmTime = 0.0f;
             bool isSafe = GetDistance(_character.FootWorld, _threat) > _kind.SafeDistance && _fleeTime > MIN_FLEE_TIME;
-            if (isSafe || _fleeTime > MAX_FLEE_TIME)
+            bool isHeld = IsTethered && _fleeTime > 0.3f && GetDistance(_character.FootWorld, _home) > _tether - 0.1f;      // 줄이 팽팽해졌다
+            if (isSafe || isHeld || _fleeTime > MAX_FLEE_TIME)
             {
                 BeginAlert();
                 return;
@@ -377,7 +398,7 @@ namespace Characters
                 _lookTimer = LOOK_INTERVAL;
                 _fleeDirection = PickFleeDirection();
             }
-            SetVelocity(_fleeDirection, _kind.FleeSpeed);
+            SetVelocity(_fleeDirection, IsTethered ? Math.Min(TETHERED_FLEE_SPEED, _kind.FleeSpeed) : _kind.FleeSpeed);
         }
 
         // 부채꼴로 살펴 무서운 것의 반대쪽에 가까우면서 멀리 트인 쪽을 고른다.
@@ -402,7 +423,7 @@ namespace Characters
                 for (float t = STEP; t <= REACH; t += STEP)
                 {
                     AnimalGround ground = _system.GetGround(foot + direction * t, _kind);
-                    if (ground != AnimalGround.Open && ground != AnimalGround.Shallow && ground != AnimalGround.Crop) break;    // 급하면 논밭과 얕은 물도 밟는다
+                    if (ground != AnimalGround.Open && ground != AnimalGround.Bare && ground != AnimalGround.Shallow && ground != AnimalGround.Crop) break;    // 급하면 논밭과 얕은 물도 밟는다
                     clear = t;
                 }
 
@@ -421,6 +442,8 @@ namespace Characters
         {
             const int TRIES = 8;                // 살피는 자리의 수
             Vertex3f foot = _character.FootWorld;
+            if (IsTethered) return TryPickTetheredGoal(out goal);
+
             float homeDistance = GetDistance(foot, _home);
             for (int i = 0; i < TRIES; i++)
             {
@@ -433,6 +456,21 @@ namespace Characters
                 if (goalHome > _kind.RoamRadius && goalHome > homeDistance) continue;
                 if (_system.IsCrowded(this, goal) || !IsPathClear(foot, goal)) continue;
                 return true;
+            }
+            goal = foot;
+            return false;
+        }
+
+        // 줄 안에서 옮겨 갈 자리를 고른다.
+        private bool TryPickTetheredGoal(out Vertex3f goal)
+        {
+            const int TRIES = 8;                // 살피는 자리의 수
+            const float MIN_MOVE = 1.2f;        // 이보다 가까운 자리로는 옮기지 않는다 (m)
+            Vertex3f foot = _character.FootWorld;
+            for (int i = 0; i < TRIES; i++)
+            {
+                goal = _home + Rotate(new Vertex3f(1.0f, 0.0f, 0.0f), Next(0.0f, 360.0f)) * Next(STAKE_DISTANCE, _tether - TETHER_MARGIN);
+                if (GetDistance(goal, foot) > MIN_MOVE && IsPathClear(foot, goal)) return true;
             }
             goal = foot;
             return false;
@@ -453,7 +491,7 @@ namespace Characters
                 for (float t = _kind.DrinkReach + 1.0f; t < best; t += STEP)
                 {
                     AnimalGround ground = _system.GetGround(foot + direction * t, _kind);
-                    if (ground == AnimalGround.Open) continue;
+                    if (ground == AnimalGround.Open || ground == AnimalGround.Bare) continue;
                     if (ground != AnimalGround.Shallow && ground != AnimalGround.Deep) break;    // 물보다 먼저 막힌다
 
                     best = t;
@@ -470,14 +508,36 @@ namespace Characters
             const float STEP = 0.9f;            // 살피는 간격 (m)
             float distance = GetDistance(from, to);
             int count = Math.Max(1, (int)Math.Ceiling(distance / STEP));
-            bool isOut = _system.GetGround(from, _kind) == AnimalGround.Open;
+            bool isOut = IsWalkable(from);
             for (int i = 1; i <= count; i++)
             {
                 AnimalGround ground = _system.GetGround(from + (to - from) * (i / (float)count), _kind);
-                if (ground == AnimalGround.Open) isOut = true;
+                if (ground == AnimalGround.Open || ground == AnimalGround.Bare) isOut = true;
                 else if (isOut || ground == AnimalGround.Solid || ground == AnimalGround.Deep || ground == AnimalGround.Unknown) return false;
             }
             return isOut;
+        }
+
+        // 평소에 다니는 땅인가.
+        private bool IsWalkable(Vertex3f position)
+        {
+            AnimalGround ground = _system.GetGround(position, _kind);
+            return ground == AnimalGround.Open || ground == AnimalGround.Bare;
+        }
+
+        // 지금 선 자리에서 풀을 뜯을 수 있는가. 매인 동물은 흙바닥에서도 주인이 준 꼴을 먹는다.
+        private bool CanGraze()
+        {
+            if (_kind.GrazeMotion == null) return false;
+
+            AnimalGround ground = _system.GetGround(_character.FootWorld, _kind);
+            return ground == AnimalGround.Open || (IsTethered && ground == AnimalGround.Bare);
+        }
+
+        // 줄이 닿는 자리인가. 매이지 않았으면 언제나 true.
+        private bool IsInTether(Vertex3f position)
+        {
+            return !IsTethered || GetDistance(position, _home) < _tether - TETHER_MARGIN;
         }
 
         // 몸짓을 시작하고 한 번의 길이를 돌려준다.

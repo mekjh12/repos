@@ -84,6 +84,7 @@
     <Compile Include="Mesh\PieceMeshBuilder.Bridge.cs" />
     <Compile Include="Mesh\PieceMeshBuilder.Rock.cs" />
     <Compile Include="Render\ChimneySmoke.cs" />
+    <Compile Include="Render\TetherRenderer.cs" />
     <Compile Include="River\RiverBed.cs" />
     <Compile Include="River\RiverMap.cs" />
     <Compile Include="River\RiverMapMaker.cs" />
@@ -103,7 +104,9 @@
     <Compile Include="Shader\RiverShader.cs" />
     <Compile Include="Shader\RiverSplashShader.cs" />
     <Compile Include="Shader\RiverWakeShader.cs" />
+    <Compile Include="Shader\TetherShader.cs" />
     <Compile Include="Shader\WaterReflectShader.cs" />
+    <Compile Include="Village\LivestockFinder.cs" />
     <Compile Include="Zone\Chimney.cs" />
     <Compile Include="Zone\IStructureContent.cs" />
     <Compile Include="Piece\Piece.cs" />
@@ -188,6 +191,8 @@
     <None Include="Shader\StructureDepth.vert" />
     <None Include="Shader\StructureInstanced.vert" />
     <None Include="Shader\StructureShadow.frag" />
+    <None Include="Shader\Tether.frag" />
+    <None Include="Shader\Tether.vert" />
     <None Include="Shader\WaterReflect.frag" />
   </ItemGroup>
   <ItemGroup>

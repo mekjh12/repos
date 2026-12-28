@@ -127,6 +127,7 @@ namespace csgl3d
             _river = new RiverRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, riverBed, _structures, Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"),
                 Path.Combine(ProjectFolder.RiverCache, _world.Name + ".river"), Constants.TERRAIN_ZONE_SIZE)
             { Wind = _wind, IsReflected = IniFile.GetPrivateProfileString("river", "Reflection", "True") == "True" };
+            InitLivestock();   // 마을의 가축 (FormTerrain2.Npc.cs)
             _structureOccluders = new StructureOccluders(_structureRenderer, _structures);
             _hiZ.AttachRenderer(_structureOccluders);   // 지형 다음에 이어 그린다
             _glControl3.MouseWheelFilter = HandleStructureWheel;
@@ -476,6 +477,9 @@ namespace csgl3d
             camera.FAR = Camera.CLOSE_FAR;
             Matrix4x4f vp = camera.VPMatrix;
             Vertex2f clipDepth = camera.ClipDepth;
+            Matrix4x4f relativeView = camera.ViewMatrix;       // 카메라의 자리를 뺀 행렬 (가는 줄이 떨리지 않게)
+            relativeView[3, 0] = relativeView[3, 1] = relativeView[3, 2] = 0.0f;
+            Matrix4x4f relativeVp = camera.ProjectiveMatrix * relativeView;
             TerrainRenderer3.ApplyMidPassClip(camera);
             Matrix4x4f farVp = camera.VPMatrix;
             Vertex2f farClipDepth = camera.ClipDepth;
@@ -496,6 +500,7 @@ namespace csgl3d
             if (_buildingPreview != null) previewColor = _canPlaceBuilding ? PREVIEW_COLOR_SNAP : ERASE_COLOR;
             _structureRenderer.Render(_structures, _piecePreview, _buildingPreview, previewColor,
                 _erasePiece, _eraseBuilding, _isSplitting ? SPLIT_COLOR : ERASE_COLOR, vp, farVp, clipDepth, farClipDepth, camera.Position);
+            RenderTethers(relativeVp, camera.Position);     // FormTerrain2.Npc.cs
 
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
             ShowStructureCount();
@@ -640,6 +645,7 @@ namespace csgl3d
             _structureStreamer = null;
             _river?.Dispose();
             _river = null;
+            DisposeLivestock();
             _chimneySmoke?.Dispose();
             _chimneySmoke = null;
             _structureRenderer?.Dispose();

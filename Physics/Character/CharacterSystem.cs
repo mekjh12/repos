@@ -72,6 +72,7 @@ namespace Physics.Characters
     /// - `Acceleration` 이 있으면 서서히 출발하고 멈춘다. 막히면 다시 처음부터 빨라진다
     /// - 앞발과 뒷발의 땅 높이로 몸의 기울기(`BodySlope`)를 정한다
     /// - `YieldSpeed` 가 있으면 플레이어가 밀 때 천천히 비켜서고, 그 전까지는 플레이어가 막힌다
+    /// - `TetherLength` 가 있으면 매인 자리에서 그 거리 밖으로 나가지 못한다
     ///
     /// ## 떨어지기 (가까움만)
     /// - 지나온 길을 잘게 나눠 바닥을 살핀다. 한 번에 `StepHeight` 넘게 꺼진 곳이 있으면 떨어지고, 비탈이나 계단이면 붙어 내려간다
@@ -581,6 +582,7 @@ namespace Physics.Characters
             Vertex3f before = m.FootWorld;
             Vertex3f walk = Steer(m, GetHorizontalLength(m.DesiredVelocity), step);
             m.SetFoot(new Vertex3f(before.x + walk.x * step, before.y + walk.y * step, before.z));
+            HoldTether(m);
             SnapHeight(m);
 
             m.Velocity = (m.FootWorld - before) * (1.0f / step);
@@ -592,6 +594,7 @@ namespace Physics.Characters
         // 바닥 높이를 맞추고, 장애물에 박혔으면 밀어낸 뒤 다시 높이를 맞춘다.
         private void ResolveGround(CharacterMotion m, float duration)
         {
+            HoldTether(m);
             SettleHeight(m);
 
             if (_obstacleResolver == null) return;
@@ -604,6 +607,21 @@ namespace Physics.Characters
                 m.SetFoot(new Vertex3f(resolvedX, resolvedY, foot.z));
                 SettleHeight(m);
             }
+        }
+
+        // 줄에 매인 캐릭터가 줄 길이보다 멀리 갔으면 당겨 놓는다. 밀려나도 마찬가지이다.
+        private static void HoldTether(CharacterMotion m)
+        {
+            if (m.TetherLength <= 0.0f) return;
+
+            Vertex3f foot = m.FootWorld;
+            float dx = foot.x - m.TetherCenter.x;
+            float dy = foot.y - m.TetherCenter.y;
+            float distance = (float)Math.Sqrt(dx * dx + dy * dy);
+            if (distance <= m.TetherLength) return;
+
+            float scale = m.TetherLength / distance;
+            m.SetFoot(new Vertex3f(m.TetherCenter.x + dx * scale, m.TetherCenter.y + dy * scale, foot.z));
         }
 
         // 장애물 밖으로 민 발 위치를 구한다. 몸이 길면 가슴, 엉덩이, 머리를 차례로 민다. 부딪히지 않았으면 false.
