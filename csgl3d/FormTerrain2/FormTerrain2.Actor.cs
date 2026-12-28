@@ -50,6 +50,11 @@ namespace csgl3d
         private const string ACTOR_DONKEY_TURN_RIGHT_MOTION = "H_Turn_Right"; // 걸으며 오른쪽으로 도는 모션의 파일 이름. 모션 폴더의 하위 폴더에서도 찾는다
         private const string ACTOR_DONKEY_BEND_RIGHT_MOTION = "Bend_Right"; // 걷기에 돌기를 섞어 만드는 모션의 이름
         private const string ACTOR_DONKEY_BEND_LEFT_MOTION = "Bend_Left"; // 그것을 뒤집어 만드는 모션의 이름
+        private const string ACTOR_DONKEY_GRAZE_MOTION = "H_Eat"; // 풀 뜯기 모션
+        private const float ACTOR_DONKEY_GRAZE_SPEED = 0.076f; // 풀을 뜯으며 나아가는 속도 (m/s). 모션 한 번(4.87초)에 0.37 m 간다
+        private const string ACTOR_DONKEY_DRINK_MOTION = "H_Drink"; // 물 마시기 모션
+        private const string ACTOR_DONKEY_FIDGET_MOTION = "H_Idle_04_Step"; // 쉬면서 발을 구르는 모션
+        private const string ACTOR_DONKEY_STARTLE_MOTION = "H_Neigh"; // 놀라 앞발을 드는 모션
         private const float ACTOR_DONKEY_YIELD_SPEED = 0.4f; // 사람이 밀 때 당나귀가 비켜서는 빠르기 (m/s)
         private const float ACTOR_FULL_DISTANCE = 20.0f; // 이 거리(m) 안의 캐릭터만 매 프레임 애니메이션을 풀고 그림자를 그린다
         private const float ACTOR_RENDER_DISTANCE = 150.0f; // 이 거리(m) 밖의 캐릭터는 그리지 않는다
@@ -65,7 +70,8 @@ namespace csgl3d
         private CharacterKind _donkeyKind; // 당나귀 종류 (NPC)
         private DonkeyRig _donkeyRig; // 당나귀 리그 (null = 불러오지 못함). 당나귀 NPC 가 모두 공유한다
         private CharacterManager _characters; // 캐릭터 관리자 (물리 영역과 같이 EnsureEngine 이 만든다. 플레이어는 0번)
-        private TestNpcSystem _testNpcSystem; // 시험 NPC (null = 엔진이 아직 없거나 당나귀 리그가 없음). EnsureEngine 이 만든다
+        private AnimalKind _donkeyAnimal; // 당나귀가 하는 짓 (풀 뜯기, 물 마시기, 놀라기)
+        private AnimalSystem _animals; // 동물 (null = 엔진이 아직 없거나 당나귀 리그가 없음). EnsureEngine 이 만든다
 
         /// <summary>셰이더, 모델, 모션을 불러온다. Init3d에서 한 번 부른다.</summary>
         private void InitActor()
@@ -121,12 +127,17 @@ namespace csgl3d
             {
                 donkeyStorage.AddMotion(MotionLoader.LoadMixamoMotion(donkeyRig, fileName));
             }
-            string[] turnFiles = Directory.GetFiles(motionDonkeyFolder, ACTOR_DONKEY_TURN_RIGHT_MOTION + ".dae", SearchOption.AllDirectories);
-            if (turnFiles.Length > 0) donkeyStorage.AddMotion(MotionLoader.LoadMixamoMotion(donkeyRig, turnFiles[0]));
+            foreach (string name in new[] { ACTOR_DONKEY_TURN_RIGHT_MOTION, ACTOR_DONKEY_GRAZE_MOTION, ACTOR_DONKEY_FIDGET_MOTION })
+            {
+                string[] files = Directory.GetFiles(motionDonkeyFolder, name + ".dae", SearchOption.AllDirectories);
+                if (files.Length > 0) donkeyStorage.AddMotion(MotionLoader.LoadMixamoMotion(donkeyRig, files[0]));
+                else System.Console.WriteLine($"[경고] 당나귀의 모션 누락: {name}.dae");
+            }
             donkeyStorage.TransferRetargetMotions(targetAniRig: donkeyRig, sourceAniRig: donkeyRig);
 
             _donkeyRig = donkeyRig;
             InitDonkeyTurnMotions(animal.HipBone);
+            InitDonkeyAnimal(animal.HipBone);
 
             System.Console.WriteLine($"[Actor] 로드 완료: 메시 {rig.TexturedModels.Count}개, 본 {_human.BoneCount}개");
         }
@@ -191,11 +202,7 @@ namespace csgl3d
         {
             Motion walk = _donkeyRig.GetMotion(_donkeyKind.WalkMotion) as Motion;
             Motion turn = _donkeyRig.GetMotion(ACTOR_DONKEY_TURN_RIGHT_MOTION) as Motion;
-            if (walk == null || turn == null)
-            {
-                System.Console.WriteLine($"[경고] 당나귀의 돌기 모션 누락: {ACTOR_DONKEY_TURN_RIGHT_MOTION}.dae");
-                return;
-            }
+            if (walk == null || turn == null) return;
 
             MotionShaper.MakeInPlace(_donkeyRig, turn, hipBone);
             Motion right = MotionShaper.Mix(_donkeyRig, walk, turn, ACTOR_DONKEY_TURN_BEND, ACTOR_DONKEY_TURN_PHASE, ACTOR_DONKEY_BEND_RIGHT_MOTION);
@@ -203,6 +210,24 @@ namespace csgl3d
             _donkeyRig.AddMotion(MotionShaper.Mirror(_donkeyRig, right, ACTOR_DONKEY_BEND_LEFT_MOTION));
             _donkeyKind.TurnRightMotion = ACTOR_DONKEY_BEND_RIGHT_MOTION;
             _donkeyKind.TurnLeftMotion = ACTOR_DONKEY_BEND_LEFT_MOTION;
+        }
+
+        /// <summary>당나귀가 하는 짓을 정한다. 없는 모션의 짓은 하지 않거나 서서 한다.</summary>
+        private void InitDonkeyAnimal(string hipBone)
+        {
+            // 풀 뜯기에는 앞으로 한 걸음 가는 이동이 들어 있다. 모션에서는 빼고 물리로 나아간다
+            Motion graze = _donkeyRig.GetMotion(ACTOR_DONKEY_GRAZE_MOTION) as Motion;
+            if (graze != null) MotionShaper.MakeInPlace(_donkeyRig, graze, hipBone);
+
+            _donkeyAnimal = new AnimalKind
+            {
+                Body = _donkeyKind,
+                GrazeMotion = graze != null ? ACTOR_DONKEY_GRAZE_MOTION : null,
+                GrazeSpeed = ACTOR_DONKEY_GRAZE_SPEED,
+                DrinkMotion = _donkeyRig.GetMotion(ACTOR_DONKEY_DRINK_MOTION) != null ? ACTOR_DONKEY_DRINK_MOTION : null,
+                FidgetMotion = _donkeyRig.GetMotion(ACTOR_DONKEY_FIDGET_MOTION) != null ? ACTOR_DONKEY_FIDGET_MOTION : null,
+                StartleMotion = _donkeyRig.GetMotion(ACTOR_DONKEY_STARTLE_MOTION) != null ? ACTOR_DONKEY_STARTLE_MOTION : null
+            };
         }
 
         /// <summary>
@@ -239,7 +264,7 @@ namespace csgl3d
             {
                 _physicsEngine.FollowPhysicsAreaFocus(pivot);
 
-                UpdateTestNpcs(duration);   // 임시: 시험 NPC 의 원하는 속도
+                UpdateAnimals(duration);
 
                 if (player != null)
                 {
@@ -300,7 +325,8 @@ namespace csgl3d
             // 당나귀 NPC를 세운다.
             float x = pivot.x + 3.0f;
             float? donkeyHeight = _terrainStreamer.SampleHeight(x, pivot.y);
-            _characters.CreateNpc(_donkeyKind, "donkey", new Vertex3f(x, pivot.y, donkeyHeight ?? height));
+            Character donkey = _characters.CreateNpc(_donkeyKind, "donkey", new Vertex3f(x, pivot.y, donkeyHeight ?? height));
+            _animals?.Add(donkey, _donkeyAnimal);
 
             ApplyCharacterBodyVisibility();
         }

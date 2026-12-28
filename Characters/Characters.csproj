@@ -55,6 +55,10 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Animal.cs" />
+    <Compile Include="AnimalGround.cs" />
+    <Compile Include="AnimalKind.cs" />
+    <Compile Include="AnimalSystem.cs" />
     <Compile Include="Character.cs" />
     <Compile Include="CharacterAction.cs" />
     <Compile Include="CharacterKind.cs" />

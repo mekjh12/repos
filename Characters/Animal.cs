@@ -1,0 +1,519 @@
+﻿using OpenGL;
+using System;
+
+namespace Characters
+{
+    /// <summary>
+    /// 동물이 지금 하는 짓
+    /// </summary>
+    public enum AnimalState
+    {
+        Rest = 0,   // 서서 쉰다
+        Graze,      // 풀을 뜯는다
+        Walk,       // 고른 자리로 걸어간다
+        Drink,      // 물을 마신다
+        Alert,      // 고개를 들고 본다
+        Startle,    // 놀라 앞발을 든다
+        Flee        // 달아난다
+    }
+
+    /// <summary>
+    /// # 동물 한 마리 (Animal)
+    /// 무엇을 할지 정해서 `Character` 에 원하는 속도와 몸짓을 넘긴다. 움직임과 충돌은 물리가 한다
+    ///
+    /// ## 하는 짓의 흐름
+    /// ```
+    /// 쉬기 -> 자리 고르기 -> 걷기 -> 풀 뜯기 -> 쉬기 ...
+    ///                          `-> 물가 -> 물 마시기
+    /// 사람이 다가옴 -> 멈추고 보기 -> (가만히 있으면) 마음을 놓고 하던 짓으로
+    /// 빨리 다가옴, 돌이 곁을 지나감 -> 달아나기 -> 보기
+    /// 돌에 맞음 -> 앞발 들기 -> 달아나기
+    /// ```
+    ///
+    /// ---
+    /// > 땅을 살피는 일(자리 고르기, 물 찾기)은 비싸서 `AnimalSystem` 이 한 프레임에 한 마리만 하게 한다
+    /// > 밤에는 거의 서서 쉰다
+    /// </summary>
+    public class Animal
+    {
+        const float ARRIVE_DISTANCE = 0.45f;        // 이만큼 남으면 멈추기 시작한다 (m). 서서히 멈추며 가는 거리이다
+        const float STOPPED_SPEED = 0.06f;          // 이보다 느리면 멈춘 것으로 본다 (m/s)
+        const float LOOK_INTERVAL = 0.25f;          // 앞을 살피는 간격 (초)
+        const float LOOK_AHEAD = 1.7f;              // 걸을 때 앞을 살피는 거리 (m, 몸 가운데에서)
+        const float STUCK_TIME = 2.0f;              // 이만큼 나아가지 못하면 그만둔다 (초)
+        const float STUCK_DISTANCE = 0.4f;          // 그동안 이보다 적게 움직였으면 막힌 것이다 (m)
+        const float MAX_FLEE_TIME = 7.0f;           // 달아나는 최대 시간 (초)
+        const float MIN_FLEE_TIME = 1.5f;           // 달아나는 최소 시간 (초)
+        const float FLEE_REST_TIME = 0.7f;          // 놀란 뒤 다시 놀라지 않는 시간 (초)
+        const float ALERT_TIME = 2.5f;              // 보고 있는 시간 (초)
+        const float USED_TIME = 5.0f;               // 사람이 곁에 이만큼 있으면 마음을 놓는다 (초)
+        const float USED_FORGET = 8.0f;             // 사람이 이만큼 멀어지면 다시 낯설어한다 (m)
+        const float FIDGET_CHANCE = 0.35f;          // 쉴 때 몸짓을 하는 비율
+        const float NO_MOTION_TIME = 4.0f;          // 모션이 없을 때 한 번으로 보는 시간 (초)
+        const float ACTIVITY_BLEND = 0.35f;         // 몸짓으로 넘어가는 시간 (초)
+        const float STARTLE_BLEND = 0.15f;          // 놀라는 몸짓으로 넘어가는 시간 (초)
+
+        readonly Character _character;              // 몸
+        readonly AnimalKind _kind;                  // 종류
+        readonly AnimalSystem _system;              // 땅과 다른 동물을 묻는 곳
+        readonly Random _random;                    // 고르는 난수
+        Vertex3f _home;                             // 집 (세운 자리)
+        Vertex3f _goal;                             // 가려는 자리
+        AnimalState _arrival;                       // 다 가서 할 짓
+        float _timer;                               // 지금 하는 짓의 남은 시간 (초)
+        float _lookTimer;                           // 앞을 살피기까지 남은 시간 (초)
+        float _stuckTimer;                          // 막혔는지 보기까지 남은 시간 (초)
+        Vertex3f _stuckFrom;                        // 막혔는지 볼 때의 시작 자리
+        float _thirst;                              // 물을 마신 뒤 지난 시간 (초)
+        Vertex3f _threat;                           // 무서운 것이 있던 자리
+        float _fleeTime;                            // 달아난 시간 (초)
+        Vertex3f _fleeDirection;                    // 달아나는 방향
+        float _panicDelay;                          // 다른 동물을 따라 놀라기까지 남은 시간 (초). 0 이하이면 없다
+        float _calmTime;                            // 놀란 뒤 지난 시간 (초)
+        float _nearTime;                            // 사람이 곁에 있은 시간 (초)
+        bool _isUsedToPlayer;                       // 곁의 사람에게 마음을 놓았는가
+
+        /// <summary>몸</summary>
+        public Character Character => _character;
+
+        /// <summary>종류</summary>
+        public AnimalKind Kind => _kind;
+
+        /// <summary>지금 하는 짓</summary>
+        public AnimalState State { get; private set; } = AnimalState.Rest;
+
+        /// <summary>집. 여기에서 `AnimalKind.RoamRadius` 안을 돌아다닌다.</summary>
+        public Vertex3f Home
+        {
+            get => _home;
+            set => _home = value;
+        }
+
+        /// <summary>
+        /// 생성자
+        /// </summary>
+        internal Animal(Character character, AnimalKind kind, AnimalSystem system, int seed)
+        {
+            _character = character;
+            _kind = kind;
+            _system = system;
+            _random = new Random(seed);
+            _home = character.FootWorld;
+            _calmTime = FLEE_REST_TIME;
+            _thirst = kind.ThirstTime * Next(0.2f, 0.9f);
+            _timer = Next(0.5f, 4.0f);      // 함께 세운 동물이 한꺼번에 움직이지 않게 한다
+        }
+
+        /// <summary>
+        /// 무서운 것을 알린다. 달아난다.
+        /// </summary>
+        /// <param name="from">무서운 것의 자리 (월드)</param>
+        /// <param name="isHit">몸에 맞았는가. 맞았으면 앞발을 들며 놀란 뒤 달아난다</param>
+        public void Frighten(Vertex3f from, bool isHit)
+        {
+            if (_calmTime < FLEE_REST_TIME || State == AnimalState.Startle) return;
+
+            _threat = from;
+            _panicDelay = 0.0f;
+            _system.SpreadPanic(this, from);
+            if (isHit && _kind.StartleMotion != null && State != AnimalState.Flee) BeginStartle();
+            else BeginFlee();
+        }
+
+        /// <summary>
+        /// 한 프레임을 갱신한다. 원하는 속도를 정한다.
+        /// </summary>
+        /// <param name="duration">지난 시간 (초)</param>
+        /// <param name="player">플레이어 (없으면 null)</param>
+        internal void Update(float duration, Character player)
+        {
+            _timer -= duration;
+            _thirst += duration;
+            _calmTime += duration;
+            if (_panicDelay > 0.0f)
+            {
+                _panicDelay -= duration;
+                if (_panicDelay <= 0.0f && State != AnimalState.Flee && State != AnimalState.Startle) BeginFlee();
+            }
+            if (player != null) WatchPlayer(player, duration);
+
+            switch (State)
+            {
+                case AnimalState.Walk:
+                    UpdateWalk(duration);
+                    break;
+                case AnimalState.Flee:
+                    UpdateFlee(duration);
+                    break;
+                case AnimalState.Graze:
+                    Vertex3f ahead = _character.FootWorld + _character.Forward * LOOK_AHEAD;
+                    _lookTimer -= duration;
+                    if (_lookTimer <= 0.0f)
+                    {
+                        _lookTimer = 1.0f;
+                        _goal = _system.GetGround(ahead, _kind) == AnimalGround.Open ? ahead : _character.FootWorld;     // 앞이 막히면 제자리에서 뜯는다
+                    }
+                    bool isOpen = GetDistance(_goal, _character.FootWorld) > ARRIVE_DISTANCE;
+                    SetVelocity(_character.Forward, isOpen ? _kind.GrazeSpeed : 0.0f);
+                    if (_timer <= 0.0f) ChooseNext();
+                    break;
+                case AnimalState.Startle:
+                    Stop();
+                    if (_timer <= 0.0f) BeginFlee();
+                    break;
+                default:
+                    Stop();
+                    if (_timer <= 0.0f) ChooseNext();
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// 다른 동물을 따라 조금 뒤에 달아난다.
+        /// </summary>
+        internal void Panic(Vertex3f from)
+        {
+            if (_panicDelay > 0.0f || _calmTime < FLEE_REST_TIME || State == AnimalState.Flee || State == AnimalState.Startle) return;
+
+            _threat = from;
+            _panicDelay = Next(0.15f, 0.6f);
+        }
+
+        // 사람이 다가오는지 본다.
+        private void WatchPlayer(Character player, float duration)
+        {
+            Vertex3f foot = _character.FootWorld;
+            float dx = foot.x - player.FootWorld.x;
+            float dy = foot.y - player.FootWorld.y;
+            float distance = (float)Math.Sqrt(dx * dx + dy * dy);
+            if (distance > USED_FORGET)
+            {
+                _isUsedToPlayer = false;
+                _nearTime = 0.0f;
+            }
+            if (distance > _kind.FearDistance || distance < 0.001f || State == AnimalState.Startle) return;
+
+            Vertex3f velocity = player.Motion.WalkVelocity;
+            float closing = (velocity.x * dx + velocity.y * dy) / distance;     // 다가오는 빠르기
+            if (closing > _kind.FearSpeed)
+            {
+                Frighten(player.FootWorld, false);
+                return;
+            }
+            if (State == AnimalState.Flee)
+            {
+                _threat = player.FootWorld;     // 달아나는 동안에는 가까운 사람을 피한다
+                return;
+            }
+
+            if (distance > _kind.AlertDistance) return;
+            _nearTime += duration;
+            if (_nearTime > USED_TIME) _isUsedToPlayer = true;
+            if (_isUsedToPlayer) return;
+
+            if (State != AnimalState.Alert) BeginAlert();
+            _timer = Math.Max(_timer, 0.5f);        // 마음을 놓을 때까지 보고 있는다
+        }
+
+        // 다음에 할 짓을 고른다. 땅을 살펴야 하는데 차례가 아니면 다음 프레임에 다시 온다.
+        private void ChooseNext()
+        {
+            if (!_system.TryTakeTurn())
+            {
+                if (State != AnimalState.Rest) BeginRest(0.0f, false);
+                return;
+            }
+
+            if (_system.IsNight && _random.NextDouble() < 0.85)
+            {
+                BeginRest(Next(12.0f, 30.0f), true);
+                return;
+            }
+
+            if (_kind.DrinkMotion != null && _thirst > _kind.ThirstTime)
+            {
+                if (TryFindWater(out _goal))
+                {
+                    BeginWalk(AnimalState.Drink);
+                    return;
+                }
+                _thirst = _kind.ThirstTime * 0.5f;      // 둘레에 물이 없다. 한참 뒤에 다시 찾는다
+            }
+
+            double pick = _random.NextDouble();
+            bool canGraze = _kind.GrazeMotion != null && _system.GetGround(_character.FootWorld, _kind) == AnimalGround.Open;
+            if (canGraze && State != AnimalState.Graze && pick < 0.3) BeginGraze();
+            else if (pick < 0.65 && TryPickGoal(out _goal)) BeginWalk(_random.NextDouble() < 0.85 ? AnimalState.Graze : AnimalState.Rest);
+            else BeginRest(Next(6.0f, 16.0f), true);
+        }
+
+        private void BeginRest(float time, bool canFidget)
+        {
+            Enter(AnimalState.Rest);
+            _timer = time;
+            if (canFidget && _kind.FidgetMotion != null && _random.NextDouble() < FIDGET_CHANCE)
+                _timer = StartActivity(_kind.FidgetMotion, ACTIVITY_BLEND);
+        }
+
+        private void BeginGraze()
+        {
+            Enter(AnimalState.Graze);
+            _lookTimer = 0.0f;
+            _timer = StartActivity(_kind.GrazeMotion, ACTIVITY_BLEND) * _random.Next(3, 8);     // 한 번 고개를 숙였다 드는 것을 몇 번 되풀이한다
+        }
+
+        private void BeginDrink()
+        {
+            Enter(AnimalState.Drink);
+            _thirst = 0.0f;
+            _timer = StartActivity(_kind.DrinkMotion, ACTIVITY_BLEND) * _random.Next(2, 5);
+        }
+
+        private void BeginAlert()
+        {
+            Enter(AnimalState.Alert);
+            _timer = ALERT_TIME;
+        }
+
+        private void BeginStartle()
+        {
+            Enter(AnimalState.Startle);
+            _timer = StartActivity(_kind.StartleMotion, STARTLE_BLEND);
+        }
+
+        private void BeginWalk(AnimalState arrival)
+        {
+            Enter(AnimalState.Walk);
+            _arrival = arrival;
+            _lookTimer = LOOK_INTERVAL;
+            _stuckTimer = STUCK_TIME;
+            _stuckFrom = _character.FootWorld;
+        }
+
+        private void BeginFlee()
+        {
+            Enter(AnimalState.Flee);
+            _fleeTime = 0.0f;
+            _lookTimer = 0.0f;
+            _calmTime = 0.0f;
+            _character.Motion.Acceleration = _kind.FleeAcceleration;
+            _character.Motion.TurnSpeed = _kind.FleeTurnSpeed;
+        }
+
+        // 하는 짓을 바꾼다. 앞의 몸짓은 그치고 걸음은 평소대로 되돌린다.
+        private void Enter(AnimalState state)
+        {
+            _character.StopActivity();
+            _character.Motion.Acceleration = _kind.Body.Acceleration;
+            _character.Motion.TurnSpeed = _kind.Body.TurnSpeed;
+            State = state;
+        }
+
+        // 고른 자리로 걸어간다. 앞이 막히거나 나아가지 못하면 그만둔다.
+        private void UpdateWalk(float duration)
+        {
+            Vertex3f foot = _character.FootWorld;
+            float dx = _goal.x - foot.x;
+            float dy = _goal.y - foot.y;
+            float distance = (float)Math.Sqrt(dx * dx + dy * dy);
+
+            // 다 왔으면 멈춘 뒤에 할 짓을 한다. 지나쳤을 때에도 돌아가지 않는다
+            bool isPast = distance < 1.5f && dx * _character.Forward.x + dy * _character.Forward.y < 0.0f;
+            if (distance < ARRIVE_DISTANCE || isPast)
+            {
+                Stop();
+                Vertex3f velocity = _character.Motion.WalkVelocity;
+                if (velocity.x * velocity.x + velocity.y * velocity.y > STOPPED_SPEED * STOPPED_SPEED) return;
+
+                if (_arrival == AnimalState.Graze) BeginGraze();
+                else if (_arrival == AnimalState.Drink) BeginDrink();
+                else BeginRest(Next(4.0f, 10.0f), true);
+                return;
+            }
+
+            _lookTimer -= duration;
+            if (_lookTimer <= 0.0f)
+            {
+                _lookTimer = LOOK_INTERVAL;
+                Vertex3f ahead = foot + _character.Forward * Math.Min(LOOK_AHEAD, distance);
+                AnimalGround ground = _system.GetGround(ahead, _kind);
+                bool isBlocked = ground != AnimalGround.Open && _system.GetGround(foot, _kind) == AnimalGround.Open && dx * _character.Forward.x + dy * _character.Forward.y > 0.7f * distance;
+                if (isBlocked)
+                {
+                    BeginRest(Next(0.5f, 2.0f), false);
+                    return;
+                }
+            }
+
+            _stuckTimer -= duration;
+            if (_stuckTimer <= 0.0f)
+            {
+                if (GetDistance(foot, _stuckFrom) < STUCK_DISTANCE)
+                {
+                    BeginRest(Next(1.0f, 3.0f), false);
+                    return;
+                }
+                _stuckTimer = STUCK_TIME;
+                _stuckFrom = foot;
+            }
+            SetVelocity(new Vertex3f(dx / distance, dy / distance, 0.0f), _kind.WalkSpeed);
+        }
+
+        // 무서운 것에서 멀어진다. 막힌 쪽은 피한다.
+        private void UpdateFlee(float duration)
+        {
+            _fleeTime += duration;
+            _calmTime = 0.0f;
+            bool isSafe = GetDistance(_character.FootWorld, _threat) > _kind.SafeDistance && _fleeTime > MIN_FLEE_TIME;
+            if (isSafe || _fleeTime > MAX_FLEE_TIME)
+            {
+                BeginAlert();
+                return;
+            }
+
+            _lookTimer -= duration;
+            if (_lookTimer <= 0.0f)
+            {
+                _lookTimer = LOOK_INTERVAL;
+                _fleeDirection = PickFleeDirection();
+            }
+            SetVelocity(_fleeDirection, _kind.FleeSpeed);
+        }
+
+        // 부채꼴로 살펴 무서운 것의 반대쪽에 가까우면서 멀리 트인 쪽을 고른다.
+        private Vertex3f PickFleeDirection()
+        {
+            const int FAN = 4;                  // 한쪽으로 살피는 방향의 수
+            const float FAN_STEP = 32.0f;       // 방향 사이의 각도 (도)
+            const float REACH = 6.0f;           // 살피는 거리 (m)
+            const float STEP = 1.5f;            // 살피는 간격 (m)
+
+            Vertex3f foot = _character.FootWorld;
+            float awayX = foot.x - _threat.x, awayY = foot.y - _threat.y;
+            float length = (float)Math.Sqrt(awayX * awayX + awayY * awayY);
+            Vertex3f away = length > 0.01f ? new Vertex3f(awayX / length, awayY / length, 0.0f) : _character.Forward;
+
+            Vertex3f best = away;
+            float bestScore = float.MinValue;
+            for (int i = -FAN; i <= FAN; i++)
+            {
+                Vertex3f direction = Rotate(away, i * FAN_STEP);
+                float clear = 0.0f;
+                for (float t = STEP; t <= REACH; t += STEP)
+                {
+                    AnimalGround ground = _system.GetGround(foot + direction * t, _kind);
+                    if (ground != AnimalGround.Open && ground != AnimalGround.Shallow && ground != AnimalGround.Crop) break;    // 급하면 논밭과 얕은 물도 밟는다
+                    clear = t;
+                }
+
+                // 트인 거리가 먼저이고, 그다음은 반대쪽과 지금 보는 쪽에 가까운 것
+                float score = clear / REACH * 2.0f - Math.Abs(i) * 0.25f + (direction.x * _character.Forward.x + direction.y * _character.Forward.y) * 0.3f;
+                if (score <= bestScore) continue;
+
+                bestScore = score;
+                best = direction;
+            }
+            return best;
+        }
+
+        // 옮겨 갈 자리를 고른다. 집에서 멀지 않고, 가는 길이 트이고, 다른 동물과 붙지 않는 곳이다.
+        private bool TryPickGoal(out Vertex3f goal)
+        {
+            const int TRIES = 8;                // 살피는 자리의 수
+            Vertex3f foot = _character.FootWorld;
+            float homeDistance = GetDistance(foot, _home);
+            for (int i = 0; i < TRIES; i++)
+            {
+                // 처음 몇 번은 앞쪽에서, 그래도 없으면 둘레 모두에서 고른다. 집에서 멀어졌으면 집 쪽에서 고른다
+                bool isFar = homeDistance > _kind.RoamRadius;
+                Vertex3f center = isFar ? new Vertex3f((_home.x - foot.x) / homeDistance, (_home.y - foot.y) / homeDistance, 0.0f) : _character.Forward;
+                Vertex3f direction = Rotate(center, Next(-1.0f, 1.0f) * (i < TRIES / 2 ? 80.0f : 180.0f));
+                goal = foot + direction * Next(_kind.MinWalk, _kind.MaxWalk);
+                float goalHome = GetDistance(goal, _home);
+                if (goalHome > _kind.RoamRadius && goalHome > homeDistance) continue;
+                if (_system.IsCrowded(this, goal) || !IsPathClear(foot, goal)) continue;
+                return true;
+            }
+            goal = foot;
+            return false;
+        }
+
+        // 둘레를 돌아가며 살펴 가장 가까운 물가를 찾는다. goal 은 입이 물에 닿게 서는 자리이다.
+        private bool TryFindWater(out Vertex3f goal)
+        {
+            const int DIRECTIONS = 16;          // 살피는 방향의 수
+            const float STEP = 1.2f;            // 살피는 간격 (m)
+            Vertex3f foot = _character.FootWorld;
+            goal = foot;
+            float best = _kind.WaterSearchDistance;
+            float start = Next(0.0f, 360.0f);
+            for (int i = 0; i < DIRECTIONS; i++)
+            {
+                Vertex3f direction = Rotate(new Vertex3f(1.0f, 0.0f, 0.0f), start + i * 360.0f / DIRECTIONS);
+                for (float t = _kind.DrinkReach + 1.0f; t < best; t += STEP)
+                {
+                    AnimalGround ground = _system.GetGround(foot + direction * t, _kind);
+                    if (ground == AnimalGround.Open) continue;
+                    if (ground != AnimalGround.Shallow && ground != AnimalGround.Deep) break;    // 물보다 먼저 막힌다
+
+                    best = t;
+                    goal = foot + direction * (t - _kind.DrinkReach);
+                    break;
+                }
+            }
+            return best < _kind.WaterSearchDistance;
+        }
+
+        // 곧게 걸어갈 수 있는가. 논 가운데에 서 있을 때처럼 이미 막힌 곳에 있으면 거기서 나가는 길은 봐준다.
+        private bool IsPathClear(Vertex3f from, Vertex3f to)
+        {
+            const float STEP = 0.9f;            // 살피는 간격 (m)
+            float distance = GetDistance(from, to);
+            int count = Math.Max(1, (int)Math.Ceiling(distance / STEP));
+            bool isOut = _system.GetGround(from, _kind) == AnimalGround.Open;
+            for (int i = 1; i <= count; i++)
+            {
+                AnimalGround ground = _system.GetGround(from + (to - from) * (i / (float)count), _kind);
+                if (ground == AnimalGround.Open) isOut = true;
+                else if (isOut || ground == AnimalGround.Solid || ground == AnimalGround.Deep || ground == AnimalGround.Unknown) return false;
+            }
+            return isOut;
+        }
+
+        // 몸짓을 시작하고 한 번의 길이를 돌려준다.
+        private float StartActivity(string motionName, float blend)
+        {
+            float length = _character.StartActivity(motionName, blend);
+            return length > 0.0f ? length : NO_MOTION_TIME;
+        }
+
+        private void Stop()
+        {
+            _character.Motion.DesiredVelocity = Vertex3f.Zero;
+        }
+
+        private void SetVelocity(Vertex3f direction, float speed)
+        {
+            _character.Motion.DesiredVelocity = direction * speed;
+        }
+
+        private float Next(float min, float max)
+        {
+            return min + (max - min) * (float)_random.NextDouble();
+        }
+
+        private static float GetDistance(Vertex3f a, Vertex3f b)
+        {
+            float dx = a.x - b.x;
+            float dy = a.y - b.y;
+            return (float)Math.Sqrt(dx * dx + dy * dy);
+        }
+
+        private static Vertex3f Rotate(Vertex3f direction, float degree)
+        {
+            float cos = (float)Math.Cos(degree * Math.PI / 180.0);
+            float sin = (float)Math.Sin(degree * Math.PI / 180.0);
+            return new Vertex3f(direction.x * cos - direction.y * sin, direction.x * sin + direction.y * cos, 0.0f);
+        }
+    }
+}

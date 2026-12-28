@@ -13,7 +13,7 @@ namespace csgl3d
     {
         // ── 물리 테스트 (던지기 + 지형 충돌) ─────────────────────────
         // 지형 충돌은 엔진의 월드 콜라이더(TerrainHalfPlaneCollider)가 맡는다. 접촉은 엔진 해소기가 다른 강체 접촉과 함께 푼다.
-        // 키: U=공, I=상자, Y=원기둥, T=원뿔 던지기, O=삭제, Z=시험 NPC 10마리 세우기, G=시험 NPC 모두 지우기, K=깊이검사 켜기/끄기, B=해소기 측정(화면이 잠시 멈춤), C=캐릭터 캡슐 보이기/숨기기
+        // 키: U=공, I=상자, Y=원기둥, T=원뿔 던지기, O=삭제, Z=말 10마리 세우기, G=세운 말 지우기, K=깊이검사 켜기/끄기, B=해소기 측정(화면이 잠시 멈춤), C=캐릭터 캡슐 보이기/숨기기
         // 물리 좌표는 _physicsEngine.Area.WorldOrigin 기준의 지역 좌표다. (변환은 Area.ToLocal / Area.ToWorld)
         // 엔진의 그리드 범위가 한정되어 있어 지형의 월드 좌표를 그대로 쓰지 않는다.
         // 원점에서 멀어지면 엔진을 새로 만들지 않고 PhysicsEngine.PrepareUpdate 가 Area.Follow 로 원점만 옮긴다.
@@ -34,7 +34,7 @@ namespace csgl3d
 
         private PhysicsEngine _physicsEngine;               // null = 아직 던진 물체 없음 (한 번 만들면 계속 쓴다). 영역은 _physicsEngine.Area
         private PhysicsRenderer _physicsRenderer;
-        private Keys _physicsRequest = Keys.None;            // 카메라가 필요하므로 Update 에서 처리. U I Y T = 던지기 (THROW_KEYS), Z G = 시험 NPC 세우기와 지우기, C = 캐릭터 몸체 보기. 누르는 키가 아니라 요청의 번호로만 쓴다
+        private Keys _physicsRequest = Keys.None;            // 카메라가 필요하므로 Update 에서 처리. U I Y T = 던지기 (THROW_KEYS), Z G = 말 세우기와 지우기, C = 캐릭터 몸체 보기. 누르는 키가 아니라 요청의 번호로만 쓴다
         private bool _physicsDepthTest = true;
         private bool _showCharacterBodies = false;           // 캐릭터 충돌 캡슐을 디버그로 그리는가 (개발자 키 C)
 
@@ -54,12 +54,12 @@ namespace csgl3d
             }
             else if (_physicsRequest == Keys.Z)
             {
-                SpawnTestNpcs();
+                SpawnAnimals();
                 _physicsRequest = Keys.None;
             }
             else if (_physicsRequest == Keys.G)
             {
-                ClearTestNpcs();
+                ClearAnimals();
                 _physicsRequest = Keys.None;
             }
             else if (_physicsRequest != Keys.None)
@@ -100,9 +100,8 @@ namespace csgl3d
             { StepHeight = CHARACTER_STEP_HEIGHT, RollSlope = CHARACTER_ROLL_SLOPE, SlopeQuery = GetCharacterSlope, CeilingQuery = GetCharacterCeiling, WaterQuery = GetCharacterWater };
             _characters = new CharacterManager(system);
 
-            // 시험 NPC 는 캐릭터 관리자가 있어야 만들 수 있다. 당나귀 리그가 없으면 만들지 않는다.
-            if (_donkeyRig != null)
-                _testNpcSystem = new TestNpcSystem(_characters, _donkeyKind, (x, y) => _terrainStreamer.SampleHeight(x, y));
+            // 동물은 캐릭터 관리자가 있어야 만들 수 있다. 당나귀 리그가 없으면 만들지 않는다.
+            if (_donkeyRig != null) _animals = new AnimalSystem(_characters, GetAnimalGround, (x, y) => _terrainStreamer.SampleHeight(x, y));
         }
 
         /// <summary>캐릭터를 나무와 구조물의 높은 옆면 밖으로 민다. 어느 것에도 부딪히지 않았으면 false.</summary>
@@ -298,7 +297,7 @@ namespace csgl3d
         {
             _physicsEngine = null;
             _characters = null;
-            _testNpcSystem = null;
+            _animals = null;
             _physicsRenderer?.Dispose();
             _physicsRenderer = null;
         }

@@ -58,6 +58,7 @@ namespace Characters
         readonly IAnimActor _model;              // 모델 (null = 모델 없음)
         float _stopTime;                         // 멈춰 있은 시간 (초)
         bool _isActionLocked;                    // 행동 잠금 (특수 동작 중)
+        bool _isActivity;                        // `StartActivity` 로 몸짓을 하는 중인가
         bool _forceMotion;                       // 다음 갱신에서 행동이 같아도 모션을 다시 정해야 하는가
         float _smoothSpeed;                      // 고른 수평 속도 (m/s). 걷기/달리기 판정용
         float _actionTime;                       // 지금 행동이 된 뒤 지난 시간 (초)
@@ -152,6 +153,35 @@ namespace Characters
                 _motionName = kind.IdleMotion;
             }
             ApplyToModel();
+        }
+
+        /// <summary>
+        /// 풀 뜯기처럼 한자리에서 하는 몸짓을 시작한다. `StopActivity` 를 부를 때까지 되풀이하고, 이동 속도로 모션을 바꾸지 않는다.
+        /// </summary>
+        /// <param name="motionName">모션 이름</param>
+        /// <param name="transitionDuration">넘어가는 시간 (초)</param>
+        /// <returns>한 번의 길이 (초). 모델이나 모션이 없으면 0 이고 아무것도 하지 않는다</returns>
+        public float StartActivity(string motionName, float transitionDuration = 0.35f)
+        {
+            Motionable motion = _model != null && motionName != null ? _model.AniRig.GetMotion(motionName) : null;
+            if (motion == null) return 0.0f;
+
+            IsActionLocked = true;
+            _model.SetMotion(motionName, transitionDuration);
+            _motionName = motionName;
+            _isActivity = true;
+            return motion.PeriodTime;
+        }
+
+        /// <summary>
+        /// 몸짓을 그친다. 다음 갱신에서 이동 상태에 맞는 모션으로 돌아간다. 하고 있지 않으면 아무것도 하지 않는다.
+        /// </summary>
+        public void StopActivity()
+        {
+            if (!_isActivity) return;
+
+            _isActivity = false;
+            IsActionLocked = false;
         }
 
         /// <summary>

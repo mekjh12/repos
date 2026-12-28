@@ -18,7 +18,7 @@ namespace csgl3d
 {
     /// <summary>
     /// FormTerrain2 의 새 UI(UiText2) 테스트 메뉴. Tab(UI 모드)에서만 보인다.
-    /// 왼쪽 열: 도움말, 마을 만들기와 지우기, 논밭 만들기와 지우기(한 줄에 둘), 던진 물체 버튼과 시험 NPC 버튼(한 줄에 둘) + 그림자와 그리드(한 줄에 둘)·계단 줄이기·감마 변환·나무와 들풀(한 줄에 둘)·구름과 연기(한 줄에 둘)·성능·개발자 키 체크박스 + 끝내기 버튼(Esc 와 같은 종료 확인 창).
+    /// 왼쪽 열: 도움말, 마을 만들기와 지우기, 논밭 만들기와 지우기(한 줄에 둘), 던진 물체 버튼과 말 버튼(한 줄에 둘) + 그림자와 그리드(한 줄에 둘)·계단 줄이기·감마 변환·나무와 들풀(한 줄에 둘)·구름과 연기(한 줄에 둘)·성능·개발자 키 체크박스 + 끝내기 버튼(Esc 와 같은 종료 확인 창).
     /// 오른쪽 열: 이동 속도 라디오 4개(한 줄에 둘) + 절기, 시각, 태양 고도, 태양 방향, 그늘 밝기, 공기의 흐림, 풀 밀도 슬라이더.
     /// 단축키(FormTerrain2.Keys.cs)와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
@@ -253,8 +253,8 @@ namespace csgl3d
             AddMenuButton("btnFarmClear", "논밭 지우기", () => Confirm("마을의 논밭을 모두 지울까요?", RemoveFarms), "마을에 자동으로 만든 논밭을 모두 지웁니다. 땅은 원래대로 돌아갑니다. 손으로 놓은 것은 남습니다", SplitRow(farmRow, 1, 2));
             AddMenuButton("btnClear", "던진 물체 지우기", () => Confirm("던진 물체를 모두 지울까요?", ClearThrown), "던진 물체를 모두 지웁니다");
             Rect npcRow = NextRowRect(0);
-            AddMenuButton("btnNpc", "NPC 세우기", () => _physicsRequest = Keys.Z, "캐릭터 둘레에 시험용 사람을 세웁니다", SplitRow(npcRow, 0, 2));
-            AddMenuButton("btnNpcClear", "NPC 지우기", () => _physicsRequest = Keys.G, "시험용 사람을 지웁니다", SplitRow(npcRow, 1, 2));
+            AddMenuButton("btnNpc", "말 세우기", () => _physicsRequest = Keys.Z, "캐릭터 둘레에 말 10마리를 세웁니다. 풀을 뜯고 물을 마시며 돌아다닙니다", SplitRow(npcRow, 0, 2));
+            AddMenuButton("btnNpcClear", "말 지우기", () => _physicsRequest = Keys.G, "세운 말을 모두 지웁니다", SplitRow(npcRow, 1, 2));
 
             // ── 왼쪽 열: 체크박스 ──
             Rect shadowRow = NextRowRect(0);
