@@ -28,10 +28,7 @@ uniform float uNearRoadSlopeEnd = 0.966;        // 도로 완전 표시 normal.z
 uniform float uNearBankSlopeStart = 0.40;       // 강변과 물을 칠하기 시작하는 normal.z (≈66°). 절벽에는 칠하지 않는다
 uniform float uNearBankSlopeEnd = 0.65;         // 강변과 물을 다 칠하는 normal.z (≈49°)
 
-// ── 파라미터 ──────────────────────────────────────────────────
-uniform float uFeatStep; //=1.0          // 인접 피처 조회 간격 (월드 m)
-
-const float FEAT_ZONE_SIZE = 256.0;      // Constants.TERRAIN_ZONE_SIZE
+const float FEAT_ZONE_SIZE = 256.0;      // 존 한 변의 셀 수 (1 m 간격). Constants.TERRAIN_ZONE_SIZE
 
 // ── 비트 → 피처별 강도 ───────────────────────────────────────
 // wmrp : (water, motorway, road, path) 0/1
@@ -48,7 +45,7 @@ void DecodeFeatBits(uint b, out vec4 wmrp, out float rb)
     rb = (!w && d > 0u) ? (1.0 - clamp(float(d) / 10.0, 0.0, 1.0)) : 0.0;
 }
 
-// 존 로컬 셀 좌표(스텝 단위) → 피처맵 1샘플
+// 존 로컬 셀 좌표 → 피처맵 1샘플
 uint FetchFeatAt(usampler2D feat, vec2 cell, float cells)
 {
     // 셀 중심 → UV, 존 밖으로 나가지 않게 클램프
@@ -66,20 +63,26 @@ FeatureMasks NearBitFeatureMasks(vec2 zoneUV)
     if (!IsValid(uZoneFeatureHandle)) return m;
 
     usampler2D feat  = usampler2D(uZoneFeatureHandle);
-    float      cells = FEAT_ZONE_SIZE / uFeatStep;     // 존 한 변의 셀 수 (1m → 256)
+    float      cells = FEAT_ZONE_SIZE;
 
-    // 존 로컬 미터 좌표 (스텝 단위)
+    // 존 로컬 미터 좌표
     // 존 원점이 256m 배수라서 fract 값은 월드좌표 fract와 같다
     vec2 p  = zoneUV * cells - 0.5;                    // 셀 중심 기준
     vec2 c0 = floor(p);
     vec2 f  = p - c0;                                  // 월드 소수점 → 보간 비율
 
+    uint b00 = FetchFeatAt(feat, c0 + vec2(0.0, 0.0), cells);
+    uint b10 = FetchFeatAt(feat, c0 + vec2(1.0, 0.0), cells);
+    uint b01 = FetchFeatAt(feat, c0 + vec2(0.0, 1.0), cells);
+    uint b11 = FetchFeatAt(feat, c0 + vec2(1.0, 1.0), cells);
+    if ((b00 | b10 | b01 | b11) == 0u) return m;       // 길도 물도 없는 땅 (대부분)
+
     vec4  v00, v10, v01, v11;
     float r00, r10, r01, r11;
-    DecodeFeatBits(FetchFeatAt(feat, c0 + vec2(0.0, 0.0), cells), v00, r00);
-    DecodeFeatBits(FetchFeatAt(feat, c0 + vec2(1.0, 0.0), cells), v10, r10);
-    DecodeFeatBits(FetchFeatAt(feat, c0 + vec2(0.0, 1.0), cells), v01, r01);
-    DecodeFeatBits(FetchFeatAt(feat, c0 + vec2(1.0, 1.0), cells), v11, r11);
+    DecodeFeatBits(b00, v00, r00);
+    DecodeFeatBits(b10, v10, r10);
+    DecodeFeatBits(b01, v01, r01);
+    DecodeFeatBits(b11, v11, r11);
 
     vec4  v = mix(mix(v00, v10, f.x), mix(v01, v11, f.x), f.y);
     float r = mix(mix(r00, r10, f.x), mix(r01, r11, f.x), f.y);
@@ -118,14 +121,11 @@ vec3 GetRoadSoil(vec3 roadTex, vec2 xy)
 // color    : TerrainBaseColor() 결과
 // worldPos : 월드 좌표
 // normal   : 월드 법선 (경사 판정용)
+// dpdx, dpdy : worldPos 의 화면 미분 (분기 밖에서 구한 것)
 // m        : NearBitFeatureMasks() 결과
-vec4 ApplyTexturedFeatureOverlay(vec4 color, vec3 worldPos, vec3 normal,
+vec4 ApplyTexturedFeatureOverlay(vec4 color, vec3 worldPos, vec3 dpdx, vec3 dpdy, vec3 normal,
                                  FeatureMasks m)
 {
-    // 미분은 조기 반환·분기보다 먼저 구한다 (그 뒤는 비균일 흐름)
-    vec3 dpdx = dFdx(worldPos);
-    vec3 dpdy = dFdy(worldPos);
-
     // 피처가 하나도 없으면 조기 반환
     if (m.water <= 0.0 && m.motorway <= 0.0 && m.road <= 0.0
      && m.path  <= 0.0 && m.riverBank <= 0.0) return color;
