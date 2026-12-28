@@ -90,6 +90,12 @@ namespace Structures
             return _features.Sample(worldX, worldY).Water;
         }
 
+        /// <summary>길과 물까지의 거리를 종류마다 따로 읽는다. 먼저 `Prepare` 로 읽어 둔 곳이어야 한다</summary>
+        public FeatureDistances SampleFeatures(double worldX, double worldY)
+        {
+            return _features.Sample(worldX, worldY);
+        }
+
         public float GetWayDistance(double worldX, double worldY)
         {
             return VillageGround.GetWayDistance(_features.Sample(worldX, worldY));

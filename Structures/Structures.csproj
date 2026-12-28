@@ -67,6 +67,8 @@
     <Compile Include="Blueprint\StructureDoors.cs" />
     <Compile Include="Bridge\BridgePlan.cs" />
     <Compile Include="Bridge\BridgePlanner.cs" />
+    <Compile Include="Bridge\RoadCrossingFinder.cs" />
+    <Compile Include="Bridge\WorldBridgeMaker.cs" />
     <Compile Include="Cliff\CliffCache.cs" />
     <Compile Include="Cliff\CliffCollision.cs" />
     <Compile Include="Cliff\CliffRenderer.cs" />

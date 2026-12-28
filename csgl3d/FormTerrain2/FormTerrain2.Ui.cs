@@ -242,8 +242,12 @@ namespace csgl3d
             AddMenuButton("btnVillage", "마을 만들기", RequestVillage, "둘레에 마을 하나를 만듭니다. 만드는 중에 누르면 멈춥니다");
             AddMenuButton("btnVillageKind", "마을의 성격", CycleVillageCharacter, "만들 마을을 바꿉니다 (땅을 보고 정함, 반촌, 농촌, 주막거리, 산골)");
             AddMenuButton("btnVillageClear", "마을 지우기", () => Confirm("둘레에 자동으로 놓은 마을을 지울까요?", RemoveVillages), "둘레에 자동으로 놓은 집과 나무를 지웁니다. 손으로 지은 것은 남습니다");
-            AddMenuButton("btnWorld", "월드 마을 놓기", RequestWorldVillages, "월드 곳곳에 마을을 놓습니다. 놓는 중에 누르면 멈춥니다");
-            AddMenuButton("btnWorldClear", "월드 마을 지우기", () => Confirm("월드에 자동으로 놓은 마을을 모두 지울까요?", StartWorldVillageRemoval), "월드에 자동으로 놓은 마을을 모두 지웁니다");
+            Rect worldVillageRow = NextRowRect(0);
+            AddMenuButton("btnWorld", "월드 마을", RequestWorldVillages, "월드 곳곳에 마을을 놓습니다. 놓는 중에 누르면 멈춥니다", SplitRow(worldVillageRow, 0, 2));
+            AddMenuButton("btnWorldClear", "월드 지우기", () => Confirm("월드에 자동으로 놓은 마을을 모두 지울까요?", StartWorldVillageRemoval), "월드에 자동으로 놓은 마을을 모두 지웁니다", SplitRow(worldVillageRow, 1, 2));
+            Rect bridgeRow = NextRowRect(0);
+            AddMenuButton("btnBridge", "다리 놓기", RequestWorldBridges, "길이 강을 건너는 곳마다 징검다리나 섶다리를 놓습니다. 다리가 있는 곳은 건너뜁니다. 놓는 중에 누르면 멈춥니다", SplitRow(bridgeRow, 0, 2));
+            AddMenuButton("btnBridgeClear", "다리 지우기", () => Confirm("길에 저절로 놓은 다리를 모두 지울까요?", StartWorldBridgeRemoval), "길에 저절로 놓은 다리를 모두 지웁니다. 손으로 놓은 다리는 남습니다", SplitRow(bridgeRow, 1, 2));
             Rect farmRow = NextRowRect(0);
             AddMenuButton("btnFarm", "논밭 만들기", RequestFarms, "월드의 마을 둘레에 논과 밭을 만듭니다. 이미 있는 마을은 건너뜁니다. 만드는 중에 누르면 멈춥니다", SplitRow(farmRow, 0, 2));
             AddMenuButton("btnFarmClear", "논밭 지우기", () => Confirm("마을의 논밭을 모두 지울까요?", RemoveFarms), "마을에 자동으로 만든 논밭을 모두 지웁니다. 땅은 원래대로 돌아갑니다. 손으로 놓은 것은 남습니다", SplitRow(farmRow, 1, 2));

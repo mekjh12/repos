@@ -46,7 +46,7 @@ namespace Structures
         /// </summary>
         public bool IsGrounded { get; }
 
-        /// <summary>자동으로 놓은 조각인가 (`VillageMaker`). 사용자가 놓은 것은 false</summary>
+        /// <summary>자동으로 놓은 조각인가 (`VillageMaker`, `WorldBridgeMaker`). 사용자가 놓은 것은 false</summary>
         public bool IsGenerated { get; internal set; }
 
         /// <summary>저절로 난 바위인가 (`RockField`). 저장하지 않고, 지우면 지웠다는 것만 저장한다</summary>

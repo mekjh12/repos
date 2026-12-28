@@ -11,6 +11,7 @@ namespace csgl3d
     // 핫바 2 바닥과 다리에서 징검다리나 섶다리를 고르고, 강가에 서서 건널 쪽을 보고 왼쪽 클릭. 보는 쪽의 저쪽 물가까지 맞춰 놓인다
     //   Shift + 클릭 = 겨눈 다리 지우기. Delete 로 다리의 조각을 겨눠도 이어진 다리를 통째로 지운다
     //   하늘색 줄 = 놓일 다리, 빨강 = 놓을 수 없음, 노랑 = 지울 다리
+    // 메뉴의 "다리 놓기" = 월드에서 길이 강을 건너는 곳마다 저절로 놓는다 (WorldBridgeMaker). "다리 지우기" 는 저절로 놓은 것만 지운다
     public partial class FormTerrain2
     {
         // ── 상수 ─────────────────────────────────────────────────────
@@ -18,9 +19,77 @@ namespace csgl3d
 
         // ── 멤버변수 ─────────────────────────────────────────────────
         private BridgePlanner _bridgePlanner;                               // 다리 짜기
+        private WorldBridgeMaker _worldBridges;                             // 월드의 길에 다리 놓기
+        private bool _worldBridgeToggleRequested;                           // 메뉴에서 놓기나 멈추기를 눌렀는가
         private readonly List<Piece> _bridgePieces = new List<Piece>();     // 겨눈 다리의 조각 (재사용)
 
         // ── 비공개함수 ───────────────────────────────────────────────
+
+        /// <summary>월드의 길에 다리를 놓도록 요청한다. 놓거나 지우는 중이면 멈춘다. (메뉴)</summary>
+        private void RequestWorldBridges()
+        {
+            _worldBridgeToggleRequested = _worldBridges != null;
+        }
+
+        /// <summary>월드의 길에 저절로 놓은 다리를 모두 지우기 시작한다. 손으로 놓은 다리는 남는다. (메뉴)</summary>
+        private void StartWorldBridgeRemoval()
+        {
+            if (_worldBridges == null || IsWorldBusy()) return;
+            _worldBridges.StartRemoval();
+        }
+
+        /// <summary>다리 놓기 요청을 처리하고, 하는 중이면 이어서 한다. 진행은 HUD 의 "village" 줄에 보인다.</summary>
+        private void UpdateWorldBridges(Camera camera)
+        {
+            bool isRequested = _worldBridgeToggleRequested;
+            _worldBridgeToggleRequested = false;
+            if (isRequested && _worldBridges.IsRunning) _worldBridges.Stop();
+            else if (isRequested)
+            {
+                if (IsWorldBusy()) return;
+                if (_river?.Map == null)
+                {
+                    _hudGroup.SetText("culled", _river != null && _river.IsLoading ? "길의 다리: 강의 지도를 만드는 중. 잠시 뒤에 다시 누른다" : "길의 다리: 강의 지도가 없음");
+                    return;
+                }
+                if (!_worldBridges.Start(_river.Map, camera.PivotPosition.x, camera.PivotPosition.y))
+                {
+                    _hudGroup.SetText("culled", "길의 다리: near_elev.pack 이나 mid_feature.pack 이 없음");
+                    return;
+                }
+            }
+            else if (!_worldBridges.IsRunning) return;
+
+            _worldBridges.Update();
+            string title = _worldBridges.IsRemoving ? "길의 다리 지우기" : "길에 다리 놓기";
+            string state = $"{_worldBridges.DoneCount} / {_worldBridges.TotalCount}, " + (_worldBridges.IsRemoving ? $"조각 {_worldBridges.RemovedCount}개"
+                : $"징검다리 {_worldBridges.StoneCount}, 섶다리 {_worldBridges.BrushCount}, 이미 있음 {_worldBridges.KnownCount}, 놓지 못함 {_worldBridges.FailedCount}");
+            if (_worldBridges.IsRunning)
+            {
+                _hudGroup.SetText("village", $"{title} {state}  (메뉴의 다리 놓기 = 멈추기)");
+                return;
+            }
+            _hudGroup.SetText("village", "");
+            string result = $"{title}: {(_worldBridges.DoneCount < _worldBridges.TotalCount ? "멈춤" : "다 함")}. {state}";
+            _hudGroup.SetText("culled", result);
+            Console.WriteLine($"[Bridge] {result}");
+        }
+
+        /// <summary>마을이나 논밭을 만드는 중인가. 함께 하면 서로의 존 파일을 덮어쓸 수 있다. 그렇다면 안내한다.</summary>
+        private bool IsWorldBusy()
+        {
+            if (!_worldVillages.IsRunning && !_villageMaker.IsRunning && !_farmMaker.IsRunning) return false;
+            _hudGroup.SetText("culled", "길의 다리: 마을과 논밭을 다 만든 뒤에 할 수 있다");
+            return true;
+        }
+
+        /// <summary>다리 놓기를 멈춘다. 마을을 놓거나 지우기 전에 부른다.</summary>
+        private void StopWorldBridges()
+        {
+            if (_worldBridges == null || !_worldBridges.IsRunning) return;
+            _worldBridges.Stop();
+            _hudGroup.SetText("village", "");
+        }
 
         /// <summary>핫바에서 고른 다리의 종류. 다리가 아니면 null.</summary>
         private BridgeKind? GetSelectedBridgeKind()

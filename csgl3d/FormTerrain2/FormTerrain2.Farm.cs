@@ -126,6 +126,7 @@ namespace csgl3d
         /// <summary>논밭을 만들기 시작한다. 마을을 새로 놓은 뒤에도 부른다.</summary>
         private void StartFarms(Camera camera)
         {
+            StopWorldBridges();     // 함께 하면 서로 옛 땅과 옛 구조물을 볼 수 있다
             Vertex3f pivot = camera.PivotPosition;
             if (!_farmMaker.Start(pivot.x, pivot.y)) _hudGroup.SetText("culled", "논밭: near_elev.pack 이 없음");
         }

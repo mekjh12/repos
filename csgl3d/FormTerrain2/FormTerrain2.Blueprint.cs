@@ -70,6 +70,7 @@ namespace csgl3d
             if (_villageMaker == null) return;
 
             StopWorldVillages();
+            StopWorldBridges();
             StopFarms();
             _farms.Remove(_structureStreamer.IsLoaded);     // 가운데가 둘레에 있는 논밭
             _terrainStreamer.NearTreeStreamer?.RemoveGenerated(_structureStreamer.IsLoaded);    // 집을 지우는 존의 마을 나무만 지운다
@@ -184,6 +185,7 @@ namespace csgl3d
                 }
 
                 StopFarms();
+                StopWorldBridges();
                 StopWorldVillages();   // 두 가지를 함께 하면 같은 자리에 겹쳐 놓을 수 있다
                 Vertex3f pivot = camera.PivotPosition;
                 VillageCharacter character = _villageCharacterIndex < 0 ? null : VillageCharacter.All[_villageCharacterIndex];
@@ -212,6 +214,7 @@ namespace csgl3d
             {
                 _worldVillageToggleRequested = false;
                 StopFarms();
+                StopWorldBridges();
                 _villageMaker.Stop();
                 if (wasRunning) _worldVillages.Stop();
                 else if (!_worldVillages.Start(_blueprints.All, pivot.x, pivot.y))
@@ -228,7 +231,7 @@ namespace csgl3d
             string title = _worldVillages.IsRemoving ? "월드 마을 지우기" : "월드 마을 놓기";
             if (_worldVillages.IsRunning)
             {
-                _hudGroup.SetText("village", $"{title} {state}  (메뉴의 월드 마을 놓기 = 멈추기)");
+                _hudGroup.SetText("village", $"{title} {state}  (메뉴의 월드 마을 = 멈추기)");
                 return;
             }
             _hudGroup.SetText("village", "");
@@ -250,6 +253,7 @@ namespace csgl3d
 
             _villageMaker.Stop();
             StopFarms();
+            StopWorldBridges();
             _farms.Remove(null);
             _worldVillages.StartRemoval();
         }

@@ -160,7 +160,7 @@ namespace Structures
             foreach (StructureZone zone in _store.Zones)
             {
                 for (int i = 0; i < zone.Buildings.Count; i++) if (zone.Buildings[i].IsGenerated) buildings.Add(zone.Buildings[i]);
-                for (int i = 0; i < zone.Pieces.Count; i++) if (zone.Pieces[i].IsGenerated) pieces.Add(zone.Pieces[i]);
+                for (int i = 0; i < zone.Pieces.Count; i++) if (zone.Pieces[i].IsGenerated && zone.Pieces[i].Kind.Role != PieceRole.Bridge) pieces.Add(zone.Pieces[i]);     // 다리는 `WorldBridgeMaker` 의 것이다
             }
             for (int i = 0; i < buildings.Count; i++) _store.RemoveBuilding(buildings[i]);
             for (int i = 0; i < pieces.Count; i++) _store.Remove(pieces[i]);
