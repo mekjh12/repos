@@ -40,6 +40,7 @@ namespace Characters
         const float JUMP_BLEND = 0.08f;             // 점프 모션으로 넘어가는 시간 (초). 뛰는 순간이 늦어 보이지 않게 짧게 한다
         const float MIN_ROLL_PLAY = 0.8f;           // 구르기 모션의 가장 느린 재생 속도
         const float MAX_ROLL_PLAY = 3.0f;           // 구르기 모션의 가장 빠른 재생 속도
+        const float WADE_PLAY = 0.45f;              // 물에서 아주 느려졌을 때 걷는 모션의 재생 속도
         const float ROLL_UPRIGHT = 0.12f;           // 구르기 모션에서 몸이 바로 선 것으로 보는 구간 (한 바퀴의 비율, 처음과 끝)
         const float MAX_ROLL_FINISH = 1.0f;         // 다 구른 뒤 몸이 바로 설 때까지 기다리는 최대 시간 (초)
         const float MIN_ACTION_TIME = 0.25f;        // 걷기 <-> 달리기 모션을 한 번 바꾼 뒤 최소로 유지하는 시간 (초)
@@ -54,6 +55,7 @@ namespace Characters
         bool _forceMotion;                       // 다음 갱신에서 행동이 같아도 모션을 다시 정해야 하는가
         float _smoothSpeed;                      // 고른 수평 속도 (m/s). 걷기/달리기 판정용
         float _actionTime;                       // 지금 행동이 된 뒤 지난 시간 (초)
+        bool _isWadePlay;                        // 물에서 걷느라 모션을 느리게 재생하는 중인가
         float _rollFinishTime;                   // 다 구른 뒤 몸이 바로 서기를 기다린 시간 (초)
         string _motionName;                      // 모델에 마지막으로 정해 준 모션 이름 (같은 모션을 다시 정해 처음부터 재생되는 것을 막는다)
 
@@ -162,6 +164,7 @@ namespace Characters
         /// 6. 점프하면 바로 점프로 바꾸고, `JumpTime` 이 지나도 공중이면 떨어지기로 바꾼다
         /// 7. 구르기가 끝나도 몸이 바로 설 때까지는 구르기 모션을 잇는다
         /// 8. 행동이 바뀌어도 모션 이름이 같으면 모델의 모션은 그대로 둔다
+        /// 9. 물에서 느려진 만큼 걷는 모션도 느리게 재생한다 (`Motion.WaterSpeed`)
         ///
         /// ---
         /// > 걷기와 달리기가 같은 모션이면 바뀔 때 모션이 다시 시작하지 않는다
@@ -203,6 +206,7 @@ namespace Characters
 
             if (_isActionLocked)
             {
+                UpdateWadePlaySpeed(false);
                 UpdateRollPlaySpeed(false, speed);   // 특수 동작은 원래 빠르기로 재생한다
                 return;
             }
@@ -223,6 +227,7 @@ namespace Characters
             }
             else if (_stopTime > _kind.StopDelay || _forceMotion || !IsLocomotion(Action)) wanted = CharacterAction.Idle;
 
+            UpdateWadePlaySpeed(IsLocomotion(wanted));
             UpdateRollPlaySpeed(wanted == CharacterAction.Roll, speed);
             if (wanted == Action && !_forceMotion) return;
 
@@ -283,6 +288,16 @@ namespace Characters
             _model.Animator.PlaySpeed = isRolling && period > 0.0f
                 ? Math.Max(MIN_ROLL_PLAY, Math.Min(MAX_ROLL_PLAY, speed / _kind.RollLength * period))
                 : 1.0f;
+        }
+
+        /// <summary>물에서 걷는 모션의 빠르기를 느려진 정도에 맞춘다. 물에서 나오거나 다른 행동을 하면 원래 빠르기로 되돌린다.</summary>
+        private void UpdateWadePlaySpeed(bool isWalking)
+        {
+            bool isSlowed = isWalking && _motion.WaterSpeed < 1.0f;
+            if (_model == null || (!isSlowed && !_isWadePlay)) return;
+
+            _model.Animator.PlaySpeed = isSlowed ? WADE_PLAY + (1.0f - WADE_PLAY) * _motion.WaterSpeed : 1.0f;
+            _isWadePlay = isSlowed;
         }
 
         /// <summary>걷기나 달리기인가</summary>

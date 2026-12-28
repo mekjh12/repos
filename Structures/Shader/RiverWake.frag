@@ -14,7 +14,6 @@
 uniform sampler2D gDepth;                   // G-버퍼의 선형 깊이
 uniform sampler2D uRipple;                  // B = 거품의 무늬 (되풀이된다)
 uniform vec2  uScreenSize = vec2(1920.0, 1080.0);       // 그리는 화면의 크기 (픽셀)
-uniform float uTime = 0.0;                  // 시계 (초)
 uniform float uFoam = 0.90;                 // 거품이 가장 짙은 곳의 양 (0 ~ 1)
 
 layout(std140, binding = 0) uniform CameraBlock {
@@ -29,7 +28,7 @@ in vec2  vPlace;
 in vec3  vRelative;
 in float vViewZ;
 flat in float vRadius;
-flat in float vSpeed;
+flat in float vMove;
 flat in float vTail;
 flat in float vSeed;
 flat in float vStrength;
@@ -62,7 +61,7 @@ void main()
 
     // ── 흘러가는 무늬 ────────────────────────────────────────
     vec2  uv = (vPlace + vec2(vSeed * 57.0, vSeed * 91.0)) / PATTERN_SIZE;
-    float move = uTime * vSpeed / PATTERN_SIZE;
+    float move = vMove / PATTERN_SIZE;
     float noise = texture(uRipple, uv * vec2(0.7, 1.0) - vec2(move * 0.6, 0.0)).b * 0.55
                 + texture(uRipple, uv * vec2(1.7, 2.3) - vec2(move * 1.5, 0.37)).b * 0.45;
     float foam = GetFoam(amount, noise, vViewZ);

@@ -60,6 +60,7 @@ namespace Structures
         private readonly WaterReflectShader _farReflectShader;      // 먼 물에 비친 풍경 찾기
         private readonly RiverReflection _reflection;               // 비친 풍경의 텍스처
         private readonly RiverWakes _wakes;                         // 바위 둘레의 물살
+        private readonly RiverSplashes _splashes;                   // 물에 들어간 캐릭터의 물결과 물방울
         private readonly uint _farVao;                              // 먼 물을 그릴 빈 VAO
         private readonly int _zoneSize;                             // 존 한 변 (m)
         private readonly Dictionary<(int, int), Surface> _surfaces = new Dictionary<(int, int), Surface>();     // 올린 존
@@ -121,6 +122,7 @@ namespace Structures
             _farReflectShader = new WaterReflectShader(projectPath, true);
             _reflection = new RiverReflection();
             _wakes = new RiverWakes(projectPath, structures);
+            _splashes = new RiverSplashes(projectPath);
             _farVao = Gl.GenVertexArray();
             _ripple = UploadRipple(RiverRipple.Make());
 
@@ -180,6 +182,35 @@ namespace Structures
             _isLaid = true;
             _laidX = centerX;
             _laidY = centerY;
+        }
+
+        /// <summary>그 자리의 수면의 높이 (m). 물이 없거나 강을 껐으면 null.</summary>
+        /// <param name="worldX">월드 X</param>
+        /// <param name="worldY">월드 Y</param>
+        public float? GetLevel(float worldX, float worldY)
+        {
+            const float EDGE = 1.0f;        // 물가의 바깥으로 이만큼까지 본다 (m). 그 밖의 낮은 땅은 물이 아니다
+            if (!IsEnabled || _map == null) return null;
+            return _map.TrySample(worldX, worldY, _zoneSize, out float level, out _, out float shore) && shore < EDGE ? level : (float?)null;
+        }
+
+        /// <summary>캐릭터의 발의 자리를 알린다. 물속이면 물결과 물방울, 물살이 생긴다. 보이는 캐릭터마다 매 프레임, 그리기 전에 부른다.</summary>
+        /// <param name="id">캐릭터의 번호</param>
+        /// <param name="foot">발의 자리 (월드)</param>
+        /// <param name="velocity">속도 (m/s)</param>
+        /// <param name="radius">몸의 반지름 (m)</param>
+        /// <param name="duration">지난 시간 (초)</param>
+        public void Touch(int id, Vertex3f foot, Vertex3f velocity, float radius, float duration)
+        {
+            float? level = GetLevel(foot.x, foot.y);
+            if (!level.HasValue)
+            {
+                _splashes.Forget(id);
+                return;
+            }
+            _map.TrySample(foot.x, foot.y, _zoneSize, out _, out Vertex2f flow, out _);
+            if (_splashes.Touch(id, foot, velocity, radius, level.Value, flow, duration, out Vertex2f stream, out float travel))
+                _wakes.AddMoving(new Vertex3f(foot.x, foot.y, level.Value), radius, stream, travel);
         }
 
         /// <summary>
@@ -260,7 +291,11 @@ namespace Structures
         {
             DrawnCount = 0;
             Advance(duration);
-            if (!IsEnabled || width <= 0 || height <= 0) return;
+            if (!IsEnabled || width <= 0 || height <= 0)
+            {
+                _wakes.ClearMoving();
+                return;
+            }
 
             Select(viewProj);
             DrawnCount = _keys.Count;
@@ -282,7 +317,12 @@ namespace Structures
             _farShader.Unbind();
             if (_keys.Count > 0) RenderSurfaces(eye, depth, skyLut, airLut, reflection, width, height);
             _reflection.EndCount();
-            if (_keys.Count > 0) _wakes.Render(depth, _ripple, airLut, width, height, _time);
+            if (_keys.Count > 0)
+            {
+                _wakes.Render(depth, _ripple, airLut, width, height, _time);
+                _splashes.Render(depth, airLut, width, height);
+            }
+            _wakes.ClearMoving();
             Gl.BindVertexArray(0);
             _isSceneCopied = false;         // 다음 프레임에는 다시 베낀다
             _isReflectionReady = false;
@@ -304,6 +344,7 @@ namespace Structures
             _farReflectShader.Dispose();
             _reflection.Dispose();
             _wakes.Dispose();
+            _splashes.Dispose();
             Gl.DeleteVertexArrays(_farVao);
             Gl.DeleteTextures(_ripple);
             if (_scene != 0) Gl.DeleteTextures(_scene);
@@ -340,6 +381,7 @@ namespace Structures
         private void Advance(float duration)
         {
             _time = (_time + duration) % TIME_RANGE;
+            _splashes.Advance(duration);
             if (Wind == null) return;
 
             Vertex4f flow = Wind.Flow;

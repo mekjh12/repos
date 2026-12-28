@@ -89,6 +89,7 @@
     <Compile Include="River\RiverReflection.cs" />
     <Compile Include="River\RiverRenderer.cs" />
     <Compile Include="River\RiverRipple.cs" />
+    <Compile Include="River\RiverSplashes.cs" />
     <Compile Include="River\RiverWakes.cs" />
     <Compile Include="Rock\RockField.cs" />
     <Compile Include="Rock\RockPlanner.cs" />
@@ -97,6 +98,7 @@
     <Compile Include="Shader\CliffShader.cs" />
     <Compile Include="Shader\FarWaterShader.cs" />
     <Compile Include="Shader\RiverShader.cs" />
+    <Compile Include="Shader\RiverSplashShader.cs" />
     <Compile Include="Shader\RiverWakeShader.cs" />
     <Compile Include="Shader\WaterReflectShader.cs" />
     <Compile Include="Zone\Chimney.cs" />
@@ -172,6 +174,8 @@
     <None Include="Shader\inc_water_trace.glsl" />
     <None Include="Shader\River.frag" />
     <None Include="Shader\River.vert" />
+    <None Include="Shader\RiverSplash.frag" />
+    <None Include="Shader\RiverSplash.vert" />
     <None Include="Shader\RiverWake.frag" />
     <None Include="Shader\RiverWake.vert" />
     <None Include="Shader\Structure.frag" />

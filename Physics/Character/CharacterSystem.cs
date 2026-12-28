@@ -34,6 +34,13 @@ namespace Physics.Characters
     public delegate float? CharacterCeilingQuery(float x, float y, float headZ, float radius);
 
     /// <summary>
+    /// 그 자리의 수면의 높이. 물이 없으면 null
+    /// </summary>
+    /// <param name="x">캐릭터 월드 X</param>
+    /// <param name="y">캐릭터 월드 Y</param>
+    public delegate float? CharacterWaterQuery(float x, float y);
+
+    /// <summary>
     /// 캐릭터를 장애물(나무, 구조물의 높은 옆면) 밖으로 민다. 부딪혔으면 true 이고 (resolvedX, resolvedY) 가 밀려난 위치이다.
     /// - 부딪히지 않았으면 false 이고 위치는 입력 그대로이다
     /// </summary>
@@ -77,6 +84,11 @@ namespace Physics.Characters
     /// 3. 나무나 벽에 막히면 막힌 만큼 느려진다. 튀어 올라도 그대로 날아간다
     /// 4. `ROLL_END_SPEED` 보다 느린 채로 `ROLL_END_TIME` 이 지나면 일어난다. 그 뒤 `ROLL_REST` 동안은 다시 구르지 않는다
     ///
+    /// ## 물 (`WaterQuery` 가 있을 때, 가까움만)
+    /// - 깊을수록 느려진다. 허리(`WADE_LIMIT`)까지 들어가면 원하는 속도의 `WADE_SPEED` 만큼이다
+    /// - 걸어서는 허리보다 깊은 곳으로 들어가지 못하고, 그 깊이를 따라 옆으로 미끄러진다
+    /// - 다리나 높은 둑에서 깊은 물에 떨어지면 가라앉지 않고 가슴(`FLOAT_LIMIT`)까지 잠겨 뜬다. 떠 있는 동안에는 어느 쪽으로든 천천히 갈 수 있다
+    /// - 물속에서는 낮게 뛰고, 구르지 않는다
     ///
     /// ## 속성 한눈에 보기
     /// | 이름 | 설명 |
@@ -88,6 +100,7 @@ namespace Physics.Characters
     /// | `Gravity` | 떨어지는 가속도. 기본 9.8 |
     /// | `SlopeQuery` | 땅의 기울기. null 이면 아무도 구르지 않는다 |
     /// | `CeilingQuery` | 머리 위에서 막는 면. null 이면 막지 않는다 |
+    /// | `WaterQuery` | 수면의 높이. null 이면 물이 없다 |
     /// | `RollSlope` | 이보다 가파르면 구른다. 기본 1 (45도) |
     ///
     /// ---
@@ -124,6 +137,15 @@ namespace Physics.Characters
         const float AIR_STEP = 0.15f;               // 공중에서 올라설 수 있는 턱의 높이 (m). 서 있을 때는 `StepHeight` 이다
         const float MAX_JUMP_CARRY = 6.0f;          // 오르막에서 뛸 때 더하는 속도의 상한 (m/s)
         const float HEAD_GAP = 0.01f;               // 머리와 천장 사이에 남기는 틈 (m)
+        const float WADE_START = 0.10f;             // 이보다 얕은 물에서는 느려지지 않는다 (m)
+        const float WADE_LIMIT = 0.55f;             // 걸어서 들어갈 수 있는 깊이 (키에 대한 비율). 허리이다
+        const float WADE_SPEED = 0.40f;             // 허리까지 잠겼을 때 느려진 정도
+        const float FLOAT_LIMIT = 0.68f;            // 떠 있을 때 잠기는 깊이 (키에 대한 비율). 가슴이다
+        const float FLOAT_SPEED = 0.35f;            // 떠 있을 때 느려진 정도
+        const float SWIM_JUMP = 0.35f;              // 이보다 깊으면 뛰지 못한다 (키에 대한 비율)
+        const float ROLL_WATER = 0.30f;             // 이보다 깊은 물에 들어가면 구르기를 그친다 (m)
+        const float MAX_WADE_MOVE = 20.0f;          // 이보다 빨리 움직이면 느려지지도 막히지도 않는다 (m/s). 빠르게 돌아다닐 때 강에 걸리지 않게 한다
+        const float SHOAL_REACH = 0.5f;             // 물이 깊어지는 쪽을 찾을 때 둘레를 살피는 거리 (m)
         const float AIR_PUSH_SPEED = 3.0f;          // 떨어지는 동안 옆면에서 밀려나는 빠르기 (m/s). 끝에서 벗어날 때 옆으로 튀지 않게 한다
 
         readonly PhysicsActiveArea _area;                                                 // 물리 활성 영역
@@ -155,6 +177,9 @@ namespace Physics.Characters
 
         /// <summary>머리 위에서 막는 면. null 이면 점프할 때 위를 막지 않는다. 기본 null.</summary>
         public CharacterCeilingQuery CeilingQuery { get; set; }
+
+        /// <summary>수면의 높이. null 이면 물이 없다. 기본 null.</summary>
+        public CharacterWaterQuery WaterQuery { get; set; }
 
         /// <summary>이보다 가파른 땅에서 구른다 (1 m 갈 때 내려가는 높이). 기본 1 (45도).</summary>
         public float RollSlope { get; set; } = 1.0f;
@@ -265,8 +290,11 @@ namespace Physics.Characters
                 }
                 if (desiredSpeed > MAX_FALL_MOVE) m.SnapPending = true;
                 UpdateRoll(m, desiredSpeed, duration);
-                m.MoveVelocity = m.IsRolling ? m.RollVelocity : m.DesiredVelocity;
-                m.SetFoot(new Vertex3f(foot.x + m.MoveVelocity.x * duration, foot.y + m.MoveVelocity.y * duration, foot.z - drop));
+                bool isWading = desiredSpeed <= MAX_WADE_MOVE;
+                m.MoveVelocity = m.IsRolling ? m.RollVelocity : isWading ? m.DesiredVelocity * m.WaterSpeed : m.DesiredVelocity;
+                float x = foot.x + m.MoveVelocity.x * duration, y = foot.y + m.MoveVelocity.y * duration;
+                if (isWading) StayInShallow(m, ref x, ref y);
+                m.SetFoot(new Vertex3f(x, y, foot.z - drop));
                 if (drop < 0.0f) StopAtCeiling(m, foot.z);
                 ResolveGround(m, duration);
             }
@@ -295,6 +323,7 @@ namespace Physics.Characters
                 // 나무나 벽에 막혔으면 구르는 속도도 막힌 만큼 줄어든다
                 if (m.IsRolling && GetHorizontalLength(m.Velocity) < GetHorizontalLength(m.RollVelocity))
                     m.RollVelocity = new Vertex3f(m.Velocity.x, m.Velocity.y, 0.0f);
+                UpdateWater(m);
             }
 
             // 6. 캡슐 동기화
@@ -323,6 +352,9 @@ namespace Physics.Characters
                 m.Land();                // 멂 등급은 떨어지거나 구르지 않고 바닥에 바로 붙는다
                 m.StopRoll();
                 m.SnapPending = true;
+                m.WaterDepth = 0.0f;     // 멂 등급은 물을 보지 않는다
+                m.WaterSpeed = 1.0f;
+                m.IsFloating = false;
             }
         }
 
@@ -334,6 +366,9 @@ namespace Physics.Characters
             m.JumpRequestTime -= duration;
             if (m.JumpHeight <= 0.0f || m.IsRolling || m.SnapPending || desiredSpeed > MAX_FALL_MOVE) return;
             if (!m.IsGrounded && (m.IsJumping || m.AirTime > COYOTE_TIME)) return;
+
+            float height = m.JumpHeight * (1.0f - m.WaterDepth / (m.Height * SWIM_JUMP));       // 물이 다리를 붙잡아 낮게 뛴다
+            if (height <= 0.0f) return;
 
             float carry = 0.0f;
             float downX, downY;
@@ -350,7 +385,7 @@ namespace Physics.Characters
             m.IsGrounded = false;
             m.IsJumping = true;
             m.AirTime = 0.0f;
-            m.FallSpeed = -((float)Math.Sqrt(2.0f * Gravity * m.JumpHeight) + carry);
+            m.FallSpeed = -((float)Math.Sqrt(2.0f * Gravity * height) + carry);
         }
 
         // 올라가다 머리가 닿으면 그 높이에서 멈추고 떨어지기 시작한다.
@@ -369,11 +404,71 @@ namespace Physics.Characters
             m.FallSpeed = 0.0f;
         }
 
+        // 디딜 바닥의 높이. 발이 닿지 않는 깊은 물에서는 떠 있는 높이이다.
+        private float? QueryGround(CharacterMotion m, float x, float y, float footZ)
+        {
+            float? ground = _groundQuery(x, y, footZ);
+            float? water = ground.HasValue && WaterQuery != null ? WaterQuery(x, y) : null;
+            return water.HasValue ? Math.Max(ground.Value, water.Value - m.Height * FLOAT_LIMIT) : ground;
+        }
+
+        // 그 자리에 섰을 때 잠기는 깊이 (m). 물이 없거나 물 밖이면 0 이하이다. 징검다리와 다리 위는 물 밖이다.
+        private float GetDepth(CharacterMotion m, float x, float y)
+        {
+            float? water = WaterQuery(x, y);
+            float? ground = water.HasValue ? _groundQuery(x, y, m.FootWorld.z) : null;
+            return ground.HasValue ? water.Value - ground.Value : 0.0f;
+        }
+
+        // 발이 잠긴 깊이와, 그래서 느려지는 정도를 정한다. 다음 갱신의 이동에 쓴다.
+        private void UpdateWater(CharacterMotion m)
+        {
+            Vertex3f foot = m.FootWorld;
+            float? water = WaterQuery != null ? WaterQuery(foot.x, foot.y) : null;
+            m.WaterDepth = water.HasValue ? Math.Max(0.0f, water.Value - foot.z) : 0.0f;
+            m.IsFloating = m.IsGrounded && m.WaterDepth > m.Height * FLOAT_LIMIT - 0.01f;
+
+            float t = (m.WaterDepth - WADE_START) / (m.Height * WADE_LIMIT - WADE_START);
+            m.WaterSpeed = m.IsFloating ? FLOAT_SPEED : 1.0f - (1.0f - WADE_SPEED) * Math.Max(0.0f, Math.Min(1.0f, t));
+        }
+
+        // 물속을 걷는 캐릭터가 허리보다 깊은 곳으로 가려 하면 깊어지는 쪽의 이동만 뺀다. 물 밖에 있거나 이미 더 깊은 곳에 떠 있으면 막지 않는다.
+        private void StayInShallow(CharacterMotion m, ref float x, ref float y)
+        {
+            const float TOLERANCE = 0.02f;      // 이만큼 더 깊은 것은 봐준다 (m)
+            float limit = m.Height * WADE_LIMIT;
+            if (WaterQuery == null || m.WaterDepth <= 0.0f || m.WaterDepth > limit + TOLERANCE) return;      // 이미 더 깊으면 떠서 온 것이다. 막으면 갇힌다
+
+            float depth = GetDepth(m, x, y);
+            if (depth <= limit) return;
+
+            Vertex3f foot = m.FootWorld;
+            float slopeX = (GetDepth(m, x + SHOAL_REACH, y) - GetDepth(m, x - SHOAL_REACH, y)) / (2.0f * SHOAL_REACH);
+            float slopeY = (GetDepth(m, x, y + SHOAL_REACH) - GetDepth(m, x, y - SHOAL_REACH)) / (2.0f * SHOAL_REACH);
+            float slope = (float)Math.Sqrt(slopeX * slopeX + slopeY * slopeY);
+            if (slope > MIN_DISTANCE)
+            {
+                slopeX /= slope;
+                slopeY /= slope;
+                float moveX = x - foot.x, moveY = y - foot.y, length = (float)Math.Sqrt(moveX * moveX + moveY * moveY);
+                float into = Math.Max(0.0f, moveX * slopeX + moveY * slopeY);
+                float slideX = x - slopeX * into, slideY = y - slopeY * into;
+
+                // 물가의 선이 굽은 만큼 다시 얕은 쪽으로 물린다. 움직이려던 거리보다 많이 물리지는 않는다
+                float back = Math.Min(length, Math.Max(0.0f, GetDepth(m, slideX, slideY) - limit) / slope);
+                x = slideX - slopeX * back;
+                y = slideY - slopeY * back;
+                if (GetDepth(m, x, y) <= limit + TOLERANCE) return;
+            }
+            x = foot.x;
+            y = foot.y;
+        }
+
         // 구르기를 시작하거나 끝내고, 구르는 속도를 땅의 기울기로 갱신한다. 떨어지는 동안에는 구르던 속도로 날아간다.
         private void UpdateRoll(CharacterMotion m, float desiredSpeed, float duration)
         {
             if (!m.CanRoll || SlopeQuery == null) return;
-            if (desiredSpeed > MAX_ROLL_MOVE)
+            if (desiredSpeed > MAX_ROLL_MOVE || m.WaterDepth > ROLL_WATER)
             {
                 m.StopRoll();
                 return;
@@ -507,7 +602,7 @@ namespace Physics.Characters
         {
             Vertex3f foot = m.FootWorld;
             float startZ = Math.Max(foot.z, m.PrevFoot.z);      // 떨어지며 지나친 바닥을 놓치지 않게 시작한 높이에서 찾는다
-            float? height = _groundQuery(foot.x, foot.y, GetStepBase(m, startZ));
+            float? height = QueryGround(m, foot.x, foot.y, GetStepBase(m, startZ));
             if (!height.HasValue)
             {
                 // 바닥을 아직 모른다 (타일이 없다). 높이를 그대로 두고, 알게 되면 바로 붙는다
@@ -546,7 +641,7 @@ namespace Physics.Characters
             for (int i = 1; i <= samples; i++)
             {
                 float t = i / (float)samples;
-                float? next = i == samples ? height : _groundQuery(m.PrevFoot.x + dx * t, m.PrevFoot.y + dy * t, z);
+                float? next = i == samples ? height : QueryGround(m, m.PrevFoot.x + dx * t, m.PrevFoot.y + dy * t, z);
                 if (!next.HasValue) return true;
                 if (z - next.Value > maxDrop) return false;
                 z = next.Value;
@@ -558,7 +653,7 @@ namespace Physics.Characters
         private void SnapHeight(CharacterMotion m)
         {
             Vertex3f foot = m.FootWorld;
-            float? height = _groundQuery(foot.x, foot.y, foot.z);
+            float? height = QueryGround(m, foot.x, foot.y, foot.z);
             if (height.HasValue) m.SetFoot(new Vertex3f(foot.x, foot.y, height.Value));
         }
 

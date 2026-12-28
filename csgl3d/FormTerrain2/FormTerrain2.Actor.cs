@@ -24,6 +24,7 @@ namespace csgl3d
         private const float ACTOR_MOVE_THRESHOLD = 0.1f; // 이 속도(m/s)보다 빠르면 이동 중
         private const float ACTOR_STOP_DELAY = 0.15f; // 멈춘 뒤 대기 동작으로 바꾸기까지의 시간 (초)
         private const float ACTOR_TURN_RATE = 12f; // 이동 방향으로 도는 빠르기
+        private const float ACTOR_WAIST = 0.65f; // 물살을 일으키는 몸의 굵기 (충돌 반지름에 대한 비율)
         private const float ACTOR_TRAMPLE_REACH = 0.75f; // 캐릭터의 몸 둘레에서 들풀을 눕히는 거리 (m)
         private const int ACTOR_SHADOW_CASCADE_COUNT = 2; // 캐릭터 그림자를 그리는 캐스케이드 수
         private const float ACTOR_AXIS_LENGTH = 2.0f; // 발밑 좌표축 길이 (m)
@@ -199,6 +200,7 @@ namespace csgl3d
                 Vertex3f foot = player.FootWorld;
                 camera.PivotPosition = new Vertex3f(foot.x, foot.y, foot.z + ACTOR_CAMERA_HEIGHT);   // 구조물 위에 서면 카메라도 같이 올라간다
                 _isActorPlaced = true;
+                KeepCameraAboveWater(camera);
             }
 
             // 구르기 시작하면 곡괭이질을 그만둔다
@@ -260,6 +262,7 @@ namespace csgl3d
             _characters.ReducedStride = ACTOR_REDUCED_STRIDE;
             _characters.PrepareRender(duration, camera.Position, (center, radius) => IsSphereInView(_vp, center, radius));
             TramplePlants(duration);
+            TouchWater(duration);
         }
 
         /// <summary>보이는 캐릭터 둘레의 들풀을 눕힌다. 지나간 자리는 천천히 일어선다.</summary>
@@ -272,6 +275,31 @@ namespace csgl3d
                 Character character = _characters.GetVisible(i);
                 trample.Press(character.FootWorld, character.Forward, character.Kind.Radius + ACTOR_TRAMPLE_REACH);
             }
+        }
+
+        /// <summary>보이는 캐릭터가 물에 들어가 있으면 물결과 물보라를 일으킨다.</summary>
+        private void TouchWater(float duration)
+        {
+            if (_river == null) return;
+            for (int i = 0; i < _characters.VisibleCount; i++)
+            {
+                Character character = _characters.GetVisible(i);
+                _river.Touch(character.Slot, character.FootWorld, character.Motion.Velocity, character.Kind.Radius * ACTOR_WAIST, duration);
+            }
+        }
+
+        /// <summary>카메라가 물속으로 내려가지 않게 한다. 물속에서는 수면이 보이지 않는다.</summary>
+        private void KeepCameraAboveWater(Camera camera)
+        {
+            const float CLEARANCE = 0.12f;      // 수면과 카메라 사이의 거리 (m)
+            Vertex3f eye = camera.Position, pivot = camera.PivotPosition;
+            float? level = _river?.GetLevel(eye.x, eye.y);
+            if (!level.HasValue || eye.z >= level.Value + CLEARANCE || camera.Distance <= CLEARANCE) return;
+
+            // 카메라는 피봇에서 각도만큼 위에 있다. 수면 위로 나오는 각도까지만 내려가게 한다
+            float rise = (level.Value + CLEARANCE - pivot.z) / camera.Distance;
+            camera.CameraPitch = (float)(System.Math.Asin(System.Math.Max(-1.0, System.Math.Min(1.0, rise))) * 180.0 / System.Math.PI);
+            camera.UpdateCameraVectors();
         }
 
         /// <summary>

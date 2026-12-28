@@ -22,6 +22,7 @@ namespace Physics.Characters
     /// | `DesiredVelocity` | 게임 (플레이어 입력, AI) | `CharacterSystem` |
     /// | `Velocity` | `CharacterSystem` | 게임 (행동 정리) |
     /// | `IsGrounded`, `FallSpeed`, `AirTime`, `IsJumping`, `IsRolling` | `CharacterSystem` | 게임 (행동 정리) |
+    /// | `WaterDepth`, `WaterSpeed`, `IsFloating` | `CharacterSystem` | 게임 (행동 정리, 물결) |
     /// | `CanRoll`, `JumpHeight` | 게임 (종류마다) | `CharacterSystem` |
     /// | `Tier` | `CharacterSystem` | 게임 (필요하면) |
     ///
@@ -80,6 +81,15 @@ namespace Physics.Characters
 
         /// <summary>바닥에서 떨어진 뒤 지난 시간 (초). 바닥에 있으면 0.</summary>
         public float AirTime { get; internal set; }
+
+        /// <summary>발이 수면 밑으로 잠긴 깊이 (m). 물 밖이면 0.</summary>
+        public float WaterDepth { get; internal set; }
+
+        /// <summary>물에서 느려진 정도. 원하는 속도에 곱하는 값이다. 물 밖이면 1.</summary>
+        public float WaterSpeed { get; internal set; } = 1.0f;
+
+        /// <summary>발이 닿지 않는 깊은 물에 떠 있는가</summary>
+        public bool IsFloating { get; internal set; }
 
         /// <summary>캡슐 반지름</summary>
         public float Radius => _body.Radius;
