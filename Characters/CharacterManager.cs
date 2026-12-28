@@ -179,8 +179,9 @@ namespace Characters
                 float distanceSquared = dx * dx + dy * dy + dz * dz;
 
                 Vertex3f center = new Vertex3f(foot.x, foot.y, foot.z + c.Kind.Height * 0.5f);
+                float extent = Math.Max(c.Kind.Height * 0.5f, c.Motion.Shape.Reach);      // 몸이 긴 말은 앞뒤로 더 넓게 본다
                 bool visible = c.IsPlayer
-                    || (distanceSquared <= renderSquared && (isInView == null || isInView(center, c.Kind.Height * 0.5f)));
+                    || (distanceSquared <= renderSquared && (isInView == null || isInView(center, extent)));
 
                 if (!visible)
                 {

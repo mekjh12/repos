@@ -24,7 +24,8 @@ namespace Characters
     /// |---|---|
     /// | 원하는 속도를 정한다 | 플레이어는 호스트, NPC 는 AI (`Motion.DesiredVelocity`) |
     /// | 충돌을 반영해 위치와 속도를 정한다 | `CharacterSystem` (물리) |
-    /// | 속도로 방향과 행동을 정한다 | `UpdateAction` (`CharacterManager` 가 부른다) |
+    /// | 걷는 속도로 방향과 행동을 정한다 | `UpdateAction` (`CharacterManager` 가 부른다) |
+    /// | 네발짐승처럼 천천히 도는 종류의 방향을 정한다 | `CharacterSystem` (`Kind.TurnSpeed`) |
     /// | 모델에 위치와 방향을 베낀다 | `ApplyToModel` (`CharacterManager` 가 부른다) |
     ///
     /// ---
@@ -49,7 +50,6 @@ namespace Characters
         readonly CharacterMotion _motion;        // 물리가 읽고 쓰는 부분
         readonly CharacterStats _stats;          // 체력, 에너지
         readonly IAnimActor _model;              // 모델 (null = 모델 없음)
-        Vertex3f _forward = new Vertex3f(0.0f, -1.0f, 0.0f);   // 보는 방향 (수평 단위 벡터)
         float _stopTime;                         // 멈춰 있은 시간 (초)
         bool _isActionLocked;                    // 행동 잠금 (특수 동작 중)
         bool _forceMotion;                       // 다음 갱신에서 행동이 같아도 모션을 다시 정해야 하는가
@@ -88,8 +88,8 @@ namespace Characters
         /// <summary>발 위치 (월드). `Motion.FootWorld` 와 같다.</summary>
         public Vertex3f FootWorld => _motion.FootWorld;
 
-        /// <summary>보는 방향 (수평 단위 벡터)</summary>
-        public Vertex3f Forward => _forward;
+        /// <summary>보는 방향 (수평 단위 벡터). `Motion.Forward` 와 같다.</summary>
+        public Vertex3f Forward => _motion.Forward;
 
         /// <summary>지금 행동</summary>
         public CharacterAction Action { get; private set; } = CharacterAction.Idle;
@@ -127,7 +127,14 @@ namespace Characters
             Name = name;
             IsPlayer = isPlayer;
 
-            _motion = new CharacterMotion(kind.Radius, kind.Height, footWorld) { IsPushable = !isPlayer, CanRoll = kind.CanRoll, JumpHeight = kind.JumpHeight };
+            _motion = new CharacterMotion(kind.Shape, footWorld)
+            {
+                IsPushable = !isPlayer,
+                CanRoll = kind.CanRoll,
+                JumpHeight = kind.JumpHeight,
+                TurnSpeed = isPlayer ? 0.0f : kind.TurnSpeed,
+                YieldSpeed = kind.YieldSpeed
+            };
             _stats = new CharacterStats(kind.MaxHealth, kind.MaxEnergy);
             _model = kind.ModelFactory != null ? kind.ModelFactory(name) : null;
 
@@ -145,18 +152,15 @@ namespace Characters
         /// <param name="forward">방향. 수평 성분만 쓴다. 0 이면 바꾸지 않는다</param>
         public void SetForward(Vertex3f forward)
         {
-            float length = (float)Math.Sqrt(forward.x * forward.x + forward.y * forward.y);
-            if (length < 0.001f) return;
-
-            _forward = new Vertex3f(forward.x / length, forward.y / length, 0.0f);
+            _motion.SetForward(forward);
         }
 
         /// <summary>
         /// # 행동 정하기
-        /// 이번 갱신의 실제 속도로 보는 방향과 행동을 정한다
+        /// 이번 갱신에 스스로 걸은 속도(`Motion.WalkVelocity`)로 보는 방향과 행동을 정한다
         ///
         /// ## 순서
-        /// 1. 움직이면 이동 방향으로 서서히 돈다 (`TurnRate`)
+        /// 1. 움직이면 이동 방향으로 서서히 돈다 (`TurnRate`). `TurnSpeed` 가 있는 종류는 물리가 이미 돌렸다
         /// 2. 속도를 `SPEED_SMOOTH_TIME` 동안 고른다
         /// 3. 걷기 / 달리기는 `WalkSpeed` 둘레에 `SPEED_HYSTERESIS` 만큼 여유를 두어 정한다
         /// 4. 멈춘 지 `StopDelay` 가 지나면 대기로 바꾼다
@@ -167,6 +171,7 @@ namespace Characters
         /// 9. 물에서 느려진 만큼 걷는 모션도 느리게 재생한다 (`Motion.WaterSpeed`)
         ///
         /// ---
+        /// > 다른 캐릭터에게 밀려난 이동은 세지 않는다. 서 있는 말을 밀어도 돌거나 걷지 않는다
         /// > 걷기와 달리기가 같은 모션이면 바뀔 때 모션이 다시 시작하지 않는다
         /// > 걷기와 달리기 사이는 바꾼 뒤 `MIN_ACTION_TIME` 동안 다시 바꾸지 않는다 (대기와의 전환은 바로)
         /// ! `IsActionLocked` 가 true 이면 속도만 갱신하고 행동은 바꾸지 않는다
@@ -174,7 +179,7 @@ namespace Characters
         /// <param name="duration">지난 시간 (초)</param>
         internal void UpdateAction(float duration)
         {
-            Vertex3f velocity = _motion.Velocity;
+            Vertex3f velocity = _motion.WalkVelocity;
             float speed = (float)Math.Sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
             bool isMoving = speed > _kind.MoveThreshold;
 
@@ -182,16 +187,7 @@ namespace Characters
             {
                 _stopTime = 0.0f;
 
-                float t = Math.Min(1.0f, _kind.TurnRate * duration);
-                float inverse = 1.0f / speed;
-                float bx = _forward.x * (1.0f - t) + velocity.x * inverse * t;
-                float by = _forward.y * (1.0f - t) + velocity.y * inverse * t;
-                float length = (float)Math.Sqrt(bx * bx + by * by);
-
-                // 정반대로 돌 때 합이 0 이 되면 이동 방향으로 바로 맞춘다
-                _forward = length > 0.001f
-                    ? new Vertex3f(bx / length, by / length, 0.0f)
-                    : new Vertex3f(velocity.x * inverse, velocity.y * inverse, 0.0f);
+                if (_motion.TurnSpeed <= 0.0f) TurnToward(velocity, speed, duration);
             }
             else
             {
@@ -246,6 +242,7 @@ namespace Characters
             {
                 if (wanted == CharacterAction.Jump) _model.SetMotion(motionName, JUMP_BLEND);
                 else _model.SetMotion(motionName);
+                _model.Animator.HoldsEnd = wanted == CharacterAction.Jump;   // 모션보다 오래 떠 있으면 끝 자세로 있는다 (처음으로 돌아가 튀지 않게)
                 _motionName = motionName;
             }
         }
@@ -257,8 +254,22 @@ namespace Characters
         {
             if (_model == null) return;
 
-            _model.Transform.SetPosition(_motion.FootWorld);
-            _model.Transform.SetForward(_forward);
+            _model.Transform.SetPosition(_motion.FootWorld + _motion.Forward * _kind.ModelOffset);
+            _model.Transform.SetForward(_motion.Forward);
+        }
+
+        /// <summary>이동 방향으로 서서히 돈다.</summary>
+        private void TurnToward(Vertex3f velocity, float speed, float duration)
+        {
+            Vertex3f forward = _motion.Forward;
+            float t = Math.Min(1.0f, _kind.TurnRate * duration);
+            float inverse = 1.0f / speed;
+            float bx = forward.x * (1.0f - t) + velocity.x * inverse * t;
+            float by = forward.y * (1.0f - t) + velocity.y * inverse * t;
+
+            // 정반대로 돌 때 합이 0 이 되면 이동 방향으로 바로 맞춘다
+            bool isOpposite = bx * bx + by * by < 0.001f * 0.001f;
+            _motion.SetForward(isOpposite ? velocity : new Vertex3f(bx, by, 0.0f));
         }
 
         /// <summary>물리에서는 다 굴렀지만 몸이 아직 뒤집혀 있어 모션을 마저 돌려야 하는가</summary>
@@ -284,7 +295,7 @@ namespace Characters
             if (_model == null || _kind.RollMotion == null || (!isRolling && Action != CharacterAction.Roll)) return;
 
             Motionable motion = _model.CurrentMotion;
-            float period = motion != null && motion.Name == _kind.RollMotion ? motion.PeriodTime : 0.0f;    // 전환 모션은 원래 빠르기로 재생한다
+            float period = motion != null && motion.Name == _kind.RollMotion ? motion.PeriodTime : 0.0f;
             _model.Animator.PlaySpeed = isRolling && period > 0.0f
                 ? Math.Max(MIN_ROLL_PLAY, Math.Min(MAX_ROLL_PLAY, speed / _kind.RollLength * period))
                 : 1.0f;

@@ -31,8 +31,16 @@ namespace csgl3d
         private const float ACTOR_AXIS_WIDTH = 3.0f; // 발밑 좌표축 선 두께 (픽셀)
         private const float ACTOR_COLLISION_RADIUS = 0.3f; // 나무와 부딪히는 캐릭터 반지름 (m)
         private const float ACTOR_HEIGHT = 1.8f; // 나무 충돌에 쓰는 캐릭터 키 (m)
-        private const float ACTOR_DONKEY_RADIUS = 0.5f; // 당나귀 충돌 반지름 (m)
-        private const float ACTOR_DONKEY_HEIGHT = 1.5f; // 당나귀 충돌 키 (m)
+        private const float ACTOR_DONKEY_RADIUS = 0.32f; // 당나귀 몸통의 반지름 (m)
+        private const float ACTOR_DONKEY_HEIGHT = 1.5f; // 당나귀 등의 높이 (m)
+        private const float ACTOR_DONKEY_HALF_LENGTH = 0.55f; // 당나귀 몸통이 가운데에서 앞뒤로 뻗은 길이 (m, 반지름은 뺀 값)
+        private const float ACTOR_DONKEY_HEAD_OFFSET = 1.25f; // 몸 가운데에서 머리 가운데까지의 거리 (m)
+        private const float ACTOR_DONKEY_HEAD_RADIUS = 0.30f; // 머리와 목의 반지름 (m)
+        private const float ACTOR_DONKEY_HEAD_BOTTOM = 1.05f; // 머리의 아래 높이 (m). 이보다 낮은 것은 밑으로 지나간다
+        private const float ACTOR_DONKEY_HEAD_TOP = 2.0f; // 머리의 위 높이 (m)
+        private const float ACTOR_DONKEY_MODEL_OFFSET = -0.25f; // 몸 가운데에서 모델 원점(엉덩이)까지의 거리 (m)
+        private const float ACTOR_DONKEY_TURN_SPEED = 100f; // 당나귀가 1초에 도는 각도 (도)
+        private const float ACTOR_DONKEY_YIELD_SPEED = 0.4f; // 사람이 밀 때 당나귀가 비켜서는 빠르기 (m/s)
         private const float ACTOR_FULL_DISTANCE = 20.0f; // 이 거리(m) 안의 캐릭터만 매 프레임 애니메이션을 풀고 그림자를 그린다
         private const float ACTOR_RENDER_DISTANCE = 150.0f; // 이 거리(m) 밖의 캐릭터는 그리지 않는다
         private const int ACTOR_REDUCED_STRIDE = 4; // 먼 캐릭터의 애니메이션을 몇 프레임에 한 번 푸는가
@@ -139,7 +147,14 @@ namespace csgl3d
                 Height = ACTOR_DONKEY_HEIGHT,
                 MoveThreshold = ACTOR_MOVE_THRESHOLD,
                 StopDelay = ACTOR_STOP_DELAY,
-                TurnRate = ACTOR_TURN_RATE,
+                HalfLength = ACTOR_DONKEY_HALF_LENGTH,
+                HeadOffset = ACTOR_DONKEY_HEAD_OFFSET,
+                HeadRadius = ACTOR_DONKEY_HEAD_RADIUS,
+                HeadBottom = ACTOR_DONKEY_HEAD_BOTTOM,
+                HeadTop = ACTOR_DONKEY_HEAD_TOP,
+                ModelOffset = ACTOR_DONKEY_MODEL_OFFSET,
+                TurnSpeed = ACTOR_DONKEY_TURN_SPEED,
+                YieldSpeed = ACTOR_DONKEY_YIELD_SPEED,
                 IdleMotion = DonkeyActions.GetActionName(DONKEY_ACTION.H_IDLE),
                 WalkMotion = DonkeyActions.GetActionName(DONKEY_ACTION.H_AMBLE),
                 RunMotion = DonkeyActions.GetActionName(DONKEY_ACTION.H_CANTER),
@@ -273,7 +288,8 @@ namespace csgl3d
             for (int i = 0; i < _characters.VisibleCount; i++)
             {
                 Character character = _characters.GetVisible(i);
-                trample.Press(character.FootWorld, character.Forward, character.Kind.Radius + ACTOR_TRAMPLE_REACH);
+                float radius = character.Kind.Radius + character.Kind.HalfLength * 0.5f + ACTOR_TRAMPLE_REACH;   // 몸이 긴 말은 조금 더 넓게 눕힌다
+                trample.Press(character.FootWorld, character.Forward, radius);
             }
         }
 

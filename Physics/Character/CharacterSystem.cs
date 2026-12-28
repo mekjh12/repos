@@ -65,6 +65,12 @@ namespace Physics.Characters
     /// 5. 실제 속도 정하기 (이동량 / 시간)
     /// 6. 캡슐 동기화: 가까워진 캐릭터는 올리고, 멀어진 캐릭터는 내리고, 나머지는 위치를 갱신한다
     ///
+    /// ## 몸이 긴 캐릭터 (말, 소)
+    /// - 서로 밀기는 눕힌 캡슐(몸통)과 원(머리)으로 본다. 옆구리와 머리에서도 막힌다 (`CharacterShape`)
+    /// - 장애물은 엉덩이, 가슴, 머리의 세 곳에서 본다
+    /// - `TurnSpeed` 가 있으면 천천히 돌면서 보는 쪽으로만 걷는다. 뒤를 원하면 크게 돌아서 간다
+    /// - `YieldSpeed` 가 있으면 플레이어가 밀 때 천천히 비켜서고, 그 전까지는 플레이어가 막힌다
+    ///
     /// ## 떨어지기 (가까움만)
     /// - 지나온 길을 잘게 나눠 바닥을 살핀다. 한 번에 `StepHeight` 넘게 꺼진 곳이 있으면 떨어지고, 비탈이나 계단이면 붙어 내려간다
     /// - 떨어지는 동안에도 원하는 속도로 수평 이동한다. 속도는 `Gravity` 로 늘고 `MAX_FALL_SPEED` 를 넘지 않는다
@@ -146,6 +152,8 @@ namespace Physics.Characters
         const float ROLL_WATER = 0.30f;             // 이보다 깊은 물에 들어가면 구르기를 그친다 (m)
         const float MAX_WADE_MOVE = 20.0f;          // 이보다 빨리 움직이면 느려지지도 막히지도 않는다 (m/s). 빠르게 돌아다닐 때 강에 걸리지 않게 한다
         const float SHOAL_REACH = 0.5f;             // 물이 깊어지는 쪽을 찾을 때 둘레를 살피는 거리 (m)
+        const float TURN_CREEP = 0.35f;             // 몸을 돌리는 동안에도 앞으로 가는 최소 빠르기 (원하는 속도에 대한 비율). 제자리에서 팽이처럼 돌지 않게 한다
+        const float STAND_SPEED = 0.01f;            // 이보다 느리면 서 있는 것으로 본다 (m/s)
         const float AIR_PUSH_SPEED = 3.0f;          // 떨어지는 동안 옆면에서 밀려나는 빠르기 (m/s). 끝에서 벗어날 때 옆으로 튀지 않게 한다
 
         readonly PhysicsActiveArea _area;                                                 // 물리 활성 영역
@@ -291,18 +299,23 @@ namespace Physics.Characters
                 if (desiredSpeed > MAX_FALL_MOVE) m.SnapPending = true;
                 UpdateRoll(m, desiredSpeed, duration);
                 bool isWading = desiredSpeed <= MAX_WADE_MOVE;
-                m.MoveVelocity = m.IsRolling ? m.RollVelocity : isWading ? m.DesiredVelocity * m.WaterSpeed : m.DesiredVelocity;
+                Vertex3f walk = Steer(m, desiredSpeed, duration);
+                m.MoveVelocity = m.IsRolling ? m.RollVelocity : isWading ? walk * m.WaterSpeed : walk;
                 float x = foot.x + m.MoveVelocity.x * duration, y = foot.y + m.MoveVelocity.y * duration;
                 if (isWading) StayInShallow(m, ref x, ref y);
                 m.SetFoot(new Vertex3f(x, y, foot.z - drop));
                 if (drop < 0.0f) StopAtCeiling(m, foot.z);
                 ResolveGround(m, duration);
+
+                // 서 있을 때 나무나 벽에서 밀려난 것은 걸은 것이 아니다
+                m.WalkStep = GetHorizontalLength(m.MoveVelocity) > STAND_SPEED ? m.FootWorld - m.PrevFoot : Vertex3f.Zero;
+                m.YieldLeft = m.YieldSpeed * duration;
             }
 
             // 3. 가까움끼리 서로 밀기 (밀린 뒤 나무에 박히지 않게 다시 나무와 지형을 처리한다)
             for (int iter = 0; iter < PUSH_ITERATIONS; iter++)
             {
-                if (!PushPairs()) break;
+                if (!PushPairs(iter == 0 ? duration : 0.0f)) break;
 
                 for (int i = 0; i < _near.Count; i++) ResolveGround(_near[i], duration);
             }
@@ -319,6 +332,7 @@ namespace Physics.Characters
             {
                 CharacterMotion m = _near[i];
                 m.Velocity = (m.FootWorld - m.PrevFoot) * (1.0f / duration);
+                m.WalkVelocity = GetWalkVelocity(m, duration);
 
                 // 나무나 벽에 막혔으면 구르는 속도도 막힌 만큼 줄어든다
                 if (m.IsRolling && GetHorizontalLength(m.Velocity) < GetHorizontalLength(m.RollVelocity))
@@ -555,10 +569,12 @@ namespace Physics.Characters
             m.FarTime = 0.0f;
 
             Vertex3f before = m.FootWorld;
-            m.SetFoot(new Vertex3f(before.x + m.DesiredVelocity.x * step, before.y + m.DesiredVelocity.y * step, before.z));
+            Vertex3f walk = Steer(m, GetHorizontalLength(m.DesiredVelocity), step);
+            m.SetFoot(new Vertex3f(before.x + walk.x * step, before.y + walk.y * step, before.z));
             SnapHeight(m);
 
             m.Velocity = (m.FootWorld - before) * (1.0f / step);
+            m.WalkVelocity = new Vertex3f(m.Velocity.x, m.Velocity.y, 0.0f);
         }
 
         // 바닥 높이를 맞추고, 장애물에 박혔으면 밀어낸 뒤 다시 높이를 맞춘다.
@@ -570,12 +586,78 @@ namespace Physics.Characters
 
             Vertex3f foot = m.FootWorld;
             float resolvedX, resolvedY;
-            if (_obstacleResolver(foot.x, foot.y, GetStepBase(m, foot.z), m.Height, m.Radius, out resolvedX, out resolvedY))
+            if (ResolveObstacles(m, foot, out resolvedX, out resolvedY))
             {
                 if (!m.IsGrounded) LimitAirPush(m, foot, duration, ref resolvedX, ref resolvedY);
                 m.SetFoot(new Vertex3f(resolvedX, resolvedY, foot.z));
                 SettleHeight(m);
             }
+        }
+
+        // 장애물 밖으로 민 발 위치를 구한다. 몸이 길면 가슴, 엉덩이, 머리를 차례로 민다. 부딪히지 않았으면 false.
+        private bool ResolveObstacles(CharacterMotion m, Vertex3f foot, out float x, out float y)
+        {
+            CharacterShape shape = m.Shape;
+            x = foot.x;
+            y = foot.y;
+            if (!shape.IsLong && !shape.HasHead) return _obstacleResolver(foot.x, foot.y, GetStepBase(m, foot.z), m.Height, m.Radius, out x, out y);
+
+            bool isHit = ResolvePart(m, foot.z, shape.HalfLength, 0.0f, shape.Height, shape.Radius, ref x, ref y);
+            if (shape.IsLong) isHit |= ResolvePart(m, foot.z, -shape.HalfLength, 0.0f, shape.Height, shape.Radius, ref x, ref y);
+            if (shape.HasHead) isHit |= ResolvePart(m, foot.z, shape.HeadOffset, shape.HeadBottom, shape.HeadTop - shape.HeadBottom, shape.HeadRadius, ref x, ref y);
+            return isHit;
+        }
+
+        // 몸의 한 곳(발 위치에서 앞으로 offset, 위로 lift)을 장애물 밖으로 밀고, 밀린 만큼 발 위치 (x, y) 를 옮긴다.
+        private bool ResolvePart(CharacterMotion m, float footZ, float offset, float lift, float height, float radius, ref float x, ref float y)
+        {
+            float px = x + m.Forward.x * offset;
+            float py = y + m.Forward.y * offset;
+
+            // 비탈에서는 앞발과 뒷발의 땅 높이가 다르다. 45도보다 크게 다르면 턱이나 담이므로 발 높이를 그대로 쓴다
+            float? ground = lift > 0.0f ? null : _groundQuery(px, py, footZ);
+            if (ground.HasValue && Math.Abs(ground.Value - footZ) <= Math.Abs(offset)) footZ = ground.Value;
+
+            float resolvedX, resolvedY;
+            if (!_obstacleResolver(px, py, GetStepBase(m, footZ) + lift, height, radius, out resolvedX, out resolvedY)) return false;
+
+            x += resolvedX - px;
+            y += resolvedY - py;
+            return true;
+        }
+
+        // 도는 빠르기가 있으면 원하는 쪽으로 몸을 조금 돌리고, 보는 쪽으로 걷는 속도를 돌려준다. 없으면 원하는 속도 그대로이다.
+        private static Vertex3f Steer(CharacterMotion m, float desiredSpeed, float duration)
+        {
+            if (m.TurnSpeed <= 0.0f) return m.DesiredVelocity;
+            if (desiredSpeed < STAND_SPEED) return Vertex3f.Zero;
+
+            float wantX = m.DesiredVelocity.x / desiredSpeed;
+            float wantY = m.DesiredVelocity.y / desiredSpeed;
+            Vertex3f forward = m.Forward;
+            double angle = Math.Atan2(forward.x * wantY - forward.y * wantX, forward.x * wantX + forward.y * wantY);
+            double limit = m.TurnSpeed * Math.PI / 180.0 * duration;
+            double turn = Math.Max(-limit, Math.Min(limit, angle));
+            float cos = (float)Math.Cos(turn);
+            float sin = (float)Math.Sin(turn);
+            m.SetForward(new Vertex3f(forward.x * cos - forward.y * sin, forward.x * sin + forward.y * cos, 0.0f));
+
+            // 많이 돌아야 할수록 느리게 걷는다
+            float speed = desiredSpeed * Math.Max(TURN_CREEP, (float)Math.Cos(angle - turn));
+            return new Vertex3f(m.Forward.x * speed, m.Forward.y * speed, 0.0f);
+        }
+
+        // 스스로 걷는 속도. 걸으려던 쪽으로 실제로 나아간 만큼만 센다. 그래서 밀려난 이동은 빠지고, 막히면 줄어든다.
+        private static Vertex3f GetWalkVelocity(CharacterMotion m, float duration)
+        {
+            float step = GetHorizontalLength(m.WalkStep);
+            if (step < MIN_DISTANCE * 0.1f) return Vertex3f.Zero;
+
+            float nx = m.WalkStep.x / step;
+            float ny = m.WalkStep.y / step;
+            float moved = (m.FootWorld.x - m.PrevFoot.x) * nx + (m.FootWorld.y - m.PrevFoot.y) * ny;
+            float speed = Math.Max(0.0f, Math.Min(step, moved)) / duration;
+            return new Vertex3f(nx * speed, ny * speed, 0.0f);
         }
 
         // 바닥과 장애물을 물을 때 쓰는 발 높이. 공중에서는 올라설 수 있는 턱이 `AIR_STEP` 이 되도록 낮춰서 묻는다.
@@ -657,8 +739,8 @@ namespace Physics.Characters
             if (height.HasValue) m.SetFoot(new Vertex3f(foot.x, foot.y, height.Value));
         }
 
-        // 가까운 캐릭터끼리 수평으로 겹친 만큼 떼어 놓는다. 하나라도 움직였으면 true.
-        private bool PushPairs()
+        // 가까운 캐릭터끼리 수평으로 겹친 만큼 떼어 놓는다. 하나라도 움직였으면 true. duration 은 걸어온 만큼 되돌릴 시간 (첫 번째 되풀이에만 준다)
+        private bool PushPairs(float duration)
         {
             bool moved = false;
 
@@ -671,42 +753,167 @@ namespace Physics.Characters
                     CharacterMotion b = _near[j];
                     if (!a.IsPushable && !b.IsPushable) continue;
 
-                    Vertex3f fa = a.FootWorld;
-                    Vertex3f fb = b.FootWorld;
+                    // 몸 끝까지의 거리로 먼저 거른다
+                    float dx = b.FootWorld.x - a.FootWorld.x;
+                    float dy = b.FootWorld.y - a.FootWorld.y;
+                    float reach = a.Shape.Reach + b.Shape.Reach;
+                    if (dx * dx + dy * dy >= reach * reach) continue;
 
-                    // 높이 구간이 겹치지 않으면 지나간다 (한쪽이 다른 쪽 위나 아래에 있다)
-                    if (fa.z >= fb.z + b.Height || fb.z >= fa.z + a.Height) continue;
-
-                    float dx = fb.x - fa.x;
-                    float dy = fb.y - fa.y;
-                    float reach = a.Radius + b.Radius;
-                    float distanceSquared = dx * dx + dy * dy;
-                    if (distanceSquared >= reach * reach) continue;
-
-                    float distance = (float)Math.Sqrt(distanceSquared);
-                    float nx, ny;
-                    if (distance < MIN_DISTANCE)
-                    {
-                        nx = 1.0f;      // 거의 같은 자리이면 한쪽 방향으로 가른다
-                        ny = 0.0f;
-                    }
-                    else
-                    {
-                        nx = dx / distance;
-                        ny = dy / distance;
-                    }
-
-                    float overlap = reach - distance;
-                    float shareA = !a.IsPushable ? 0.0f : (!b.IsPushable ? 1.0f : 0.5f);
-                    float shareB = 1.0f - shareA;
-
-                    if (shareA > 0.0f) a.SetFoot(new Vertex3f(fa.x - nx * overlap * shareA, fa.y - ny * overlap * shareA, fa.z));
-                    if (shareB > 0.0f) b.SetFoot(new Vertex3f(fb.x + nx * overlap * shareB, fb.y + ny * overlap * shareB, fb.z));
-                    moved = true;
+                    // 몸통끼리, 머리와 몸통, 머리끼리
+                    moved |= PushParts(a, false, b, false, duration);
+                    if (a.Shape.HasHead) moved |= PushParts(a, true, b, false, duration);
+                    if (b.Shape.HasHead) moved |= PushParts(a, false, b, true, duration);
+                    if (a.Shape.HasHead && b.Shape.HasHead) moved |= PushParts(a, true, b, true, duration);
                 }
             }
 
             return moved;
+        }
+
+        // 두 캐릭터의 한 부분(몸통이나 머리)끼리 겹친 만큼 떼어 놓는다. 겹치지 않으면 false.
+        private static bool PushParts(CharacterMotion a, bool isHeadA, CharacterMotion b, bool isHeadB, float duration)
+        {
+            Vertex3f a0, a1, b0, b1;
+            float radiusA, bottomA, topA, radiusB, bottomB, topB;
+            GetPart(a, isHeadA, out a0, out a1, out radiusA, out bottomA, out topA);
+            GetPart(b, isHeadB, out b0, out b1, out radiusB, out bottomB, out topB);
+
+            // 높이 구간이 겹치지 않으면 지나간다 (한쪽이 다른 쪽 위나 아래에 있다)
+            if (bottomA >= topB || bottomB >= topA) return false;
+
+            float dx, dy;
+            GetClosestOffset(a0, a1, b0, b1, out dx, out dy);
+            float reach = radiusA + radiusB;
+            float distanceSquared = dx * dx + dy * dy;
+            if (distanceSquared >= reach * reach) return false;
+
+            float distance = (float)Math.Sqrt(distanceSquared);
+            float nx, ny;
+            if (distance >= MIN_DISTANCE)
+            {
+                nx = dx / distance;
+                ny = dy / distance;
+            }
+            else GetSplitDirection(a, b, out nx, out ny);
+
+            float overlap = reach - distance;
+            float shareA, shareB;
+            if (a.IsPushable && b.IsPushable) shareA = shareB = overlap * 0.5f;
+            else if (a.IsPushable)
+            {
+                shareA = Yield(a, overlap, nx, ny, duration);
+                shareB = overlap - shareA;
+            }
+            else
+            {
+                shareB = Yield(b, overlap, -nx, -ny, duration);
+                shareA = overlap - shareB;
+            }
+
+            Vertex3f footA = a.FootWorld, footB = b.FootWorld;
+            if (shareA > 0.0f) a.SetFoot(new Vertex3f(footA.x - nx * shareA, footA.y - ny * shareA, footA.z));
+            if (shareB > 0.0f) b.SetFoot(new Vertex3f(footB.x + nx * shareB, footB.y + ny * shareB, footB.z));
+            return true;
+        }
+
+        // 밀리지 않는 상대에게 비켜서는 거리. 상대 쪽 (nx, ny) 으로 스스로 걸어온 만큼은 언제나 되돌리고, 나머지는 `YieldSpeed` 까지만 비켜선다.
+        private static float Yield(CharacterMotion m, float overlap, float nx, float ny, float duration)
+        {
+            if (m.YieldSpeed <= 0.0f) return overlap;
+
+            float approach = Math.Max(0.0f, m.MoveVelocity.x * nx + m.MoveVelocity.y * ny) * duration;
+            float moved = Math.Min(overlap, approach + m.YieldLeft);
+            m.YieldLeft -= Math.Max(0.0f, moved - approach);
+            return moved;
+        }
+
+        // 몸의 한 부분을 위에서 본 선분(머리와 사람은 점)과 반지름, 높이 구간으로 돌려준다.
+        private static void GetPart(CharacterMotion m, bool isHead, out Vertex3f start, out Vertex3f end, out float radius, out float bottom, out float top)
+        {
+            CharacterShape shape = m.Shape;
+            Vertex3f foot = m.FootWorld;
+            if (isHead)
+            {
+                start = end = foot + m.Forward * shape.HeadOffset;
+                radius = shape.HeadRadius;
+                bottom = foot.z + shape.HeadBottom;
+                top = foot.z + shape.HeadTop;
+                return;
+            }
+
+            start = foot - m.Forward * shape.HalfLength;
+            end = foot + m.Forward * shape.HalfLength;
+            radius = shape.Radius;
+            bottom = foot.z;
+            top = foot.z + shape.Height;
+        }
+
+        // 두 선분의 가장 가까운 두 점을 잇는 수평 벡터 (a 에서 b 로). 엇갈려 있으면 0.
+        private static void GetClosestOffset(Vertex3f a0, Vertex3f a1, Vertex3f b0, Vertex3f b1, out float dx, out float dy)
+        {
+            float ux = a1.x - a0.x, uy = a1.y - a0.y;
+            float vx = b1.x - b0.x, vy = b1.y - b0.y;
+            float wx = b0.x - a0.x, wy = b0.y - a0.y;
+
+            // 두 선분이 엇갈리는가
+            float cross = ux * vy - uy * vx;
+            if (Math.Abs(cross) > MIN_DISTANCE)
+            {
+                float s = (wx * vy - wy * vx) / cross;
+                float t = (wx * uy - wy * ux) / cross;
+                if (s >= 0.0f && s <= 1.0f && t >= 0.0f && t <= 1.0f)
+                {
+                    dx = dy = 0.0f;
+                    return;
+                }
+            }
+
+            // 엇갈리지 않으면 가장 가까운 두 점 가운데 하나는 선분의 끝이다
+            dx = float.MaxValue;
+            dy = 0.0f;
+            float best = float.MaxValue;
+            TakeCloser(b0, a0, a1, 1.0f, ref best, ref dx, ref dy);
+            TakeCloser(b1, a0, a1, 1.0f, ref best, ref dx, ref dy);
+            TakeCloser(a0, b0, b1, -1.0f, ref best, ref dx, ref dy);
+            TakeCloser(a1, b0, b1, -1.0f, ref best, ref dx, ref dy);
+        }
+
+        // 선분 위의 가장 가까운 점에서 점 p 로 가는 벡터가 지금까지보다 짧으면 (부호를 곱해) 바꾼다.
+        private static void TakeCloser(Vertex3f p, Vertex3f start, Vertex3f end, float sign, ref float best, ref float dx, ref float dy)
+        {
+            float ux = end.x - start.x, uy = end.y - start.y;
+            float lengthSquared = ux * ux + uy * uy;
+            float t = lengthSquared > 0.0f ? Math.Max(0.0f, Math.Min(1.0f, ((p.x - start.x) * ux + (p.y - start.y) * uy) / lengthSquared)) : 0.0f;
+            float x = p.x - (start.x + ux * t);
+            float y = p.y - (start.y + uy * t);
+            float distanceSquared = x * x + y * y;
+            if (distanceSquared >= best) return;
+
+            best = distanceSquared;
+            dx = x * sign;
+            dy = y * sign;
+        }
+
+        // 몸이 포개져 가까운 점으로 방향을 정할 수 없을 때 a 에서 b 로 가르는 방향. 긴 몸은 옆으로 가른다.
+        private static void GetSplitDirection(CharacterMotion a, CharacterMotion b, out float nx, out float ny)
+        {
+            float dx = b.FootWorld.x - a.FootWorld.x;
+            float dy = b.FootWorld.y - a.FootWorld.y;
+            CharacterMotion longer = b.Shape.HalfLength > a.Shape.HalfLength ? b : a;
+            if (!longer.Shape.IsLong)
+            {
+                nx = 1.0f;      // 거의 같은 자리이면 한쪽 방향으로 가른다
+                ny = 0.0f;
+                return;
+            }
+
+            nx = -longer.Forward.y;
+            ny = longer.Forward.x;
+            if (dx * nx + dy * ny < 0.0f)
+            {
+                nx = -nx;
+                ny = -ny;
+            }
         }
 
         // 등급에 맞게 캡슐을 올리거나 내리고 위치를 갱신한다.
@@ -721,14 +928,14 @@ namespace Physics.Characters
 
             if (!m.BodyAttached || m.TeleportPending)
             {
-                m.Body.Teleport(_area, m.FootWorld);   // 올릴 때와 순간이동은 속도 0 으로 놓는다
+                m.PlaceBodies(_area, 0.0f);   // 올릴 때와 순간이동은 속도 0 으로 놓는다
                 m.BodyAttached = true;
                 m.TeleportPending = false;
                 return;
             }
 
             // 엔진이 가득 차 등록이 거절됐으면 Place 가 다시 등록을 시도한다.
-            m.Body.Place(_area, m.FootWorld, duration);
+            m.PlaceBodies(_area, duration);
         }
 
         // 캡슐이 올라가 있으면 영역에서 뺀다.
@@ -736,7 +943,7 @@ namespace Physics.Characters
         {
             if (!m.BodyAttached) return;
 
-            m.Body.Release(_area);
+            m.ReleaseBodies(_area);
             m.BodyAttached = false;
         }
     }

@@ -2,5 +2,5 @@
 //   motions = Res/Action 아래의 폴더. 뼈대가 같으면 모션을 함께 쓴다
 [
   { "key": "abe", "title": "에이브", "file": "abe/abe.dae", "hipBone": "mixamorig_Hips", "motions": "Human" },
-  { "key": "donkey", "title": "당나귀", "file": "Donkey/donkey.dae", "hipBone": "Armature", "motions": "Donkey" }
+  { "key": "donkey", "title": "당나귀", "file": "Donkey/donkey.dae", "hipBone": "CG", "motions": "Donkey" }
 ]

@@ -24,21 +24,29 @@ namespace Physics.Characters
     /// | `IsGrounded`, `FallSpeed`, `AirTime`, `IsJumping`, `IsRolling` | `CharacterSystem` | 게임 (행동 정리) |
     /// | `WaterDepth`, `WaterSpeed`, `IsFloating` | `CharacterSystem` | 게임 (행동 정리, 물결) |
     /// | `CanRoll`, `JumpHeight` | 게임 (종류마다) | `CharacterSystem` |
+    /// | `Forward` | `CharacterSystem` (`TurnSpeed` 가 있을 때), 아니면 게임 | 모두 (보는 방향의 원본) |
+    /// | `WalkVelocity` | `CharacterSystem` | 게임 (행동 정리) |
+    /// | `TurnSpeed`, `YieldSpeed` | 게임 (종류마다) | `CharacterSystem` |
     /// | `Tier` | `CharacterSystem` | 게임 (필요하면) |
     ///
     /// ---
     /// > 위치의 원본은 `FootWorld` 하나이다. 모델 위치와 캡슐 위치는 여기서 베껴 간다
-    /// > 캡슐(`Body`)은 `Tier` 가 `Near` 일 때만 영역에 등록된다
+    /// > 몸이 긴 캐릭터는 세운 캡슐 여러 개로 나누어 올린다 (`CharacterShape`)
+    /// > 캡슐은 `Tier` 가 `Near` 일 때만 영역에 등록된다
     /// ! `FootWorld` 를 직접 바꾸면 속도가 튄다. 순간이동은 `Teleport` 를 쓴다
     /// </summary>
     public class CharacterMotion
     {
         const float JUMP_BUFFER = 0.15f;         // 점프 부탁을 기억하는 시간 (초). 바닥에 닿기 조금 전에 눌러도 닿자마자 뛴다
 
-        readonly CharacterBody _body;            // 그림자 캡슐 (Near 일 때만 영역에 등록)
+        readonly CharacterShape _shape;          // 몸의 모양
+        readonly CharacterBody[] _bodies;        // 그림자 캡슐 (Near 일 때만 영역에 등록). 몸통 뒤에서 앞으로, 머리는 맨 끝
         Vertex3f _footWorld;                     // 발 위치 (월드, 원본)
+        Vertex3f _forward = new Vertex3f(0.0f, -1.0f, 0.0f);     // 보는 방향 (수평 단위 벡터, 원본)
 
         internal Vertex3f PrevFoot;              // 이번 갱신을 시작할 때의 발 위치 (속도 계산용)
+        internal Vertex3f WalkStep;              // 이번 갱신에 스스로 움직인 거리 (수평, m). 서로 밀기 전이다
+        internal float YieldLeft;                // 이번 갱신에 더 비켜설 수 있는 거리 (m)
         internal float FarTime;                  // 멂 등급에서 아직 쓰지 않은 시간 (초)
         internal bool BodyAttached;              // 캡슐을 영역에 올리는 중인가
         internal bool TeleportPending;           // 다음 동기화에서 캡슐 속도를 0 으로 놓아야 하는가
@@ -57,6 +65,28 @@ namespace Physics.Characters
 
         /// <summary>실제 속도 (월드, m/s). 충돌과 서로 밀기를 반영한 이번 갱신의 이동량 / 시간.</summary>
         public Vertex3f Velocity { get; internal set; } = Vertex3f.Zero;
+
+        /// <summary>
+        /// 스스로 걷는 속도 (월드, m/s, 수평). 다른 캐릭터에게 밀려난 만큼은 들어 있지 않다.
+        /// - 서 있는 캐릭터를 밀면 `Velocity` 는 커지지만 이 값은 0 이다
+        /// - 걷다가 막히면 막힌 만큼 줄어든다
+        /// </summary>
+        public Vertex3f WalkVelocity { get; internal set; } = Vertex3f.Zero;
+
+        /// <summary>보는 방향 (수평 단위 벡터). 몸이 긴 캐릭터는 이 방향으로 몸이 놓인다. 바꿀 때는 `SetForward` 를 쓴다.</summary>
+        public Vertex3f Forward => _forward;
+
+        /// <summary>
+        /// 도는 빠르기 (초당 도). 0 이면 방향을 게임이 정한다. 기본 0.
+        /// - 0 보다 크면 `CharacterSystem` 이 원하는 쪽으로 이 빠르기로 돌리고, 보는 쪽으로만 걷게 한다
+        /// </summary>
+        public float TurnSpeed { get; set; }
+
+        /// <summary>
+        /// 밀리지 않는 캐릭터(플레이어)가 밀 때 비켜서는 빠르기 (m/s). 0 이하이면 겹친 만큼 바로 비켜선다. 기본 0.
+        /// - 다 비켜서지 못한 만큼은 미는 쪽이 막힌다
+        /// </summary>
+        public float YieldSpeed { get; set; }
 
         /// <summary>원하는 속도 (월드, m/s). 수평 성분만 쓴다. 게임이 매 프레임 정한다. 기본 0 (제자리).</summary>
         public Vertex3f DesiredVelocity { get; set; } = Vertex3f.Zero;
@@ -91,35 +121,72 @@ namespace Physics.Characters
         /// <summary>발이 닿지 않는 깊은 물에 떠 있는가</summary>
         public bool IsFloating { get; internal set; }
 
-        /// <summary>캡슐 반지름</summary>
-        public float Radius => _body.Radius;
+        /// <summary>몸의 모양</summary>
+        public CharacterShape Shape => _shape;
 
-        /// <summary>캡슐 전체 높이</summary>
-        public float Height => _body.Height;
+        /// <summary>몸통의 반지름</summary>
+        public float Radius => _shape.Radius;
+
+        /// <summary>몸통의 높이</summary>
+        public float Height => _shape.Height;
 
         /// <summary>
         /// 서로 밀 때 밀리는가. 기본 true.
-        /// - false 이면 상대만 비켜난다 (플레이어에 쓴다)
+        /// - false 이면 상대가 비켜난다 (플레이어에 쓴다). 상대에게 `YieldSpeed` 가 있으면 남은 만큼은 이쪽이 막힌다
         /// </summary>
         public bool IsPushable { get; set; } = true;
 
         /// <summary>지금 등급. `CharacterSystem` 이 정한다. 처음은 멂.</summary>
         public CharacterTier Tier { get; internal set; } = CharacterTier.Far;
 
-        /// <summary>그림자 캡슐 (디버그 그리기 `Visible` 등을 켜는 데 쓴다)</summary>
-        public CharacterBody Body => _body;
+        /// <summary>그림자 캡슐을 디버그로 그릴지 여부. 충돌은 그대로 처리된다.</summary>
+        public bool IsBodyVisible
+        {
+            get => _bodies[0].Visible;
+            set
+            {
+                for (int i = 0; i < _bodies.Length; i++) _bodies[i].Visible = value;
+            }
+        }
 
         /// <summary>
-        /// 생성자
+        /// 생성자. 사람처럼 원 하나인 몸이다.
         /// </summary>
         /// <param name="radius">캡슐 반지름</param>
         /// <param name="height">캡슐 전체 높이 (반구 포함)</param>
         /// <param name="footWorld">처음 발 위치 (월드)</param>
         public CharacterMotion(float radius, float height, Vertex3f footWorld)
+            : this(CharacterShape.Upright(radius, height), footWorld)
         {
-            _body = new CharacterBody(radius, height);
+        }
+
+        /// <summary>
+        /// 생성자
+        /// </summary>
+        /// <param name="shape">몸의 모양</param>
+        /// <param name="footWorld">처음 발 위치 (월드)</param>
+        public CharacterMotion(CharacterShape shape, Vertex3f footWorld)
+        {
+            _shape = shape;
             _footWorld = footWorld;
             PrevFoot = footWorld;
+
+            int trunkCount = shape.TrunkCount;
+            _bodies = new CharacterBody[trunkCount + (shape.HasHead ? 1 : 0)];
+            for (int i = 0; i < trunkCount; i++) _bodies[i] = new CharacterBody(shape.Radius, shape.Height);
+            if (shape.HasHead) _bodies[trunkCount] = new CharacterBody(shape.HeadRadius, shape.HeadTop - shape.HeadBottom);
+        }
+
+        /// <summary>
+        /// 보는 방향을 바로 정한다.
+        /// </summary>
+        /// <param name="forward">방향. 수평 성분만 쓴다. 0 이면 바꾸지 않는다</param>
+        public void SetForward(Vertex3f forward)
+        {
+            float length = (float)System.Math.Sqrt(forward.x * forward.x + forward.y * forward.y);
+            if (length < 0.001f) return;
+
+            _forward = new Vertex3f(forward.x / length, forward.y / length, 0.0f);
         }
 
         /// <summary>
@@ -131,6 +198,7 @@ namespace Physics.Characters
             _footWorld = footWorld;
             PrevFoot = footWorld;
             Velocity = Vertex3f.Zero;
+            WalkVelocity = Vertex3f.Zero;
             TeleportPending = true;
             SnapPending = true;
             Land();
@@ -153,6 +221,32 @@ namespace Physics.Characters
         internal void SetFoot(Vertex3f footWorld)
         {
             _footWorld = footWorld;
+        }
+
+        /// <summary>
+        /// 캡슐을 지금 위치와 방향에 맞춘다. 엔진에서 밀려났으면 다시 등록한다.
+        /// </summary>
+        /// <param name="area">물리 활성 영역</param>
+        /// <param name="duration">지난 시간 (초). 0 이면 속도 없이 놓는다 (처음 올릴 때, 순간이동)</param>
+        internal void PlaceBodies(PhysicsActiveArea area, float duration)
+        {
+            for (int i = 0; i < _bodies.Length; i++)
+            {
+                bool isHead = _shape.HasHead && i == _bodies.Length - 1;
+                Vertex3f foot = _footWorld + _forward * (isHead ? _shape.HeadOffset : _shape.GetTrunkOffset(i));
+                if (isHead) foot.z += _shape.HeadBottom;
+
+                if (duration > 0.0f) _bodies[i].Place(area, foot, duration);
+                else _bodies[i].Teleport(area, foot);
+            }
+        }
+
+        /// <summary>
+        /// 캡슐을 모두 영역에서 뺀다.
+        /// </summary>
+        internal void ReleaseBodies(PhysicsActiveArea area)
+        {
+            for (int i = 0; i < _bodies.Length; i++) _bodies[i].Release(area);
         }
 
         /// <summary>

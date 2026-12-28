@@ -63,8 +63,7 @@ namespace Animate
 
         /// <summary>
         /// 지정한 모션을 한 번만 실행하고 이전 모션으로 돌아온다
-        /// ! 돌아오는 시점은 전환 모션이 끝나는 때라서 한 번 재생이 끝나는 때와 어긋날 수 있다
-        /// TODO: 모션 전환 재설계에서 고친다
+        /// > 재생이 끝난 자세에서 이전 모션으로 섞으며 돌아온다
         /// </summary>
         /// <param name="motionName">모션 이름</param>
         public void SetMotionOnce(string motionName)
@@ -75,11 +74,11 @@ namespace Animate
 
             _animator.OnceFinished = () =>
             {
-                _animator.SetMotion(curMotion, _aniRig.MotionCache);
+                _animator.SetMotion(curMotion);
                 _animator.OnceFinished = null;
             };
 
-            _animator.SetMotion(nextMotion, _aniRig.MotionCache);
+            _animator.SetMotion(nextMotion);
             _animator.Play();
         }
 
@@ -100,7 +99,7 @@ namespace Animate
             if (motion == null) motion = _aniRig.Motions.DefaultMotion;
             if (motion == null) return;
 
-            _animator.SetMotion(motion, _aniRig.MotionCache, transitionDuration);
+            _animator.SetMotion(motion, transitionDuration);
             _animator.Play();
         }
 

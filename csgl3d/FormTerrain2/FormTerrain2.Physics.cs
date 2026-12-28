@@ -209,7 +209,7 @@ namespace csgl3d
             {
                 Character character = _characters.GetAt(slot);
                 if (character == null) continue;
-                character.Motion.Body.Visible = _showCharacterBodies;
+                character.Motion.IsBodyVisible = _showCharacterBodies;
             }
         }
 

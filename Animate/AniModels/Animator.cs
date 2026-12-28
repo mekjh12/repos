@@ -10,19 +10,9 @@ namespace Animate
     /// </summary>
     public class Animator
     {
-        /// <summary>
-        /// 애니메이션 상태를 나타내는 열거형
-        /// </summary>
-        private enum AnimationState
-        {
-            Normal,     // 일반 모션 재생
-            Blending    // 모션 블렌딩 중
-        }
-
         private const int MAx_BONES_COUNT = 128;
-        private const string SWITCH_MOTION_NAME = "switchMotion";
-        private const float MIN_MOTION_TIME = 0.0f;
-        private const float BLEND_KEY_FPS = 30.0f;      // 전환 모션 이름에 넣는 시작 시각의 단위 (키프레임 간격과 같게 1/30초)
+        private const float MIN_FADE_TIME = 0.005f;     // 전환 시간이 이보다 짧으면 섞지 않고 바로 바꾼다 (초)
+        private const float MIN_AXIS_LENGTH = 1.0e-6f;  // 축이 이보다 짧으면 방향이 없다고 본다
 
         // 멤버 변수 (Update함수를 통해서 행렬이 업데이트되어서 임시로 수정하지 않는다.)
         private Matrix4x4f[] _animatedTransforms;       // 애니메이션된 행렬
@@ -33,10 +23,18 @@ namespace Animate
         private float _playSpeed = 1.0f;                // 재생 속도 
 
         // 모션 관련 변수
-        private AnimationState _animationState = AnimationState.Normal; // 현재 애니메이션 상태
-        private Motionable _currentMotion;              // 현재 모션
-        private Motionable _blendMotion;                // 블렌딩 모션
-        private Motionable _nextMotion;                 // 다음 모션
+        private Motionable _currentMotion;              // 현재 모션 (전환 중이면 넘어가는 쪽)
+        private bool _holdsEnd;                         // 되풀이하지 않고 끝 자세에서 멈추는가
+        private bool _isOnceEnding;                     // 한 번 실행 완료 콜백을 부르는 중인가
+
+        // 전환 변수 (앞 모션에서 현재 모션으로 넘어가는 동안)
+        private float _fadeLength;                      // 전환 시간 (초). 0 이면 전환 중이 아니다
+        private float _fadeTime;                        // 전환을 시작한 뒤 지난 시간 (초)
+        private Motionable _fadeMotion;                 // 앞 모션. 전환하는 동안에도 재생한다 (null = 멈춘 자세 `_fadePose` 에서 넘어간다)
+        private float _fadeMotionTime;                  // 앞 모션의 재생 시간 (초)
+        private Matrix4x4f[] _fadePose;                 // 전환 중에 다시 바꿨을 때 그 순간 보이던 자세 (`BoneTraversalOrder` 순서)
+        private Matrix4x4f[] _localPose;                // 마지막으로 보인 자세 (`BoneTraversalOrder` 순서, 부모 뼈 공간)
+        private bool _hasPose;                          // `_localPose` 가 채워졌는가
 
         private Bone _rootBone;                         // 루트 본
 
@@ -45,7 +43,8 @@ namespace Animate
         private Action _animatorLoopFinished = null;    // 애니메이터 루프 완료 콜백
 
         // 최적화용 변수
-        Dictionary<string, Matrix4x4f> _currentPose;
+        Dictionary<string, Matrix4x4f> _currentPose;    // 현재 모션의 자세
+        Dictionary<string, Matrix4x4f> _previousPose;   // 앞 모션의 자세 (전환 중에만 쓴다)
 
         /// <summary>
         /// 초기화 시 한 번만 생성되는 순회 순서 배열
@@ -96,7 +95,24 @@ namespace Animate
             set => _animatorLoopFinished = value;
         }
 
+        /// <summary>
+        /// 현재 모션. 전환 중이면 넘어가는 쪽의 모션이다.
+        /// </summary>
         public Motionable CurrentMotion => _currentMotion;
+
+        /// <summary>
+        /// 전환 중인가 (앞 모션과 현재 모션을 섞는 중인가)
+        /// </summary>
+        public bool IsFading => _fadeLength > 0.0f;
+
+        /// <summary>
+        /// 되풀이하지 않고 끝 자세에서 멈출지 여부. 모션을 바꾸면 false 로 돌아간다. (공중에 떠 있는 점프 자세 등)
+        /// </summary>
+        public bool HoldsEnd
+        {
+            get => _holdsEnd;
+            set => _holdsEnd = value;
+        }
 
         public bool IsPlaying => _isPlaying;
 
@@ -119,6 +135,7 @@ namespace Animate
             _rootBone = rootBone ?? throw new ArgumentNullException(nameof(rootBone));
 
             _currentPose = new Dictionary<string, Matrix4x4f>();
+            _previousPose = new Dictionary<string, Matrix4x4f>();
 
             _animatedTransforms = new Matrix4x4f[MAx_BONES_COUNT];
             _rootTransforms = new Matrix4x4f[MAx_BONES_COUNT];
@@ -160,6 +177,8 @@ namespace Animate
             _boneTraversalOrder = boneList.ToArray();
             _parentIndices = parentIndexList.ToArray();
             _parentTransforms = new Matrix4x4f[_boneTraversalOrder.Length];
+            _localPose = new Matrix4x4f[_boneTraversalOrder.Length];
+            _fadePose = new Matrix4x4f[_boneTraversalOrder.Length];
         }
 
         public Matrix4x4f GetRootTransform(Bone bone)
@@ -197,74 +216,45 @@ namespace Animate
 
         /// <summary>
         /// # 모션 바꾸기
-        /// 모션을 바꾼다. 현재 모션이 있으면 `transitionDuration` 동안 섞으며 넘어간다
+        /// 모션을 바꾼다. 현재 모션이 있으면 `transitionDuration` 동안 두 모션을 함께 재생하며 섞는다
         ///
         /// ## 동작
-        /// - 현재 모션이 없으면 바로 시작한다
-        /// - `transitionDuration` 이 0.005 초 미만이면 섞지 않고 바로 바꾼다
-        /// - 그 외에는 전환 모션(현재 자세 -> 다음 모션의 처음)을 만들어 재생하고, 끝나면 다음 모션으로 넘어간다
-        ///
-        /// ## 전환 모션 캐시
-        /// - 이름은 `현재 모션`, `다음 모션`, `시작 시각(1/30초 단위)`, `전환 시간` 으로 정한다
-        /// - `motionCache` 가 null 이면 캐시 없이 매번 새로 만든다
+        /// - 새 모션은 바로 처음부터 재생한다. 전환이 끝나도 멈칫하지 않고 이어진다
+        /// - 앞 모션도 전환이 끝날 때까지 계속 재생한다
+        /// - 전환 중에 다시 바꾸면 그 순간 보이던 자세에서 넘어간다. 자세가 튀지 않는다
+        /// - 한쪽 모션에 없는 뼈는 바인드 자세로 본다
+        /// - 현재 모션이 없거나 `transitionDuration` 이 0.005 초 미만이면 섞지 않고 바로 바꾼다
         ///
         /// ---
         /// > 같은 모션으로 바꿔도 처음부터 다시 시작한다. 막으려면 부르는 쪽에서 같은 모션인지 먼저 확인한다
-        /// ! 전환 중에 다시 부르면 전환 모션 이름이 길어진다
+        /// > 전환 모션을 따로 만들지 않으므로 캐시가 필요 없다
         /// </summary>
         /// <param name="motion">다음 모션</param>
-        /// <param name="motionCache">전환 모션 캐시. null 이면 쓰지 않는다</param>
         /// <param name="transitionDuration">전환 시간 (초)</param>
-        public void SetMotion(Motionable motion, MotionCache motionCache = null, float transitionDuration = 0.2f)
+        public void SetMotion(Motionable motion, float transitionDuration = 0.2f)
         {
-            // 모션이 null인 경우 예외를 발생시킨다.
-            if (motion == null)
-                throw new ArgumentNullException(nameof(motion));
+            if (motion == null) throw new ArgumentNullException(nameof(motion));
 
-            // 블렌딩 간격이 음수인 경우 0으로 설정
-            if (transitionDuration < 0) transitionDuration = 0.0f;
-
-            // 현재 모션이 null이면 새로운 모션을 설정하고,
-            if (_currentMotion == null)
+            if (_currentMotion == null || !_hasPose || transitionDuration < MIN_FADE_TIME)
             {
-                _currentMotion = motion;
-                _animationState = AnimationState.Normal;
-                _motionTime = _currentMotion.PeriodTime;
+                _fadeLength = 0.0f;
+                _fadeMotion = null;
             }
-            // 아니면 블렌딩 모션을 설정한다.
             else
             {
-                // 블렌딩 시간이 작으면 바로 다음 모션으로
-                if (transitionDuration < 0.005f)
-                {
-                    _currentMotion = motion;
-                    _animationState = AnimationState.Normal;
-                    _motionTime = _currentMotion.PeriodTime;
-                }
-                // 블렌딩 시간이 있으면 (블렌딩이 일어나는 경우...)
-                else
-                {
-                    // 전환 모션은 시작 자세(현재 모션과 그 시각)와 끝 자세(다음 모션의 처음)로 정해진다.
-                    // 이름에 시작 시각과 전환 시간이 없으면 처음 만든 전환 자세를 시각이 달라도 계속 재사용한다.
-                    int startFrame = (int)(_motionTime * BLEND_KEY_FPS);
-                    string blendMotionName = $"{_currentMotion.Name}\t{motion.Name}\t{startFrame}\t{transitionDuration:F2}";
+                // 이미 섞는 중이거나 한 번 실행이 끝난 자세에서 바꾸면 지금 보이는 자세를 그대로 잡아 둔다
+                bool isFrozen = IsFading || _isOnceEnding || _holdsEnd;
+                if (isFrozen) Array.Copy(_localPose, _fadePose, _localPose.Length);
 
-                    // 캐시가 없으면(null) 매번 새로 만든다
-                    _blendMotion = motionCache?.GetMotionFromCache(blendMotionName);
-                    if (_blendMotion == null)
-                    {
-                        _blendMotion = MotionBlender.BlendMotion(blendMotionName, _currentMotion, _motionTime, motion, 0.0f, transitionDuration);
-                        motionCache?.AddMotionToCache(_blendMotion);
-                    }
-
-                    _currentMotion = _blendMotion;
-                    _nextMotion = motion;
-                    _animationState = AnimationState.Blending;
-
-                }
+                _fadeMotion = isFrozen ? null : _currentMotion;
+                _fadeMotionTime = _motionTime;
+                _fadeLength = transitionDuration;
+                _fadeTime = 0.0f;
             }
 
-            _motionTime = 0;
+            _currentMotion = motion;
+            _motionTime = 0.0f;
+            _holdsEnd = false;
         }
 
         /// <summary>
@@ -286,8 +276,8 @@ namespace Animate
         /// <summary>
         /// 애니메이션을 업데이트한다
         /// - 모션 시간을 `deltaTime` × `PlaySpeed` 만큼 늘린다
-        /// - 한 바퀴를 넘친 시간은 버리지 않고 이어서 쓴다
-        /// - 전환 모션이 끝나면 다음 모션으로 넘어간다
+        /// - 한 바퀴를 넘친 시간은 버리지 않고 이어서 쓴다. `HoldsEnd` 이면 끝에서 멈춘다
+        /// - 전환 중이면 앞 모션의 시간도 함께 늘린다
         /// </summary>
         /// <param name="deltaTime">지난 시간 (초)</param>
         public void Update(float deltaTime)
@@ -295,50 +285,12 @@ namespace Animate
             // 현재 모션이 없으면 업데이트를 하지 않는다.
             if (_currentMotion == null) return;
 
-            // 델타 타임이 음수인 경우 0으로 설정한다.
-            if (deltaTime < 0) deltaTime = MIN_MOTION_TIME;
-
-            // 현재 모션이 null인 경우 업데이트를 하지 않는다.
-            if (_currentMotion == null) return;
-
             // 모션이 재생중이 아니면 시간을 업데이트하지 않는다.
             if (_isPlaying)
             {
-                // 모션 시간을 업데이트한다.
-                _motionTime += _playSpeed * deltaTime;
-
-                // 모션의 재생이 역인 경우에 마이너스 시간을 조정한다.
-                if (_motionTime < 0)
-                {
-                    _motionTime = _currentMotion.PeriodTime;
-                }
-
-                // 모션 완료 시
-                if (_motionTime >= _currentMotion.PeriodTime)
-                {
-                    // 한 바퀴를 넘친 시간은 버리지 않고 이어서 쓴다 (버리면 반복할 때마다 한 프레임씩 느려진다)
-                    float period = _currentMotion.PeriodTime;
-                    _motionTime = period > 0.0f ? _motionTime % period : 0.0f;
-
-                    // 모션을 한 번만 실행되는 경우 콜백을 호출한다.
-                    if (_actionOnceFinished != null)
-                    {
-                        _actionOnceFinished();
-                    }
-                    else
-                    {
-                        // 블렌딩 모션이 완료되면
-                        if (_animationState == AnimationState.Blending)
-                        {
-                            _animationState = AnimationState.Normal;
-                            _currentMotion = _nextMotion;
-                            _nextMotion = null;
-                        }
-                    }
-
-                    // 루프 완료 콜백 호출
-                    _animatorLoopFinished?.Invoke();
-                }
+                float step = _playSpeed * Math.Max(0.0f, deltaTime);
+                AdvanceFade(Math.Max(0.0f, deltaTime), step);
+                AdvanceMotion(step);
             }
 
             // 모션의 현재 시간에 맞는 애니메이션 최종 행렬을 루트본에 의하여 계층적으로 업데이트한다.
@@ -346,12 +298,61 @@ namespace Animate
         }
 
         /// <summary>
-        /// 애니메이션 변환 행렬을 업데이트한다.
+        /// 전환 시간과 앞 모션의 시간을 늘린다. 전환 시간이 다 되면 전환을 끝낸다.
         /// </summary>
-        /// <param name="motionTime">모션 시간</param>
+        /// <param name="deltaTime">지난 시간 (초)</param>
+        /// <param name="step">재생 속도를 곱한 시간 (초)</param>
+        private void AdvanceFade(float deltaTime, float step)
+        {
+            if (!IsFading) return;
+
+            _fadeTime += deltaTime;
+            if (_fadeTime >= _fadeLength)
+            {
+                _fadeLength = 0.0f;
+                _fadeMotion = null;
+            }
+            else if (_fadeMotion != null)
+            {
+                _fadeMotionTime = Wrap(_fadeMotionTime + step, _fadeMotion.PeriodTime);
+            }
+        }
+
+        /// <summary>
+        /// 현재 모션의 시간을 늘린다. 끝에 닿으면 되풀이하거나 멈추고 콜백을 부른다.
+        /// </summary>
+        /// <param name="step">재생 속도를 곱한 시간 (초)</param>
+        private void AdvanceMotion(float step)
+        {
+            float period = _currentMotion.PeriodTime;
+            _motionTime += step;
+            if (_motionTime < period) return;
+
+            // 한 번만 실행하는 모션이면 콜백을 부른다. 콜백에서 모션을 바꾸면 끝 자세에서 넘어간다
+            if (_actionOnceFinished != null)
+            {
+                Motionable finished = _currentMotion;
+                _isOnceEnding = true;
+                _actionOnceFinished();
+                _isOnceEnding = false;
+                if (_currentMotion == finished && _motionTime >= period) _motionTime = Wrap(_motionTime, period);
+            }
+            else
+            {
+                // 한 바퀴를 넘친 시간은 버리지 않고 이어서 쓴다 (버리면 반복할 때마다 한 프레임씩 느려진다)
+                _motionTime = _holdsEnd ? period : Wrap(_motionTime, period);
+            }
+
+            // 루프 완료 콜백 호출
+            _animatorLoopFinished?.Invoke();
+        }
+
         /// <summary>
         /// 매 프레임마다 실행 - 순회 순서에 따라 빠르게 처리
+        /// - 전환 중이면 뼈마다 앞 자세와 현재 자세를 섞는다
+        /// - 모션에 없는 뼈는 바인드 자세를 쓴다
         /// </summary>
+        /// <param name="motionTime">모션 시간</param>
         private void UpdateAnimationTransforms(float motionTime)
         {
             // 키프레임으로부터 현재의 로컬포즈행렬을 가져온다.
@@ -360,10 +361,26 @@ namespace Animate
                 return; // 실패시 처리
             }
 
+            // 전환 중이면 앞 모션의 자세도 가져온다. 처음과 끝에서 부드럽게 섞는다.
+            bool isFading = IsFading;
+            float weight = 1.0f;
+            if (isFading)
+            {
+                float t = _fadeTime / _fadeLength;
+                weight = t * t * (3.0f - 2.0f * t);
+                if (_fadeMotion != null) isFading = _fadeMotion.InterpolatePoseAtTime(_fadeMotionTime, ref _previousPose);
+            }
+
             // _currentPose로부터 현재 포즈를 가져온다.
             for (int i = 0; i < _boneTraversalOrder.Length; i++)
             {
                 Bone bone = _boneTraversalOrder[i];
+
+                // 현재 포즈로부터 본의 로컬 변환을 가져온다.
+                Matrix4x4f localTransform = GetLocalPose(_currentPose, bone);
+                if (isFading) localTransform = Blend(_fadeMotion != null ? GetLocalPose(_previousPose, bone) : _fadePose[i], localTransform, weight);
+                _localPose[i] = localTransform;
+
                 int boneIndex = bone.Index;
                 if (boneIndex < 0) continue;
 
@@ -379,11 +396,6 @@ namespace Animate
                     _identityMatrix : // 루트 본
                     _rootTransforms[pBone.Index]; // 부모 본의 변환
 
-                // 현재 포즈로부터 본의 로컬 변환을 가져온다.
-                Matrix4x4f localTransform =
-                    (_currentPose != null && _currentPose.TryGetValue(bone.Name, out Matrix4x4f poseTransform)) ?
-                    poseTransform : bone.BoneMatrixSet.LocalBindTransform;
-
                 // 제약이 적용된 로컬 변환 설정
                 bone.BoneMatrixSet.LocalTransform = localTransform;
 
@@ -393,6 +405,71 @@ namespace Animate
                 // 애니메이션된 최종 행렬 계산 (스키닝 행렬)
                 _animatedTransforms[boneIndex] = _rootTransforms[boneIndex] * bone.BoneMatrixSet.InverseBindPoseTransform;
             }
+            _hasPose = true;
+        }
+
+        /// <summary>자세에서 뼈의 로컬 변환을 읽는다. 자세에 없는 뼈는 바인드 자세이다.</summary>
+        private static Matrix4x4f GetLocalPose(Dictionary<string, Matrix4x4f> pose, Bone bone)
+        {
+            return pose != null && pose.TryGetValue(bone.Name, out Matrix4x4f transform) ? transform : bone.BoneMatrixSet.LocalBindTransform;
+        }
+
+        /// <summary>
+        /// 두 로컬 변환을 섞는다
+        /// - 위치와 크기는 곧은 비율로, 방향은 축을 섞은 뒤 다시 직각으로 세운다
+        /// > 전환처럼 짧은 동안 섞는 데 쓴다. 쿼터니언으로 바꾸지 않아서 크기가 든 행렬(0.01배 등)에도 안전하다
+        /// </summary>
+        /// <param name="from">앞 변환</param>
+        /// <param name="to">현재 변환</param>
+        /// <param name="weight">현재 변환의 비율 (0 ~ 1)</param>
+        private static Matrix4x4f Blend(Matrix4x4f from, Matrix4x4f to, float weight)
+        {
+            float keep = 1.0f - weight;
+            Vertex3f ax = GetAxis(from, 0, out float asx), ay = GetAxis(from, 1, out float asy), az = GetAxis(from, 2, out float asz);
+            Vertex3f bx = GetAxis(to, 0, out float bsx), by = GetAxis(to, 1, out float bsy), bz = GetAxis(to, 2, out float bsz);
+
+            Vertex3f x = ax * keep + bx * weight;
+            Vertex3f y = ay * keep + by * weight;
+            float lengthX = x.Length();
+            if (lengthX > MIN_AXIS_LENGTH) x = x * (1.0f / lengthX);
+            y = y - x * x.Dot(y);
+            float lengthY = y.Length();
+
+            // 정반대로 도는 뼈는 섞을 수 없다. 현재 방향을 그대로 쓴다
+            bool isValid = lengthX > MIN_AXIS_LENGTH && lengthY > MIN_AXIS_LENGTH;
+            Vertex3f z;
+            if (isValid)
+            {
+                y = y * (1.0f / lengthY);
+                z = x.Cross(y);
+                if (z.Dot(az * keep + bz * weight) < 0.0f) z = z * -1.0f;     // 좌우를 뒤집은 뼈
+            }
+            else
+            {
+                x = bx;
+                y = by;
+                z = bz;
+            }
+
+            x = x * (asx * keep + bsx * weight);
+            y = y * (asy * keep + bsy * weight);
+            z = z * (asz * keep + bsz * weight);
+            Vertex3f position = from.Position * keep + to.Position * weight;
+            return new Matrix4x4f(x.x, x.y, x.z, 0.0f, y.x, y.y, y.z, 0.0f, z.x, z.y, z.z, 0.0f, position.x, position.y, position.z, 1.0f);
+        }
+
+        /// <summary>변환의 축 하나를 단위 길이로 읽고 원래 길이를 돌려준다.</summary>
+        private static Vertex3f GetAxis(Matrix4x4f transform, uint column, out float length)
+        {
+            Vertex3f axis = new Vertex3f(transform[column, 0], transform[column, 1], transform[column, 2]);
+            length = axis.Length();
+            return length > MIN_AXIS_LENGTH ? axis * (1.0f / length) : axis;
+        }
+
+        /// <summary>시간을 모션의 길이 안으로 되돌린다.</summary>
+        private static float Wrap(float time, float period)
+        {
+            return period > 0.0f ? time % period : 0.0f;
         }
     }
 }
