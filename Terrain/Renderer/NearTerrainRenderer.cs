@@ -92,6 +92,12 @@ namespace Terrain
             set => _enableCellCulling = value;
         }
 
+        /// <summary>먼 땅의 쓰임새. 거친 땅으로 바뀌는 가장자리에서 읽는다</summary>
+        public LandUseMap LandUse { get; set; }
+
+        /// <summary>논밭의 흙 무늬의 핸들. 중거리 지형도 읽는다</summary>
+        public ulong FarmSoilHandle => _farmSoil.Handle;
+
         /// <summary>때. 논의 땅색이 이 절기의 벼를 따른다. null 이면 처음의 절기(`WorldClock.DEFAULT_TERM`)이다</summary>
         public WorldClock Clock { get; set; }
 
@@ -152,6 +158,7 @@ namespace Terrain
             shader.LoadOuterBlendWidth(OUTER_BLEND_WIDTH);
             shader.LoadTurf(IsTurfShown ? _turf.Handle : 0);
             shader.LoadFarmSoil(_farmSoil.Handle);
+            shader.LoadLandUse(LandUse?.Handle ?? 0);
             shader.LoadCropTerm(Clock?.TermTime ?? WorldClock.DEFAULT_TERM);
 
             _lowTileValid = false;  // 패스마다 mid 타일 캐시 무효화 (셰이더 프로그램이 다르다)

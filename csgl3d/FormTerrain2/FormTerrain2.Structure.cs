@@ -112,6 +112,7 @@ namespace csgl3d
             InitTrees();   // 나무 심기와 베기 (FormTerrain2.Tree.cs)
             _rocks = new RockField(_structures, _structureStreamer, _terrainStreamer, _structureGroundCover, _farms) { Density = _theme.Ground.BoulderDensity, River = riverBed };
             _terrainStreamer.NearZoneStreamer.GroundCover = _structureGroundCover;   // 마당과 고샅의 흙바닥
+            _terrainRenderer.LandUse.Yards = new StructureFarYards(_structureStreamer, Constants.TERRAIN_ZONE_SIZE);      // 먼 마을의 흙바닥
             _terrainRenderer.Plants.GroundCover = _structureGroundCover;   // 나무는 숲을 만든 뒤에 잇는다 (Start)
             _structureGround = new StructureGround(zoneHeight, (x, y) => _terrainStreamer.SampleTileHeight(x, y),
                 (zoneX, zoneY) => _terrainStreamer.GetZoneBlendFactor(zoneX, zoneY), NearTerrainRenderer.OUTER_BLEND_WIDTH);

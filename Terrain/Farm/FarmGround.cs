@@ -1,5 +1,6 @@
 ﻿using Common;
 using System;
+using System.Collections.Generic;
 using Terrain.Edit;
 
 namespace Terrain.Farm
@@ -36,6 +37,8 @@ namespace Terrain.Farm
         private const float RIDGE_TOP = 0.35f;          // 논둑의 마루 폭의 절반 (m)
         private const float RIDGE_REACH = 1.30f;        // 논둑이 끝나고 논바닥이 시작하는 거리 (m). 고도가 1 m 간격이라 이보다 좁으면 둑이 끊어져 보인다
         private const float PADDY_SINK = 0.24f;         // 논바닥이 배미의 높이보다 낮은 깊이 (m). 둑의 높이와 더한 것이 눈에 보이는 둑의 높이이다
+        private const float PADDY_RIDGE = 0.42f;        // 풀이 덮은 논둑의 폭의 절반 (m). inc_farm_ground.glsl 의 uPaddyRidge 와 같게
+        private const float FIELD_RIDGE = 0.30f;        // 풀이 덮은 밭둑의 폭의 절반 (m). inc_farm_ground.glsl 의 uFieldRidge 와 같게
         private const float BANK_COVER = 0.06f;         // 비탈이 제 바닥보다 이만큼 높은 곳부터 풀이 덮는다 (m)
 
         [ThreadStatic] private static float[] _low;     // 이보다 낮을 수 없는 높이 (스레드마다 하나, 재사용)
@@ -191,6 +194,74 @@ namespace Terrain.Farm
             for (int texel = 0; texel < floors.Length; texel++)
                 if (banks[texel] > floors[texel] + BANK_COVER) picture[texel * 4 + 1] = picture[texel * 4 + 2] = 0;
             return picture;
+        }
+
+        /// <summary>
+        /// 먼 땅에 칠할 성긴 그림에 논밭을 그린다. 1 m 마다 살펴, 텍셀에서 흙이 덮는 넓이의 비율을 적는다.
+        /// 둑과 비탈은 뺀다. 규칙은 `DrawPicture` 와 같다
+        /// </summary>
+        /// <param name="left">그림의 왼쪽 끝 (월드 X)</param>
+        /// <param name="bottom">그림의 아래 끝 (월드 Y)</param>
+        /// <param name="plots">그림에 닿는 배미</param>
+        /// <param name="page">채울 그림 (RGBA8). R = 논, G = 밭, A = 가장 넓은 배미의 땅빛 번호 (`LandUseMap` 의 규칙). B 는 건드리지 않는다</param>
+        /// <param name="pixels">그림 한 변의 텍셀 수</param>
+        /// <param name="texel">텍셀의 크기 (m, 정수)</param>
+        public static void DrawCover(double left, double bottom, IEnumerable<FarmPlot> plots, byte[] page, int pixels, int texel)
+        {
+            int side = pixels * texel;
+            float[] floors = new float[side * side], banks = new float[side * side];
+            byte[] soils = new byte[side * side];       // 0 = 흙 없음, 아니면 종류 × 8 + 땅빛
+            for (int i = 0; i < floors.Length; i++)
+            {
+                floors[i] = float.MaxValue;
+                banks[i] = float.MinValue;
+            }
+
+            foreach (FarmPlot plot in plots)
+            {
+                float originX = (float)(plot.X - left) - 0.5f, originY = (float)(plot.Y - bottom) - 0.5f;       // 1 m 칸의 가운데에서 잰다
+                int x0 = Math.Max(0, (int)Math.Ceiling(originX + plot.MinX - EDGE_RANGE)), x1 = Math.Min(side - 1, (int)Math.Floor(originX + plot.MaxX + EDGE_RANGE));
+                int y0 = Math.Max(0, (int)Math.Ceiling(originY + plot.MinY - EDGE_RANGE)), y1 = Math.Min(side - 1, (int)Math.Floor(originY + plot.MaxY + EDGE_RANGE));
+                float ridge = plot.Kind == FarmKind.Paddy ? PADDY_RIDGE : FIELD_RIDGE;
+                byte soil = (byte)((int)plot.Kind * 8 + plot.Tone);
+                for (int y = y0; y <= y1; y++)
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        float dx = x - originX, dy = y - originY;
+                        float edge = plot.GetEdgeDistance(dx, dy, out bool isInside);
+                        int i = y * side + x;
+                        if (!isInside)
+                        {
+                            if (edge <= EDGE_RANGE) banks[i] = Math.Max(banks[i], plot.GetHeight(dx, dy) - edge * BANK_SLOPE);
+                            continue;
+                        }
+                        floors[i] = GetFloor(plot, dx, dy, edge, true);
+                        soils[i] = edge > ridge ? soil : (byte)0;
+                    }
+            }
+
+            int[] counts = new int[32];     // 텍셀 하나에서 종류와 땅빛마다의 칸 수
+            for (int y = 0; y < pixels; y++)
+                for (int x = 0; x < pixels; x++)
+                {
+                    Array.Clear(counts, 0, counts.Length);
+                    int paddy = 0, dry = 0, best = 0;
+                    for (int j = 0; j < texel; j++)
+                        for (int k = 0; k < texel; k++)
+                        {
+                            int i = (y * texel + j) * side + x * texel + k, soil = soils[i];
+                            if (soil == 0 || banks[i] > floors[i] + BANK_COVER) continue;
+                            if (soil >> 3 == (int)FarmKind.Paddy) paddy++;
+                            else dry++;
+                            if (++counts[soil] > counts[best]) best = soil;
+                        }
+                    if (best == 0) continue;
+
+                    int index = (y * pixels + x) * 4, all = texel * texel;
+                    page[index] = (byte)(paddy * 255 / all);
+                    page[index + 1] = (byte)(dry * 255 / all);
+                    page[index + 3] = (byte)((best & 7) * 32 + 16);
+                }
         }
     }
 }

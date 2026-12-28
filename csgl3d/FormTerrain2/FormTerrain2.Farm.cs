@@ -63,6 +63,7 @@ namespace csgl3d
         private void InitFarms()
         {
             _farms = new FarmStore(GetSaveFolder(FARM_SAVE_FOLDER));
+            _terrainRenderer.LandUse.Farms = _farms;             // 먼 땅에도 논밭의 색을 칠한다
             _terrainStreamer.NearZoneStreamer.Farms = _farms;    // 첫 존을 읽기 전에 넣어야 닦은 땅이 바로 올라온다
             _farmMaker = new FarmMaker(_structureStreamer, _terrainStreamer);
             _farmPlotMaker = new FarmPlotMaker(new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded), _structureGroundCover, _farms);

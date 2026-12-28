@@ -87,6 +87,7 @@ namespace Terrain
         private int _locIsDetailMap;
 
         // ── SDF ISO 파라미터 ──────────────────────────────────────────
+        private int _locLandUseHandle, _locFarmSoilHandle, _locCropTerm;     // 먼 논밭과 마을의 흙바닥 (inc_land_use.glsl)
         private int _locSdfRange;
         private int _locFeatureEdge;
         private int _locIsoWater;
@@ -163,6 +164,9 @@ namespace Terrain
 
             // SDF ISO 파라미터
             _locSdfRange = GetUniformLocation("uSdfRange");
+            _locLandUseHandle = GetUniformLocation("uLandUseHandle");
+            _locFarmSoilHandle = GetUniformLocation("uFarmSoilHandle");
+            _locCropTerm = GetUniformLocation("uCropTerm");
             _locFeatureEdge = GetUniformLocation("uFeatureEdge");
             _locIsoWater = GetUniformLocation("uIsoWater");
             _locIsoMotorway = GetUniformLocation("uIsoMotorway");
@@ -177,6 +181,17 @@ namespace Terrain
         }
 
         // ── Load 메서드 ───────────────────────────────────────────────
+
+        /// <summary>먼 논밭과 마을의 흙바닥 (inc_land_use.glsl)</summary>
+        /// <param name="landUse">먼 땅의 쓰임새 (`LandUseMap`). 0 이면 칠하지 않는다</param>
+        /// <param name="farmSoil">논밭의 흙 무늬 (`FarmSoilTexture`)</param>
+        /// <param name="term">절기 (0 ~ 24)</param>
+        public void LoadLandUse(ulong landUse, ulong farmSoil, float term)
+        {
+            LoadUniformHandle(_locLandUseHandle, landUse);
+            LoadUniformHandle(_locFarmSoilHandle, farmSoil);
+            LoadUniform1f(_locCropTerm, term);
+        }
 
         public void LoadShowGridLines(bool show)
             => LoadUniform1i(_locShowGridLines, show ? 1 : 0);

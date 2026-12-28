@@ -78,6 +78,7 @@
     <Compile Include="Farm\FarmOutline.cs" />
     <Compile Include="Farm\FarmPlanner.cs" />
     <Compile Include="Farm\FarmPlotMaker.cs" />
+    <Compile Include="Ground\StructureFarYards.cs" />
     <Compile Include="Mesh\PieceMeshBuilder.Bridge.cs" />
     <Compile Include="Mesh\PieceMeshBuilder.Rock.cs" />
     <Compile Include="Render\ChimneySmoke.cs" />

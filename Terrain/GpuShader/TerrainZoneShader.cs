@@ -65,6 +65,7 @@ namespace Terrain
         private int _locYardMaskHandle;     // 존 마당 마스크 (R8, 마당과 고샅 = 다져진 흙)
         private int _locFarmHandle;         // 존 논밭 그림 (RGBA8, 둘레까지의 거리와 논, 밭)
         private int _locFarmSoilHandle;     // 논밭의 흙 무늬 (inc_farm_ground.glsl)
+        private int _locLandUseHandle;      // 먼 땅의 쓰임새 (inc_land_use.glsl)
         private int _locCropTerm;           // 절기 (inc_crop.glsl)
         private int _locEditMaskHandle;     // 존 편집 마스크 (R8, 파거나 올린 곳 = 흙색)
         private int _locTurfHandle;         // 땅의 풀 무늬 (inc_grass_turf.glsl)
@@ -132,6 +133,7 @@ namespace Terrain
             _locYardMaskHandle = GetUniformLocation("uYardMaskHandle");
             _locFarmHandle = GetUniformLocation("uFarmHandle");
             _locFarmSoilHandle = GetUniformLocation("uFarmSoilHandle");
+            _locLandUseHandle = GetUniformLocation("uLandUseHandle");
             _locCropTerm = GetUniformLocation("uCropTerm");
             _locEditMaskHandle = GetUniformLocation("uEditMaskHandle");
             _locTurfHandle = GetUniformLocation("uTurfHandle");
@@ -176,6 +178,10 @@ namespace Terrain
         /// <summary>논밭의 흙 무늬 핸들. 모든 존이 함께 쓴다.</summary>
         public void LoadFarmSoil(ulong handle)
             => LoadUniformHandle(_locFarmSoilHandle, handle);
+
+        /// <summary>먼 땅의 쓰임새 핸들 (`LandUseMap`). 0 이면 가장자리에서 논밭이 사라진다.</summary>
+        public void LoadLandUse(ulong handle)
+            => LoadUniformHandle(_locLandUseHandle, handle);
 
         /// <summary>절기 (0 ~ 24). 논의 땅색이 벼와 함께 바뀐다.</summary>
         public void LoadCropTerm(float term)

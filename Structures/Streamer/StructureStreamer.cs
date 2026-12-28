@@ -51,6 +51,9 @@ namespace Structures
         private int _centerY = int.MinValue;        // 캐릭터가 있는 존 Y
         private int _serial;                        // 마지막 요청 번호 (1 부터)
 
+        /// <summary>존의 저장을 맡겼다 (존 X, 존 Y). 이때부터 `ReadSavedZone` 이 새 내용을 읽는다</summary>
+        internal event Action<int, int> ZoneSaved;
+
         /// <summary>아직 저장을 맡기지 않은 바뀐 존의 수</summary>
         public int ChangedCount => _changed.Count;
 
@@ -130,7 +133,7 @@ namespace Structures
         internal void ReplaceZone(StructureZone zone)
         {
             (int, int) key = (zone.ZoneX, zone.ZoneY);
-            _worker.RequestSave(zone.ZoneX, zone.ZoneY, zone);
+            Save(zone.ZoneX, zone.ZoneY, zone);
             _far.HandOver(zone.ZoneX, zone.ZoneY, zone);
             if (!_states.ContainsKey(key)) return;
 
@@ -188,7 +191,7 @@ namespace Structures
 
             foreach ((int x, int y) key in _keys)
             {
-                if (_changed.Remove(key)) _worker.RequestSave(key.x, key.y, _store.FindZone(key.x, key.y));
+                if (_changed.Remove(key)) Save(key.x, key.y, _store.FindZone(key.x, key.y));
                 if (_states[key] == LOADED) _far.HandOver(key.x, key.y, _store.FindZone(key.x, key.y));
                 _store.RemoveZone(key.x, key.y);
                 _states.Remove(key);
@@ -211,8 +214,14 @@ namespace Structures
             foreach ((int x, int y) key in _keys)
             {
                 _changed.Remove(key);
-                _worker.RequestSave(key.x, key.y, _store.FindZone(key.x, key.y));
+                Save(key.x, key.y, _store.FindZone(key.x, key.y));
             }
+        }
+
+        private void Save(int zoneX, int zoneY, StructureZone zone)
+        {
+            _worker.RequestSave(zoneX, zoneY, zone);
+            ZoneSaved?.Invoke(zoneX, zoneY);
         }
 
         private void SetLoaded(int zoneX, int zoneY, StructureZone zone)

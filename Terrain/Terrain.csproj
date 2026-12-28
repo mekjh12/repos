@@ -122,6 +122,7 @@
     <Compile Include="Streamer\FeatureStreamer.cs" />
     <Compile Include="Streamer\GeneratedTree.cs" />
     <Compile Include="Streamer\IZoneShaper.cs" />
+    <Compile Include="Streamer\LandUseMap.cs" />
     <Compile Include="Streamer\MidTerrainStreamer.cs" />
     <Compile Include="Streamer\RegionFeatureStreamer.cs" />
     <Compile Include="Streamer\SyncTerrainStreamer.cs" />
@@ -185,6 +186,7 @@
     <None Include="app.config" />
     <Compile Include="Streamer\ZoneStreamer.ErrorMap.cs" />
     <None Include="GpuShader\inc_farm_ground.glsl" />
+    <None Include="GpuShader\inc_land_use.glsl" />
     <None Include="GpuShader\inc_shore.glsl" />
     <None Include="GpuShader\inc_shore_gravel.glsl" />
     <None Include="GpuShader\inc_water_surface.glsl" />

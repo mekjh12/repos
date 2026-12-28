@@ -10,6 +10,7 @@
 #include "inc_terrain_debug.glsl"
 #include "./../Grass/inc_grass_density.glsl"   // GrassGroundCover(), ApplyGrassGround() — 포기 심기·near 지형과 같은 밀도
 #include "./../Grass/inc_grass_place.glsl"     // GetFieldShare(), GetFieldTint() — 억새밭의 땅색
+#include "inc_land_use.glsl"         // ApplyLandUse() — 먼 논밭과 마을의 흙바닥
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 인코딩 (팔면체 법선, 셰이딩 모델, 깊이)
 
 // ── G-Buffer 출력 (inc_gbuffer.glsl) ─────────────────────────
@@ -114,6 +115,12 @@ void main()
     if (grassCover > 0.0)
         fieldTint = GetFieldTint(GetFieldShare(worldPos.xy, length(normal.xy) / max(normal.z, 0.05)), worldPos.xy, distance(worldPos, cameraPos));    // 억새밭의 땅색
     finalColor.rgb  = ApplyGrassGround(finalColor.rgb, grassCover, fieldTint);
+
+    // ── 논밭과 마을의 흙바닥 ─────────────────────────────────
+    // 창의 바깥 끝에서는 원거리 지형으로 바뀌는 만큼 옅어진다. 길과 물은 흙바닥이 덮지 않는다.
+    float landWeight = 1.0 - frag_in.outerBlendT;
+    float openGround = (1.0 - masks.water) * (1.0 - masks.motorway) * (1.0 - masks.road);
+    finalColor.rgb   = ApplyLandUse(finalColor.rgb, worldPos.xy, dFdx(worldPos.xy), dFdy(worldPos.xy), landWeight * openGround, landWeight * (1.0 - masks.water));
 
     finalColor      = ApplyDetailMap(finalColor, worldPos);
     vec3 albedo = finalColor.rgb;

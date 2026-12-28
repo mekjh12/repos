@@ -74,6 +74,7 @@ namespace Terrain
         // ── 렌더러 ───────────────────────────────────────────────────
         private readonly NearTerrainRenderer _nearRenderer;    // 근거리 존
         private readonly MidTerrainRenderer _midRenderer;      // 중거리 (GPU 컬링 → 간접 드로우)
+        private readonly LandUseMap _landUse = new LandUseMap();       // 먼 논밭과 마을의 흙바닥
         private readonly FarTerrainRenderer _farRenderer;      // 원거리 리전
         private readonly GrassGround _grassGround;             // 풀밭의 밀도와 색 (지형과 풀이 함께 읽는 UBO)
         private readonly PlantRenderer _plantRenderer;         // 포기로 심는 풀 (근거리 패스에서 그림)
@@ -152,8 +153,11 @@ namespace Terrain
         public WorldClock Clock
         {
             get => _plantRenderer.Clock;
-            set => _plantRenderer.Clock = _nearRenderer.Clock = value;
+            set => _plantRenderer.Clock = _nearRenderer.Clock = _midRenderer.Clock = value;
         }
+
+        /// <summary>먼 땅의 쓰임새. 논밭과 마을의 흙바닥을 알려 주는 것을 여기에 넣는다</summary>
+        public LandUseMap LandUse => _landUse;
 
         /// <summary>지형 공통 파라미터 UBO. 디버그 모드·높이 구간 등은 여기서 바꾼다.</summary>
         public TerrainParamBlock TerrainParams => _terrainParams;
@@ -187,7 +191,9 @@ namespace Terrain
             _nearRenderer = new NearTerrainRenderer(_streamingManager, _bindlessTerrainTextures, _quadVao, _indexCount);
             _midRenderer = new MidTerrainRenderer(
                 _streamingManager, _bindlessTerrainTextures, _gpuCuller,
-                _tileWindowUploader, _hizBuffer, _farRenderer, _quadVao);
+                _tileWindowUploader, _hizBuffer, _farRenderer, _quadVao)
+            { LandUse = _landUse, FarmSoilHandle = _nearRenderer.FarmSoilHandle };
+            _nearRenderer.LandUse = _landUse;
             _grassGround = new GrassGround();
             _plantRenderer = new PlantRenderer(_streamingManager, _hizBuffer);
         }
@@ -221,6 +227,7 @@ namespace Terrain
         {
             _midRenderer.Tick(duration);
             _tileWindowUploader.Tick(duration);   // 페이드 타이머 누적
+            _landUse.Update(_streamingManager.CurrentTileX, _streamingManager.CurrentTileY);
 
             // ── 중거리 패스 클립 기준 VP / 프러스텀 ───────────────────
             float baseNear = camera.NEAR;
@@ -449,6 +456,7 @@ namespace Terrain
             if (_quadEbo != 0) Gl.DeleteBuffers(_quadEbo);
 
             _terrainParams?.Dispose();
+            _landUse.Dispose();
             _nearRenderer?.Dispose();
             _midRenderer?.Dispose();
             _grassGround?.Dispose();

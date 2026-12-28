@@ -14,6 +14,7 @@
 #include "./../Grass/inc_grass_turf.glsl"      // MakeTurf(), ApplyTurfNormal() — 가까운 땅의 풀 무늬
 #include "inc_yard_ground.glsl"     // YardWeight(), YardSoilColor() — 마당과 고샅의 흙바닥
 #include "inc_farm_ground.glsl"     // GetFarmPoint() — 논바닥, 둑, 밭이랑
+#include "inc_land_use.glsl"        // ApplyLandUse() — 거친 땅으로 바뀌는 가장자리의 논밭과 흙바닥
 #include "inc_shore_gravel.glsl"    // ApplyShoreGravel() — 물가와 강바닥의 자갈
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 인코딩 (팔면체 법선, 셰이딩 모델, 깊이)
 
@@ -169,6 +170,7 @@ void main()
 
     // ── 마당과 고샅 = 다져진 흙 ──────────────────────────────────
     // 길과 물은 덮지 않는다. 근거리 존에만 있으므로 mid 지형과 섞이는 바깥에서 함께 옅어진다.
+    float yardCover = 0.0;
     vec2 maskUV = uv * (256.0 / 257.0) + vec2(0.5 / 257.0);     // 마스크 텍셀은 코너 정렬(0..256)이라 UV 를 텍셀 중심으로 맞춘다
     if (IsValid(uYardMaskHandle))
     {
@@ -177,6 +179,7 @@ void main()
         yard *= (1.0 - masks.water) * (1.0 - masks.motorway) * (1.0 - masks.road) * frag_in.hiWeight;
         if (yard > 0.0) color.rgb = mix(color.rgb, YardSoilColor(worldPos.xy, distance(worldPos, cameraPos)), yard);
         grassCover *= 1.0 - yard;
+        yardCover = yard;
     }
 
     // ── 논밭 ─────────────────────────────────────────────────
@@ -189,6 +192,16 @@ void main()
         farmSlope   = farm.slope * farm.cover;
         gravelSlope *= 1.0 - farm.cover;
         grassCover *= 1.0 - farm.cover;
+    }
+
+    // ── 거친 땅으로 바뀌는 가장자리 ──────────────────────────
+    // 정밀한 그림이 옅어지는 만큼 성긴 그림이 이어받는다. 이미 덮인 만큼은 빼서, 섞이는 곳이 옅어지지 않게 한다.
+    if (frag_in.hiWeight < 1.0)
+    {
+        float low  = 1.0 - frag_in.hiWeight;
+        float open = (1.0 - masks.water) * (1.0 - masks.motorway) * (1.0 - masks.road);
+        color.rgb  = ApplyLandUse(color.rgb, worldPos.xy, turfDx, turfDy,
+                                  min(low / max(1.0 - yardCover, 0.001), 1.0) * open, min(low / max(1.0 - farmCover, 0.001), 1.0) * (1.0 - masks.water));
     }
 
     // ── 편집한 땅 = 흙색 ─────────────────────────────────────────
