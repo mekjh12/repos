@@ -39,7 +39,17 @@ namespace csgl3d
         private const float ACTOR_DONKEY_HEAD_BOTTOM = 1.05f; // 머리의 아래 높이 (m). 이보다 낮은 것은 밑으로 지나간다
         private const float ACTOR_DONKEY_HEAD_TOP = 2.0f; // 머리의 위 높이 (m)
         private const float ACTOR_DONKEY_MODEL_OFFSET = -0.25f; // 몸 가운데에서 모델 원점(엉덩이)까지의 거리 (m)
-        private const float ACTOR_DONKEY_TURN_SPEED = 100f; // 당나귀가 1초에 도는 각도 (도)
+        private const float ACTOR_DONKEY_TURN_SPEED = 90f; // 당나귀가 1초에 도는 각도 (도)
+        private const float ACTOR_DONKEY_ACCELERATION = 2.5f; // 당나귀가 빨라지고 느려지는 정도 (m/s²)
+        private const float ACTOR_DONKEY_WALK_MOTION_SPEED = 1.2f; // 걷기 모션의 제 빠르기 (m/s). 땅을 딛은 발이 뒤로 가는 속도를 잰 값
+        private const float ACTOR_DONKEY_RUN_MOTION_SPEED = 4.2f; // 달리기 모션의 제 빠르기 (m/s)
+        private const float ACTOR_DONKEY_RUN_PHASE = 0.86f; // 달리기 모션의 발 박자 (걷기 모션과의 차이, 한 바퀴의 비율)
+        private const float ACTOR_DONKEY_TURN_MOTION_SPEED = 1.0f; // 돌기 모션의 제 빠르기 (m/s)
+        private const float ACTOR_DONKEY_TURN_PHASE = 0.56f; // 돌기 모션 파일의 발 박자 (걷기 모션과의 차이). 걷기와 섞을 때 쓴다
+        private const float ACTOR_DONKEY_TURN_BEND = 0.3f; // 걷기에 돌기 모션을 섞는 비율. 1 이면 몸이 반달처럼 굽는다
+        private const string ACTOR_DONKEY_TURN_RIGHT_MOTION = "H_Turn_Right"; // 걸으며 오른쪽으로 도는 모션의 파일 이름. 모션 폴더의 하위 폴더에서도 찾는다
+        private const string ACTOR_DONKEY_BEND_RIGHT_MOTION = "Bend_Right"; // 걷기에 돌기를 섞어 만드는 모션의 이름
+        private const string ACTOR_DONKEY_BEND_LEFT_MOTION = "Bend_Left"; // 그것을 뒤집어 만드는 모션의 이름
         private const float ACTOR_DONKEY_YIELD_SPEED = 0.4f; // 사람이 밀 때 당나귀가 비켜서는 빠르기 (m/s)
         private const float ACTOR_FULL_DISTANCE = 20.0f; // 이 거리(m) 안의 캐릭터만 매 프레임 애니메이션을 풀고 그림자를 그린다
         private const float ACTOR_RENDER_DISTANCE = 150.0f; // 이 거리(m) 밖의 캐릭터는 그리지 않는다
@@ -111,9 +121,12 @@ namespace csgl3d
             {
                 donkeyStorage.AddMotion(MotionLoader.LoadMixamoMotion(donkeyRig, fileName));
             }
+            string[] turnFiles = Directory.GetFiles(motionDonkeyFolder, ACTOR_DONKEY_TURN_RIGHT_MOTION + ".dae", SearchOption.AllDirectories);
+            if (turnFiles.Length > 0) donkeyStorage.AddMotion(MotionLoader.LoadMixamoMotion(donkeyRig, turnFiles[0]));
             donkeyStorage.TransferRetargetMotions(targetAniRig: donkeyRig, sourceAniRig: donkeyRig);
 
             _donkeyRig = donkeyRig;
+            InitDonkeyTurnMotions(animal.HipBone);
 
             System.Console.WriteLine($"[Actor] 로드 완료: 메시 {rig.TexturedModels.Count}개, 본 {_human.BoneCount}개");
         }
@@ -155,11 +168,41 @@ namespace csgl3d
                 ModelOffset = ACTOR_DONKEY_MODEL_OFFSET,
                 TurnSpeed = ACTOR_DONKEY_TURN_SPEED,
                 YieldSpeed = ACTOR_DONKEY_YIELD_SPEED,
+                Acceleration = ACTOR_DONKEY_ACCELERATION,
+                WalkMotionSpeed = ACTOR_DONKEY_WALK_MOTION_SPEED,
+                RunMotionSpeed = ACTOR_DONKEY_RUN_MOTION_SPEED,
+                RunPhase = ACTOR_DONKEY_RUN_PHASE,
+                TurnMotionSpeed = ACTOR_DONKEY_TURN_MOTION_SPEED,
+                TurnLeftPhase = 0.5f,   // 오른쪽 돌기를 뒤집어 만들어 왼발과 오른발이 반 바퀴 바뀐다
                 IdleMotion = DonkeyActions.GetActionName(DONKEY_ACTION.H_IDLE),
                 WalkMotion = DonkeyActions.GetActionName(DONKEY_ACTION.H_AMBLE),
                 RunMotion = DonkeyActions.GetActionName(DONKEY_ACTION.H_CANTER),
                 ModelFactory = name => new Donkey(name, _donkeyRig)   // 리그(메시, 모션)는 공유하고 포즈와 변환은 NPC 마다 따로
             };
+        }
+
+        /// <summary>
+        /// 당나귀가 돌며 걷는 모션을 만든다. 파일이 없으면 도는 동안 걷기 모션을 쓴다
+        /// 1. 돌기 모션을 제자리 모션으로 고친다
+        /// 2. 걷기와 섞어 몸이 조금만 굽게 한다
+        /// 3. 뒤집어서 왼쪽도 만든다
+        /// </summary>
+        private void InitDonkeyTurnMotions(string hipBone)
+        {
+            Motion walk = _donkeyRig.GetMotion(_donkeyKind.WalkMotion) as Motion;
+            Motion turn = _donkeyRig.GetMotion(ACTOR_DONKEY_TURN_RIGHT_MOTION) as Motion;
+            if (walk == null || turn == null)
+            {
+                System.Console.WriteLine($"[경고] 당나귀의 돌기 모션 누락: {ACTOR_DONKEY_TURN_RIGHT_MOTION}.dae");
+                return;
+            }
+
+            MotionShaper.MakeInPlace(_donkeyRig, turn, hipBone);
+            Motion right = MotionShaper.Mix(_donkeyRig, walk, turn, ACTOR_DONKEY_TURN_BEND, ACTOR_DONKEY_TURN_PHASE, ACTOR_DONKEY_BEND_RIGHT_MOTION);
+            _donkeyRig.AddMotion(right);
+            _donkeyRig.AddMotion(MotionShaper.Mirror(_donkeyRig, right, ACTOR_DONKEY_BEND_LEFT_MOTION));
+            _donkeyKind.TurnRightMotion = ACTOR_DONKEY_BEND_RIGHT_MOTION;
+            _donkeyKind.TurnLeftMotion = ACTOR_DONKEY_BEND_LEFT_MOTION;
         }
 
         /// <summary>

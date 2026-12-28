@@ -44,6 +44,12 @@ namespace Characters
         const float WADE_PLAY = 0.45f;              // 물에서 아주 느려졌을 때 걷는 모션의 재생 속도
         const float ROLL_UPRIGHT = 0.12f;           // 구르기 모션에서 몸이 바로 선 것으로 보는 구간 (한 바퀴의 비율, 처음과 끝)
         const float MAX_ROLL_FINISH = 1.0f;         // 다 구른 뒤 몸이 바로 설 때까지 기다리는 최대 시간 (초)
+        const float TURN_ENTER = 0.6f;              // 도는 빠르기가 `TurnSpeed` 의 이 비율을 넘으면 돌기 모션으로 바꾼다
+        const float TURN_LEAVE = 0.3f;              // 이 비율보다 느리게 돌면 걷기 모션으로 돌아온다
+        const float GAIT_BLEND = 0.2f;              // 걷기와 달리기를 바꾸는 시간 (초)
+        const float TURN_BLEND = 0.45f;             // 돌기 모션으로 들어가고 나오는 시간 (초). 목을 천천히 굽히고 편다
+        const float MIN_GAIT_PLAY = 0.4f;           // 걸음 모션의 가장 느린 재생 속도
+        const float MAX_GAIT_PLAY = 1.8f;           // 걸음 모션의 가장 빠른 재생 속도
         const float MIN_ACTION_TIME = 0.25f;        // 걷기 <-> 달리기 모션을 한 번 바꾼 뒤 최소로 유지하는 시간 (초)
 
         readonly CharacterKind _kind;            // 종류 (공유)
@@ -57,6 +63,7 @@ namespace Characters
         float _actionTime;                       // 지금 행동이 된 뒤 지난 시간 (초)
         bool _isWadePlay;                        // 물에서 걷느라 모션을 느리게 재생하는 중인가
         float _rollFinishTime;                   // 다 구른 뒤 몸이 바로 서기를 기다린 시간 (초)
+        bool _isGaitPlay;                        // 걸음 모션의 빠르기를 실제 속도에 맞추는 중인가
         string _motionName;                      // 모델에 마지막으로 정해 준 모션 이름 (같은 모션을 다시 정해 처음부터 재생되는 것을 막는다)
 
         internal float PendingSeconds;           // 아직 애니메이터에 쓰지 않은 시간 (초)
@@ -133,6 +140,7 @@ namespace Characters
                 CanRoll = kind.CanRoll,
                 JumpHeight = kind.JumpHeight,
                 TurnSpeed = isPlayer ? 0.0f : kind.TurnSpeed,
+                Acceleration = kind.Acceleration,
                 YieldSpeed = kind.YieldSpeed
             };
             _stats = new CharacterStats(kind.MaxHealth, kind.MaxEnergy);
@@ -169,6 +177,7 @@ namespace Characters
         /// 7. 구르기가 끝나도 몸이 바로 설 때까지는 구르기 모션을 잇는다
         /// 8. 행동이 바뀌어도 모션 이름이 같으면 모델의 모션은 그대로 둔다
         /// 9. 물에서 느려진 만큼 걷는 모션도 느리게 재생한다 (`Motion.WaterSpeed`)
+        /// 10. 네발짐승은 걸음 모션을 실제 속도에 맞춰 재생하고, 크게 돌 때는 돌기 모션을 쓴다. 걸음끼리는 발의 박자를 이어 바꾼다
         ///
         /// ---
         /// > 다른 캐릭터에게 밀려난 이동은 세지 않는다. 서 있는 말을 밀어도 돌거나 걷지 않는다
@@ -202,6 +211,7 @@ namespace Characters
 
             if (_isActionLocked)
             {
+                UpdateGaitPlaySpeed(CharacterAction.Idle);
                 UpdateWadePlaySpeed(false);
                 UpdateRollPlaySpeed(false, speed);   // 특수 동작은 원래 빠르기로 재생한다
                 return;
@@ -220,12 +230,18 @@ namespace Characters
                 float limit = _kind.WalkSpeed;
                 if (Action == CharacterAction.Run) wanted = _smoothSpeed < limit * (1.0f - SPEED_HYSTERESIS) ? CharacterAction.Walk : CharacterAction.Run;
                 else wanted = _smoothSpeed > limit * (1.0f + SPEED_HYSTERESIS) ? CharacterAction.Run : CharacterAction.Walk;
+                if (wanted == CharacterAction.Walk && IsTurning()) wanted = CharacterAction.Turn;
             }
             else if (_stopTime > _kind.StopDelay || _forceMotion || !IsLocomotion(Action)) wanted = CharacterAction.Idle;
 
+            UpdateGaitPlaySpeed(wanted);
             UpdateWadePlaySpeed(IsLocomotion(wanted));
             UpdateRollPlaySpeed(wanted == CharacterAction.Roll, speed);
-            if (wanted == Action && !_forceMotion) return;
+
+            // 도는 쪽이 바뀌면 행동이 같아도 모션을 바꾼다
+            string motionName = _kind.GetMotionName(wanted, _motion.TurningSpeed > 0.0f);
+            bool isSideChanged = wanted == CharacterAction.Turn && motionName != _motionName;
+            if (wanted == Action && !_forceMotion && !isSideChanged) return;
 
             // 걷기 <-> 달리기는 바꾼 직후에 다시 바꾸지 않는다 (대기로 가고 대기에서 오는 것은 바로)
             bool isLocomotionSwitch = IsLocomotion(wanted) && IsLocomotion(Action);
@@ -233,14 +249,18 @@ namespace Characters
 
             bool force = _forceMotion;
             _forceMotion = false;
+            bool isInStep = isLocomotionSwitch && !force && _kind.WalkMotionSpeed > 0.0f;
+            float stepOffset = GetPhase(motionName) - GetPhase(_motionName);
+            float gaitBlend = wanted == CharacterAction.Turn || Action == CharacterAction.Turn ? TURN_BLEND : GAIT_BLEND;
             Action = wanted;
             _actionTime = 0.0f;
 
             // 잠금 중에 호스트가 모션을 직접 바꿨을 수 있으므로 force 이면 같은 이름이어도 다시 정한다
-            string motionName = _kind.GetMotionName(wanted);
             if (_model != null && motionName != null && (force || motionName != _motionName))
             {
-                if (wanted == CharacterAction.Jump) _model.SetMotion(motionName, JUMP_BLEND);
+                Motionable next = isInStep ? _model.AniRig.GetMotion(motionName) : null;
+                if (next != null) _model.Animator.SetMotionInStep(next, stepOffset, gaitBlend);
+                else if (wanted == CharacterAction.Jump) _model.SetMotion(motionName, JUMP_BLEND);
                 else _model.SetMotion(motionName);
                 _model.Animator.HoldsEnd = wanted == CharacterAction.Jump;   // 모션보다 오래 떠 있으면 끝 자세로 있는다 (처음으로 돌아가 튀지 않게)
                 _motionName = motionName;
@@ -254,8 +274,51 @@ namespace Characters
         {
             if (_model == null) return;
 
-            _model.Transform.SetPosition(_motion.FootWorld + _motion.Forward * _kind.ModelOffset);
-            _model.Transform.SetForward(_motion.Forward);
+            Vertex3f forward = _motion.Forward;
+            if (!_motion.Shape.IsLong)
+            {
+                _model.Transform.SetPosition(_motion.FootWorld + forward * _kind.ModelOffset);
+                _model.Transform.SetForward(forward);
+                return;
+            }
+
+            // 몸이 긴 캐릭터는 앞발과 뒷발이 딛은 땅에 맞춰 기울인다
+            float slope = _motion.BodySlope;
+            Vertex3f foot = _motion.FootWorld;
+            Vertex3f ahead = new Vertex3f(forward.x, forward.y, slope);
+            _model.Transform.SetPosition(new Vertex3f(foot.x, foot.y, foot.z + _motion.BodyLift) + ahead * _kind.ModelOffset);
+            _model.Transform.SetForward(ahead, new Vertex3f(-forward.x * slope, -forward.y * slope, 1.0f));
+        }
+
+        /// <summary>돌기 모션을 쓸 만큼 빨리 도는 중인가</summary>
+        private bool IsTurning()
+        {
+            if (_kind.TurnLeftMotion == null || _kind.TurnRightMotion == null) return false;
+            return Math.Abs(_motion.TurningSpeed) > _motion.TurnSpeed * (Action == CharacterAction.Turn ? TURN_LEAVE : TURN_ENTER);
+        }
+
+        /// <summary>걸음 모션의 발 박자. 걷기와 오른쪽 돌기 모션이 0 이다.</summary>
+        private float GetPhase(string motionName)
+        {
+            if (motionName == null) return 0.0f;
+            if (motionName == _kind.RunMotion) return _kind.RunPhase;
+            return motionName == _kind.TurnLeftMotion ? _kind.TurnLeftPhase : 0.0f;
+        }
+
+        /// <summary>걸음 모션의 빠르기를 실제로 걷고 도는 빠르기에 맞춘다. 서거나 다른 행동을 하면 원래 빠르기로 되돌린다.</summary>
+        private void UpdateGaitPlaySpeed(CharacterAction action)
+        {
+            if (_model == null || _kind.WalkMotionSpeed <= 0.0f) return;
+
+            float rate = 0.0f;
+            if (action == CharacterAction.Walk) rate = _smoothSpeed / _kind.WalkMotionSpeed;
+            else if (action == CharacterAction.Run && _kind.RunMotionSpeed > 0.0f) rate = _smoothSpeed / _kind.RunMotionSpeed;
+            else if (action == CharacterAction.Turn && _kind.TurnMotionSpeed > 0.0f) rate = _smoothSpeed / _kind.TurnMotionSpeed;
+
+            bool isGait = rate > 0.0f;
+            if (isGait) _model.Animator.PlaySpeed = Math.Max(MIN_GAIT_PLAY, Math.Min(MAX_GAIT_PLAY, rate));
+            else if (_isGaitPlay) _model.Animator.PlaySpeed = 1.0f;
+            _isGaitPlay = isGait;
         }
 
         /// <summary>이동 방향으로 서서히 돈다.</summary>
@@ -304,17 +367,17 @@ namespace Characters
         /// <summary>물에서 걷는 모션의 빠르기를 느려진 정도에 맞춘다. 물에서 나오거나 다른 행동을 하면 원래 빠르기로 되돌린다.</summary>
         private void UpdateWadePlaySpeed(bool isWalking)
         {
-            bool isSlowed = isWalking && _motion.WaterSpeed < 1.0f;
+            bool isSlowed = isWalking && _motion.WaterSpeed < 1.0f && _kind.WalkMotionSpeed <= 0.0f;     // 실제 속도에 맞추는 종류는 이미 느리다
             if (_model == null || (!isSlowed && !_isWadePlay)) return;
 
             _model.Animator.PlaySpeed = isSlowed ? WADE_PLAY + (1.0f - WADE_PLAY) * _motion.WaterSpeed : 1.0f;
             _isWadePlay = isSlowed;
         }
 
-        /// <summary>걷기나 달리기인가</summary>
+        /// <summary>걷기, 달리기, 돌기인가</summary>
         private static bool IsLocomotion(CharacterAction action)
         {
-            return action == CharacterAction.Walk || action == CharacterAction.Run;
+            return action == CharacterAction.Walk || action == CharacterAction.Run || action == CharacterAction.Turn;
         }
     }
 }

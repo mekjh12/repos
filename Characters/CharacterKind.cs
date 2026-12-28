@@ -26,6 +26,10 @@ namespace Characters
     /// | `TurnRate` | 이동 방향으로 도는 빠르기 (`TurnSpeed` 가 0 일 때) |
     /// | `TurnSpeed` | 초당 도는 각도. 0 보다 크면 보는 쪽으로만 걸으며 크게 돈다 |
     /// | `YieldSpeed` | 플레이어가 밀 때 비켜서는 빠르기 |
+    /// | `Acceleration` | 서서히 출발하고 멈추는 정도 |
+    /// | `WalkMotionSpeed` / `RunMotionSpeed` / `TurnMotionSpeed` | 모션의 제 빠르기. 실제 속도에 맞춰 재생해 발이 미끄러지지 않게 한다 |
+    /// | `RunPhase` / `TurnLeftPhase` | 걷기 모션과 견준 달리기, 왼쪽 돌기 모션의 발 박자 |
+    /// | `TurnLeftMotion` / `TurnRightMotion` | 크게 돌 때의 모션 |
     /// | `IdleMotion` / `WalkMotion` / `RunMotion` / `FallMotion` / `RollMotion` / `JumpMotion` | 행동별 모션 이름 |
     /// | `JumpHeight` | 제자리에서 뛰어오르는 높이 |
     /// | `JumpTime` | 점프 모션을 쓰는 시간. 이보다 오래 공중에 있으면 떨어지기로 바뀐다 |
@@ -85,6 +89,24 @@ namespace Characters
         /// <summary>플레이어가 밀 때 비켜서는 빠르기 (m/s). 0 이면 겹친 만큼 바로 비켜선다. 기본 0.</summary>
         public float YieldSpeed { get; set; }
 
+        /// <summary>빨라지고 느려지는 정도 (m/s²). 0 이면 원하는 속도가 바로 된다. `TurnSpeed` 가 있는 종류만 쓴다. 기본 0.</summary>
+        public float Acceleration { get; set; }
+
+        /// <summary>걷기 모션의 제 빠르기 (m/s). 원래 빠르기로 재생할 때 발이 뒤로 가는 속도이다. 0 이면 재생 빠르기를 맞추지 않는다. 기본 0.</summary>
+        public float WalkMotionSpeed { get; set; }
+
+        /// <summary>달리기 모션의 제 빠르기 (m/s). `WalkMotionSpeed` 가 있을 때 쓴다.</summary>
+        public float RunMotionSpeed { get; set; }
+
+        /// <summary>돌기 모션의 제 빠르기 (m/s). `WalkMotionSpeed` 가 있을 때 쓴다.</summary>
+        public float TurnMotionSpeed { get; set; }
+
+        /// <summary>달리기 모션의 발 박자에서 걷기 모션의 발 박자를 뺀 값 (한 바퀴의 비율)</summary>
+        public float RunPhase { get; set; }
+
+        /// <summary>왼쪽 돌기 모션의 발 박자에서 걷기 모션의 발 박자를 뺀 값 (한 바퀴의 비율). 오른쪽 돌기를 뒤집어 만들었으면 0.5 이다.</summary>
+        public float TurnLeftPhase { get; set; }
+
         /// <summary>체력 최대</summary>
         public float MaxHealth { get; set; } = 100.0f;
 
@@ -99,6 +121,12 @@ namespace Characters
 
         /// <summary>달리기 모션 이름</summary>
         public string RunMotion { get; set; }
+
+        /// <summary>왼쪽으로 크게 돌 때의 모션 이름. null 이면 도는 동안 걷기 모션을 쓴다.</summary>
+        public string TurnLeftMotion { get; set; }
+
+        /// <summary>오른쪽으로 크게 돌 때의 모션 이름. 발 박자가 걷기와 같아야 한다.</summary>
+        public string TurnRightMotion { get; set; }
 
         /// <summary>떨어지기 모션 이름. null 이면 떨어지는 동안 하던 모션을 그대로 잇는다.</summary>
         public string FallMotion { get; set; }
@@ -139,7 +167,9 @@ namespace Characters
         /// <summary>
         /// 행동에 맞는 모션 이름을 돌려준다. null 이면 모션을 바꾸지 않는다.
         /// </summary>
-        public string GetMotionName(CharacterAction action)
+        /// <param name="action">행동</param>
+        /// <param name="isLeft">왼쪽으로 도는가 (돌기에만 쓴다)</param>
+        public string GetMotionName(CharacterAction action, bool isLeft = false)
         {
             switch (action)
             {
@@ -153,6 +183,8 @@ namespace Characters
                     return RollMotion;
                 case CharacterAction.Jump:
                     return JumpMotion;
+                case CharacterAction.Turn:
+                    return isLeft ? TurnLeftMotion : TurnRightMotion;
                 default:
                     return IdleMotion;
             }

@@ -32,6 +32,8 @@ namespace Animate
         private float _fadeTime;                        // 전환을 시작한 뒤 지난 시간 (초)
         private Motionable _fadeMotion;                 // 앞 모션. 전환하는 동안에도 재생한다 (null = 멈춘 자세 `_fadePose` 에서 넘어간다)
         private float _fadeMotionTime;                  // 앞 모션의 재생 시간 (초)
+        private bool _isInStep;                         // 앞 모션의 박자를 현재 모션에 맞추는가 (걷기 <-> 달리기)
+        private float _stepOffset;                      // 현재 모션의 박자에서 앞 모션의 박자를 뺀 값 (한 바퀴의 비율)
         private Matrix4x4f[] _fadePose;                 // 전환 중에 다시 바꿨을 때 그 순간 보이던 자세 (`BoneTraversalOrder` 순서)
         private Matrix4x4f[] _localPose;                // 마지막으로 보인 자세 (`BoneTraversalOrder` 순서, 부모 뼈 공간)
         private bool _hasPose;                          // `_localPose` 가 채워졌는가
@@ -255,6 +257,26 @@ namespace Animate
             _currentMotion = motion;
             _motionTime = 0.0f;
             _holdsEnd = false;
+            _isInStep = false;
+        }
+
+        /// <summary>
+        /// 걸음의 박자를 이으며 모션을 바꾼다. 걷기와 달리기처럼 되풀이하는 모션끼리 쓴다
+        /// - 지금 땅을 딛은 발이 새 모션에서도 딛은 때부터 시작한다
+        /// - 섞는 동안 앞 모션의 빠르기를 새 모션에 맞춰, 두 모션의 발이 함께 움직인다
+        /// </summary>
+        /// <param name="motion">다음 모션</param>
+        /// <param name="stepOffset">같은 발이 땅을 딛는 때의 차이. 다음 모션에서 현재 모션을 뺀 값 (한 바퀴의 비율)</param>
+        /// <param name="transitionDuration">전환 시간 (초)</param>
+        public void SetMotionInStep(Motionable motion, float stepOffset, float transitionDuration = 0.2f)
+        {
+            float period = _currentMotion != null ? _currentMotion.PeriodTime : 0.0f;
+            float phase = period > 0.0f ? _motionTime / period + stepOffset : 0.0f;
+
+            SetMotion(motion, transitionDuration);
+            _motionTime = Fraction(phase) * motion.PeriodTime;
+            _isInStep = true;
+            _stepOffset = stepOffset;
         }
 
         /// <summary>
@@ -314,7 +336,9 @@ namespace Animate
             }
             else if (_fadeMotion != null)
             {
-                _fadeMotionTime = Wrap(_fadeMotionTime + step, _fadeMotion.PeriodTime);
+                _fadeMotionTime = _isInStep && _currentMotion.PeriodTime > 0.0f
+                    ? Fraction((_motionTime + step) / _currentMotion.PeriodTime - _stepOffset) * _fadeMotion.PeriodTime
+                    : Wrap(_fadeMotionTime + step, _fadeMotion.PeriodTime);
             }
         }
 
@@ -464,6 +488,12 @@ namespace Animate
             Vertex3f axis = new Vertex3f(transform[column, 0], transform[column, 1], transform[column, 2]);
             length = axis.Length();
             return length > MIN_AXIS_LENGTH ? axis * (1.0f / length) : axis;
+        }
+
+        /// <summary>소수 부분 (0 ~ 1)</summary>
+        private static float Fraction(float value)
+        {
+            return value - (float)Math.Floor(value);
         }
 
         /// <summary>시간을 모션의 길이 안으로 되돌린다.</summary>

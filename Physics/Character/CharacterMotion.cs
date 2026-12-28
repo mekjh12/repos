@@ -46,6 +46,7 @@ namespace Physics.Characters
 
         internal Vertex3f PrevFoot;              // 이번 갱신을 시작할 때의 발 위치 (속도 계산용)
         internal Vertex3f WalkStep;              // 이번 갱신에 스스로 움직인 거리 (수평, m). 서로 밀기 전이다
+        internal float Pace;                     // 앞으로 걷는 빠르기 (m/s). 서서히 바뀐다 (`TurnSpeed` 가 있는 캐릭터만)
         internal float YieldLeft;                // 이번 갱신에 더 비켜설 수 있는 거리 (m)
         internal float FarTime;                  // 멂 등급에서 아직 쓰지 않은 시간 (초)
         internal bool BodyAttached;              // 캡슐을 영역에 올리는 중인가
@@ -81,6 +82,18 @@ namespace Physics.Characters
         /// - 0 보다 크면 `CharacterSystem` 이 원하는 쪽으로 이 빠르기로 돌리고, 보는 쪽으로만 걷게 한다
         /// </summary>
         public float TurnSpeed { get; set; }
+
+        /// <summary>지금 도는 빠르기 (초당 도, 왼쪽이 양수). `TurnSpeed` 가 0 이면 언제나 0.</summary>
+        public float TurningSpeed { get; internal set; }
+
+        /// <summary>빨라지고 느려지는 정도 (m/s²). 0 이면 원하는 속도가 바로 된다. `TurnSpeed` 가 있는 캐릭터만 쓴다. 기본 0.</summary>
+        public float Acceleration { get; set; }
+
+        /// <summary>몸이 앞으로 들린 기울기 (앞으로 1 m 에 올라가는 높이). 몸이 긴 캐릭터가 비탈에 설 때 쓴다. 평지는 0.</summary>
+        public float BodySlope { get; internal set; }
+
+        /// <summary>앞발과 뒷발이 딛은 땅의 가운데 높이에서 발 위치의 높이를 뺀 값 (m). 우묵한 곳은 양수이다.</summary>
+        public float BodyLift { get; internal set; }
 
         /// <summary>
         /// 밀리지 않는 캐릭터(플레이어)가 밀 때 비켜서는 빠르기 (m/s). 0 이하이면 겹친 만큼 바로 비켜선다. 기본 0.
@@ -199,6 +212,10 @@ namespace Physics.Characters
             PrevFoot = footWorld;
             Velocity = Vertex3f.Zero;
             WalkVelocity = Vertex3f.Zero;
+            Pace = 0.0f;
+            TurningSpeed = 0.0f;
+            BodySlope = 0.0f;
+            BodyLift = 0.0f;
             TeleportPending = true;
             SnapPending = true;
             Land();
@@ -233,8 +250,9 @@ namespace Physics.Characters
             for (int i = 0; i < _bodies.Length; i++)
             {
                 bool isHead = _shape.HasHead && i == _bodies.Length - 1;
-                Vertex3f foot = _footWorld + _forward * (isHead ? _shape.HeadOffset : _shape.GetTrunkOffset(i));
-                if (isHead) foot.z += _shape.HeadBottom;
+                float offset = isHead ? _shape.HeadOffset : _shape.GetTrunkOffset(i);
+                Vertex3f foot = _footWorld + _forward * offset;
+                foot.z += BodySlope * offset + (isHead ? _shape.HeadBottom : 0.0f);
 
                 if (duration > 0.0f) _bodies[i].Place(area, foot, duration);
                 else _bodies[i].Teleport(area, foot);

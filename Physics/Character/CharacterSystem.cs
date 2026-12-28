@@ -69,6 +69,8 @@ namespace Physics.Characters
     /// - 서로 밀기는 눕힌 캡슐(몸통)과 원(머리)으로 본다. 옆구리와 머리에서도 막힌다 (`CharacterShape`)
     /// - 장애물은 엉덩이, 가슴, 머리의 세 곳에서 본다
     /// - `TurnSpeed` 가 있으면 천천히 돌면서 보는 쪽으로만 걷는다. 뒤를 원하면 크게 돌아서 간다
+    /// - `Acceleration` 이 있으면 서서히 출발하고 멈춘다. 막히면 다시 처음부터 빨라진다
+    /// - 앞발과 뒷발의 땅 높이로 몸의 기울기(`BodySlope`)를 정한다
     /// - `YieldSpeed` 가 있으면 플레이어가 밀 때 천천히 비켜서고, 그 전까지는 플레이어가 막힌다
     ///
     /// ## 떨어지기 (가까움만)
@@ -152,7 +154,13 @@ namespace Physics.Characters
         const float ROLL_WATER = 0.30f;             // 이보다 깊은 물에 들어가면 구르기를 그친다 (m)
         const float MAX_WADE_MOVE = 20.0f;          // 이보다 빨리 움직이면 느려지지도 막히지도 않는다 (m/s). 빠르게 돌아다닐 때 강에 걸리지 않게 한다
         const float SHOAL_REACH = 0.5f;             // 물이 깊어지는 쪽을 찾을 때 둘레를 살피는 거리 (m)
-        const float TURN_CREEP = 0.35f;             // 몸을 돌리는 동안에도 앞으로 가는 최소 빠르기 (원하는 속도에 대한 비율). 제자리에서 팽이처럼 돌지 않게 한다
+        const float TURN_CREEP = 0.55f;             // 몸을 돌리는 동안에도 앞으로 가는 최소 빠르기 (원하는 속도에 대한 비율). 제자리에서 팽이처럼 돌지 않게 한다
+        const float TURN_EASE = 4.0f;               // 남은 각도에 따라 도는 빠르기를 줄이는 정도 (1/초). 클수록 끝까지 빨리 돈다
+        const float MIN_TURN_SPEED = 8.0f;          // 다 돌아갈 때의 가장 느린 도는 빠르기 (초당 도)
+        const float TURN_RAMP = 5.0f;               // 도는 빠르기가 바뀌는 정도 (1/초). 0.2초에 `TurnSpeed` 가 된다
+        const float MAX_BODY_SLOPE = 0.7f;          // 몸을 기울이는 한도 (약 35도)
+        const float MAX_BODY_LIFT = 0.25f;          // 앞발과 뒷발에 맞춰 몸을 올리고 내리는 한도 (m)
+        const float BODY_TILT_RATE = 8.0f;          // 몸이 비탈에 맞춰지는 빠르기 (1/초)
         const float STAND_SPEED = 0.01f;            // 이보다 느리면 서 있는 것으로 본다 (m/s)
         const float AIR_PUSH_SPEED = 3.0f;          // 떨어지는 동안 옆면에서 밀려나는 빠르기 (m/s). 끝에서 벗어날 때 옆으로 튀지 않게 한다
 
@@ -333,6 +341,8 @@ namespace Physics.Characters
                 CharacterMotion m = _near[i];
                 m.Velocity = (m.FootWorld - m.PrevFoot) * (1.0f / duration);
                 m.WalkVelocity = GetWalkVelocity(m, duration);
+                LimitPace(m, duration);
+                UpdateBodySlope(m, duration);
 
                 // 나무나 벽에 막혔으면 구르는 속도도 막힌 만큼 줄어든다
                 if (m.IsRolling && GetHorizontalLength(m.Velocity) < GetHorizontalLength(m.RollVelocity))
@@ -575,6 +585,8 @@ namespace Physics.Characters
 
             m.Velocity = (m.FootWorld - before) * (1.0f / step);
             m.WalkVelocity = new Vertex3f(m.Velocity.x, m.Velocity.y, 0.0f);
+            m.BodySlope = 0.0f;
+            m.BodyLift = 0.0f;
         }
 
         // 바닥 높이를 맞추고, 장애물에 박혔으면 밀어낸 뒤 다시 높이를 맞춘다.
@@ -630,21 +642,73 @@ namespace Physics.Characters
         private static Vertex3f Steer(CharacterMotion m, float desiredSpeed, float duration)
         {
             if (m.TurnSpeed <= 0.0f) return m.DesiredVelocity;
-            if (desiredSpeed < STAND_SPEED) return Vertex3f.Zero;
 
-            float wantX = m.DesiredVelocity.x / desiredSpeed;
-            float wantY = m.DesiredVelocity.y / desiredSpeed;
-            Vertex3f forward = m.Forward;
-            double angle = Math.Atan2(forward.x * wantY - forward.y * wantX, forward.x * wantX + forward.y * wantY);
-            double limit = m.TurnSpeed * Math.PI / 180.0 * duration;
-            double turn = Math.Max(-limit, Math.Min(limit, angle));
-            float cos = (float)Math.Cos(turn);
-            float sin = (float)Math.Sin(turn);
-            m.SetForward(new Vertex3f(forward.x * cos - forward.y * sin, forward.x * sin + forward.y * cos, 0.0f));
+            // 원하는 쪽까지 남은 각도 (도, 왼쪽이 양수)
+            Vertex3f before = m.Forward;
+            bool isWalking = desiredSpeed >= STAND_SPEED;
+            float angle = isWalking
+                ? (float)(Math.Atan2(before.x * m.DesiredVelocity.y - before.y * m.DesiredVelocity.x, before.x * m.DesiredVelocity.x + before.y * m.DesiredVelocity.y) * 180.0 / Math.PI)
+                : 0.0f;
 
-            // 많이 돌아야 할수록 느리게 걷는다
-            float speed = desiredSpeed * Math.Max(TURN_CREEP, (float)Math.Cos(angle - turn));
-            return new Vertex3f(m.Forward.x * speed, m.Forward.y * speed, 0.0f);
+            // 도는 빠르기는 서서히 붙고, 다 돌아갈 때 줄어든다
+            float wantedTurn = Math.Abs(angle) < 0.01f ? 0.0f : Math.Sign(angle) * Math.Min(m.TurnSpeed, Math.Abs(angle) * TURN_EASE + MIN_TURN_SPEED);
+            m.TurningSpeed = MoveToward(m.TurningSpeed, wantedTurn, m.TurnSpeed * TURN_RAMP * duration);
+            float turn = m.TurningSpeed * duration;
+            if (isWalking && turn * angle > 0.0f && Math.Abs(turn) > Math.Abs(angle)) turn = angle;     // 지나쳐 돌지 않는다
+
+            float cos = (float)Math.Cos(turn * Math.PI / 180.0);
+            float sin = (float)Math.Sin(turn * Math.PI / 180.0);
+            m.SetForward(new Vertex3f(before.x * cos - before.y * sin, before.x * sin + before.y * cos, 0.0f));
+
+            // 많이 돌아야 할수록 느리게 걷는다. 걷는 빠르기도 서서히 바뀐다
+            float wantedPace = isWalking ? desiredSpeed * Math.Max(TURN_CREEP, (float)Math.Cos((angle - turn) * Math.PI / 180.0)) : 0.0f;
+            m.Pace = m.Acceleration > 0.0f ? MoveToward(m.Pace, wantedPace, m.Acceleration * duration) : wantedPace;
+            return m.Forward * m.Pace;
+        }
+
+        // 막혀서 나아가지 못했으면 걷는 빠르기도 그만큼 줄인다. 풀리면 다시 서서히 빨라진다.
+        private static void LimitPace(CharacterMotion m, float duration)
+        {
+            if (m.TurnSpeed <= 0.0f || m.Acceleration <= 0.0f) return;
+
+            float ahead = Math.Max(0.0f, m.WalkVelocity.x * m.Forward.x + m.WalkVelocity.y * m.Forward.y);
+            m.Pace = Math.Min(m.Pace, ahead / m.WaterSpeed + m.Acceleration * duration);
+        }
+
+        // 몸이 긴 캐릭터의 앞발과 뒷발이 딛은 땅으로 몸의 기울기를 정한다. 45도보다 크게 차이 나면 턱이나 담이므로 기울이지 않는다.
+        private void UpdateBodySlope(CharacterMotion m, float duration)
+        {
+            float half = m.Shape.HalfLength;
+            if (half <= 0.0f) return;
+
+            float slope = 0.0f, lift = 0.0f;
+            if (m.IsGrounded)
+            {
+                Vertex3f foot = m.FootWorld;
+                float? front = QueryGround(m, foot.x + m.Forward.x * half, foot.y + m.Forward.y * half, foot.z);
+                float? rear = QueryGround(m, foot.x - m.Forward.x * half, foot.y - m.Forward.y * half, foot.z);
+                if (front.HasValue && rear.HasValue && Math.Abs(front.Value - foot.z) <= half && Math.Abs(rear.Value - foot.z) <= half)
+                {
+                    slope = Clamp((front.Value - rear.Value) / (2.0f * half), MAX_BODY_SLOPE);
+                    lift = Clamp((front.Value + rear.Value) * 0.5f - foot.z, MAX_BODY_LIFT);
+                }
+            }
+
+            float t = Math.Min(1.0f, BODY_TILT_RATE * duration);
+            m.BodySlope += (slope - m.BodySlope) * t;
+            m.BodyLift += (lift - m.BodyLift) * t;
+        }
+
+        // 값을 목표 쪽으로 step 만큼만 옮긴다.
+        private static float MoveToward(float value, float target, float step)
+        {
+            return Math.Abs(target - value) <= step ? target : value + Math.Sign(target - value) * step;
+        }
+
+        // 값을 -limit ~ limit 으로 자른다.
+        private static float Clamp(float value, float limit)
+        {
+            return Math.Max(-limit, Math.Min(limit, value));
         }
 
         // 스스로 걷는 속도. 걸으려던 쪽으로 실제로 나아간 만큼만 센다. 그래서 밀려난 이동은 빠지고, 막히면 줄어든다.
@@ -834,10 +898,11 @@ namespace Physics.Characters
             Vertex3f foot = m.FootWorld;
             if (isHead)
             {
+                float lift = m.BodySlope * shape.HeadOffset;
                 start = end = foot + m.Forward * shape.HeadOffset;
                 radius = shape.HeadRadius;
-                bottom = foot.z + shape.HeadBottom;
-                top = foot.z + shape.HeadTop;
+                bottom = foot.z + lift + shape.HeadBottom;
+                top = foot.z + lift + shape.HeadTop;
                 return;
             }
 

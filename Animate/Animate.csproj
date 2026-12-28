@@ -142,6 +142,7 @@
     <Compile Include="Motion\MotionBlender.cs" />
     <Compile Include="Motion\MotionCache.cs" />
     <Compile Include="Motion\MotionExtensions.cs" />
+    <Compile Include="Motion\MotionShaper.cs" />
     <Compile Include="Motion\MotionStorage.cs" />
     <Compile Include="Motion\TimeFinder.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />

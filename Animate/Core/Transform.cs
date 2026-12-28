@@ -104,6 +104,18 @@ namespace Animate
             _transform = mat;
         }
 
+        /// <summary>전진 방향과 위쪽을 함께 정한다. 비탈에서 몸을 기울일 때 쓴다</summary>
+        /// <param name="forward">전진 방향</param>
+        /// <param name="up">위쪽 (전진 방향과 나란하지 않아야 한다)</param>
+        public void SetForward(Vertex3f forward, Vertex3f up)
+        {
+            up = up.Normalized;
+            _transform[2, 0] = up.x;
+            _transform[2, 1] = up.y;
+            _transform[2, 2] = up.z;
+            SetForward(forward);
+        }
+
         public void SetPosition(float x, float y, float z)
         {
             _transform[3, 0] = x;

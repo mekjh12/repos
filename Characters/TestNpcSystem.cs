@@ -24,6 +24,8 @@ namespace Characters
         private const int TEST_NPC_COUNT = 10;              // 한 번에 세우는 수
         private const float TEST_NPC_SPREAD = 40.0f;        // 플레이어 둘레 몇 m 안에 흩어 세우는가
         private const float TEST_NPC_SPEED = 1.5f;          // 걷는 속도 (m/s)
+        private const float TEST_NPC_RUN_SPEED = 4.0f;      // 달리는 속도 (m/s)
+        private const float TEST_NPC_RUN_CHANCE = 0.15f;    // 방향을 정할 때 달리기로 하는 비율
         private const float TEST_NPC_TURN_TIME = 4.0f;      // 이 시간(초)마다 방향을 새로 정한다
         private const float TEST_NPC_HOME_RADIUS = 80.0f;   // 세운 자리에서 이 거리(m)보다 멀어지면 돌아온다
 
@@ -111,6 +113,7 @@ namespace Characters
                 if (t.Timer <= 0.0f || tooFar)
                 {
                     t.Timer = TEST_NPC_TURN_TIME * (0.5f + (float)_random.NextDouble());
+                    t.Speed = _random.NextDouble() < TEST_NPC_RUN_CHANCE ? TEST_NPC_RUN_SPEED : TEST_NPC_SPEED;
 
                     if (tooFar)
                     {
@@ -128,7 +131,7 @@ namespace Characters
                     }
                 }
 
-                t.Character.Motion.DesiredVelocity = t.Direction * TEST_NPC_SPEED;
+                t.Character.Motion.DesiredVelocity = t.Direction * t.Speed;
             }
         }
     }
