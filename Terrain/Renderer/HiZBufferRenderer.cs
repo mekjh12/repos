@@ -1,229 +1,43 @@
 ﻿using Common;
 using Common.Abstractions;
-using OpenGL;
 using System;
-using Terrain.Loader2;
-using Terrain.Streamer;
 
 namespace Terrain
 {
     /// <summary>
-    /// HiZ 깊이 피라미드 생성을 위해 지형을 Depth only로 렌더하는 클래스.
+    /// # HiZ 에 그리는 지형 (HiZBufferRenderer)
+    /// 근거리 지형(존 7 x 7, 약 900 m)을 HiZ 의 깊이 버퍼에 그린다. 언덕 뒤에 숨은 나무, 구조물, 땅을 거를 수 있게 한다
     ///
-    /// [렌더 레이어 구성 및 순서]
-    ///   1) Low  3×3 ( 9타일) : LowStreamer 저해상도 먼저 렌더 → 깊이 베이스 확보
-    ///   2) High 3×3 ( 9존)  : ZoneStreamer 고해상도로 덮어쓰기 → 근거리 정밀도 향상
+    /// - 화면에 그리는 것과 같은 메시, 같은 LOD, 같은 높이를 쓴다 (`NearTerrainRenderer.RenderHiZ`). HiZ 의 땅이 화면의 땅보다 앞에 서지 않는다
+    /// - 전에는 둘레 3 x 3 존만, 거리와 상관없이 1 m 간격으로 쪼개 그렸다. 멀리서 내려다보면 삼각형이 118만 개까지 늘었다
     ///
-    /// 저해상도(Low)가 항상 먼저 그려지므로, 고해상도 존이 아직 로드되지 않아도
-    /// HiZ 버퍼에 유효한 깊이값이 존재한다.
-    ///
-    /// 각 좌표계:
-    ///   Low  : Tile 좌표 (CurrentTileX/Y), 단위 = TERRAIN_TILE_SIZE_LOW
-    ///   High : Zone 좌표 (CurrentZoneX/Y), 단위 = TERRAIN_ZONE_SIZE
+    /// ! 이번 프레임의 존(`TerrainStreamingManager2.Update`)과 카메라 UBO 가 정해진 뒤에 그려야 한다
+    /// > 근거리 존 밖의 땅은 그리지 않는다
     /// </summary>
-    public class HiZBufferRenderer : IHiZDepthRenderer, IDisposable
+    public sealed class HiZBufferRenderer : IHiZDepthRenderer
     {
-        // ===================================================================
-        // 내부 전용 데이터 구조
-        // ===================================================================
-        private struct DrawData
+        private readonly TerrainRenderer3 _terrain;     // 땅의 메시와 셰이더를 가진 렌더러
+        private Camera _camera;                         // 이번 프레임의 카메라
+
+        /// <summary>
+        /// 생성자
+        /// </summary>
+        /// <param name="terrain">지형 렌더러</param>
+        public HiZBufferRenderer(TerrainRenderer3 terrain)
         {
-            public uint HeightMapTexId;
-            public float MinX, MinY, MinZ;
-            public float MaxX, MaxY, MaxZ;
+            _terrain = terrain ?? throw new ArgumentNullException(nameof(terrain));
         }
 
-        private class RenderLayer
-        {
-            public uint VAO;
-            public int IndexCount;
-            public int Count;
-
-            private readonly DrawData[] _items;
-
-            public RenderLayer(int capacity) => _items = new DrawData[capacity];
-
-            public ref DrawData this[int i] => ref _items[i];
-        }
-
-        // ===================================================================
-        // 상수
-        // ===================================================================
-        private const int PATCH_VERTICES = 4;
-        private const int HALF = 1;
-        private const int ZONE_COUNT = (HALF * 2 + 1) * (HALF * 2 + 1); // 9
-
-        // ===================================================================
-        // 외부 의존
-        // ===================================================================
-        private readonly TerrainStreamingManager2 _streamingManager;
-        private readonly TerrainDepthShader _shader;
-
-        // ===================================================================
-        // GPU 리소스 (외부 공유 VAO)
-        // ===================================================================
-        private readonly uint _vao;
-        private readonly int _indexCount;
-
-        // ===================================================================
-        // 캐시 추적
-        // ===================================================================
-        private int _trackedTileX = int.MinValue;
-        private int _trackedTileY = int.MinValue;
-
-        private readonly RenderLayer _lowLayer;   // 저해상도 3×3 Tile
-        private readonly RenderLayer _highLayer;  // 고해상도 3×3 Zone
-
-        private bool _isCacheReady;
-
-        private bool IsTileChanged =>
-            _streamingManager.CurrentTileX != _trackedTileX ||
-            _streamingManager.CurrentTileY != _trackedTileY;
-
-        // ===================================================================
-        // 생성자
-        // ===================================================================
-        public HiZBufferRenderer(string projectPath,
-                                 TerrainStreamingManager2 streamingManager,
-                                 uint vao,
-                                 int indexCount)
-        {
-            _streamingManager = streamingManager;
-            _shader = new TerrainDepthShader(projectPath);
-            _vao = vao;
-            _indexCount = indexCount;
-
-            _lowLayer = new RenderLayer(ZONE_COUNT);
-            _highLayer = new RenderLayer(ZONE_COUNT);
-        }
-
-        // ===================================================================
-        // Update — 저해상도는 타일이 바뀔 때, 고해상도는 매 프레임 갱신
-        // ===================================================================
+        /// <summary>이번 프레임의 카메라를 받는다.</summary>
         public void Update(Camera camera)
         {
-            if (IsTileChanged)
-            {
-                _trackedTileX = _streamingManager.CurrentTileX;
-                _trackedTileY = _streamingManager.CurrentTileY;
-                RefreshLowCache();
-                _isCacheReady = true;
-            }
-
-            // 존은 비동기로 올라오고 텍스처를 돌려 쓰므로 매 프레임 다시 읽는다 (조회 9번).
-            // 존이 바뀔 때만 읽으면, 그 순간 아직 안 올라온 존이 다음 존으로 넘어갈 때까지 HiZ 에서 빠진다
-            RefreshHighCache();
+            _camera = camera;
         }
 
-        // ===================================================================
-        // Render — 저해상도 먼저, 고해상도로 덮어쓰기
-        // ===================================================================
+        /// <summary>묶여 있는 HiZ 깊이 버퍼에 그린다.</summary>
         public void Render(float duration)
         {
-            if (!_isCacheReady) return;
-
-            //RenderDepthPass(_lowLayer);   // 1) 저해상도 베이스
-            RenderDepthPass(_highLayer);  // 2) 고해상도 덮어쓰기 (필요 시 활성화)
-        }
-
-        // ===================================================================
-        // 해제 — HiZPass.Dispose() 에서 호출된다
-        // ===================================================================
-        public void Dispose()
-        {
-            (_shader as IDisposable)?.Dispose();
-        }
-
-        // ===================================================================
-        // 내부 — 저해상도 3×3 Tile 캐시 갱신
-        //         API: GetElevTexture / GetTileAABB (Tile 좌표계)
-        // ===================================================================
-        private void RefreshLowCache()
-        {
-            _lowLayer.VAO = _vao;
-            _lowLayer.IndexCount = _indexCount;
-            _lowLayer.Count = 0;
-
-            for (int dx = -HALF; dx <= HALF; dx++)
-                for (int dy = -HALF; dy <= HALF; dy++)
-                {
-                    int tx = _streamingManager.CurrentTileX + dx;
-                    int ty = _streamingManager.CurrentTileY + dy;
-
-                    AABB3f aabb = _streamingManager.GetTileAABB(tx, ty);
-
-                    ref DrawData d = ref _lowLayer[_lowLayer.Count++];
-                    d.HeightMapTexId = _streamingManager.GetElevTexture(tx, ty);
-                    d.MinX = aabb.Min.x; d.MinY = aabb.Min.y; d.MinZ = aabb.Min.z;
-                    d.MaxX = aabb.Max.x; d.MaxY = aabb.Max.y; d.MaxZ = aabb.Max.z;
-                }
-        }
-
-        // ===================================================================
-        // 내부 — 고해상도 3×3 Zone 캐시 갱신
-        //         API: GetZoneElevTexture / GetZoneAABB (Zone 좌표계)
-        // ===================================================================
-        private void RefreshHighCache()
-        {
-            _highLayer.VAO = _vao;
-            _highLayer.IndexCount = _indexCount;
-            _highLayer.Count = 0;
-
-            for (int dx = -HALF; dx <= HALF; dx++)
-            {
-                for (int dy = -HALF; dy <= HALF; dy++)
-                {
-                    int zx = _streamingManager.CurrentZoneX + dx;
-                    int zy = _streamingManager.CurrentZoneY + dy;
-
-                    AABB3f aabb = _streamingManager.GetZoneAABB(zx, zy);
-
-                    ref DrawData d = ref _highLayer[_highLayer.Count++];
-                    d.HeightMapTexId = _streamingManager.GetZoneElevTexture(zx, zy);
-                    d.MinX = aabb.Min.x; d.MinY = aabb.Min.y; d.MinZ = aabb.Min.z;
-                    d.MaxX = aabb.Max.x; d.MaxY = aabb.Max.y; d.MaxZ = aabb.Max.z;
-                }
-            }
-        }
-
-        // ===================================================================
-        // 내부 — GPU Depth Pass 실행
-        // ===================================================================
-        private void RenderDepthPass(RenderLayer layer)
-        {
-            if (layer.Count == 0) return;
-
-            _shader.Bind();
-            Gl.PatchParameter(PatchParameterName.PatchVertices, PATCH_VERTICES);
-
-            // 테셀레이션 파라미터는 레이어 전체 공통 → 루프 밖에서 1회만 업로드
-            _shader.LoadTessParams(
-                Constants.HIZ_BUFFER_TESS_MIN,
-                Constants.HIZ_BUFFER_TESS_MAX,
-                Constants.HIZ_BUFFER_DIST_MIN,
-                Constants.HIZ_BUFFER_DIST_MAX);
-
-            Gl.BindVertexArray(layer.VAO);
-
-            for (int i = 0; i < layer.Count; i++)
-            {
-                ref DrawData d = ref layer[i];
-                if (d.HeightMapTexId == 0) continue;
-
-                _shader.LoadWorldBounds(
-                    d.MinX, d.MinY, d.MinZ,
-                    d.MaxX, d.MaxY, d.MaxZ);
-
-                _shader.LoadHeightMap(TextureUnit.Texture0, d.HeightMapTexId);
-
-                Gl.DrawElements(PrimitiveType.Patches,
-                                layer.IndexCount,
-                                DrawElementsType.UnsignedInt,
-                                IntPtr.Zero);
-            }
-
-            Gl.BindVertexArray(0);
-            _shader.Unbind();
+            if (_camera != null) _terrain.RenderHiZ(_camera);
         }
     }
 }

@@ -375,6 +375,9 @@ namespace Terrain
             cameraUBO.UpdateCameraUbo(camera);
         }
 
+        /// <summary>묶여 있는 HiZ 의 깊이 버퍼에 근거리 지형을 화면과 같은 메시로 그린다. (HiZBufferRenderer)</summary>
+        public void RenderHiZ(Camera camera) => _nearRenderer.RenderHiZ(camera);
+
         public void RenderDebugOverlay(Camera camera)
         {
             if (!_debugOverlayEnabled) return;   // 기본 꺼짐: 아래 상태 패널(존·타일·피처·물 그리드 + 진행바)은 평소 플레이에 필요 없다 (B 로 켜기)

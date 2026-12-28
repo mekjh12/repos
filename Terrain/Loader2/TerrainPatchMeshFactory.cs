@@ -10,11 +10,23 @@ namespace Terrain
         private static RawModel3d _zoneMesh = null;
         private static RawModel3d _tileMesh = null;
 
+        public const int QUAD_ORDERS = 4;           // 인덱스 버퍼에 이어 담은 그리는 순서의 수. 순서 하나가 indexCount 개이고, 0 번이 기본이다
+
         // QuadPatch 캐시
         private static uint _quadVao = 0;
         private static uint _quadVbo = 0;
         private static uint _quadEbo = 0;
         private static int _quadIndexCount = 0;
+
+        /// <summary>
+        /// 패치를 앞에서부터 그리는 순서의 번호를 고른다. 드로우의 첫 인덱스는 (번호 x indexCount) 이다
+        /// </summary>
+        /// <param name="isXDescending">x 가 큰 패치부터 그리는가</param>
+        /// <param name="isYDescending">y 가 큰 줄부터 그리는가</param>
+        public static int GetQuadOrder(bool isXDescending, bool isYDescending)
+        {
+            return (isXDescending ? 1 : 0) + (isYDescending ? 2 : 0);
+        }
 
         public static void QuadPatchMesh(out uint vao, out uint ebo, out int indexCount, int divisions = 16)
         {
@@ -40,20 +52,23 @@ namespace Terrain
                     verts[vi++] = 0f;
                 }
 
-            uint[] indices = new uint[divisions * divisions * 4];
+            uint[] indices = new uint[divisions * divisions * 4 * QUAD_ORDERS];
             int ii = 0;
-            for (int row = 0; row < divisions; row++)
-                for (int col = 0; col < divisions; col++)
-                {
-                    uint lb = (uint)(row * vertCount + col);
-                    uint rb = (uint)(row * vertCount + col + 1);
-                    uint rt = (uint)((row + 1) * vertCount + col + 1);
-                    uint lt = (uint)((row + 1) * vertCount + col);
-                    indices[ii++] = lb;
-                    indices[ii++] = rb;
-                    indices[ii++] = rt;
-                    indices[ii++] = lt;
-                }
+            for (int i = 0; i < divisions * divisions * QUAD_ORDERS; i++)
+            {
+                int order = i / (divisions * divisions);
+                int row = i / divisions % divisions, col = i % divisions;
+                if ((order & 1) != 0) col = divisions - 1 - col;
+                if ((order & 2) != 0) row = divisions - 1 - row;
+                uint lb = (uint)(row * vertCount + col);
+                uint rb = (uint)(row * vertCount + col + 1);
+                uint rt = (uint)((row + 1) * vertCount + col + 1);
+                uint lt = (uint)((row + 1) * vertCount + col);
+                indices[ii++] = lb;
+                indices[ii++] = rb;
+                indices[ii++] = rt;
+                indices[ii++] = lt;
+            }
 
             _quadVao = Gl.GenVertexArray();
             _quadVbo = Gl.GenBuffer();
@@ -75,7 +90,7 @@ namespace Terrain
 
             Gl.BindVertexArray(0);
 
-            _quadIndexCount = indices.Length;
+            _quadIndexCount = indices.Length / QUAD_ORDERS;
         }
     }
 }

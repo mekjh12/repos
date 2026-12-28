@@ -259,8 +259,7 @@ namespace csgl3d
             foreach (var missing in _terrainRenderer.BindlessTerrainTextures.GetMissingSlots())
                 Console.WriteLine($"[경고] 지형 텍스처 누락: {missing}");
 
-            _hiZ.AttachRenderer(new HiZBufferRenderer(StrRes.PROJECT_PATH, _terrainStreamer,
-                _terrainRenderer.QuadVao, _terrainRenderer.IndexCount));
+            _hiZ.AttachRenderer(new HiZBufferRenderer(_terrainRenderer));
 
             _lightingManager = new LightingManager();
             _lightingManager.Lighting.ShadeBrightness = IniFile.GetPrivateProfileFloat("sunlight", "Shade", SceneLighting.DEFAULT_SHADE_BRIGHTNESS);

@@ -13,7 +13,11 @@ namespace Terrain
 {
     /// <summary>
     /// 고해상도 존(Near) 지형 렌더링을 담당한다.
-    /// 3×3 존 윈도우를 루프로 순회하며 존마다 uniform 을 올리고 테셀레이션 패치를 드로우한다.
+    /// 존 윈도우(7×7)를 가까운 존부터 순회하며 존마다 uniform 을 올리고 테셀레이션 패치를 드로우한다.
+    /// 앞의 땅이 먼저 깊이를 채우므로 가려진 땅의 화소를 칠하지 않는다. 존 안의 셀도 카메라 쪽부터 그린다.
+    /// <para>
+    /// 같은 메시를 HiZ 에도 그린다 (<see cref="RenderHiZ"/>). 그래서 HiZ 의 땅과 화면의 땅이 같다.
+    /// </para>
     /// <para>
     /// 공통 파라미터(높이 구간·경사·단층·법선 강도·디버그 모드·격자선)는
     /// <see cref="TerrainParamBlock"/> UBO 가 담당하므로 여기서 올리지 않는다.
@@ -41,12 +45,24 @@ namespace Terrain
         // ── 존 ↔ mid 타일 비율 (1024 / 256 = 4) ─────────────────────
         private const int ZONES_PER_TILE = Constants.TERRAIN_TILE_SIZE / Constants.TERRAIN_ZONE_SIZE;
 
-        /// <summary>렌더링 존 윈도우의 반지름. 3×3 존을 렌더링하므로 1이다.</summary>
+        /// <summary>렌더링 존 윈도우의 반지름</summary>
         private const int R = ZoneStreamer.RADIUS_NORMAL;
+        private const int MAX_ZONES = (2 * R + 1) * (2 * R + 1) * 2;    // 윈도우가 옮겨 가는 동안에는 두 윈도우의 존을 함께 그린다
+        private const float TURF_FAR = 60.0f;                   // 풀 무늬가 사라지는 거리 (m). inc_grass_turf.glsl 의 TURF_FAR 와 같게
+
+        /// <summary>이번에 그릴 존 하나</summary>
+        private struct ZoneDraw
+        {
+            public int X;               // 존 번호 X
+            public int Y;               // 존 번호 Y
+            public bool IsBlended;      // 거친 높이가 섞이는 존인가 (RenderZone 참고)
+            public float Distance;      // 카메라에서 존의 네모까지의 수평 거리 (m)
+        }
 
         // ── 셰이더 ───────────────────────────────────────────────────
         private readonly TerrainZoneShader _zoneShader;
         private readonly TerrainZoneShader _zoneShadowShader;   // 깊이 전용 (섀도맵)
+        private readonly TerrainZoneShader _zoneHiZShader;      // 깊이 전용 (HiZ)
 
         // ── 메시 ─────────────────────────────────────────────────────
         private readonly uint _quadVao;
@@ -60,6 +76,11 @@ namespace Terrain
 
         // ── 프레임 상태 ──────────────────────────────────────────────
         private bool _enableCellCulling = true;
+        private readonly ZoneDraw[] _draws = new ZoneDraw[MAX_ZONES];   // 그릴 존 (재사용)
+        private int _drawCount;                                 // 그릴 존의 수
+        private Vertex3f _eye;                                  // 카메라의 자리
+        private Vertex3f _forward;                              // 카메라가 보는 쪽
+        private ulong _loadedTurf;                              // 지금 셰이더에 올라가 있는 풀 무늬
 
         // ── mid 타일 uniform 캐시 (같은 타일 존끼리 재업로드 생략) ──
         private bool _lowTileValid;
@@ -79,7 +100,8 @@ namespace Terrain
             _indexCount = indexCount;
 
             _zoneShader = new TerrainZoneShader(StrRes.PROJECT_PATH);
-            _zoneShadowShader = new TerrainZoneShader(StrRes.PROJECT_PATH, depthOnly: true);
+            _zoneShadowShader = new TerrainZoneShader(StrRes.PROJECT_PATH, TerrainZoneTarget.Shadow);
+            _zoneHiZShader = new TerrainZoneShader(StrRes.PROJECT_PATH, TerrainZoneTarget.HiZ);
             _turf = new GrassTurfTexture(Path.Combine(StrRes.PROJECT_PATH, "Res", "Grass"));
             _farmSoil = new FarmSoilTexture();
         }
@@ -114,8 +136,18 @@ namespace Terrain
         public void Render(Camera camera, CameraUBO cameraUBO)
         {
             _bindlessTerrainTextures.BindUBO();
+            SetEye(camera);
             DrawZones(_zoneShader, _enableCellCulling, null, _enableCellCulling ? camera.VPMatrix : (Matrix4x4f?)null);
             _bindlessTerrainTextures.UnbindUBO();
+        }
+
+        /// <summary>
+        /// 묶여 있는 HiZ 의 깊이 버퍼에 화면과 같은 땅을 그린다. 카메라 UBO 에 이번 프레임의 카메라가 올라가 있어야 한다.
+        /// </summary>
+        public void RenderHiZ(Camera camera)
+        {
+            SetEye(camera);
+            DrawZones(_zoneHiZShader, _enableCellCulling, null, _enableCellCulling ? camera.VPMatrix : (Matrix4x4f?)null);
         }
 
         /// <summary>
@@ -125,6 +157,7 @@ namespace Terrain
         /// <param name="lightCullPlanes">광원 상자 평면 6개 (안쪽이 양수). 존 단위 CPU 컬링에 쓴다.</param>
         public void RenderShadow(Vertex4f[] lightCullPlanes)
         {
+            // 그리는 순서는 화면을 그릴 때의 카메라를 그대로 쓴다. 깊이만 그리므로 순서가 결과를 바꾸지 않는다
             // TCS 셀 컬링은 camera.view/vp(= 광원 행렬)로 판정하므로 그림자 패스에서는 끈다.
             DrawZones(_zoneShadowShader, false, lightCullPlanes, null);
         }
@@ -156,7 +189,8 @@ namespace Terrain
                 (px + R + 1) * zs, (py + R + 1) * zs);
             shader.LoadWindowLerp(t);
             shader.LoadOuterBlendWidth(OUTER_BLEND_WIDTH);
-            shader.LoadTurf(IsTurfShown ? _turf.Handle : 0);
+            _loadedTurf = 0;
+            shader.LoadTurf(0);         // 가까운 존에서만 올린다 (RenderZone)
             shader.LoadFarmSoil(_farmSoil.Handle);
             shader.LoadLandUse(LandUse?.Handle ?? 0);
             shader.LoadCropTerm(Clock?.TermTime ?? WorldClock.DEFAULT_TERM);
@@ -167,9 +201,10 @@ namespace Terrain
             Gl.BindVertexArray(_quadVao);
 
             // ── 현재 윈도우 ──────────────────────────────────────────
+            _drawCount = 0;
             for (int dy = -R; dy <= R; dy++)
                 for (int dx = -R; dx <= R; dx++)
-                    RenderZone(shader, cx + dx, cy + dy, rawT < 1f || Math.Max(Math.Abs(dx), Math.Abs(dy)) == R, lightPlanes, viewProj);
+                    AddZone(cx + dx, cy + dy, rawT < 1f || Math.Max(Math.Abs(dx), Math.Abs(dy)) == R);
 
             // ── 이전 윈도우에만 속한 존 (전환 중에만) ────────────────
             if (rawT < 1f)
@@ -180,21 +215,56 @@ namespace Terrain
                         int zx = px + dx;
                         int zy = py + dy;
                         if (Math.Max(Math.Abs(zx - cx), Math.Abs(zy - cy)) <= R) continue;
-                        RenderZone(shader, zx, zy, true, lightPlanes, viewProj);
+                        AddZone(zx, zy, true);
                     }
             }
+
+            for (int i = 0; i < _drawCount; i++) RenderZone(shader, _draws[i], lightPlanes, viewProj);
 
             Gl.BindVertexArray(0);
             shader.Unbind();
         }
 
         // ── 내부 ─────────────────────────────────────────────────────
-        /// <summary>존 하나를 그린다.</summary>
-        /// <param name="isBlended">창의 가장자리라 거친 높이가 섞이는 존인가. 높이 범위를 mid 타일까지 넓힌다</param>
+        private void SetEye(Camera camera)
+        {
+            _eye = camera.Position;
+            _forward = camera.Forward;
+        }
+
+        /// <summary>그릴 존을 가까운 차례에 끼워 넣는다.</summary>
+        /// <param name="isBlended">창의 가장자리라 거친 높이가 섞이는 존인가</param>
+        private void AddZone(int zx, int zy, bool isBlended)
+        {
+            const float SIZE = Constants.TERRAIN_ZONE_SIZE;
+            float dx = Math.Max(0.0f, Math.Max(zx * SIZE - _eye.x, _eye.x - (zx + 1) * SIZE));
+            float dy = Math.Max(0.0f, Math.Max(zy * SIZE - _eye.y, _eye.y - (zy + 1) * SIZE));
+            float distance = (float)Math.Sqrt(dx * dx + dy * dy);
+
+            int at = _drawCount++;
+            while (at > 0 && _draws[at - 1].Distance > distance)
+            {
+                _draws[at] = _draws[at - 1];
+                at--;
+            }
+            _draws[at] = new ZoneDraw { X = zx, Y = zy, IsBlended = isBlended, Distance = distance };
+        }
+
+        /// <summary>존 안의 셀을 카메라 쪽부터 그리는 순서. 카메라가 존의 옆이면 그쪽부터, 존의 안이면 보는 쪽을 따라간다.</summary>
+        private int GetCellOrder(int zx, int zy)
+        {
+            const float SIZE = Constants.TERRAIN_ZONE_SIZE;
+            bool isXDescending = _eye.x > (zx + 1) * SIZE || (_eye.x >= zx * SIZE && _forward.x < 0.0f);
+            bool isYDescending = _eye.y > (zy + 1) * SIZE || (_eye.y >= zy * SIZE && _forward.y < 0.0f);
+            return TerrainPatchMeshFactory.GetQuadOrder(isXDescending, isYDescending);
+        }
+
+        /// <summary>존 하나를 그린다. 거친 높이가 섞이는 존은 높이 범위를 mid 타일까지 넓힌다.</summary>
         /// <param name="lightPlanes">광원 상자의 평면. 화면을 그릴 때는 null</param>
         /// <param name="viewProj">화면의 투영 x 뷰 행렬. 화면 밖의 존을 거르지 않으면 null</param>
-        private void RenderZone(TerrainZoneShader shader, int zx, int zy, bool isBlended, Vertex4f[] lightPlanes, Matrix4x4f? viewProj)
+        private void RenderZone(TerrainZoneShader shader, ZoneDraw draw, Vertex4f[] lightPlanes, Matrix4x4f? viewProj)
         {
+            int zx = draw.X, zy = draw.Y;
             ulong elevHandle = _streamingManager.GetZoneElevHandle(zx, zy);
             if (elevHandle == 0) return;
 
@@ -203,7 +273,7 @@ namespace Terrain
 
             // 높이 범위. 셀을 거르는 셰이더(terrain_zone.tcs)도 이 범위를 쓴다. 넓게 잡으면 하늘만 볼 때도 땅을 쪼갠다
             AABB3f aabb = _streamingManager.GetZoneAABB(zx, zy);
-            if (isBlended || blendFactor < 1f)
+            if (draw.IsBlended || blendFactor < 1f)
             {
                 AABB3f low = _streamingManager.GetTileAABB(FloorDiv(zx, ZONES_PER_TILE), FloorDiv(zy, ZONES_PER_TILE));
                 aabb.Min.z = Math.Min(aabb.Min.z, low.Min.z);
@@ -237,11 +307,20 @@ namespace Terrain
             shader.LoadFarmHandle(_streamingManager.NearZoneStreamer.GetFarmHandle(zx, zy));
             shader.LoadBlendFactor(blendFactor);
 
+            // 풀 무늬는 60 m 안에서만 보인다. 먼 존은 읽지 않게 한다
+            float rise = Math.Max(0.0f, Math.Max(aabb.Min.z - _eye.z, _eye.z - aabb.Max.z));
+            ulong turf = IsTurfShown && draw.Distance * draw.Distance + rise * rise < TURF_FAR * TURF_FAR ? _turf.Handle : 0;
+            if (turf != _loadedTurf)
+            {
+                shader.LoadTurf(turf);
+                _loadedTurf = turf;
+            }
+
             // ── 존이 속한 mid 타일 ───────────────────────────────────
             UploadLowTile(shader, FloorDiv(zx, ZONES_PER_TILE), FloorDiv(zy, ZONES_PER_TILE));
 
             Gl.DrawElements(PrimitiveType.Patches, _indexCount,
-                DrawElementsType.UnsignedInt, IntPtr.Zero);
+                DrawElementsType.UnsignedInt, (IntPtr)(GetCellOrder(zx, zy) * _indexCount * sizeof(uint)));
         }
 
         /// <summary>
@@ -318,6 +397,7 @@ namespace Terrain
         {
             _zoneShader?.Dispose();
             _zoneShadowShader?.Dispose();
+            _zoneHiZShader?.Dispose();
             _turf?.Dispose();
             _farmSoil?.Dispose();
         }

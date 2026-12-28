@@ -62,29 +62,60 @@ vec4 HeightBlend(vec4 a, vec4 b, float t)
     return mix(linear, hgt, clamp(uBandDetailBlend, 0.0, 1.0));
 }
 
-// worldXY : 월드 XY 좌표 (m) — 경계 지터 노이즈 입력
-// 노이즈 입력이 월드 XY라서 near/mid/far 가 같은 경계를 얻는다
-vec4 GroundColor(uvec2 handles[5], float h, vec2 uv, vec2 worldXY)
+// 높이마다 텍스처가 바뀌는 네 경계의 높이 (흔들린 뒤). jitter = BandJitterCoeffs
+vec4 GetBandEdges(vec4 jitter)
 {
+    if (uBandJitterAmp <= 0.0) return vec4(uHeight0, uHeight1, uHeight2, uHeight3);
+
     float g0 = uHeight1 - uHeight0;
     float g1 = uHeight2 - uHeight1;
     float g2 = uHeight3 - uHeight2;
     float g3 = uHeight4 - uHeight3;
+    return vec4(JitterEdge(uHeight0, g0, g0, jitter.x),     // 최하단 — 위쪽 간격만 참조
+                JitterEdge(uHeight1, g0, g1, jitter.y),
+                JitterEdge(uHeight2, g1, g2, jitter.z),
+                JitterEdge(uHeight3, g2, g3, jitter.w));
+}
 
-    float e0 = uHeight0;
-    float e1 = uHeight1;
-    float e2 = uHeight2;
-    float e3 = uHeight3;
+// 근거리 지형용. GroundColor 와 같은 색이고, 다른 점은 둘이다
+//   흔들림을 꼭짓점에서 구해 받는다 : 굴곡이 40 m 넘게 넓어, 16 m 간격의 꼭짓점 사이를 이어도 모습이 같다. 화소마다 노이즈 4장을 뽑지 않는다
+//   미분을 받는다 : 다른 것이 다 덮는 곳을 건너뛰는 분기 안에서 부를 수 있다
+vec4 GroundColorAt(uvec2 handles[5], float h, vec2 uv, vec2 dx, vec2 dy, vec4 jitter)
+{
+    vec4 e = GetBandEdges(jitter);
+    if (h < e.x)
+        return textureGrad(sampler2D(handles[0]), uv, dx, dy);
+
+    if (h < e.y)
+        return HeightBlend(textureGrad(sampler2D(handles[0]), uv, dx, dy),
+                           textureGrad(sampler2D(handles[1]), uv, dx, dy),
+                           (h - e.x) / max(e.y - e.x, 1e-4));
+
+    if (h < e.z)
+        return HeightBlend(textureGrad(sampler2D(handles[1]), uv, dx, dy),
+                           textureGrad(sampler2D(handles[2]), uv, dx, dy),
+                           (h - e.y) / max(e.z - e.y, 1e-4));
+
+    if (h < e.w)
+        return HeightBlend(textureGrad(sampler2D(handles[2]), uv, dx, dy),
+                           textureGrad(sampler2D(handles[3]), uv, dx, dy),
+                           (h - e.z) / max(e.w - e.z, 1e-4));
+
+    return HeightBlend(textureGrad(sampler2D(handles[3]), uv, dx, dy),
+                       textureGrad(sampler2D(handles[4]), uv, dx, dy),
+                       clamp((h - e.w) / max(uHeight4 - e.w, 1e-4), 0.0, 1.0));
+}
+
+// worldXY : 월드 XY 좌표 (m) — 경계 지터 노이즈 입력
+// 노이즈 입력이 월드 XY라서 near/mid/far 가 같은 경계를 얻는다
+vec4 GroundColor(uvec2 handles[5], float h, vec2 uv, vec2 worldXY)
+{
+    vec4  edges = GetBandEdges(uBandJitterAmp > 0.0 ? BandJitterCoeffs(worldXY) : vec4(0.0));
+    float e0 = edges.x;
+    float e1 = edges.y;
+    float e2 = edges.z;
+    float e3 = edges.w;
     float e4 = uHeight4;
-
-    if (uBandJitterAmp > 0.0)
-    {
-        vec4 j = BandJitterCoeffs(worldXY);
-        e0 = JitterEdge(uHeight0, g0, g0, j.x);   // 최하단 — 위쪽 간격만 참조
-        e1 = JitterEdge(uHeight1, g0, g1, j.y);
-        e2 = JitterEdge(uHeight2, g1, g2, j.z);
-        e3 = JitterEdge(uHeight3, g2, g3, j.w);
-    }
 
     if (h < e0)
         return texture(sampler2D(handles[0]), uv);

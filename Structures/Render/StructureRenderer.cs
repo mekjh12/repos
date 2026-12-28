@@ -187,6 +187,7 @@ namespace Structures
                 models[k + 12] = min.x;
                 models[k + 13] = min.y;
                 models[k + 14] = min.z;
+                models[k + 15] = kind.Role == PieceRole.Post ? Math.Max(kind.Width, kind.Depth) : 0.0f;
                 models[k + 16] = max.x;
                 models[k + 17] = max.y;
                 models[k + 18] = max.z;

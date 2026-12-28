@@ -51,6 +51,24 @@ vec4 ApplyRockStrata(vec4 rockColor, vec3 worldPos, vec3 dpdx, vec3 dpdy)
     return rockColor;
 }
 
+// 가파른 곳에 바위를 드러낸다. dpdx, dpdy = worldPos 의 화면 미분 (분기 밖에서 구한 것)
+vec4 AddSlopeRock(vec4 heightColor, vec3 worldPos, vec3 normal, vec3 dpdx, vec3 dpdy)
+{
+    // 2. 경사도 기반 바위
+    float slope      = 1.0 - clamp(normal.z, 0.0, 1.0);
+    float slopeBlend = smoothstep(uSlopeBlendEdge0, uSlopeBlendEdge1, slope);
+    if (slopeBlend <= 0.0) return heightColor;      // 바위가 드러나지 않는 완만한 땅. 바위 무늬 6번 읽기와 지층 계산을 건너뛴다
+
+    // 전 티어 공통 — 고정 2스케일이라 카메라가 움직여도 무늬가 흐르지 않는다
+    vec4 rockColor = GetTriplanarMicroMacro(terrainHandles[H_ROCK], worldPos, dpdx, dpdy, normal, TerrainTexScale());
+
+    // 3. 단층/지층 패턴
+    rockColor = ApplyRockStrata(rockColor, worldPos, dpdx, dpdy);
+
+    // 4. 경사 합성
+    return mix(heightColor, rockColor, slopeBlend);
+}
+
 // ── 1~4. 기본 지형 색 ───────────────────────────────────────
 // worldPos      : 월드 좌표 (z = 높이)
 // normal        : 월드 법선
@@ -59,29 +77,21 @@ vec4 ApplyRockStrata(vec4 rockColor, vec3 worldPos, vec3 dpdx, vec3 dpdy)
 //                 ※ 호출부에서 리터럴로 넘기므로 컴파일 시 분기가 사라진다
 vec4 TerrainBaseColor(vec3 worldPos, vec3 normal, bool useMicroMacro)
 {
-    float worldTexScale = TerrainTexScale();
-    vec2  topDownUV     = worldPos.xy * worldTexScale;
+    vec2 topDownUV = worldPos.xy * TerrainTexScale();
 
     // 1. 높이 기반 기본 색상
     vec4 heightColor = GroundColor(GroundHandles(), worldPos.z, topDownUV, worldPos.xy);
 
-    // 2. 경사도 기반 바위
-    float slope      = 1.0 - clamp(normal.z, 0.0, 1.0);
-    float slopeBlend = smoothstep(uSlopeBlendEdge0, uSlopeBlendEdge1, slope);
-    
-    // 전 티어 공통 — 고정 2스케일이라 카메라가 움직여도 무늬가 흐르지 않는다
     // 미분은 프래그먼트에서만 가능하므로 여기서 구해 넘긴다
-    vec3  dpdx       = dFdx(worldPos);
-    vec3  dpdy       = dFdy(worldPos);
-    if (slopeBlend <= 0.0) return heightColor;      // 바위가 드러나지 않는 완만한 땅. 바위 무늬 6번 읽기와 지층 계산을 건너뛴다
-    vec4  rockColor  = GetTriplanarMicroMacro(terrainHandles[H_ROCK],
-                                              worldPos, dpdx, dpdy, normal, worldTexScale);
+    return AddSlopeRock(heightColor, worldPos, normal, dFdx(worldPos), dFdy(worldPos));
+}
 
-    // 3. 단층/지층 패턴
-    rockColor = ApplyRockStrata(rockColor, worldPos, dpdx, dpdy);
-
-    // 4. 경사 합성
-    return mix(heightColor, rockColor, slopeBlend);
+// 근거리 지형용. 미분(dpdx, dpdy)과 띠의 흔들림(jitter)을 받으므로 분기 안에서 부를 수 있다 (GroundColorAt)
+vec4 TerrainBaseColorAt(vec3 worldPos, vec3 normal, vec3 dpdx, vec3 dpdy, vec4 jitter)
+{
+    float scale = TerrainTexScale();
+    vec4  heightColor = GroundColorAt(GroundHandles(), worldPos.z, worldPos.xy * scale, dpdx.xy * scale, dpdy.xy * scale, jitter);
+    return AddSlopeRock(heightColor, worldPos, normal, dpdx, dpdy);
 }
 
 // 길 텍스처의 평균색. 가장 작은 밉을 읽으므로 테마가 바뀌면 먼 길의 색도 따라 바뀐다

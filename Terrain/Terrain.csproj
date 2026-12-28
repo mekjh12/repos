@@ -192,6 +192,7 @@
     <None Include="GpuShader\inc_water_surface.glsl" />
     <None Include="GpuShader\inc_wind.glsl" />
     <None Include="GpuShader\inc_yard_ground.glsl" />
+    <None Include="GpuShader\terrain_hiz.frag" />
     <None Include="GpuShader\terrain_shadow.frag" />
     <None Include="GpuShader\terrain_zone.tcs" />
     <None Include="GpuShader\zone_edge_level.comp" />

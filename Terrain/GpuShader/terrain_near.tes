@@ -4,6 +4,7 @@
 #include "inc_camera.glsl"
 #include "inc_heightmap.glsl"       // SampleElev()
 #include "inc_zone_low.glsl"        // SampleLowHeight(), IsValid()
+#include "inc_ground_color.glsl"    // BandJitterCoeffs()
 
 // ══════════════════════════════════════════════════════════════
 //  근거리(존) 지형 — 테셀레이션 평가 셰이더
@@ -39,6 +40,7 @@ out TES_OUT {
     float viewDepth;    // 뷰 공간 Z
     vec3  viewPosOut;   // 뷰 공간 위치
     float hiWeight;     // 고해상도 가중치 (FS 법선 블렌딩용)
+    vec4  bandJitter;   // 높이마다 땅 텍스처가 바뀌는 경계의 흔들림 (GroundColorAt)
 } tes_out;
 
 // 윈도우 안쪽 가중치: 경계에서 0, 안쪽 uOuterBlendWidth 이상에서 1
@@ -98,6 +100,7 @@ void main()
     tes_out.viewDepth  = viewPos.z;
     tes_out.viewPosOut = viewPos.xyz;
     tes_out.hiWeight   = hiWeight;
+    tes_out.bandJitter = uBandJitterAmp > 0.0 ? BandJitterCoeffs(worldXY) : vec4(0.0);
 
     gl_Position = GetClipPosition(fragPos.xyz);
 }

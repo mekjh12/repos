@@ -48,12 +48,12 @@ float GetTurfDetail(float eyeDistance)
     return uTurfHandle.x == 0u && uTurfHandle.y == 0u ? 0.0 : 1.0 - smoothstep(TURF_FADE, TURF_FAR, eyeDistance);
 }
 
-// 첫째 벌. ! 픽셀마다 다른 분기 안에서 부르지 않는다 (밉을 고를 미분을 스스로 구한다. 미분을 넘겨 읽는 것보다 싸다)
-// place = 존 안의 자리 (m)
-vec4 SampleTurfA(vec2 place)
+// 첫째 벌. 무늬가 보이는 곳(GetTurfDetail 이 0 보다 큰 곳)에서만 부른다
+// place = 존 안의 자리 (m), dx, dy = 그 화면 미분 (분기 밖에서 구한 것)
+vec4 SampleTurfA(vec2 place, vec2 dx, vec2 dy)
 {
-    if (uTurfHandle.x == 0u && uTurfHandle.y == 0u) return vec4(0.5);
-    return texture(sampler2D(uTurfHandle), place * vec2(1.0, -1.0) / TURF_SIZE_A);      // 그림의 첫 줄이 +y 이므로 v 를 뒤집는다
+    const vec2 SCALE = vec2(1.0, -1.0) / TURF_SIZE_A;       // 그림의 첫 줄이 +y 이므로 v 를 뒤집는다
+    return textureGrad(sampler2D(uTurfHandle), place * SCALE, dx * SCALE, dy * SCALE);
 }
 
 // a = SampleTurfA, place = 존 안의 자리 (m), xy = 월드 위치, dx, dy = place 의 화면 미분 (분기 밖에서 구한 것), detail = GetTurfDetail

@@ -24,6 +24,7 @@
 //  법선 : 존 노멀(uNearNormalStrength) ↔ mid 타일 노멀(uMidNormalStrength), hiWeight 로 블렌딩
 //  피처 : 존 피처맵 비트플래그 직접 샘플링 (uZoneFeatureHandle, R8ui)
 //  색상 : TerrainBaseColor(micro/macro) → 텍스처 피처 오버레이 → 물가의 자갈 → 풀밭 지면색 → 마당 흙 → 논밭 → 편집한 흙 → 디테일맵
+//  논밭이나 마당의 흙이 다 덮은 화소에서는 밑의 땅색, 자갈, 풀밭을 계산하지 않는다. 그래서 덮는 정도를 먼저 구한다
 //  풀밭 : 포기를 심는 컴퓨트와 같은 밀도 함수(inc_grass_density.glsl)로 지면을 풀 색으로 칠한다.
 //         포기 사이의 빈틈을 채우고, 포기가 가라앉는 먼 곳에서 풀밭 모양을 이어받는다.
 //         60 m 안에서는 그 위에 잔풀의 무늬와 법선을 입힌다 (inc_grass_turf.glsl).
@@ -48,6 +49,7 @@ in TES_OUT {
     float viewDepth;
     vec3  viewPosOut;
     float hiWeight;
+    vec4  bandJitter;   // 땅 텍스처가 바뀌는 높이의 흔들림 (꼭짓점에서 구한다)
 } frag_in;
 
 // ── 존별 핸들 ─────────────────────────────────────────────────
@@ -89,11 +91,11 @@ vec3 NearNormal(vec2 uv, vec3 worldPos, float hiWeight)
 // 절벽 밑에서는 삼각형 하나가 평지에서 벽 위까지 걸친다. 법선맵(1 m)은 그 아래쪽을 평지로 보므로,
 // 그대로 쓰면 풀과 모래의 색이 벽을 타고 톱니처럼 솟는다. 면은 가파른데 법선맵이 평평하다고 하면 면의 법선을 따른다
 // ! 가까운 곳에서는 월드 좌표의 float 가 모자라 면의 법선이 떨리므로 쓰지 않는다
-vec3 FixSteepNormal(vec3 normal, vec3 worldPos, float eyeDistance)
+vec3 FixSteepNormal(vec3 normal, vec3 dpdx, vec3 dpdy, float eyeDistance)
 {
-    vec3 face = cross(dFdx(worldPos), dFdy(worldPos));
+    vec3 face = cross(dpdx, dpdy);
+    if (face.z * face.z >= 0.4225 * dot(face, face)) return normal;         // 49 도보다 완만한 면 (0.4225 = 0.65²)
     float size = length(face);
-    if (size <= 0.0) return normal;
     face /= face.z < 0.0 ? -size : size;                                    // 위를 보게 한다
 
     float steep = smoothstep(0.35, 0.55, 1.0 - face.z);                     // 49 ~ 63 도부터
@@ -112,74 +114,81 @@ void WriteGBuffer(vec3 albedo, vec3 normal)
 // ============================================================
 void main()
 {
-    vec2 uv       = frag_in.uv;
-    vec3 worldPos = frag_in.fragPos.xyz;
+    vec2  uv          = frag_in.uv;
+    vec3  worldPos    = frag_in.fragPos.xyz;
+    float eyeDistance = distance(worldPos, cameraPos);
+
+    // 미분은 분기 밖에서 구한다. 월드 좌표보다 존 안의 자리가 작아 더 정밀하다
+    vec2  turfPlace = uv * NEAR_ZONE_SIZE;                            // 존 안의 자리 (m)
+    vec2  turfDx = dFdx(turfPlace), turfDy = dFdy(turfPlace);
+    vec3  dpdx = vec3(turfDx, dFdx(worldPos.z)), dpdy = vec3(turfDy, dFdy(worldPos.z));     // worldPos 의 미분
 
     // ── 피처 (비트플래그 직접 샘플링) ────────────────────────
     FeatureMasks masks = NearBitFeatureMasks(uv);
     RoughenRoadEdge(masks, worldPos.xy);
+    float offRoad = (1.0 - masks.water) * (1.0 - masks.motorway) * (1.0 - masks.road);     // 길과 물이 아닌 정도
 
     // ── 법선 ─────────────────────────────────────────────────
-    vec3 normal = FixSteepNormal(NearNormal(uv, worldPos, frag_in.hiWeight), worldPos, distance(worldPos, cameraPos));
-
-    // ── 색상 ─────────────────────────────────────────────────
-    vec4 color = TerrainBaseColor(worldPos, normal, true);
-
-    color = ApplyTexturedFeatureOverlay(color, worldPos, normal, masks);
-
-    vec2  turfPlace = uv * NEAR_ZONE_SIZE;                            // 존 안의 자리 (m)
-    vec2  turfDx = dFdx(turfPlace), turfDy = dFdy(turfPlace);         // 미분은 분기 밖에서 구한다
-    vec4  turfA = SampleTurfA(turfPlace);
-
-    // ── 물가의 자갈 ──────────────────────────────────────────
-    vec2  gravelSlope = vec2(0.0);
-    float gravel = ApplyShoreGravel(color.rgb, gravelSlope, masks, normal, worldPos.xy, turfDx, turfDy, distance(worldPos, cameraPos));
+    vec3 normal = FixSteepNormal(NearNormal(uv, worldPos, frag_in.hiWeight), dpdx, dpdy, eyeDistance);
 
     // ── 논밭이 덮는 정도 ─────────────────────────────────────
     // 땅을 닦은 것은 근거리 존뿐이라 mid 지형과 섞이는 바깥에서 함께 옅어진다.
-    // 흙이 다 덮는 곳(1)에서는 아래의 풀밭과 마당을 계산하지 않는다.
     float farmCover = 0.0;
     float farmSoft  = max(length(turfDx), length(turfDy));            // 한 화소의 크기 (m)
-    vec4  farmPic   = vec4(0.0);
     if (IsValid(uFarmHandle))
     {
-        farmPic   = textureGrad(sampler2D(uFarmHandle), FarmUV(uv), turfDx / NEAR_ZONE_SIZE, turfDy / NEAR_ZONE_SIZE);
+        vec4 farmPic = textureGrad(sampler2D(uFarmHandle), FarmUV(uv), turfDx / NEAR_ZONE_SIZE, turfDy / NEAR_ZONE_SIZE);
         farmCover = FarmSoil(farmPic, worldPos.xy, farmSoft) * frag_in.hiWeight;
     }
-    bool isOpen = farmCover < 1.0;                                    // 흙 밖의 땅이 조금이라도 보이는가
 
-    // ── 풀밭 지면색 ──────────────────────────────────────────
-    // 도로·수면은 밀도 0 이라 오버레이 위에 칠해도 그대로 남는다.
-    // mid 지형(terrain_mid.frag)도 같은 식으로 칠하므로 near 윈도우 경계에서 줄이지 않는다.
-    float grassCover = isOpen ? GrassGroundCover(worldPos.xy, worldPos.z, normal, masks,
-                                                 distance(worldPos.xy, cameraPos.xy), 1.0) * (1.0 - 0.85 * gravel) : 0.0;
-    GrassTurf turf = FlatTurf();
-    float turfDetail = GetTurfDetail(distance(worldPos, cameraPos));
-    if (grassCover > 0.0 && turfDetail > 0.0)
-    {
-        turf       = MakeTurf(turfA, turfPlace, worldPos.xy, turfDx, turfDy, turfDetail);
-        grassCover = BlendTurfCover(grassCover, turf.height);
-    }
-    if (grassCover > 0.0)
-    {
-        // 억새밭의 땅색. 포기가 사라지는 100 m 밖에서도 밭이 보인다
-        float field = GetFieldShare(worldPos.xy, length(normal.xy) / max(normal.z, 0.05));
-        turf.ratio *= GetFieldTint(field, worldPos.xy, distance(worldPos, cameraPos));
-    }
-    color.rgb = ApplyGrassGround(color.rgb, grassCover, turf.ratio);
-
-    // ── 마당과 고샅 = 다져진 흙 ──────────────────────────────────
+    // ── 마당과 고샅이 덮는 정도 ──────────────────────────────
     // 길과 물은 덮지 않는다. 근거리 존에만 있으므로 mid 지형과 섞이는 바깥에서 함께 옅어진다.
     float yardCover = 0.0;
-    vec2 maskUV = uv * (256.0 / 257.0) + vec2(0.5 / 257.0);     // 마스크 텍셀은 코너 정렬(0..256)이라 UV 를 텍셀 중심으로 맞춘다
+    vec2  maskUV = uv * (256.0 / 257.0) + vec2(0.5 / 257.0);    // 마스크 텍셀은 코너 정렬(0..256)이라 UV 를 텍셀 중심으로 맞춘다
     if (IsValid(uYardMaskHandle))
     {
         float mask = texture(sampler2D(uYardMaskHandle), maskUV).r;
-        float yard = isOpen ? YardWeight(mask, worldPos.xy) : 0.0;
-        yard *= (1.0 - masks.water) * (1.0 - masks.motorway) * (1.0 - masks.road) * frag_in.hiWeight;
-        if (yard > 0.0) color.rgb = mix(color.rgb, YardSoilColor(worldPos.xy, distance(worldPos, cameraPos)), yard);
-        grassCover *= 1.0 - yard;
-        yardCover = yard;
+        if (farmCover < 1.0) yardCover = YardWeight(mask, worldPos.xy) * offRoad * frag_in.hiWeight;
+    }
+
+    // ── 흙 밖의 땅이 조금이라도 보이는 곳 ────────────────────
+    vec4      color = vec4(0.0, 0.0, 0.0, 1.0);
+    vec2      gravelSlope = vec2(0.0);
+    float     grassCover = 0.0;
+    float     turfDetail = GetTurfDetail(eyeDistance);
+    GrassTurf turf = FlatTurf();
+    if (max(farmCover, yardCover) < 1.0)
+    {
+        color = TerrainBaseColorAt(worldPos, normal, dpdx, dpdy, frag_in.bandJitter);
+        color = ApplyTexturedFeatureOverlay(color, worldPos, dpdx, dpdy, normal, masks);
+
+        // ── 물가의 자갈 ──────────────────────────────────────
+        float gravel = ApplyShoreGravel(color.rgb, gravelSlope, masks, normal, worldPos.xy, turfDx, turfDy, eyeDistance);
+
+        // ── 풀밭 지면색 ──────────────────────────────────────
+        // 도로·수면은 밀도 0 이라 오버레이 위에 칠해도 그대로 남는다.
+        // mid 지형(terrain_mid.frag)도 같은 식으로 칠하므로 near 윈도우 경계에서 줄이지 않는다.
+        grassCover = GrassGroundCover(worldPos.xy, worldPos.z, normal, masks,
+                                      distance(worldPos.xy, cameraPos.xy), 1.0) * (1.0 - 0.85 * gravel);
+        if (grassCover > 0.0 && turfDetail > 0.0)
+        {
+            turf       = MakeTurf(SampleTurfA(turfPlace, turfDx, turfDy), turfPlace, worldPos.xy, turfDx, turfDy, turfDetail);
+            grassCover = BlendTurfCover(grassCover, turf.height);
+        }
+        if (grassCover > 0.0)
+        {
+            // 억새밭의 땅색. 포기가 사라지는 100 m 밖에서도 밭이 보인다
+            float field = GetFieldShare(worldPos.xy, length(normal.xy) / max(normal.z, 0.05));
+            turf.ratio *= GetFieldTint(field, worldPos.xy, eyeDistance);
+        }
+        color.rgb = ApplyGrassGround(color.rgb, grassCover, turf.ratio);
+    }
+
+    // ── 마당과 고샅 = 다져진 흙 ──────────────────────────────
+    if (yardCover > 0.0)
+    {
+        color.rgb   = mix(color.rgb, YardSoilColor(worldPos.xy, eyeDistance), yardCover);
+        grassCover *= 1.0 - yardCover;
     }
 
     // ── 논밭 ─────────────────────────────────────────────────
@@ -187,7 +196,9 @@ void main()
     vec2 farmSlope = vec2(0.0);
     if (farmCover > 0.0)
     {
-        FarmPoint farm = GetFarmPoint(farmCover, farmPic, uv, worldPos.xy, turfDx, turfDy, farmSoft, distance(worldPos, cameraPos));
+        // 그림을 다시 읽는다. 값을 여기까지 들고 오면 셰이더가 쓰는 레지스터가 늘어 GPU 가 한꺼번에 다루는 화소가 줄어든다
+        vec4 farmPic = textureGrad(sampler2D(uFarmHandle), FarmUV(uv), turfDx / NEAR_ZONE_SIZE, turfDy / NEAR_ZONE_SIZE);
+        FarmPoint farm = GetFarmPoint(farmCover, farmPic, uv, worldPos.xy, turfDx, turfDy, farmSoft, eyeDistance);
         color.rgb   = mix(color.rgb, farm.color, farm.cover);
         farmSlope   = farm.slope * farm.cover;
         gravelSlope *= 1.0 - farm.cover;
@@ -199,9 +210,8 @@ void main()
     if (frag_in.hiWeight < 1.0)
     {
         float low  = 1.0 - frag_in.hiWeight;
-        float open = (1.0 - masks.water) * (1.0 - masks.motorway) * (1.0 - masks.road);
         color.rgb  = ApplyLandUse(color.rgb, worldPos.xy, turfDx, turfDy,
-                                  min(low / max(1.0 - yardCover, 0.001), 1.0) * open, min(low / max(1.0 - farmCover, 0.001), 1.0) * (1.0 - masks.water));
+                                  min(low / max(1.0 - yardCover, 0.001), 1.0) * offRoad, min(low / max(1.0 - farmCover, 0.001), 1.0) * (1.0 - masks.water));
     }
 
     // ── 편집한 땅 = 흙색 ─────────────────────────────────────────

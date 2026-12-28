@@ -18,6 +18,7 @@ const float YARD_DETAIL_FAR = 40.0;                     // 잔 무늬가 사라�
 float YardWeight(float mask, vec2 xy)
 {
     if (mask <= 0.0) return 0.0;
+    if (mask >= 0.88) return 1.0;       // 노이즈가 가장 작아도 아래의 값이 1 이다
     float edge = GNoise(xy * 0.45 + 2.3) * 0.5 + GNoise(xy * 1.7 + 7.7) * 0.3 + GNoise(xy * 6.1 + 13.1) * 0.2 - 0.5;
     return smoothstep(0.30, 0.70, mask + edge * 1.5 * (1.0 - mask * mask));     // 마당 안쪽(1)은 흔들지 않는다
 }

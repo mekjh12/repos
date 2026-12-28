@@ -18,13 +18,18 @@
 //          맞닿은 두 셀이 같은 두 코너와 같은 텍셀을 읽으므로 레벨이 같다 → 균열 없음
 //          하한이 없으면 250 m 밖에서 변이 16 m 직선 하나가 되어, 절벽에서 몇 m 짜리
 //          삼각형 조각이 솟는다 (절벽 메시를 뚫고 나온다)
+//  하한 : 멀수록 큰 오차를 봐준다. 화면에서 약 2 픽셀(세로 1080, 시야각 45도)까지이다 (GetFloorStep)
+//          같은 0.5 m 를 끝까지 지키면 먼 논둑과 강가가 한두 픽셀짜리 삼각형으로 잘게 쪼개진다
+//          변의 거리는 두 끝에서만 구하므로 맞닿은 셀끼리 같다
+//
+//  셀 번호는 그리는 순서가 아니라 패치의 UV 에서 구한다. 앞에서부터 그리려고 순서를 뒤집기 때문이다 (NearTerrainRenderer)
 //
 //  ※ 비동기
 //    curvHandle == 0 이면 상한 = uTessMax, 하한 = 1.0 (상한/하한 없음)
 //
 //  텍셀 레이아웃
-//    오차 맵 (cx,cy) : R=Inner상한(ERROR_EPS)  G=아래변하한(FLOOR_EPS)
-//                      B=왼변하한(FLOOR_EPS)    A=Inner하한(FLOOR_EPS)
+//    오차 맵 (cx,cy) : R=Inner상한(ERROR_EPS)  G=아래변하한  B=왼변하한  A=Inner하한
+//      하한은 봐주는 오차 네 단계(FLOOR_EPS)의 레벨을 2비트씩 담는다 (0~3 = 레벨 1, 2, 4, 8)
 //      윗변 = (cx, cy+1).G   오른변 = (cx+1, cy).B
 // ══════════════════════════════════════════════════════════════
 
@@ -70,11 +75,23 @@ float NearDistToTess(float d)
     return clamp(tess, uTessMin, uTessMax);
 }
 
-// 셀 코너 레벨 : 코너 XY + mid 타일 높이 → 카메라까지 3D 거리
-float CornerLevel(vec2 xy)
+// 셀 코너의 거리 : 코너 XY + mid 타일 높이 → 카메라까지 3D 거리
+float CornerDistance(vec2 xy)
 {
     float z = SampleLowHeight(xy, cameraPos.z);
-    return NearDistToTess(distance(vec3(xy, z), cameraPos));
+    return distance(vec3(xy, z), cameraPos);
+}
+
+// 거리 → 봐줄 오차의 단계 (0~3). zone_error_map.comp 의 FLOOR_EPS 의 650 배 거리에서 바꾼다
+int GetFloorStep(float d)
+{
+    return d < 490.0 ? 0 : d < 715.0 ? 1 : d < 1105.0 ? 2 : 3;
+}
+
+// 하한 채널 → 그 단계의 레벨 1, 2, 4, 8
+float DecodeFloor(float v, int tier)
+{
+    return float(1 << ((int(v * 255.0 + 0.5) >> (tier * 2)) & 3));
 }
 
 // 텍스처 값(레벨/16) → 레벨 1, 2, 4, 8, 16
@@ -98,9 +115,9 @@ void main()
     pHandle = tcs_in[0].handle;
 
     // ── 셀 좌표 / 셀 AABB ───────────────────────────────────
-    int cellId = gl_PrimitiveID % (CELL_DIM * CELL_DIM);
-    int cx     = cellId % CELL_DIM;
-    int cy     = cellId / CELL_DIM;
+    ivec2 cell = ivec2(tcs_in[0].uv * float(CELL_DIM) + 0.5);     // 첫 꼭짓점이 셀의 좌하단이다
+    int   cx   = cell.x;
+    int   cy   = cell.y;
 
     float cellW = (wMax.x - wMin.x) / float(CELL_DIM);
     float cellH = (wMax.y - wMin.y) / float(CELL_DIM);
@@ -116,10 +133,14 @@ void main()
     }
 
     // ── 거리 기반 레벨 ──────────────────────────────────────
-    float l0 = CornerLevel(vec2(cellMin.x, cellMin.y));
-    float l1 = CornerLevel(vec2(cellMax.x, cellMin.y));
-    float l2 = CornerLevel(vec2(cellMax.x, cellMax.y));
-    float l3 = CornerLevel(vec2(cellMin.x, cellMax.y));
+    float d0 = CornerDistance(vec2(cellMin.x, cellMin.y));
+    float d1 = CornerDistance(vec2(cellMax.x, cellMin.y));
+    float d2 = CornerDistance(vec2(cellMax.x, cellMax.y));
+    float d3 = CornerDistance(vec2(cellMin.x, cellMax.y));
+    float l0 = NearDistToTess(d0);
+    float l1 = NearDistToTess(d1);
+    float l2 = NearDistToTess(d2);
+    float l3 = NearDistToTess(d3);
 
     float innerVal = max(max(l0, l1), max(l2, l3));
     vec4  outerVal = max(vec4(l0, l0, l1, l3), vec4(l3, l1, l2, l2));     // 왼변, 아래변, 오른변, 윗변
@@ -134,12 +155,16 @@ void main()
     {
         vec4 cMain = texelFetch(sampler2D(ch), ivec2(cx, cy), 0);
         // 하한(A) = cMain.a, 상한(R) = cMain.r
-        if (!isNear) innerVal = clamp(innerVal, DecodeCap(cMain.a), DecodeCap(cMain.r));
+        float cap = DecodeCap(cMain.r);
+        if (!isNear) innerVal = clamp(innerVal, min(DecodeFloor(cMain.a, GetFloorStep(min(min(d0, d1), min(d2, d3)))), cap), cap);
 
         // 변의 하한은 가까운 셀에도 쓴다. 맞닿은 셀이 멀어도 같은 값이 나와야 한다
         float right = texelFetch(sampler2D(ch), ivec2(cx + 1, cy), 0).b;
         float upper = texelFetch(sampler2D(ch), ivec2(cx, cy + 1), 0).g;
-        outerVal = max(outerVal, vec4(DecodeCap(cMain.b), DecodeCap(cMain.g), DecodeCap(right), DecodeCap(upper)));
+        outerVal = max(outerVal, vec4(DecodeFloor(cMain.b, GetFloorStep(min(d0, d3))),      // 왼변
+                                      DecodeFloor(cMain.g, GetFloorStep(min(d0, d1))),      // 아래변
+                                      DecodeFloor(right,   GetFloorStep(min(d1, d2))),      // 오른변
+                                      DecodeFloor(upper,   GetFloorStep(min(d2, d3)))));    // 윗변
     }
 
     gl_TessLevelOuter[0] = outerVal.x;

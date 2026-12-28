@@ -3,6 +3,14 @@ using OpenGL;
 
 namespace Terrain
 {
+    /// <summary>근거리 지형을 어디에 그리는가</summary>
+    public enum TerrainZoneTarget
+    {
+        Screen,     // G-버퍼
+        Shadow,     // 섀도맵
+        HiZ,        // HiZ 의 깊이
+    }
+
     /// <summary>
     /// 근거리(존) 지형 렌더링 셰이더 래퍼.
     /// <para>
@@ -26,7 +34,8 @@ namespace Terrain
         private const string TCS = @"\Terrain\GpuShader\terrain_zone.tcs";
         private const string TES = @"\Terrain\GpuShader\terrain_near.tes";
         private const string FRAG = @"\Terrain\GpuShader\terrain_near.frag";
-        private const string FRAG_SHADOW = @"\Terrain\GpuShader\terrain_shadow.frag";   // 깊이 전용 (본문 비어 있음)
+        private const string FRAG_SHADOW = @"\Terrain\GpuShader\terrain_shadow.frag";   // 섀도맵: 깊이 전용 (본문 비어 있음)
+        private const string FRAG_HIZ = @"\Terrain\GpuShader\terrain_hiz.frag";         // HiZ: 거리에 비례하는 깊이
 
         // ── TCS : 테셀레이션 / 컬링 ──────────────────────────────
         private int _locTessMin;
@@ -76,17 +85,14 @@ namespace Terrain
         private int _locNearLowroadHalfWM;
 
         // ── 생성자 ───────────────────────────────────────────────
-        /// <param name="depthOnly">
-        /// true 면 프래그먼트를 비어 있는 terrain_shadow.frag 로 바꾼 섀도맵 전용 프로그램을 만든다.
-        /// vert/tcs/tes 는 화면 패스와 같아 메시가 일치한다.
-        /// </param>
-        public TerrainZoneShader(string projectPath, bool depthOnly = false) : base()
+        /// <param name="target">무엇에 그리는가. 프래그먼트만 다르고 vert/tcs/tes 는 같아 메시가 일치한다</param>
+        public TerrainZoneShader(string projectPath, TerrainZoneTarget target = TerrainZoneTarget.Screen) : base()
         {
-            _name = depthOnly ? GetType().Name + "_Shadow" : GetType().Name;
+            _name = target == TerrainZoneTarget.Screen ? GetType().Name : GetType().Name + "_" + target;
             VertFileName = projectPath + VERT;
             TcsFileName = projectPath + TCS;
             TesFileName = projectPath + TES;
-            FragFileName = projectPath + (depthOnly ? FRAG_SHADOW : FRAG);
+            FragFileName = projectPath + (target == TerrainZoneTarget.Shadow ? FRAG_SHADOW : target == TerrainZoneTarget.HiZ ? FRAG_HIZ : FRAG);
             InitCompileShader();
         }
 

@@ -25,8 +25,9 @@ uniform vec2  uFieldBlend = vec2(40.0, 100.0);          // 가까운 색에서 �
 float GetFieldShare(vec2 xy, float tangent)
 {
     float hill  = smoothstep(0.05, 0.25, tangent) * (1.0 - smoothstep(0.70, 1.0, tangent));
-    float shape = GNoise(xy * uFieldScale + 3.1) * 0.65 + GNoise(xy * uFieldScale * 3.4 + 7.9) * 0.35;
-    return smoothstep(uFieldAmount - 0.03, uFieldAmount + 0.05, shape + hill * uFieldHill);
+    float broad = GNoise(xy * uFieldScale + 3.1) * 0.65 + hill * uFieldHill;
+    if (broad + 0.35 <= uFieldAmount - 0.03) return 0.0;        // 잔 무늬가 가장 커도 밭이 되지 않는다
+    return smoothstep(uFieldAmount - 0.03, uFieldAmount + 0.05, broad + GNoise(xy * uFieldScale * 3.4 + 7.9) * 0.35);
 }
 
 // 풀밭 색에 곱하는 값. 밭이 아니면 1. eyeDistance = 카메라까지의 거리 (m)
