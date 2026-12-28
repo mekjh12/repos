@@ -53,6 +53,7 @@ const vec2  SHORE_FADE  = vec2(3.0, 6.5);   // 물가의 바깥으로 이만큼 
 const float THIN_WATER  = 0.22;             // 이보다 얕으면 엷어진다 (m)
 const vec2  WET_FADE    = vec2(90.0, 160.0);        // 젖은 땅은 이 거리에서 옅어져 없어진다 (m)
 const float FOAM_DETAIL = 45.0;             // 이보다 가까운 거품에는 잔거품을 더한다 (m)
+const float MAX_BEND    = 2.2;              // 거친 물에서도 바닥이 이 배까지만 일렁인다. 자갈이 뒤틀려 보이지 않게 한다
 const float TAU         = 6.28318531;
 
 /// 흐름을 따라 움직이는 무늬. xy = 잔물결의 기울기 (-1 ~ 1), z = 거품의 무늬 (0 ~ 1).
@@ -124,7 +125,7 @@ void main()
     vec3  normal = normalize(vec3(-ripple * wave, 1.0));
 
     // ── 물 밑 ────────────────────────────────────────────────
-    vec2  bent      = uv + ripple * uBend * wave / uCalmWave * min(depth, 1.5) / max(vViewZ, 2.0) * vec2(uScreenSize.y / uScreenSize.x, 1.0);
+    vec2  bent      = uv + ripple * uBend * min(wave / uCalmWave, MAX_BEND) * min(depth, 1.5) / max(vViewZ, 2.0) * vec2(uScreenSize.y / uScreenSize.x, 1.0);
     bent            = clamp(bent, vec2(0.001), vec2(0.999));
     float bentDepth = GetDepthBehind(bent, toEye.z);
     if (bentDepth <= 0.0)                               // 물 앞에 선 것이 물속에 번지지 않게 한다

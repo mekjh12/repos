@@ -48,6 +48,7 @@ const int PART_FRUIT   = 16;    // 고추
 const int PART_CABBAGE = 17;    // 배추. 밝기가 1 을 넘는 만큼 속잎의 색이 된다
 const int PART_RADISH  = 18;    // 무청
 const int PART_ROOT    = 19;    // 무의 뿌리
+const int PART_STONE   = 20;    // 물가의 강돌
 
 uniform vec3  uLeafColor  = vec3(0.27, 0.33, 0.11);     // 푸른 잎
 uniform vec3  uDryColor   = vec3(0.50, 0.41, 0.19);     // 마른 잎
@@ -65,6 +66,8 @@ uniform float uWeedUp     = 0.90;                       // 잡초의 법선을 �
 uniform vec3  uStrawColor = vec3(0.585, 0.490, 0.285);   // 볏단의 볏짚
 uniform float uCropUp     = 0.65;                       // 벼의 법선을 위로 섞는 비율. 논 전체가 한 면처럼 빛을 받게 한다
 uniform float uFieldUp    = 0.40;                       // 밭작물의 법선을 위로 섞는 비율. 포기마다 따로 보이게 한다
+uniform vec3  uStoneDark  = vec3(0.34, 0.33, 0.31);     // 강돌의 색. 어두운 것
+uniform vec3  uStoneLight = vec3(0.57, 0.55, 0.50);     // 강돌의 색. 밝은 것
 uniform float uNormalUp   = 0.5;                        // 법선을 위로 섞는 비율. 서 있는 잎이 땅보다 어두워지지 않게 한다
 
 // 밭작물의 색. luck = 잎마다의 난수
@@ -91,6 +94,15 @@ void main()
     bool isHead = part >= PART_PLUME && part <= PART_YELLOW && !isWeed;        // 이삭이나 꽃
 
     vec3 N = normalize(vNormal);
+    if (part == PART_STONE)
+    {
+        // 강돌. 잎이 아니라 바위의 음영이다
+        float grain = GNoise(vWorldPos.xy * 23.0 + vWorldPos.z * 17.0) * 0.6 + GNoise(vWorldPos.xy * 71.0 - vWorldPos.z * 53.0) * 0.4;
+        gAlbedo = vec4(mix(uStoneDark, uStoneLight, vDry) * (0.82 + 0.36 * grain) * vParam.y, 1.0);
+        gNormal = GBufPackNormal(N, GM_OPAQUE, 0.0);
+        gDepth  = GBufEncodeDepth(vViewDepth);
+        return;
+    }
     if (dot(N, cameraPos - vWorldPos) < 0.0) N = -N;    // 양면
     N = normalize(mix(N, vec3(0.0, 0.0, 1.0), isWeed ? uWeedUp : isRice ? uCropUp : part == PART_CABBAGE ? uCropUp : part > PART_STRAW ? uFieldUp : uNormalUp));
 

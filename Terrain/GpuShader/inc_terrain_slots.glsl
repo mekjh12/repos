@@ -16,8 +16,9 @@
 #define H_FAULT                9
 #define H_DETAIL               10
 #define H_WATERNORMAL          11
+#define H_GRAVEL               12
 
-#define H_SLOT_COUNT                 12
+#define H_SLOT_COUNT                 13
 #define H_GROUND_MIN                 0
 #define H_GROUND_MAX                 4
 

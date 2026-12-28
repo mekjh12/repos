@@ -84,6 +84,7 @@
     <Compile Include="Grass\GrassGround.cs" />
     <Compile Include="Grass\GrassMaskBlock.cs" />
     <Compile Include="Grass\GrassTurfTexture.cs" />
+    <Compile Include="Loader2\GravelTexture.cs" />
     <Compile Include="Loader2\HeightmapPyramidBuilder2.Debug.cs" />
     <Compile Include="Packer\TilePackHeader.cs" />
     <Compile Include="Packer\TilePackReader.cs" />
@@ -97,6 +98,7 @@
     <Compile Include="Plant\PlantMeshBuilder.FieldCrop.cs" />
     <Compile Include="Plant\PlantMeshBuilder.Meadow.cs" />
     <Compile Include="Plant\PlantMeshBuilder.Reed.cs" />
+    <Compile Include="Plant\PlantMeshBuilder.Stone.cs" />
     <Compile Include="Plant\PlantMeshBuilder.Weed.cs" />
     <Compile Include="Plant\PlantPlaceShader.cs" />
     <Compile Include="Plant\PlantPoseShader.cs" />
@@ -183,6 +185,8 @@
     <None Include="app.config" />
     <Compile Include="Streamer\ZoneStreamer.ErrorMap.cs" />
     <None Include="GpuShader\inc_farm_ground.glsl" />
+    <None Include="GpuShader\inc_shore.glsl" />
+    <None Include="GpuShader\inc_shore_gravel.glsl" />
     <None Include="GpuShader\inc_water_surface.glsl" />
     <None Include="GpuShader\inc_wind.glsl" />
     <None Include="GpuShader\inc_yard_ground.glsl" />

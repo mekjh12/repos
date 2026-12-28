@@ -38,6 +38,8 @@ namespace Structures
         private const float WATER_GAP = 0.4f;               // 물에서 띄우는 거리 (m)
         private const float RIVER_EDGE = 0.6f;              // 물가에서 이만큼 안쪽부터 강의 바위로 본다 (m)
         private const float RIVER_CALM = 9.0f;              // 잔잔한 물에서는 물가에서 이만큼 안쪽까지만 난다 (m)
+        private const float BANK_REACH = 6.0f;              // 여울의 옆으로 보는 거리. 물가에서 바깥으로 (m)
+        private const float BANK_CHANCE = 0.30f;            // 여울의 옆에 작은 바위가 더 날 확률
         private const float WAY_GAP = 1.2f;                 // 길에서 띄우는 거리 (m)
         private const int SEED = 5381;                      // 난수의 씨앗. 바꾸면 온 세계의 바위가 바뀌고 지운 바위의 기억도 어긋난다
 
@@ -252,6 +254,7 @@ namespace Structures
                     float patch = GetPatch(x, y);
                     float chance = isInRiver ? GetRiverChance(rapid, -water, patch, isBig) * Density
                         : GetChance(spot, isBig) * (patch + (1.0f - patch) * 0.6f * spot.Cliff) * Density;     // 절벽 밑은 덜 끊어진다
+                    if (!isInRiver && !isBig && water < BANK_REACH && Rapids != null) chance += BANK_CHANCE * Rapids(x, y) * Density;       // 여울의 옆은 강가도 굵은 돌밭이다
                     if (Hash(gridX, gridY, layer + 4, SEED) >= chance) continue;
 
                     uint id = (uint)(1 + cy * side + cx + layer * 0x10000);

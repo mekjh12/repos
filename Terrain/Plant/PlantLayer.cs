@@ -9,7 +9,7 @@ namespace Terrain.Plant
     /// |---|---|---|
     /// | `SILVER` 큰 풀 (억새, 갈대) | 100 m | 0.6 ~ 2.6 m |
     /// | `MEADOW` 들꽃 (강아지풀, 쑥부쟁이, 산국) | 60 m | 0.3 ~ 0.7 m |
-    /// | `WEED` 낮은 잡초 | 40 m | 0.1 ~ 0.4 m |
+    /// | `WEED` 낮은 잡초, 강돌 | 40 m | 0.1 ~ 0.4 m |
     /// | `CROP` 작물 (벼, 볏단, 밭작물) | 75 m | 0.2 ~ 2.1 m |
     /// </summary>
     public sealed class PlantLayer
@@ -34,12 +34,12 @@ namespace Terrain.Plant
             IsShadowed = true,
         };
 
-        /// <summary>낮은 잡초. 발밑의 빈 곳을 채운다. 모양 0 ~ 2 잡초, 3 질경이</summary>
+        /// <summary>낮은 잡초. 발밑의 빈 곳을 채운다. 모양 0 ~ 2 잡초, 3 질경이, 4 ~ 5 물가의 강돌</summary>
         public static readonly PlantLayer WEED = new PlantLayer
         {
             Index = 1,
             TimerName = "Plant_Weed",
-            VariantCount = 4,
+            VariantCount = 6,
             CellReach = 3,
             CandidateSide = 48,
             StructureReach = 3.5f,

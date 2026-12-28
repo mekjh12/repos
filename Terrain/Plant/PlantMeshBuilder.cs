@@ -8,7 +8,7 @@ namespace Terrain.Plant
     /// # 포기 메시 만들기 (PlantMeshBuilder)
     /// 한 층(`PlantLayer`)의 포기를 모두 만든다. 텍스처 없이 삼각형만 쓴다
     /// - 큰 풀: 억새 (이 파일), 갈대 (`.Reed.cs`)
-    /// - 낮은 잡초: 잡초, 질경이 (`.Weed.cs`)
+    /// - 낮은 잡초: 잡초, 질경이 (`.Weed.cs`), 물가의 강돌 (`.Stone.cs`)
     /// - 들꽃: 강아지풀, 쑥부쟁이, 산국 (`.Meadow.cs`)
     /// - 작물: 벼, 볏단 (`.Rice.cs`), 콩, 수수, 고추, 배추, 무 (`.FieldCrop.cs`)
     ///

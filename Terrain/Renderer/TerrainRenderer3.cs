@@ -173,6 +173,7 @@ namespace Terrain
             // 공유 리소스
             _bindlessTerrainTextures = new BindlessTerrainTextures();
             _bindlessTerrainTextures[TerrainTextureSlot.Fault] = FaultTextureMapGenerator.Generate(512, 512, 45);
+            _bindlessTerrainTextures[TerrainTextureSlot.Gravel] = GravelTexture.Create();
 
             BindlessTerrainTextures.GenerateGlslHeader(StrRes.PROJECT_PATH + "\\Terrain\\GpuShader");
 

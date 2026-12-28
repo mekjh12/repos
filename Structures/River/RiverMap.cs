@@ -41,9 +41,21 @@ namespace Structures
         }
 
         private readonly Dictionary<(int, int), Zone> _zones = new Dictionary<(int, int), Zone>();      // 물이 있는 존
+        private readonly Lazy<float> _rapidSlope;                   // 여울의 기준. 처음 읽을 때 한 번 구한다 (여러 스레드에서 읽는다)
 
         /// <summary>물이 있는 존</summary>
         public IReadOnlyCollection<Zone> Zones => _zones.Values;
+
+        /// <summary>여울의 기준이 되는 수면의 비탈 (1 m 에 내려가는 높이). 존을 다 담은 뒤에 읽는다</summary>
+        internal float RapidSlope => _rapidSlope.Value;
+
+        /// <summary>
+        /// 생성자. 존이 없는 빈 지도이다
+        /// </summary>
+        public RiverMap()
+        {
+            _rapidSlope = new Lazy<float>(() => RiverRapids.FindSlope(this));
+        }
 
         /// <summary>존 하나의 강. 물이 없으면 null.</summary>
         public Zone Find(int zoneX, int zoneY) => _zones.TryGetValue((zoneX, zoneY), out Zone zone) ? zone : null;

@@ -12,6 +12,7 @@ namespace Terrain.Plant
     /// | 1 | 넓은 잎이 낮게 퍼진다 |
     /// | 2 | 가는 잎이 드문드문 높이 선다 |
     /// | 3 | 질경이. 둥근 잎이 땅에 붙어 퍼지고 가는 꽃대가 선다 |
+    /// | 4, 5 | 강돌 (`.Stone.cs`) |
     /// </summary>
     public sealed partial class PlantMeshBuilder
     {
@@ -34,7 +35,8 @@ namespace Terrain.Plant
 
         private void AddWeedLayer(int lod, int variant)
         {
-            if (variant == PLANTAIN_VARIANT) AddPlantain(lod);
+            if (variant >= STONE_VARIANT) AddStone(lod, variant);
+            else if (variant == PLANTAIN_VARIANT) AddPlantain(lod);
             else AddWeed(lod, variant);
         }
 

@@ -36,6 +36,7 @@ namespace Terrain.Loader2
         Fault = 9,   // 절차적 생성 — Load()에서 건드리지 않음
         Detail = 10,
         [ReservedSlot] WaterNormal = 11,
+        [ReservedSlot] Gravel = 12,  // 물가의 자갈. 코드로 만든다 (GravelTexture)
     }
 
 

@@ -14,6 +14,7 @@
 #include "./../Grass/inc_grass_turf.glsl"      // MakeTurf(), ApplyTurfNormal() — 가까운 땅의 풀 무늬
 #include "inc_yard_ground.glsl"     // YardWeight(), YardSoilColor() — 마당과 고샅의 흙바닥
 #include "inc_farm_ground.glsl"     // GetFarmPoint() — 논바닥, 둑, 밭이랑
+#include "inc_shore_gravel.glsl"    // ApplyShoreGravel() — 물가와 강바닥의 자갈
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 인코딩 (팔면체 법선, 셰이딩 모델, 깊이)
 
 // ══════════════════════════════════════════════════════════════
@@ -21,7 +22,7 @@
 //
 //  법선 : 존 노멀(uNearNormalStrength) ↔ mid 타일 노멀(uMidNormalStrength), hiWeight 로 블렌딩
 //  피처 : 존 피처맵 비트플래그 직접 샘플링 (uZoneFeatureHandle, R8ui)
-//  색상 : TerrainBaseColor(micro/macro) → 텍스처 피처 오버레이 → 풀밭 지면색 → 마당 흙 → 논밭 → 편집한 흙 → 디테일맵
+//  색상 : TerrainBaseColor(micro/macro) → 텍스처 피처 오버레이 → 물가의 자갈 → 풀밭 지면색 → 마당 흙 → 논밭 → 편집한 흙 → 디테일맵
 //  풀밭 : 포기를 심는 컴퓨트와 같은 밀도 함수(inc_grass_density.glsl)로 지면을 풀 색으로 칠한다.
 //         포기 사이의 빈틈을 채우고, 포기가 가라앉는 먼 곳에서 풀밭 모양을 이어받는다.
 //         60 m 안에서는 그 위에 잔풀의 무늬와 법선을 입힌다 (inc_grass_turf.glsl).
@@ -129,6 +130,10 @@ void main()
     vec2  turfDx = dFdx(turfPlace), turfDy = dFdy(turfPlace);         // 미분은 분기 밖에서 구한다
     vec4  turfA = SampleTurfA(turfPlace);
 
+    // ── 물가의 자갈 ──────────────────────────────────────────
+    vec2  gravelSlope = vec2(0.0);
+    float gravel = ApplyShoreGravel(color.rgb, gravelSlope, masks, normal, worldPos.xy, turfDx, turfDy, distance(worldPos, cameraPos));
+
     // ── 논밭이 덮는 정도 ─────────────────────────────────────
     // 땅을 닦은 것은 근거리 존뿐이라 mid 지형과 섞이는 바깥에서 함께 옅어진다.
     // 흙이 다 덮는 곳(1)에서는 아래의 풀밭과 마당을 계산하지 않는다.
@@ -146,7 +151,7 @@ void main()
     // 도로·수면은 밀도 0 이라 오버레이 위에 칠해도 그대로 남는다.
     // mid 지형(terrain_mid.frag)도 같은 식으로 칠하므로 near 윈도우 경계에서 줄이지 않는다.
     float grassCover = isOpen ? GrassGroundCover(worldPos.xy, worldPos.z, normal, masks,
-                                                 distance(worldPos.xy, cameraPos.xy), 1.0) : 0.0;
+                                                 distance(worldPos.xy, cameraPos.xy), 1.0) * (1.0 - 0.85 * gravel) : 0.0;
     GrassTurf turf = FlatTurf();
     float turfDetail = GetTurfDetail(distance(worldPos, cameraPos));
     if (grassCover > 0.0 && turfDetail > 0.0)
@@ -182,6 +187,7 @@ void main()
         FarmPoint farm = GetFarmPoint(farmCover, farmPic, uv, worldPos.xy, turfDx, turfDy, farmSoft, distance(worldPos, cameraPos));
         color.rgb   = mix(color.rgb, farm.color, farm.cover);
         farmSlope   = farm.slope * farm.cover;
+        gravelSlope *= 1.0 - farm.cover;
         grassCover *= 1.0 - farm.cover;
     }
 
@@ -193,6 +199,7 @@ void main()
         color.rgb    = mix(color.rgb, EDIT_SOIL_COLOR, dug);
         grassCover  *= 1.0 - dug;
         farmSlope   *= 1.0 - dug;
+        gravelSlope *= 1.0 - dug;
     }
 
     color = ApplyDetailMap(color, worldPos);
@@ -203,7 +210,7 @@ void main()
     // 풀 무늬의 요철은 풀이 드러난 곳에만
     if (turfDetail > 0.0) normal = ApplyTurfNormal(normal, turf.slope, grassCover);
 
-    normal = normalize(normal + vec3(farmSlope, 0.0));      // 밭이랑
+    normal = normalize(normal + vec3(farmSlope + gravelSlope, 0.0));        // 밭이랑과 자갈
 
     // ── G-Buffer ─────────────────────────────────────────────
     WriteGBuffer(albedo, normal);

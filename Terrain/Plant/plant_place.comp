@@ -7,6 +7,7 @@
 #include "./../Grass/inc_grass_place.glsl"      // GetFieldShare() — 억새밭 (지형의 땅색과 같은 식)
 #include "./../GpuShader/inc_yard_ground.glsl"  // YardWeight()
 #include "./../GpuShader/inc_farm_ground.glsl"  // FarmSoil() — 논밭
+#include "./../GpuShader/inc_shore.glsl"        // GetShorePattern(), GetGravelCover() — 자갈밭 (지형과 같은 식)
 #include "./../Plant/inc_plant.glsl"
 
 // ══════════════════════════════════════════════════════════════
@@ -23,7 +24,8 @@
 //  집과 담 둘레 | 4 m 안에는 없고 14 m 까지 드물다 | 0.8 m 안에는 없다 | 짧다. 질경이가 많다
 //  길가 | 없다                       | 들판과 같다             | 짧다. 질경이가 많다
 //  논밭 | 없다. 둑에도 없다        | 둑에만                  | 둑에만
-//  물가 | 갈대의 무더기              | 드물다                  | 길고 푸르다
+//  물가 | 갈대의 무더기. 얕은 물속까지 | 드물다                | 길고 푸르다
+//  자갈밭 | 없다                     | 드물다                  | 드물다. 대신 강돌이 놓인다
 // ══════════════════════════════════════════════════════════════
 
 layout(local_size_x = 64) in;
@@ -38,6 +40,7 @@ const uvec2 VARIANT_SILVER   = uvec2(0u, 3u);       // 큰 풀 : 억새
 const uvec2 VARIANT_REED     = uvec2(3u, 2u);       // 큰 풀 : 갈대
 const uvec2 VARIANT_WEED     = uvec2(0u, 3u);       // 잡초 : 잡초
 const uvec2 VARIANT_PLANTAIN = uvec2(3u, 1u);       // 잡초 : 질경이
+const uvec2 VARIANT_STONE    = uvec2(4u, 2u);       // 잡초 : 강돌
 const uint  MEADOW_VARIANTS  = 2u;                  // 들꽃 : 풀마다의 모양 수. 차례는 강아지풀, 쑥부쟁이, 산국
 
 uniform ivec2 uCell;                        // 셀 좌표 (월드 / 16 m)
@@ -59,6 +62,10 @@ uniform float uLooseDensity = 0.30;         // 밭 밖에서 드문드문 모여
 uniform float uReedDensity  = 0.95;         // 갈대 무더기 안의 포기 수 (1 m² 에)
 uniform float uReedAmount   = 0.44;         // 이보다 큰 무늬에서 갈대가 난다. 작을수록 물가에 갈대가 많다
 uniform vec2  uReedReach    = vec2(5.0, 9.0);       // 물에서 이 거리까지 온전히 나고, 여기서 끝난다 (피처맵의 물 거리)
+
+// ── 강돌이 놓일 자리 ─────────────────────────────────────────
+uniform float uStoneDensity = 2.60;         // 자갈밭의 강돌 수 (1 m² 에)
+const float DEEP_WATER      = 99.0;         // 깊은 물과 물에서 먼 땅
 
 // ── 들꽃이 날 자리 (강아지풀, 쑥부쟁이, 산국) ────────────────
 uniform vec3  uMeadowDensity = vec3(1.90, 1.90, 1.70);      // 무더기 안의 포기 수 (1 m² 에)
@@ -125,13 +132,39 @@ float GetRoadShare(usampler2D featureMap, vec2 uv, vec2 xy)
     return 0.0;
 }
 
-// 갈대가 나는 정도 (0 ~ 1). 물가를 따라 끊어졌다 이어진다. 물 위는 0
-float GetReedShare(uint bits, vec2 xy)
+// 물가에서의 거리 (m). 물 밖은 1 ~ 15, 얕은 물속은 음수의 어림이다. 깊은 물과 물에서 먼 땅은 DEEP_WATER
+// 물속에서는 피처맵에 거리가 없으므로 둘레에 땅이 있는지 살핀다
+float GetShoreDistance(usampler2D featureMap, uint bits, vec2 uv, vec2 xy)
 {
-    uint d = (bits >> 4u) & 0x0Fu;
-    if ((bits & 0x0Eu) != 0u || d == 0u) return 0.0;
-    float shape = GNoise(xy * 0.050 + 70.1) * 0.75 + GNoise(xy * 0.33 + 25.7) * 0.25;
-    return smoothstep(uReedAmount, uReedAmount + 0.10, shape) * (1.0 - smoothstep(uReedReach.x, uReedReach.y, float(d)));
+    if ((bits & 0x08u) == 0u)
+    {
+        uint d = (bits >> 4u) & 0x0Fu;
+        return d == 0u ? DEEP_WATER : float(d);
+    }
+    ivec2 size = textureSize(featureMap, 0);
+    for (int k = 0; k < 16; k++)
+    {
+        float angle = float(k & 7) * 0.7853982;
+        vec2  away  = vec2(cos(angle), sin(angle)) * (k < 8 ? 1.2 : 2.4);
+        if ((FetchFeatureBits(featureMap, size, uv + away / ZONE_SIZE, vec2(ZONE_SIZE), xy + away) & 0x08u) == 0u) return k < 8 ? -0.6 : -1.8;
+    }
+    return DEEP_WATER;
+}
+
+// 갈대가 나는 정도 (0 ~ 1). 물가를 따라 끊어졌다 이어지고, 얕은 물속으로 조금 들어간다
+float GetReedShare(uint bits, float shore, vec2 xy)
+{
+    if ((bits & 0x06u) != 0u || shore >= uReedReach.y) return 0.0;
+    float share = smoothstep(uReedAmount, uReedAmount + 0.10, GetShorePattern(xy)) * (1.0 - smoothstep(uReedReach.x, uReedReach.y, shore));
+    return share * (shore < -1.0 ? 0.45 : shore < 0.0 ? 0.80 : 1.0);
+}
+
+// 강돌의 수 (1 m² 에). 물에서 멀수록 드물다
+float GetStoneDensity(uint bits, float shore, vec2 xy)
+{
+    if ((bits & 0x06u) != 0u || shore > SHORE_GRAVEL.y + 1.5) return 0.0;
+    float gravel = GetGravelCover(max(shore, 0.0), xy);
+    return uStoneDensity * gravel * gravel * (shore < 0.0 ? 0.6 : 1.0);
 }
 
 // 물에 가까운 정도 (0 ~ 1). 물 위는 0
@@ -191,24 +224,29 @@ void main()
         float grove;
         uint  kind    = 0u;                     // 들꽃의 풀
         bool  isReed  = false;                  // 갈대인가
+        bool  isStone = false;                  // 강돌인가
         float field   = GetFieldShare(xy, length(n.xy) / n.z);
         float density = uLayer == 0 ? GetSilverDensity(xy, field, grove)
                       : uLayer == 1 ? GetWeedDensity(xy, field, grove) : GetMeadowDensity(xy, field, r2.y, kind, grove);
-        if (uLayer != 0 && pick > density) continue;        // 큰 풀은 물가를 본 뒤에 거른다. 갈대가 날 수 있다
+        if (uLayer == 2 && pick > density) continue;        // 큰 풀과 잡초는 물가를 본 뒤에 거른다. 갈대와 강돌이 날 수 있다
 
         float wet = 0.0, road = 0.0;            // 물가와 길가인 정도
         if (IsValid(uZoneFeatureHandle))
         {
             usampler2D featureMap = usampler2D(uZoneFeatureHandle);
             uint bits = FetchFeatureBits(featureMap, textureSize(featureMap, 0), uv, vec2(ZONE_SIZE), xy);
-            float reed = uLayer == 0 ? GetReedShare(bits, xy) : 0.0;
+            float shore = GetShoreDistance(featureMap, bits, uv, xy);
+            float reed = uLayer == 0 ? GetReedShare(bits, shore, xy) : 0.0;
+            float stones = uLayer == 1 ? GetStoneDensity(bits, shore, xy) : 0.0;
+            isStone = pick < stones;
             isReed = pick < reed * uReedDensity;
             if (isReed)
             {
                 density = reed * uReedDensity;
                 grove   = reed;
             }
-            else density *= GrassFeatureDensityBits(bits) * (1.0 - reed);
+            else if (isStone) density = stones;
+            else density *= GrassFeatureDensityBits(bits) * (1.0 - reed) * (1.0 - 0.85 * GetGravelCover(shore, xy));
             if (pick > density) continue;
 
             wet  = GetWetShare(bits);
@@ -270,7 +308,14 @@ void main()
             dry    = clamp(dry * 0.7 + field * 0.4, 0.0, 1.0) * (1.0 - wet);                    // 억새밭은 마르고 물가는 푸르다
             form   = clamp((GNoise(xy * 0.31 + 90.0) - 0.5) * 1.9 + 0.5 + (r2.x - 0.5) * 0.6, 0.0, 1.0);    // 같은 모양끼리 모여 난다
             range  = VARIANT_WEED;
-            if (r2.y < edge * uPlantain) range = VARIANT_PLANTAIN;                              // 밟히는 곳에는 질경이와
+            if (isStone)
+            {
+                scale = mix(0.30, 1.05, r.x * r.x) + (GHash12(grid * 5.17 + 2.3) > 0.94 ? 0.75 : 0.0);     // 거의 다 잘고 가끔 큰 것이 있다
+                dry   = r2.y;                                                                               // 돌의 밝기
+                form  = r2.x;
+                range = VARIANT_STONE;
+            }
+            else if (r2.y < edge * uPlantain) range = VARIANT_PLANTAIN;                              // 밟히는 곳에는 질경이와
             else if (r2.y < edge * 0.85) form = 0.5;                                            // 넓은 잎이 낮게 퍼진 것이 많다
         }
 

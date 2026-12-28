@@ -141,10 +141,11 @@ PlantPose GetPlantPose(vec2 shrink)
         float flutter = sin(clock * (5.0 + 3.0 * aParam.w) + aParam.w * 40.0 + phase) * (0.015 + 0.07 * gust);
         bend += flank * (flutter * aParam.x * (1.0 - eyeDistance / FLUTTER_DISTANCE));
     }
-    bend *= isSheaf ? 0.0 : uWindStrength;
+    bool isStone = aParam.z > 19.5;             // 강돌 (PART_STONE). 바람과 발길에 움직이지 않는다
+    bend *= isSheaf || isStone ? 0.0 : uWindStrength;
 
     // ── 밟힘 ─────────────────────────────────────────────────
-    vec2  press   = eyeDistance < PRESS_DISTANCE && !isSheaf ? GetPress(root, vec2(c, s)) : vec2(0.0);
+    vec2  press   = eyeDistance < PRESS_DISTANCE && !isSheaf && !isStone ? GetPress(root, vec2(c, s)) : vec2(0.0);
     float pressed = length(press);
     bend = bend * (1.0 - pressed) + press * PRESS_ANGLE;
 
