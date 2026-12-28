@@ -50,7 +50,7 @@ struct PieceModel           // 80 B
     vec4 bounds;            // x = 메시의 수평 반지름 (처마 포함), y = 텍스처의 세로 기준이 월드 높이인가 (0, 1), z = LOD2 에서 다음으로 갈 때 없어지는 세부의 크기 (m), w = 바위인가 (0, 1)
     vec4 lod;               // xy = LOD0, LOD1 에서 다음으로 갈 때 없어지는 세부의 크기 (m), z = 나무 면, w = 그 밖의 면의 깊이 순서 (GetDepthOrder)
     vec4 boxMin;            // xyz = 메시의 가장 작은 좌표 (모든 LOD, 처마 포함), w = 기둥의 굵기 (m). 기둥이 아니면 0
-    vec4 boxMax;            // xyz = 메시의 가장 큰 좌표
+    vec4 boxMax;            // xyz = 메시의 가장 큰 좌표, w = 둥근 기초를 까는가 (0, 1)
 };
 
 // turn.z 를 푼다: 모델 번호 6비트, 가로로 이은 수 - 1 이 9비트, 세로로 이은 수 - 1. (StructureInstanceBuffer.PackModel)
@@ -69,10 +69,10 @@ layout(std430, binding = 0) readonly  buffer Instances { PieceInstance instances
 layout(std430, binding = 1) writeonly buffer Visible   { uint          visible[];   };
 layout(std430, binding = 2) readonly  buffer Zones     { ZoneSlot      zones[];     };
 layout(std430, binding = 3) readonly  buffer Models    { PieceModel    models[];    };
-layout(std430, binding = 4)           buffer Commands  { uint          cmds[];      };  // DrawElementsIndirectCommand x (모델 수 x LOD_COUNT + 1). 마지막이 기초
+layout(std430, binding = 4)           buffer Commands  { uint          cmds[];      };  // DrawElementsIndirectCommand x (모델 수 x LOD_COUNT + 2). 마지막 둘이 네모난 기초와 둥근 기초
 
 uniform int   uInstanceCount;       // 살필 자리 수
-uniform int   uFoundationCommand;   // 기초 상자의 명령 번호
+uniform int   uFoundationCommand;   // 기초 상자의 명령 번호. 다음 번호가 둥근 기초이다
 uniform float uRenderDistance;      // 그리는 거리 (수평, m)
 uniform float uLodScale;            // 세부의 크기에 곱하면 LOD 를 바꾸는 거리가 된다 (m)
 uniform int   uForcedLod = -1;      // 0 이상이면 거리와 상관없이 이 LOD (확인용)
@@ -165,5 +165,5 @@ void main()
     if (count.x > 1 || count.y > 1) lod = 3u;       // 이어 붙인 것은 가장 단순한 메시만 늘일 수 있다
 
     Emit(uint(modelIndex) * LOD_COUNT + lod, i | (lod << LOD_SHIFT));
-    if (hasFoundation) Emit(uint(uFoundationCommand), i | FOUNDATION_BIT);
+    if (hasFoundation) Emit(uint(uFoundationCommand) + (model.boxMax.w > 0.5 ? 1u : 0u), i | FOUNDATION_BIT);
 }

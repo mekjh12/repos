@@ -56,6 +56,7 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="CameraFollow.cs" />
     <Compile Include="CameraUBO.cs" />
     <Compile Include="FPSCamera.cs" />
     <Compile Include="OrbitCamera.cs" />

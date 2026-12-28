@@ -306,7 +306,6 @@ namespace csgl3d
                 Vertex3f foot = player.FootWorld;
                 camera.PivotPosition = new Vertex3f(foot.x, foot.y, foot.z + ACTOR_CAMERA_HEIGHT);   // 구조물 위에 서면 카메라도 같이 올라간다
                 _isActorPlaced = true;
-                KeepCameraAboveWater(camera);
             }
 
             // 구르기 시작하면 곡괭이질을 그만둔다
@@ -370,6 +369,7 @@ namespace csgl3d
             _characters.PrepareRender(duration, camera.Position, (center, radius) => IsSphereInView(_vp, center, radius));
             TramplePlants(duration);
             TouchWater(duration);
+            UpdateHalterHand(duration);   // 고삐를 잡은 팔 (FormTerrain2.Halter.cs)
             PrepareTethers(camera.Position);   // 말뚝과 줄, 말 등의 짐 (FormTerrain2.Npc.cs)
         }
 
@@ -395,20 +395,6 @@ namespace csgl3d
                 Character character = _characters.GetVisible(i);
                 _river.Touch(character.Slot, character.FootWorld, character.Motion.Velocity, character.Kind.Radius * ACTOR_WAIST, duration);
             }
-        }
-
-        /// <summary>카메라가 물속으로 내려가지 않게 한다. 물속에서는 수면이 보이지 않는다.</summary>
-        private void KeepCameraAboveWater(Camera camera)
-        {
-            const float CLEARANCE = 0.12f;      // 수면과 카메라 사이의 거리 (m)
-            Vertex3f eye = camera.Position, pivot = camera.PivotPosition;
-            float? level = _river?.GetLevel(eye.x, eye.y);
-            if (!level.HasValue || eye.z >= level.Value + CLEARANCE || camera.Distance <= CLEARANCE) return;
-
-            // 카메라는 피봇에서 각도만큼 위에 있다. 수면 위로 나오는 각도까지만 내려가게 한다
-            float rise = (level.Value + CLEARANCE - pivot.z) / camera.Distance;
-            camera.CameraPitch = (float)(System.Math.Asin(System.Math.Max(-1.0, System.Math.Min(1.0, rise))) * 180.0 / System.Math.PI);
-            camera.UpdateCameraVectors();
         }
 
         /// <summary>
@@ -468,7 +454,9 @@ namespace csgl3d
 
             for (int i = 0; i < _characters.VisibleCount; i++)
             {
-                _characters.GetVisible(i).Model.Render(camera, vp, _animateShader);
+                Character character = _characters.GetVisible(i);
+                if (character.IsPlayer && IsPlayerHidden) continue;     // 카메라가 몸속에 있다 (FormTerrain2.Camera.cs)
+                character.Model.Render(camera, vp, _animateShader);
             }
 
             Gl.StencilMask(0xFF);

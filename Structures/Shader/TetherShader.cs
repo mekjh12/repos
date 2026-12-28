@@ -13,6 +13,7 @@ namespace Structures
         public const int POSITION_LOCATION = 0;     // aPosition 의 자리
         public const int NORMAL_LOCATION = 1;       // aNormal 의 자리
         public const int COLOR_LOCATION = 2;        // aColor 의 자리
+        public const int TEXTURE_LOCATION = 3;      // aTexture 의 자리
         private const string VERTEX_FILE = @"Structures\Shader\Tether.vert";      // 버텍스 셰이더 (프로젝트 폴더 기준)
         private const string FRAGMENT_FILE = @"Structures\Shader\Tether.frag";    // 프래그먼트 셰이더 (프로젝트 폴더 기준)
 
@@ -43,6 +44,7 @@ namespace Structures
             BindAttribute(POSITION_LOCATION, "aPosition");
             BindAttribute(NORMAL_LOCATION, "aNormal");
             BindAttribute(COLOR_LOCATION, "aColor");
+            BindAttribute(TEXTURE_LOCATION, "aTexture");
         }
 
         protected override void GetAllUniformLocations()

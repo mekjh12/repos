@@ -66,6 +66,7 @@ namespace Structures
         private const float PREVIEW_EDGE_RADIUS = 0.015f;   // 미리보기 모서리 막대의 굵기 절반 (m)
         private const float LINE_RADIUS = 0.03f;             // 땅 위에 보여 주는 선의 굵기 절반 (m)
         private const float PREVIEW_TINT = 0.55f;           // 미리보기와 지울 조각의 메시에 색을 섞는 비율
+        private const int FOUNDATION_COMMANDS = 2;          // 기초의 명령 수 (상자, 원기둥). 명령의 맨 뒤에 둔다
         private const int COMMAND_UINTS = 5;                // 간접 명령 하나의 uint 수 (count, instanceCount, firstIndex, baseVertex, baseInstance)
         private const int ZONE_FLOATS = 36;                 // 존 하나의 float 수 (행렬 16, 평면 4 x 4, 카메라 자리 4)
         private const int MODEL_FLOATS = 20;                // 모델 하나의 float 수
@@ -86,6 +87,7 @@ namespace Structures
         private readonly StructureInstanceBuffer _instances;            // 놓인 조각
         private readonly MeshRange[] _meshes;                           // 모델마다의 메시 구간 (LOD0, 미리보기용)
         private readonly MeshRange _cube;                               // -1 ~ 1 상자 (기초, 미리보기 모서리)
+        private readonly MeshRange _cylinder;                           // -1 ~ 1 높이의 원기둥 (둥근 부재의 기초)
         private readonly uint _vao;                                     // 모든 메시의 VAO
         private readonly uint _vbo;                                     // 꼭짓점
         private readonly uint _ibo;                                     // 인덱스
@@ -150,12 +152,12 @@ namespace Structures
                 new Dictionary<string, string> { { PieceMeshBuilder.ROCK_MATERIAL, rockTexture } });
             _instances = new StructureInstanceBuffer();
 
-            // 메시: 모델마다 LOD 순서로, 마지막에 상자
+            // 메시: 모델마다 LOD 순서로, 마지막에 기초로 쓰는 상자와 원기둥
             PieceMeshBuilder builder = new PieceMeshBuilder();
             int modelCount = PieceModel.Count;
             float[] models = new float[modelCount * MODEL_FLOATS];
             _meshes = new MeshRange[modelCount];
-            _commands = new uint[(modelCount * PieceMeshBuilder.LOD_COUNT + 1) * COMMAND_UINTS];
+            _commands = new uint[(modelCount * PieceMeshBuilder.LOD_COUNT + FOUNDATION_COMMANDS) * COMMAND_UINTS];
 
             for (int i = 0; i < modelCount; i++)
             {
@@ -191,11 +193,16 @@ namespace Structures
                 models[k + 16] = max.x;
                 models[k + 17] = max.y;
                 models[k + 18] = max.z;
+                models[k + 19] = PieceMeshBuilder.IsRound(kind) ? 1.0f : 0.0f;
             }
             int firstCubeIndex = builder.IndexCount;
             builder.AppendUnitCube();
             _cube = new MeshRange { First = firstCubeIndex, Count = builder.IndexCount - firstCubeIndex };
             SetCommandMesh(modelCount * PieceMeshBuilder.LOD_COUNT, _cube);
+            int firstCylinderIndex = builder.IndexCount;
+            builder.AppendUnitCylinder();
+            _cylinder = new MeshRange { First = firstCylinderIndex, Count = builder.IndexCount - firstCylinderIndex };
+            SetCommandMesh(modelCount * PieceMeshBuilder.LOD_COUNT + 1, _cylinder);
 
             _visibleBuffer = Gl.GenBuffer();
             _commandBuffer = Gl.GenBuffer();
@@ -373,7 +380,7 @@ namespace Structures
             triangles = 0;
             for (int i = 0; i < commands.Length; i += COMMAND_UINTS)
             {
-                bool isFoundation = i + COMMAND_UINTS >= commands.Length;     // 마지막 명령은 기초 상자이다. 몸체를 이미 세었다
+                bool isFoundation = i + FOUNDATION_COMMANDS * COMMAND_UINTS >= commands.Length;     // 마지막 명령들은 기초이다. 몸체를 이미 세었다
                 if (!isFoundation) pieces += (int)commands[i + 1];
                 triangles += (long)commands[i] / 3 * commands[i + 1];
             }
@@ -451,6 +458,9 @@ namespace Structures
             }
             _commands[foundation * COMMAND_UINTS + 4] = first;     // 기초: 모든 조각에 하나씩 있을 수 있다
             first += (uint)_instances.Count;
+            _commands[(foundation + 1) * COMMAND_UINTS + 4] = first;     // 둥근 기초: 둥근 부재에만 있다
+            for (int i = 0; i < _instances.Counts.Count; i++)
+                if (PieceMeshBuilder.IsRound(PieceModel.GetKind(i))) first += (uint)_instances.Counts[i];
 
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _visibleBuffer);
             Gl.BufferData(BufferTarget.ShaderStorageBuffer, Math.Max(1, first) * sizeof(uint), IntPtr.Zero, BufferUsage.DynamicCopy);
@@ -580,7 +590,7 @@ namespace Structures
             float bodyBottom = piece.TopZ - piece.Thickness;
             if (piece.BottomZ >= bodyBottom - PieceMeshBuilder.MIN_FOUNDATION) return;
 
-            Draw(_cube, piece, 0.0f, 0.0f, (piece.BottomZ + bodyBottom) * 0.5f,
+            Draw(PieceMeshBuilder.IsRound(piece.Kind) ? _cylinder : _cube, piece, 0.0f, 0.0f, (piece.BottomZ + bodyBottom) * 0.5f,
                 piece.Kind.Width * 0.5f, piece.Kind.Depth * 0.5f, (bodyBottom - piece.BottomZ) * 0.5f,
                 PieceMeshBuilder.GetFoundationLayer(piece.Kind));
         }

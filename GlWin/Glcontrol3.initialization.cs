@@ -381,20 +381,26 @@ namespace GlWindow
             // 마우스 이동 이벤트
             MouseMove += (s, e) =>
             {
+                if (IsCursorHeld && MouseMode != MOUSE_GAME_MODE.NONE)
+                {
+                    RotateWithHeldCursor(e);
+                    return;
+                }
+
                 Mouse.CurrentPosition = new Vertex2i(e.X, e.Y);
                 Vertex2i delta = Mouse.DeltaPosition;
 
                 if (MouseMode == MOUSE_GAME_MODE.CAMERA_ROUND_ROT)
                 {
                     // 카메라 회전
-                    _camera?.Yaw(-delta.x);
-                    _camera?.Pitch(delta.y);
+                    _camera?.Yaw(-delta.x * MouseSensitivity);
+                    _camera?.Pitch(delta.y * MouseSensitivity);
                 }
                 else if (MouseMode == MOUSE_GAME_MODE.CAMERA_ROUND_ROT2)
                 {
                     // 카메라 회전
-                    _camera?.Yaw(-delta.x);
-                    _camera?.Pitch(delta.y);
+                    _camera?.Yaw(-delta.x * MouseSensitivity);
+                    _camera?.Pitch(delta.y * MouseSensitivity);
                 }
 
                 Mouse.PrevPosition = new Vertex2i(e.X, e.Y);

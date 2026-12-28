@@ -33,9 +33,11 @@ namespace Structures
         private const float STAKE_DEPTH = 0.25f;            // 말뚝이 땅에 묻힌 깊이 (m). 비탈에서 뜨지 않게 한다
         private const float KNOT_HEIGHT = 0.46f;            // 줄을 묶은 높이 (m)
 
-        private static readonly Vertex3f ROPE_COLOR = new Vertex3f(0.56f, 0.46f, 0.30f);       // 줄의 색 (새끼줄)
+        private static readonly Vertex3f ROPE_COLOR = new Vertex3f(0.42f, 0.33f, 0.20f);       // 줄의 색 (새끼줄)
         private static readonly Vertex3f STAKE_COLOR = new Vertex3f(0.36f, 0.27f, 0.19f);      // 말뚝 옆면의 색
         private static readonly Vertex3f STAKE_TOP_COLOR = new Vertex3f(0.55f, 0.43f, 0.30f);  // 말뚝 윗면의 색 (나뭇결)
+
+        private static readonly Vertex3f NO_TEXTURE = new Vertex3f(0.0f, 0.0f, PieceMeshBuilder.NO_LAYER);     // 그림이 없는 면
 
         // 말 등의 짐 하나
         private struct Load
@@ -153,8 +155,10 @@ namespace Structures
         /// <summary>G-버퍼에 그린다. 더한 것이 없으면 아무것도 하지 않는다.</summary>
         /// <param name="viewProj">카메라의 자리를 뺀 뷰-투영 행렬</param>
         /// <param name="eye">그 카메라의 자리 (월드)</param>
-        public void Render(Matrix4x4f viewProj, Vertex3f eye)
+        /// <param name="materials">재질 그림을 가진 구조물 렌더러</param>
+        public void Render(Matrix4x4f viewProj, Vertex3f eye, StructureRenderer materials)
         {
+            materials.BindMaterials();
             Vertex3f shift = _eye - eye;        // 더한 뒤에 카메라가 움직였으면 그만큼 옮긴다
             Draw(viewProj * Matrix4x4f.Translated(shift.x, shift.y, shift.z));
         }
@@ -228,9 +232,9 @@ namespace Structures
 
         private void AddTriangle(Vertex3f a, Vertex3f b, Vertex3f c, Vertex3f normalA, Vertex3f normalB, Vertex3f normalC, Vertex3f color)
         {
-            _vertices[_count++] = new TetherVertex { Position = a, Normal = normalA, Color = color };
-            _vertices[_count++] = new TetherVertex { Position = b, Normal = normalB, Color = color };
-            _vertices[_count++] = new TetherVertex { Position = c, Normal = normalC, Color = color };
+            _vertices[_count++] = new TetherVertex { Position = a, Normal = normalA, Color = color, Texture = NO_TEXTURE };
+            _vertices[_count++] = new TetherVertex { Position = b, Normal = normalB, Color = color, Texture = NO_TEXTURE };
+            _vertices[_count++] = new TetherVertex { Position = c, Normal = normalC, Color = color, Texture = NO_TEXTURE };
         }
 
         private void CreateBuffers()
@@ -265,6 +269,7 @@ namespace Structures
             AddAttribute(TetherShader.POSITION_LOCATION, stride, 0);
             AddAttribute(TetherShader.NORMAL_LOCATION, stride, 12);
             AddAttribute(TetherShader.COLOR_LOCATION, stride, 24);
+            AddAttribute(TetherShader.TEXTURE_LOCATION, stride, 36);
             Gl.BindVertexArray(0);
             Gl.BindBuffer(BufferTarget.ArrayBuffer, 0);
         }

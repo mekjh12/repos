@@ -25,7 +25,7 @@ namespace Structures
     {
         private const string VERTEX_FILE = @"Structures\Shader\Structure.vert";      // 버텍스 셰이더 (프로젝트 폴더 기준)
         private const string FRAGMENT_FILE = @"Structures\Shader\Structure.frag";    // 프래그먼트 셰이더 (프로젝트 폴더 기준)
-        private const float TEXTURE_SIZE = 2.4f;    // 텍스처 한 변의 실제 길이 (m). inc_structure.glsl 의 STRUCTURE_TEXTURE_SIZE 와 같아야 한다
+        internal const float TEXTURE_SIZE = 2.4f;   // 텍스처 한 변의 실제 길이 (m). inc_structure.glsl 의 STRUCTURE_TEXTURE_SIZE 와 같아야 한다
         private const int COLOR_UNIT = 0;           // 색 배열의 텍스처 유닛 (법선은 그다음 유닛). Structure.frag 의 binding 과 같아야 한다
 
         private int _locViewProj;           // uViewProj 위치

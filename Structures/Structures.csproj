@@ -76,6 +76,7 @@
     <Compile Include="Cliff\CliffMesher.cs" />
     <Compile Include="Cliff\Crag.cs" />
     <Compile Include="Cliff\CragStore.cs" />
+    <Compile Include="Collision\StructureSight.cs" />
     <Compile Include="Farm\FarmMaker.cs" />
     <Compile Include="Farm\FarmOutline.cs" />
     <Compile Include="Farm\FarmPlanner.cs" />

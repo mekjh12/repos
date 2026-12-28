@@ -61,6 +61,9 @@ namespace Structures
         /// <summary>도면 좌표에서의 겨누기. 땅은 보지 않는다</summary>
         internal PiecePicker Picker { get; }
 
+        /// <summary>도면 좌표에서의 시선 (카메라가 막히는 곳)</summary>
+        internal StructureSight Sight { get; }
+
         /// <summary>
         /// 생성자. `BlueprintCollector` 가 모을 때와 `BlueprintFile` 이 읽을 때만 만든다.
         /// </summary>
@@ -94,6 +97,7 @@ namespace Structures
             }
             Collision = new StructureCollision(_store);
             Picker = new PiecePicker(_store, (x, y) => null);
+            Sight = new StructureSight(_store);
         }
 
         /// <summary>부재를 그릴 모델 번호. 옆에 이어진 지붕에 따라 다르다 (`PieceModel`)</summary>

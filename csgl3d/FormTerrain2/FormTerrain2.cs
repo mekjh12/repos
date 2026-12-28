@@ -293,6 +293,7 @@ namespace csgl3d
 
             GlErrorLog.Check("셰이더와 섀도맵");
 
+            InitCamera();  // 마우스 감도와 카메라 (FormTerrain2.Camera.cs)
             InitActor();   // 캐릭터 (FormTerrain2.Actor.cs)
             InitPhysics(); // 물리 (FormTerrain2.Physics.cs)
             GlErrorLog.Check("캐릭터와 물리");
@@ -398,6 +399,10 @@ namespace csgl3d
             UpdateStructures(camera);   // 구조물 놓기 요청 처리 (FormTerrain2.Structure.cs)
             UpdateInteract(duration, camera);   // 앞에 있는 문과 말: 안내, 여닫기, 고삐 잡기 (FormTerrain2.Interact.cs)
 
+            using (new Probe("Update_Camera"))
+            {
+                UpdateCameraView(duration, camera);   // 피봇을 따라가는 눈의 자리 (FormTerrain2.Camera.cs)
+            }
             camera.UpdateCloseNear(GetCameraClearance(camera));   // 가까운 패스들이 함께 쓰는 NEAR. 카메라 자리가 정해진 뒤에 한다
 
             _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera, scaled: 0.6f);
@@ -851,6 +856,7 @@ namespace csgl3d
                 IniFile.WritePrivateProfileString("sunlight", "Air", _lightingManager.Lighting.AirDensity / SceneLighting.DEFAULT_AIR_DENSITY);
                 IniFile.WritePrivateProfileString("sunlight", "Gamma", _lightingManager.Lighting.IsGammaCorrected.ToString());
             }
+            if (_glControl3 != null) SaveCameraSettings();
             if (_river != null) IniFile.WritePrivateProfileString("river", "Reflection", _river.IsReflected.ToString());
             if (_terrainRenderer != null) IniFile.WritePrivateProfileString("plant", "Density", _terrainRenderer.Plants.Density);
 

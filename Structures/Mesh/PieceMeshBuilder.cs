@@ -48,6 +48,7 @@ namespace Structures
         public const int FLOATS_PER_VERTEX = 18;       // 꼭짓점 하나의 float 수 (위치 3, 색 3, 법선 3, 접선 3, 재질 3, 돌쩌귀 3)
         public const float NO_LAYER = -1.0f;           // 텍스처가 없는 면의 재질 번호
         public const float MIN_FOUNDATION = 0.01f;     // 이보다 얇은 기초는 그리지 않는다 (m). StructureCull.comp 와 같게
+        private const float ROUND_FOUNDATION = 0.96f;  // 둥근 기초의 반지름 / 부재 너비의 절반
         public const int LOD_COUNT = 4;                // 종류마다 만드는 메시의 수
         public const string ROCK_MATERIAL = "rock";    // 바위 재질의 이름. 그림은 `Res\Structure` 가 아니라 테마의 `Ground` 에 있다
 
@@ -56,13 +57,13 @@ namespace Structures
         private const float LAYER_PAVING = 1.0f;       // 박석 바닥 (한 칸에 3 x 3)
         private const float LAYER_STONE_BASE = 2.0f;   // 장대석 (한 줄 0.3 m)
         private const float LAYER_PLASTER = 3.0f;      // 회벽
-        private const float LAYER_WOOD = 4.0f;         // 기둥, 보, 서까래
+        internal const float LAYER_WOOD = 4.0f;        // 기둥, 보, 서까래
         private const float LAYER_DECK = 5.0f;         // 우물마루 (한 칸)
         private const float LAYER_GATE_PLANK = 6.0f;   // 대문 널
         private const float LAYER_PAPER_DOOR = 7.0f;   // 띠살 창호 (윗면에서 0.28 ~ 1.93 m 아래)
         private const float LAYER_ROOF_TILE = 8.0f;    // 기와 (골 간격 0.3 m)
         private const float LAYER_RIDGE_TILE = 9.0f;   // 용마루 적새
-        private const float LAYER_THATCH = 10.0f;      // 볏짚 이엉 (한 켜 0.4 m)
+        internal const float LAYER_THATCH = 10.0f;     // 볏짚 이엉 (한 켜 0.4 m)
         private const float LAYER_MUD = 11.0f;         // 황토 흙벽
         private const float LAYER_BRUSH = 12.0f;       // 싸리울 (윗면에서 0.3, 1.0 m 아래에 띠)
         private const float LAYER_FIELD_STONE = 13.0f; // 막돌 (진흙 없이 쌓은 돌)
@@ -202,6 +203,32 @@ namespace Structures
         }
 
         /// <summary>
+        /// 둥근 살림(짚가리, 우물, 돌탑)의 기초로 늘여 쓰는 -1 ~ 1 높이의 원기둥을 더한다. 밑면은 땅속이라 만들지 않는다.
+        /// </summary>
+        public void AppendUnitCylinder()
+        {
+            const int SIDES = 20;
+            for (int k = 0; k < SIDES; k++)
+            {
+                double angle0 = Math.PI * 2.0 * k / SIDES, angle1 = Math.PI * 2.0 * (k + 1) / SIDES;
+                float x0 = (float)Math.Cos(angle0), y0 = (float)Math.Sin(angle0), x1 = (float)Math.Cos(angle1), y1 = (float)Math.Sin(angle1);
+                Vertex3f shift0 = P(NO_LAYER, (float)angle0, 0.0f), shift1 = P(NO_LAYER, (float)angle1, 0.0f);      // 그림이 둘레를 따라 돌게 가로로 민다
+                Vertex3f low0 = P(x0 * ROUND_FOUNDATION, y0 * ROUND_FOUNDATION, -1.0f), low1 = P(x1 * ROUND_FOUNDATION, y1 * ROUND_FOUNDATION, -1.0f);
+                Vertex3f high0 = P(low0.x, low0.y, 1.0f), high1 = P(low1.x, low1.y, 1.0f);
+
+                uint first = (uint)VertexCount;
+                AddVertex(low0, WHITE, P(x0, y0, 0.0f), P(-y0, x0, 0.0f), shift0);
+                AddVertex(low1, WHITE, P(x1, y1, 0.0f), P(-y1, x1, 0.0f), shift1);
+                AddVertex(high1, WHITE, P(x1, y1, 0.0f), P(-y1, x1, 0.0f), shift1);
+                AddVertex(high0, WHITE, P(x0, y0, 0.0f), P(-y0, x0, 0.0f), shift0);
+                AddVertex(P(0.0f, 0.0f, 1.0f), WHITE, AXIS_Z, AXIS_X, P(NO_LAYER, 0.0f, 0.0f));
+                AddVertex(high0, WHITE, AXIS_Z, AXIS_X, P(NO_LAYER, 0.0f, 0.0f));
+                AddVertex(high1, WHITE, AXIS_Z, AXIS_X, P(NO_LAYER, 0.0f, 0.0f));
+                _indices.AddRange(new[] { first, first + 1, first + 2, first, first + 2, first + 3, first + 4, first + 5, first + 6 });
+            }
+        }
+
+        /// <summary>
         /// 만든 꼭짓점을 배열로 돌려준다.
         /// </summary>
         public float[] ToVertexArray()
@@ -260,6 +287,14 @@ namespace Structures
             if (kind == PieceKind.BrushFence || kind == PieceKind.BrushGate) return LAYER_BRUSH;
             if (kind.Role == PieceRole.Prop) return LAYER_FIELD_STONE;
             return kind == PieceKind.YardWall || kind == PieceKind.EarthPlatform ? LAYER_YARD_WALL : LAYER_STONE_BASE;
+        }
+
+        /// <summary>
+        /// 몸체가 둥근 부재인가. 기초도 둥글게 깔아 네모난 모서리가 밖으로 나오지 않게 한다.
+        /// </summary>
+        public static bool IsRound(PieceKind kind)
+        {
+            return kind == PieceKind.Haystack || kind == PieceKind.Well || kind == PieceKind.StoneTower;
         }
 
         /// <summary>
@@ -786,6 +821,12 @@ namespace Structures
         {
             float u = 1.0f - t;
             return ROOF_RIDGE * (0.6f * u + 0.4f * u * u) - 0.05f * t;
+        }
+
+        /// <summary>용마루에서 처마 쪽으로 run (m) 만큼 내려온 자리의 지붕면의 높이. 기둥 윗면에서 잰다. 처마보다 멀면 처마 끝의 높이이다</summary>
+        internal static float GetRoofHeight(PieceKind kind, float run)
+        {
+            return kind.IsThatched ? ThatchHeight(Math.Min(run, THATCH_LENGTH)) : RoofHeight(Math.Min(run / ROOF_LENGTH, 1.0f));
         }
 
         /// <summary>텍스처에 곱하는 색을 밝거나 어둡게 한다. 1 을 넘어도 된다.</summary>

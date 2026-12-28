@@ -178,7 +178,7 @@ namespace csgl3d
         /// <param name="eye">카메라 자리 (월드)</param>
         private void RenderTethers(Matrix4x4f viewProj, Vertex3f eye)
         {
-            _tetherRenderer?.Render(viewProj, eye);
+            _tetherRenderer?.Render(viewProj, eye, _structureRenderer);
         }
 
         private void DisposeLivestock()

@@ -7,6 +7,9 @@ namespace Camera3d
     /// <summary>
     /// 피봇을 중심으로 도는 카메라.
     /// _position은 피봇, Position(눈 위치)은 피봇에서 Forward 반대로 Distance만큼 떨어진 점입니다.
+    ///
+    /// - `SetView` 를 부르면 눈만 따로 옮긴다. 피봇은 그대로이므로 겨누기와 놓기는 달라지지 않는다 (`CameraFollow`)
+    /// - `SetView` 를 부르지 않으면 `ViewDistance` 는 `Distance` 와 같다
     /// </summary>
     public class OrbitCamera : Camera
     {
@@ -41,6 +44,8 @@ namespace Camera3d
         private const float MIN_FARAWAY_DISTANCE = 0.1f;
         private const float MAX_FARAWAY_DISTANCE = 200_000.0f;
         private int _deltaTime;                              // 마지막 Update의 경과 시간 (ms)
+        private float _viewDistance = -1.0f;                 // 눈까지의 실제 거리 (m). 0보다 작으면 Distance 를 쓴다
+        private Vertex3f _lookOffset;                        // 피봇에서 눈이 바라보는 점까지 (m)
 
         public OrbitCamera(string name, float x, float y, float z, float distance) : base(name, x, y, z)
         {
@@ -51,9 +56,18 @@ namespace Camera3d
         /// <summary>눈 위치. 설정하면 눈이 그 위치에 오도록 피봇을 옮깁니다.</summary>
         public override Vertex3f Position
         {
-            get => _position - _cameraForward * _distance;
-            set => _position = value + _cameraForward * _distance;
+            get => LookPosition - _cameraForward * ViewDistance;
+            set => _position = value + _cameraForward * ViewDistance - _lookOffset;
         }
+
+        /// <summary>눈이 바라보는 점. `SetView` 를 부르지 않으면 피봇과 같다</summary>
+        public Vertex3f LookPosition => _position + _lookOffset;
+
+        /// <summary>눈에서 바라보는 점까지의 실제 거리 (m)</summary>
+        public override float ViewDistance => _viewDistance < 0.0f ? _distance : _viewDistance;
+
+        /// <summary>휠로 다가갈 수 있는 가장 가까운 거리 (m)</summary>
+        public float MinDistance { get; set; } = MIN_FARAWAY_DISTANCE;
 
         public override Vertex3f PivotPosition
         {
@@ -64,7 +78,7 @@ namespace Camera3d
         public override float Distance
         {
             get => _distance;
-            set => _distance = value.Clamp(MIN_FARAWAY_DISTANCE, MAX_FARAWAY_DISTANCE);
+            set => _distance = value.Clamp(MinDistance, MAX_FARAWAY_DISTANCE);
         }
 
         /// <summary>눈 위치의 모델 행렬 (ModelMatrix와 같음)</summary>
@@ -84,6 +98,17 @@ namespace Camera3d
         public override void UpdateCameraVectors() => SetBasis(-DirectionFromAngles());
 
         public void FarAway(float deltaDistance) => Distance = _distance + deltaDistance;
+
+        /// <summary>
+        /// 눈만 옮긴다. 피봇과 `Distance` 는 바뀌지 않는다
+        /// </summary>
+        /// <param name="viewDistance">바라보는 점에서 눈까지의 거리 (m)</param>
+        /// <param name="lookOffset">피봇에서 바라보는 점까지 (m)</param>
+        public void SetView(float viewDistance, Vertex3f lookOffset)
+        {
+            _viewDistance = System.Math.Max(viewDistance, 0.0f);
+            _lookOffset = lookOffset;
+        }
 
         /// <summary>
         /// 수평면 위에서 카메라가 보는 쪽으로 피봇을 옮긴다

@@ -261,7 +261,6 @@ namespace Physics
         {
             float mass = Matter.SpecificGravity * Volume;
             InverseMass = 1.0f / mass;
-            Console.WriteLine($"물질의 질량 {mass}");
         }
 
         /// <summary>

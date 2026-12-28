@@ -1,5 +1,8 @@
-﻿using System;
+﻿using OpenGL;
+using System;
+using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 
 namespace GlWindow
 {
@@ -31,6 +34,27 @@ namespace GlWindow
         public void SetVisibleMouse(bool isVisible)
         {
             _isMouseVisible = isVisible;
+        }
+
+        /// <summary>
+        /// 커서를 제자리에 잡아 둔 채 움직인 만큼 카메라를 돌린다. 커서를 되돌릴 때 오는 이동은 움직인 거리가 0 이라 돌지 않는다
+        /// </summary>
+        private void RotateWithHeldCursor(MouseEventArgs e)
+        {
+            // 창 밖에서 떼거나 다른 창으로 넘어가면 버튼을 뗀 것을 알 수 없다
+            if ((MouseButtons & MouseButtons.Right) == 0)
+            {
+                MouseMode = MOUSE_GAME_MODE.NONE;
+                return;
+            }
+
+            int deltaX = e.X - _heldCursor.X, deltaY = e.Y - _heldCursor.Y;
+            if (deltaX == 0 && deltaY == 0) return;
+
+            _camera?.Yaw(-deltaX * MouseSensitivity);
+            _camera?.Pitch(deltaY * MouseSensitivity);
+            Cursor.Position = PointToScreen(_heldCursor);
+            Mouse.PrevPosition = new Vertex2i(_heldCursor.X, _heldCursor.Y);
         }
     }
 }

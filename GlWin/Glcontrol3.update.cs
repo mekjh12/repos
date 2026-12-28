@@ -61,10 +61,12 @@ namespace GlWindow
             {
                 OrbitCamera orbitCamera = (OrbitCamera)_camera;
 
-                if (Keyboard.IsKeyDown(Key.W)) orbitCamera.GoForward(Constants.CAMERA_MOVE_DELTA);
-                if (Keyboard.IsKeyDown(Key.S)) orbitCamera.GoForward(-Constants.CAMERA_MOVE_DELTA);
-                if (Keyboard.IsKeyDown(Key.D)) orbitCamera.GoRight(Constants.CAMERA_MOVE_DELTA);
-                if (Keyboard.IsKeyDown(Key.A)) orbitCamera.GoRight(-Constants.CAMERA_MOVE_DELTA);
+                const float DIAGONAL = 0.70710678f;     // 비스듬히 갈 때 두 방향에 곱하는 값. 어느 쪽으로 가도 속도가 같다
+                int forward = (Keyboard.IsKeyDown(Key.W) ? 1 : 0) - (Keyboard.IsKeyDown(Key.S) ? 1 : 0);
+                int right = (Keyboard.IsKeyDown(Key.D) ? 1 : 0) - (Keyboard.IsKeyDown(Key.A) ? 1 : 0);
+                float speed = Constants.CAMERA_MOVE_DELTA * (forward != 0 && right != 0 ? DIAGONAL : 1.0f);
+                if (forward != 0) orbitCamera.GoForward(forward * speed);
+                if (right != 0) orbitCamera.GoRight(right * speed);
 
                 if (Keyboard.IsKeyDown(Key.E)) orbitCamera.GoUp(Constants.CAMERA_MOVE_DELTA);
                 if (Keyboard.IsKeyDown(Key.Q)) orbitCamera.GoUp(-Constants.CAMERA_MOVE_DELTA);

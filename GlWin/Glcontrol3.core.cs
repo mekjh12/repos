@@ -58,6 +58,7 @@ namespace GlWindow
         private Vertex3f _backColor = Vertex3f.Zero;
         private PolygonMode _polygonMode = PolygonMode.Fill;
         private MOUSE_GAME_MODE _mouseMode = MOUSE_GAME_MODE.NONE;
+        private Point _heldCursor;                  // 돌리는 동안 커서를 잡아 두는 자리 (컨트롤 좌표)
 
         // ==================================================================================
         //                              멤버 변수 - 카메라 및 뷰포트
@@ -124,7 +125,20 @@ namespace GlWindow
         public bool UseBuiltInKeys { get; set; } = true;
         /// <summary>그리기를 계속하는가. false 이면 화면이 멈춘다.</summary>
         public bool IsRunning { get => _isRunning; set => _isRunning = value; }
-        public MOUSE_GAME_MODE MouseMode { get => _mouseMode; set => _mouseMode = value; }
+        /// <summary>마우스로 카메라를 돌리는 중인가. 돌리기 시작할 때 커서를 잡아 둘 자리를 적는다 (`IsCursorHeld`)</summary>
+        public MOUSE_GAME_MODE MouseMode
+        {
+            get => _mouseMode;
+            set
+            {
+                if (IsCursorHeld && _mouseMode == MOUSE_GAME_MODE.NONE && value != MOUSE_GAME_MODE.NONE) _heldCursor = PointToClient(Cursor.Position);
+                _mouseMode = value;
+            }
+        }
+        /// <summary>마우스를 한 픽셀 옮길 때 카메라가 도는 각도 (도)</summary>
+        public float MouseSensitivity { get; set; } = 1.0f;
+        /// <summary>카메라를 돌리는 동안 커서를 제자리에 잡아 두는가. 창 끝에 닿아도 계속 돌 수 있다. 오른쪽 버튼으로 돌리는 폼만 켠다</summary>
+        public bool IsCursorHeld { get; set; }
         public uint Tick { get => _tick; set => _tick = value; }
         public ColorShader ColorShader { get => _colorShader; set => _colorShader = value; }
         public uint DepthTextureId => _gbuffer?.DepthTextureId ?? 0;

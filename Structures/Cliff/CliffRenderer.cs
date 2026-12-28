@@ -314,6 +314,14 @@ namespace Structures
             return isHit;
         }
 
+        /// <summary>그 자리가 절벽의 바위 속이거나 겉면에서 margin 안쪽인가. 땅속은 보지 않는다</summary>
+        /// <param name="margin">겉면에서 떨어져 있을 거리 (m)</param>
+        public bool IsInside(float worldX, float worldY, float worldZ, float margin)
+        {
+            CliffShape shape = FindShape(worldX, worldY);
+            return shape != null && shape.IsNearCliff(worldX, worldY) && shape.GetDepth(worldX, worldY, worldZ) > -margin;
+        }
+
         /// <summary>GL 자원을 해제한다. 만들던 것은 버린다.</summary>
         public void Dispose()
         {

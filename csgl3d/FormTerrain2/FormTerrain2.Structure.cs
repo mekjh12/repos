@@ -97,6 +97,7 @@ namespace csgl3d
                 GetSaveFolder("structures"),
                 Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles", "near_elev.pack"), _blueprints);
             _structureCollision = new StructureCollision(_structures);
+            _structureSight = new StructureSight(_structures);   // 카메라가 막히는 곳 (FormTerrain2.Camera.cs)
             _doors = new StructureDoors(_structures);   // 문 여닫기 (FormTerrain2.Door.cs)
             _piecePlacer = new PiecePlacer(_structures, zoneHeight);
             _piecePicker = new PiecePicker(_structures, zoneHeight);
@@ -653,6 +654,7 @@ namespace csgl3d
             DisposeBlueprints();
             _structures = null;
             _structureCollision = null;
+            _structureSight = null;
             _doors = null;
             _piecePlacer = null;
             _piecePicker = null;

@@ -134,7 +134,7 @@ namespace Structures
         }
 
         /// <summary>한 축에서 광선이 [min, max] 안에 있는 구간으로 [enter, exit] 를 좁힌다. 남는 구간이 없으면 false.</summary>
-        private static bool ClipAxis(float start, float direction, float min, float max, ref float enter, ref float exit)
+        internal static bool ClipAxis(float start, float direction, float min, float max, ref float enter, ref float exit)
         {
             const float PARALLEL = 1.0e-6f;    // 이보다 작으면 축과 나란한 것으로 본다
 

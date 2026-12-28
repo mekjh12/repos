@@ -116,6 +116,9 @@ namespace Common.Abstractions
         /// <summary>초점까지의 거리</summary>
         public virtual float Distance { get => _distance; set => _distance = value; }
 
+        /// <summary>눈에서 초점까지의 실제 거리 (m). 벽에 막혀 당겨진 카메라에서는 `Distance` 보다 짧다</summary>
+        public virtual float ViewDistance => Distance;
+
         /// <summary>
         /// 바라보는 방향의 8방위 이름. 할당이 없습니다.
         /// x축 양의 방향 = 동쪽(0°), y축 양의 방향 = 북쪽(90°)
@@ -214,7 +217,7 @@ namespace Common.Abstractions
         /// <param name="height">카메라에서 둘레의 가장 높은 땅까지의 높이 (m)</param>
         public void UpdateCloseNear(float height)
         {
-            float near = Math.Min(Distance * CLOSE_NEAR_DISTANCE, (height - CLOSE_CLEARANCE) * CLOSE_NEAR_HEIGHT);
+            float near = Math.Min(ViewDistance * CLOSE_NEAR_DISTANCE, (height - CLOSE_CLEARANCE) * CLOSE_NEAR_HEIGHT);
             CloseNear = Math.Max(CLOSE_NEAR_MIN, Math.Min(CLOSE_NEAR_MAX, near));
         }
 

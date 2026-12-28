@@ -583,7 +583,7 @@ namespace Terrain
         /// </summary>
         public static void ApplyMidPassClip(Camera camera)
         {
-            if (camera.Distance < MID_PASS_SWITCH_DISTANCE)
+            if (camera.ViewDistance < MID_PASS_SWITCH_DISTANCE)
                 SetClip(camera, camera.CloseNear, Camera.CLOSE_FAR);
             else
                 SetClip(camera, MID_PASS_FAR_NEAR, MID_PASS_FAR_FAR);
