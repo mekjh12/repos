@@ -571,6 +571,7 @@ namespace csgl3d
         {
             _isStructureShadowed = !_isStructureShadowed;
             _isStructureShadowCountRequested = _isStructureShadowed;
+            _shadow?.Invalidate();      // 먼 캐스케이드도 바로 다시 그린다. 삼각형도 모두 센다
             _hudGroup.SetText("culled", $"구조물 그림자 {(_isStructureShadowed ? "ON" : "OFF")}{(_shadow.Enabled ? "" : " (메뉴에서 모든 그림자가 꺼져 있음)")}");
         }
 

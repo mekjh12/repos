@@ -72,6 +72,14 @@ namespace Renderer
         // 배열은 한 번만 만들고 Update 때마다 내용만 채운다 (매 프레임 할당 없음).
         public Vertex4f[] CullPlanes { get; } = new Vertex4f[6];
 
+        /// <summary>섀도맵을 다시 그려야 하는가. 그린 쪽이 false 로 되돌린다.</summary>
+        // false 면 전에 그려 둔 섀도맵을 그대로 읽는다. 그동안 Diameter, LightX/Y, LightZMin, ZRange, 행렬, 컬링 평면은 그릴 때의 값이다.
+        // Near, Far, BlendPlane, OriginFromCamera 와 좌표 변환은 매 프레임 지금 카메라로 구한다.
+        public bool IsRenderNeeded { get; set; } = true;
+
+        /// <summary>상자를 다시 맞춘 뒤 지난 프레임 수.</summary>
+        public int Age { get; internal set; }
+
         /// <summary>캐스케이드 0 의 섀도맵 좌표를 이 캐스케이드의 좌표로 바꾸는 스케일 (식 8.83). 캐스케이드 0 은 (1, 1, 1).</summary>
         // 셰이더: coordₖ = coord₀ * CoordScale + CoordOffset
         public Vertex3f CoordScale { get; internal set; }

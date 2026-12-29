@@ -18,6 +18,11 @@ namespace Renderer
     //  6. 깊이 패스용 광원 view / proj 와 컬링 평면 6개를 만든다.
     //  7. (모든 캐스케이드를 채운 뒤) 캐스케이드 0 좌표를 각 캐스케이드 좌표로 바꾸는 스케일·오프셋을 만든다 (8.83).
     //
+    // 섀도맵 다시 쓰기 (ShadowSettings.HoldFrames)
+    //  - 먼 캐스케이드는 상자를 조금 넓게 맞춰 두고, 보이는 범위가 그 안에 있는 동안 상자를 옮기지 않는다 -> 3, 4, 6번을 건너뛴다.
+    //  - 상자는 월드에 고정된 것이라 카메라가 움직여도 그려 둔 그림자가 그대로 맞는다.
+    //  - 모든 캐스케이드가 같은 광원 축을 써야 하므로(8.83), 해가 SunHoldDegrees 넘게 움직이면 모두 다시 맞춘다.
+    //
     // 내부 계산은 모두 double 이고 결과만 float 로 내린다.
     // 결과 객체를 재사용하므로 매 프레임 할당이 없고, 스레드 안전하지 않다.
     public sealed class ShadowCascadeCalculator
@@ -38,9 +43,19 @@ namespace Renderer
         private readonly double[] _vy = new double[8];
         private readonly double[] _vz = new double[8];
 
+        private Vertex3f _light;            // 지금 쓰는 빛의 방향. 해가 조금 움직이는 동안은 그대로 둔다
+        private bool _isValid;              // 맞춰 둔 상자를 다시 써도 되는가. 껐다 켜거나 처음이면 아니다
+
         public ShadowCascadeSet Result => _result;
         public ShadowSettings Settings => _settings;
-        public void Disable() => _result.Enabled = false;
+        public void Disable()
+        {
+            _result.Enabled = false;
+            _isValid = false;
+        }
+
+        /// <summary>다음 Update 에서 모든 캐스케이드를 다시 맞추고 다시 그리게 한다.</summary>
+        public void Invalidate() => _isValid = false;
 
         public ShadowCascadeCalculator(ShadowSettings settings)
         {
@@ -54,6 +69,7 @@ namespace Renderer
         {
             _settings.Validate();
             BuildRanges();
+            _isValid = false;
         }
 
         // 캐스케이드 c 의 광원 view / 직교 proj. 월드 좌표를 그대로 넣어 쓴다 (깊이 패스용).
@@ -152,6 +168,13 @@ namespace Renderer
             set.Count = _settings.CascadeCount;
             set.Enabled = false;
 
+            // 해가 조금 움직이는 동안은 전의 방향을 쓴다
+            bool isLightHeld = _isValid && GetDistance(lightRayDirection, _light) <= Math.Sin(_settings.SunHoldDegrees * Math.PI / 180.0);
+            if (isLightHeld) lightRayDirection = _light;
+            else _light = lightRayDirection;
+            _isValid = false;       // 끝까지 가면 다시 켠다
+            bool wasRefitted = false;       // 먼 캐스케이드 가운데 이번 프레임에 다시 맞춘 것이 있는가
+
             // ── 광원 공간 축 ──────────────────────────────────────
             double zx = lightRayDirection.x, zy = lightRayDirection.y, zz = lightRayDirection.z;
             double len = Math.Sqrt(zx * zx + zy * zy + zz * zz);
@@ -213,8 +236,11 @@ namespace Renderer
                 //    dₖ = ceil( max(|v₀v₆|, |v₄v₆|) * n / (n - 2 * border) )
                 //    카메라 공간 위치로 계산해야 카메라가 움직여도 값이 변하지 않는다.
                 //    정수여야 Tₖ = dₖ / n 이 float 로 정확하다 (n 은 2의 거듭제곱).
+                //    섀도맵을 다시 쓰는 캐스케이드는 카메라가 움직일 여유만큼 더 넓힌다.
+                int holdFrames = k < _settings.HoldFrames.Length ? _settings.HoldFrames[k] : 1;
+                double margin = k < _settings.HoldMargins.Length ? _settings.HoldMargins[k] : 0.0;
                 double diag = Math.Max(Dist(0, 6), Dist(4, 6));
-                double d = Math.Ceiling(diag * fit);
+                double d = Math.Ceiling(diag * (1.0 + margin) * fit);
                 double texel = d / n;
 
                 // 2) 광원 공간 최소 상자 (8.65)
@@ -236,14 +262,34 @@ namespace Renderer
                     if (lz < zmin) zmin = lz; if (lz > zmax) zmax = lz;
                 }
 
+                // 그려 둔 섀도맵을 다시 쓸 수 있는가: 같은 방향의 빛이고, 지금 보이는 범위가 맞춰 둔 상자 안에 있다
+                ShadowCascade c = set.Cascades[k];
+                bool canHold = isLightHeld && holdFrames > 1 && c.Diameter == (float)d && IsInside(c, border * texel, xmin, xmax, ymin, ymax, zmin, zmax);
+                bool isOld = c.Age + 1 >= holdFrames;
+                bool isHeld = canHold && (!isOld || wasRefitted);       // 오래됐을 뿐이면 한 프레임에 하나씩 다시 그린다
+                c.Age = isHeld ? c.Age + 1 : 0;
+                if (!isHeld)
+                {
+                    c.IsRenderNeeded = true;
+                    if (holdFrames > 1) wasRefitted = true;
+                }
+
                 // 4) 텍셀 격자에 스냅 (8.73). z 는 스냅하지 않는다.
                 //    sx = floor((xmax + xmin) / (2 Tₖ)) * Tₖ,  sy 도 같은 식
                 //    sz = zmin - CasterExtension  (절두체 밖 캐스터를 위해 태양 쪽으로 늘림)
                 //    ZRange = max(zmax - sz, 1e-3)
                 double sx = Math.Floor((xmax + xmin) / (2.0 * texel)) * texel;
                 double sy = Math.Floor((ymax + ymin) / (2.0 * texel)) * texel;
-                double sz = zmin - _settings.CasterExtension;
-                double zRange = Math.Max(zmax - sz, 1e-3);
+                double spare = diag * margin * 0.5;     // 깊이 쪽의 여유. 옆으로 넓힌 만큼이다
+                double sz = zmin - spare - _settings.CasterExtension;
+                double zRange = Math.Max(zmax + spare - sz, 1e-3);
+                if (isHeld)
+                {
+                    sx = c.LightX;
+                    sy = c.LightY;
+                    sz = c.LightZMin;
+                    zRange = c.ZRange;
+                }
 
                 // sₖ 월드 위치(광원 공간 → 월드)에서 카메라를 뺀다
                 // o = X * sx + Y * sy + Z * sz - camera
@@ -261,7 +307,6 @@ namespace Renderer
                     plane = new Vertex4f((float)(fx * inv), (float)(fy * inv), (float)(fz * inv), (float)(-a * inv));
                 }
 
-                ShadowCascade c = set.Cascades[k];
                 c.Index = k;
                 c.Near = (float)a;
                 c.Far = (float)b;
@@ -274,6 +319,8 @@ namespace Renderer
                 c.OriginFromCamera = new Vertex3f((float)ox, (float)oy, (float)oz);
                 c.BlendPlane = plane;
 
+                if (isHeld) continue;
+
                 BuildLightTransform(set, c);
                 BuildCullPlanes(set, c);
             }
@@ -282,6 +329,7 @@ namespace Renderer
             BuildCoordTransform(set);
 
             set.Enabled = true;
+            _isValid = true;
             return true;
 
             double Dist(int i, int j)
@@ -289,6 +337,21 @@ namespace Renderer
                 double dx = _vx[i] - _vx[j], dy = _vy[i] - _vy[j], dz = _vz[i] - _vz[j];
                 return Math.Sqrt(dx * dx + dy * dy + dz * dz);
             }
+        }
+
+        /// <summary>광원 공간의 범위가 맞춰 둔 상자 안에 드는가. border = 가장자리에 남길 여유 (m)</summary>
+        private static bool IsInside(ShadowCascade c, double border, double xmin, double xmax, double ymin, double ymax, double zmin, double zmax)
+        {
+            double half = c.Diameter * 0.5 - border;
+            return xmin >= c.LightX - half && xmax <= c.LightX + half
+                && ymin >= c.LightY - half && ymax <= c.LightY + half
+                && zmin >= c.LightZMin && zmax <= c.LightZMin + c.ZRange;
+        }
+
+        private static double GetDistance(Vertex3f a, Vertex3f b)
+        {
+            double x = (double)a.x - b.x, y = (double)a.y - b.y, z = (double)a.z - b.z;
+            return Math.Sqrt(x * x + y * y + z * z);
         }
     }
 }

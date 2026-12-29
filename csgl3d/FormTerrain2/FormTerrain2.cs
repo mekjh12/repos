@@ -903,7 +903,7 @@ namespace csgl3d
         // 큰 풀이 그림자를 드리우는 캐스케이드 수. 그림자가 35 m 에서 없어지므로 캐스케이드 0 (40 m 까지) 이면 된다.
         private const int PLANT_SHADOW_CASCADE_COUNT = 1;
 
-        // 캐스케이드(ShadowManager.SPLITS = {40, 120, 350, 1000}m)별 나무 그림자 LOD 가산치.
+        // 캐스케이드(ShadowManager.SPLITS = {40, 120, 350}m)별 나무 그림자 LOD 가산치.
         // 그림자는 화면보다 거칠어도 되므로, 먼 캐스케이드일수록 크게 줘서 삼각형 수를 줄인다.
         // 마지막 메시 LOD 에서 멈추므로 그림자 거리는 줄지 않는다 (TreeForestCull.comp).
         // LOD0 은 실제 잎과 가지(나무 하나에 삼각형 3~10만)라서 가장 가까운 캐스케이드도 LOD1 로 그린다. 잎이 덮는 면적은 두 단계가 같다.

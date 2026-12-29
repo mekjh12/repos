@@ -62,6 +62,23 @@ namespace Renderer
         public int BorderTexels { get; set; } = 2;
 
         /// <summary>
+        /// 캐스케이드마다 섀도맵을 다시 쓰는 가장 긴 프레임 수. 1 = 매 프레임 다시 그린다. 배열이 짧으면 나머지는 1 이다
+        /// </summary>
+        // 보이는 범위가 그려 둔 상자를 벗어나거나 해가 움직이면 이 수를 채우지 않아도 바로 다시 그린다.
+        // 상자 안의 물체가 바뀐 것(집을 놓음, 문을 엶)은 늦어도 이 프레임 수 뒤에 나타난다.
+        public int[] HoldFrames { get; set; } = new int[0];
+
+        /// <summary>
+        /// 캐스케이드마다 상자를 넓게 잡는 비율. 다시 쓰는 동안 카메라가 움직일 여유이다. 그만큼 텍셀이 커진다. 배열이 짧으면 나머지는 0 이다
+        /// </summary>
+        public float[] HoldMargins { get; set; } = new float[0];
+
+        /// <summary>
+        /// 해가 이만큼(도) 움직여야 그림자의 방향을 바꾼다. 그동안은 그려 둔 섀도맵을 다시 쓴다
+        /// </summary>
+        public float SunHoldDegrees { get; set; } = 0.05f; // 높이 10 m 의 그림자 끝이 1 ~ 2 cm 움직이는 각도 (해의 고도 45도)
+
+        /// <summary>
         /// 설정이 올바르지 않으면 ArgumentException 을 던진다
         /// </summary>
         public void Validate()
@@ -94,6 +111,9 @@ namespace Renderer
 
             if (MinSunElevationDegrees < 0f || MinSunElevationDegrees >= 90f)
                 throw new ArgumentException("MinSunElevationDegrees 는 0 이상 90 미만이어야 합니다.");
+
+            if (HoldFrames == null || HoldMargins == null || SunHoldDegrees < 0f)
+                throw new ArgumentException("HoldFrames, HoldMargins 는 null 이 아니고 SunHoldDegrees 는 0 이상이어야 합니다.");
         }
     }
 }

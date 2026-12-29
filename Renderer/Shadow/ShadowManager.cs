@@ -16,7 +16,8 @@ namespace csgl3d
     /// GL 컨텍스트가 현재일 때 만들어야 한다 (Init3d 이후).
     /// </summary>
     // 지형·나무 같은 캐스터는 이 클래스가 모른다. 폼이 AddCaster 로 등록한다.
-    // 매 프레임 모든 캐스케이드의 깊이를 지우고 캐스터를 전부 다시 그린다 (캐시 없음).
+    // 가장 가까운 캐스케이드는 매 프레임 다시 그린다. 먼 것은 그려 둔 섀도맵을 HOLD_FRAMES 까지 다시 쓴다.
+    // 보이는 범위가 그려 둔 상자를 벗어나거나 해가 움직이면 바로 다시 그린다 (ShadowCascadeCalculator).
     // 설정은 아래 상수로 고정한다 (바꾸려면 상수를 고치고 다시 빌드).
     public sealed class ShadowManager : IDisposable
     {
@@ -30,7 +31,9 @@ namespace csgl3d
             Matrix4x4f lightView, Matrix4x4f lightProj, Vertex4f[] cullPlanes, int cascadeIndex);
 
         // ── 설정 상수 ────────────────────────────────────────────────
-        private static readonly float[] SPLITS = { 40f, 120f, 350f, 1000f };   // 캐스케이드 끝 거리 bₖ (m), 오름차순 1~4개. 마지막 = 그림자 최대 거리
+        private static readonly float[] SPLITS = { 40f, 120f, 350f };   // 캐스케이드 끝 거리 bₖ (m), 오름차순 1~4개. 마지막 = 그림자 최대 거리. 350 m 밖에 그림자를 드리우는 캐스터는 없다
+        private static readonly int[] HOLD_FRAMES = { 1, 2, 30 };     // 섀도맵을 다시 쓰는 가장 긴 프레임 수. 세 번째에는 움직이지 않는 구조물과 절벽만 있다
+        private static readonly float[] HOLD_MARGINS = { 0f, 0.05f, 0.12f };   // 다시 쓰는 동안 카메라가 움직일 여유. 상자(와 텍셀)가 이 비율만큼 커진다
         private const float OVERLAP = 0.1f;                  // 인접 캐스케이드 겹침 비율
         private const int RESOLUTION = 2048;                 // 섀도맵 한 변 (2의 거듭제곱). 2048 → 1024: 잎 알파 테스트 겹침이 대부분이라 그림자 GPU 약 2ms 절감 (실측 3.94 → 1.85ms)
         private const int BORDER_TEXELS = 2;                 // 가장자리 여유 텍셀
@@ -78,6 +81,9 @@ namespace csgl3d
             _casters.Add(caster);
         }
 
+        /// <summary>그려 둔 섀도맵을 버리고 다음 프레임에 모두 다시 그린다. 그림자를 드리우는 것을 켜고 끌 때 부른다.</summary>
+        public void Invalidate() => _calculator.Invalidate();
+
         private static ShadowSettings CreateSettings()
         {
             var s = new ShadowSettings
@@ -90,6 +96,8 @@ namespace csgl3d
                 MinSunElevationDegrees = MIN_SUN_ELEVATION_DEG,
                 NormalOffsetTexels = NORMAL_OFFSET_TEXELS,
                 DepthBiasTexels = DEPTH_BIAS_TEXELS,
+                HoldFrames = (int[])HOLD_FRAMES.Clone(),
+                HoldMargins = (float[])HOLD_MARGINS.Clone(),
             };
             s.Validate();   // 상수를 잘못 고치면 시작할 때 예외가 난다
             return s;
@@ -122,7 +130,7 @@ namespace csgl3d
             return true;
         }
 
-        /// <summary>캐스케이드마다 캐스터를 광원 시점의 깊이로 섀도맵에 그린다. G-버퍼 패스보다 먼저 부른다.</summary>
+        /// <summary>다시 그려야 하는 캐스케이드마다 캐스터를 광원 시점의 깊이로 섀도맵에 그린다. G-버퍼 패스보다 먼저 부른다.</summary>
         // 끝나면 프레임버퍼 0 으로 되돌린다 (뷰포트는 호출 측이 다시 잡는다).
         public void RenderDepth(Camera camera, CameraUBO cameraUbo)
         {
@@ -149,6 +157,8 @@ namespace csgl3d
             for (int k = 0; k < set.Count; k++)
             {
                 ShadowCascade c = set.Cascades[k];
+                if (!c.IsRenderNeeded) continue;        // 그려 둔 것을 다시 쓴다
+                c.IsRenderNeeded = false;
 
                 // 레이어 바인딩 → 깊이 클리어 → 캐스터 순서대로 그리기
                 _map.BindRenderTarget(k);
