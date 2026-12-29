@@ -241,8 +241,6 @@ namespace Structures
             CopyScene(width, height);
             if (_reflection.Begin(width, height))
             {
-                bool isDepthTested = Gl.IsEnabled(EnableCap.DepthTest);
-                bool isCulled = Gl.IsEnabled(EnableCap.CullFace);
                 Gl.Disable(EnableCap.DepthTest);
                 Gl.Disable(EnableCap.CullFace);
                 Gl.Disable(EnableCap.Blend);
@@ -268,8 +266,6 @@ namespace Structures
                     _reflectShader.Unbind();
                 }
                 Gl.BindVertexArray(0);
-                if (isDepthTested) Gl.Enable(EnableCap.DepthTest);
-                if (isCulled) Gl.Enable(EnableCap.CullFace);
                 _isReflectionReady = true;
             }
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, target);
@@ -302,8 +298,6 @@ namespace Structures
 
             uint reflection = _isReflectionReady ? _reflection.Texture : 0;
             if (_keys.Count > 0 && !_isSceneCopied) CopyScene(width, height);      // 먼 물을 그리기 전에 베낀다. 가까운 물의 바닥에 먼 물이 비치지 않는다
-            bool isDepthTested = Gl.IsEnabled(EnableCap.DepthTest);
-            bool isCulled = Gl.IsEnabled(EnableCap.CullFace);
             Gl.Disable(EnableCap.DepthTest);        // 가려졌는지는 셰이더가 G-버퍼의 깊이로 본다
             Gl.Disable(EnableCap.CullFace);
             Gl.Enable(EnableCap.Blend);
@@ -329,8 +323,6 @@ namespace Structures
 
             Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
             Gl.Disable(EnableCap.Blend);
-            if (isDepthTested) Gl.Enable(EnableCap.DepthTest);
-            if (isCulled) Gl.Enable(EnableCap.CullFace);
         }
 
         /// <summary>GL 자원을 해제한다. 만들던 지도는 버린다.</summary>

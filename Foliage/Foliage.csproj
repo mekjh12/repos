@@ -95,6 +95,7 @@
     <None Include="Shader\TreeImpostorBake.frag" />
     <None Include="Shader\TreeImpostorBake.vert" />
     <None Include="Shader\TreeShadowBark.frag" />
+    <None Include="Shader\TreeShadowImpostor.frag" />
     <None Include="Shader\TreeShadowLeaf.frag" />
     <None Include="Shader\TreeWind2.vert" />
     <None Include="Shader\TreeWind.frag" />

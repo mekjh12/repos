@@ -37,7 +37,8 @@ layout(std430, binding = 2) readonly buffer Species   { TreeSpecies  species[]; 
 
 uniform mat4  uVP;
 uniform vec2  uClipDepth = vec2(0.0);      // 깊이를 구하는 두 값: 클립 z = x * w + y (Camera.ClipDepth). 0 이면 행렬의 깊이를 그대로 쓴다 (섀도맵)
-uniform vec3  uCamPos;
+uniform vec3  uCamPos;                     // 판이 바라볼 곳. 섀도맵에서는 해가 있는 쪽의 먼 점
+uniform float uShadowPush = 0.0;           // 섀도맵 전용: 판을 빛이 나아가는 쪽으로 미는 거리 (바운딩 구 중심 높이의 배수)
 uniform int   uDebugLodColor;
 
 // 아틀라스 배치 (모든 수종 공통)
@@ -129,7 +130,7 @@ void main()
     FrameBasis(dirW, rightW, upW);
     vec3 offsetW = (aCorner.x * rightW + aCorner.y * upW) * Rw;
     vWorldPos    = centerW + offsetW;
-    gl_Position  = uVP * vec4(vWorldPos, 1.0);
+    gl_Position  = uVP * vec4(vWorldPos - dirW * (uShadowPush * lc.z), 1.0);
     if (uClipDepth.y != 0.0) gl_Position.z = uClipDepth.x * gl_Position.w + uClipDepth.y;      // 땅과 같은 식 (inc_camera.glsl)
 
     // ── ③ 모델 공간 시선 → 4칸 + 가중치 ─────────────────────

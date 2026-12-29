@@ -124,8 +124,6 @@ namespace Structures
             StructureInstanceBuffer.SetSubData(BufferTarget.ArrayBuffer, _instances, count * Marshal.SizeOf<Vertex4f>(), 0);
             Gl.BindBuffer(BufferTarget.ArrayBuffer, 0);
 
-            bool isDepthTested = Gl.IsEnabled(EnableCap.DepthTest);
-            bool isCulled = Gl.IsEnabled(EnableCap.CullFace);
             Gl.Disable(EnableCap.DepthTest);        // 가려졌는지는 셰이더가 G-버퍼의 깊이로 본다
             Gl.Disable(EnableCap.CullFace);
             Gl.Enable(EnableCap.Blend);
@@ -143,8 +141,6 @@ namespace Structures
 
             Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
             Gl.Disable(EnableCap.Blend);
-            if (isDepthTested) Gl.Enable(EnableCap.DepthTest);
-            if (isCulled) Gl.Enable(EnableCap.CullFace);
         }
 
         /// <summary>GL 자원을 해제한다.</summary>

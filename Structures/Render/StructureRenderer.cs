@@ -291,6 +291,7 @@ namespace Structures
 
         /// <summary>
         /// 카메라 둘레의 조각을 깊이만 그린다 (HiZ). 묶여 있는 프레임버퍼에 이어 그리고, 색은 쓰지 않는다.
+        /// 끝나면 면 제거는 꺼져 있다.
         /// `Render` 와 같은 메시와 LOD 를 고른다. 그러려면 `ViewHeight` 와 `Ground` 가 이번 프레임의 값이어야 한다.
         /// </summary>
         /// <param name="store">구조물 저장소</param>
@@ -305,13 +306,11 @@ namespace Structures
             LoadZones(store.ZoneSize, viewProj, viewProj, eye, distance);
             Cull(GetPixelsPerMeter(viewProj), eye, distance, 0, 0);     // HiZ 를 만드는 중이므로 HiZ 로 거를 수 없다
 
-            bool isFaceCulled = Gl.IsEnabled(EnableCap.CullFace);
             Gl.Disable(EnableCap.CullFace);     // 부재의 면은 감는 방향이 맞춰져 있지 않다
             _depthShader.Bind();
             _depthShader.LoadGround(Ground, eye);
             DrawVisible();
             _depthShader.Unbind();
-            if (isFaceCulled) Gl.Enable(EnableCap.CullFace);
         }
 
         /// <summary>

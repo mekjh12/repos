@@ -174,8 +174,7 @@ namespace Structures
         {
             if (_count == 0 && _loads.Count == 0) return;
 
-            bool isCulled = Gl.IsEnabled(EnableCap.CullFace);
-            Gl.Disable(EnableCap.CullFace);         // 줄은 납작한 띠라서 양쪽에서 보여야 한다
+            Gl.Disable(EnableCap.CullFace);         // 줄은 납작한 띠라서 양쪽에서 보여야 한다. 끄고 끝낸다
             _shader.Bind();
             _shader.LoadViewProj(viewProj);
             if (_count > 0)
@@ -193,7 +192,6 @@ namespace Structures
             }
             Gl.BindVertexArray(0);
             _shader.Unbind();
-            if (isCulled) Gl.Enable(EnableCap.CullFace);
         }
 
         /// <summary>GL 자원을 해제한다.</summary>

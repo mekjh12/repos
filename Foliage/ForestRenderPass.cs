@@ -31,13 +31,6 @@ namespace Foliage
             set => _forest.WindLodMask = value;
         }
 
-        /// <summary>true 면 임포스터(LOD3) 구간의 먼 나무도 그림자를 드린다. 기본 false = 그림자 생략.</summary>
-        public bool ShadowImpostor
-        {
-            get => _forest.ShadowImpostor;
-            set => _forest.ShadowImpostor = value;
-        }
-
         /// <summary>
         /// 그림자 캐시 무효화용 표식. 숲 내용(타일·LOD 전환 거리), LOD 강제, 바람 LOD 마스크가 바뀌면 값이 달라진다.
         /// </summary>
@@ -45,7 +38,7 @@ namespace Foliage
         {
             get
             {
-                return unchecked((((_forest.ContentVersion * 397) ^ _forest.ForcedLod) * 397 ^ _forest.WindLodMask) * 397 ^ (_forest.ShadowImpostor ? 1 : 0));
+                return unchecked(((_forest.ContentVersion * 397) ^ _forest.ForcedLod) * 397 ^ _forest.WindLodMask);
             }
         }
 
@@ -182,14 +175,16 @@ namespace Foliage
         /// <param name="group">DynamicOnly: 이번에 그릴 묶음 번호</param>
         /// <param name="lodBias">거리로 고른 메시 LOD 에 더할 값 (0 = 추가 없음). 마지막 메시 LOD 에서 멈추므로 그림자가 빠지지는 않는다.</param>
         /// <param name="wind">false 면 이 캐스케이드의 그림자는 흔들리지 않는다 (바람 계산 생략, 먼 캐스케이드용)</param>
-        public void RenderShadow(in Matrix4x4f lightView, in Matrix4x4f lightProj, Camera camera,
+        /// <param name="sunDirection">해를 향하는 방향. 임포스터를 이쪽으로 세운다</param>
+        /// <param name="impostorOnly">true 면 가까운 나무도 모두 임포스터로 그린다 (먼 캐스케이드용)</param>
+        public void RenderShadow(in Matrix4x4f lightView, in Matrix4x4f lightProj, Camera camera, Vertex3f sunDirection,
             TreeShadowFilter filter = TreeShadowFilter.All, int groupCount = 1, int group = 0, int lodBias = 0,
-            bool wind = true)
+            bool wind = true, bool impostorOnly = false)
         {
             if (!_forest.IsReady) return;
             Matrix4x4f lightVP = lightProj * lightView;
-            _forest.RenderShadow(lightVP, camera.Position, _time, Wind.Flow, Wind.TreeStrength,
-                filter, groupCount, group, lodBias, wind);
+            _forest.RenderShadow(lightVP, camera.Position, sunDirection, _time, Wind.Flow, Wind.TreeStrength,
+                filter, groupCount, group, lodBias, wind, impostorOnly);
         }
 
         // ── HUD ────────────────────────────────────────────────

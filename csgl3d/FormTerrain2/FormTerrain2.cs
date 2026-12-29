@@ -53,6 +53,7 @@ namespace csgl3d
         private bool _frameCodeOpen;                         // Frame_Code 가 열려 있는가 (BlitToScreen 끝에서 닫는다)
         private PerfTimer.Scope _frameAllCpu;                // Frame_All CPU 측정 (프레임을 넘어가므로 필드에 보관)
         private PerfTimer.Scope _frameCodeCpu;               // Frame_Code CPU 측정
+        private bool _isSentEarly = true;                    // 명령을 나누어 GPU 로 먼저 보내는가 (개발자 키 Shift + F4). 견주어 볼 때만 끈다
 
         // 토글
         private bool _isVisibleWorldAxis = false;
@@ -193,6 +194,7 @@ namespace csgl3d
             TextGLConfig.ProjectPath = StrRes.PROJECT_PATH;
             UiText2.FontFamilySet.AddFromFile(Path.Combine(ProjectFolder.Fonts, "fontList.txt"));
             ShaderManager.Instance.AddShader(new UiText2.FontShader(StrRes.PROJECT_PATH));
+            UiRenderState.IsStateKnown = true;   // 3D 의 상태는 RenderFrame 이 다시 정한다. UI 를 그릴 때마다 GL 에 묻지 않는다
 
             _hudGroup = new UiText2.Panel("root");
             _hudGroup.Bounds = Rect.Full;
@@ -418,6 +420,7 @@ namespace csgl3d
                 PrepareStructureView();
                 _hiZ.Update(camera, duration);
             }
+            SendToGpu("HiZ");
 
             _vp = camera.VPMatrix;
             _view = camera.ViewMatrix;
@@ -558,6 +561,7 @@ namespace csgl3d
             {
                 _shadow.RenderDepth(camera, _glControl3.CameraUBO);
             }
+            SendToGpu("그림자");
 
             _gbuffer.Bind();
             Gl.Disable(EnableCap.Blend);
@@ -617,6 +621,18 @@ namespace csgl3d
             }
 
             _gbuffer.Unbind();
+            SendToGpu("G-버퍼");
+        }
+
+        /// <summary>
+        /// 지금까지 만든 명령을 GPU 로 먼저 보낸다. 큰 묶음 하나를 만들 때마다 부른다.
+        /// 드라이버는 명령을 모아 두었다가 보내므로, 그냥 두면 CPU 가 명령을 다 만들 때까지 GPU 가 논다.
+        /// </summary>
+        /// <param name="name">프레임의 흐름에 남길 자리의 이름 (F7)</param>
+        private void SendToGpu(string name)
+        {
+            FrameTimeline.Mark(name);
+            if (_isSentEarly) Gl.Flush();
         }
 
 
@@ -652,6 +668,11 @@ namespace csgl3d
 
                 _antiAliasing.Begin(w, h);   // 켜져 있으면 여기부터 End 까지 텍스처에 그린다
 
+                // 여기부터는 모두 화면을 덮는 그림이다. 깊이 검사와 면 제거를 끄고 시작하며, 켜는 패스가 없다
+                Gl.Disable(EnableCap.DepthTest);
+                Gl.Disable(EnableCap.CullFace);
+                Gl.Disable(EnableCap.Blend);
+
                 using (new Probe("Blit_Deferred"))
                 {
                     // 하늘 LUT 는 태양이 바뀌었거나 고도가 눈에 띄게 달라졌을 때만 다시 계산한다
@@ -666,11 +687,12 @@ namespace csgl3d
                     _deferredShadingShader.LoadSkyLut(_skyLutShader.LutTexture, _skyLutShader.AirTexture);
                     _cloudRenderer?.Bind(_deferredShadingShader);
                     _shadow.Bind(_deferredShadingShader, _shadowDebugMode);
-                    _deferredShadingShader.LoadFoliageShadowCascades(TREE_SHADOW_CASCADE_COUNT);
+                    _deferredShadingShader.LoadFoliageShadowCascades(TREE_SHADOW_MESH_CASCADE_COUNT);
                     _deferredShadingShader.Unbind();
 
                     _deferredRenderer.Render(w, h);
                 }
+                SendToGpu("디퍼드");
 
                 // 강에 비친 풍경 (FormTerrain2.Structure.cs): 절반 해상도로 미리 구해 둔다. 메뉴의 "풍경 비침" 으로 끈다
                 using (new Probe("Blit_Reflect"))
@@ -749,6 +771,7 @@ namespace csgl3d
 
             //_terrainRenderer.zDEBUG_RenderGpuCulledTileGrid(camera.Width, camera.Height);
 
+            FrameTimeline.Mark("화면");
             EndFrameCodeProbe();   // Frame_Code 닫기 (여기 이후 GlControl3 의 작업은 Frame_All 에만 들어간다)
         }
 
@@ -890,6 +913,7 @@ namespace csgl3d
             _perfHud?.Dispose();
             _perfHud = null;
             _hudGroup?.Dispose();
+            UiRenderState.IsStateKnown = false;
 
             // 새 UI(UiRoot)는 공용 렌더러(RectRenderer/ImageRenderer)도 함께 해제하므로 다른 UI 해제 뒤에 부른다
             _glControl3.DisposeUiRoot();
@@ -903,20 +927,19 @@ namespace csgl3d
         // 큰 풀이 그림자를 드리우는 캐스케이드 수. 그림자가 35 m 에서 없어지므로 캐스케이드 0 (40 m 까지) 이면 된다.
         private const int PLANT_SHADOW_CASCADE_COUNT = 1;
 
-        // 캐스케이드(ShadowManager.SPLITS = {40, 120, 350}m)별 나무 그림자 LOD 가산치.
-        // 그림자는 화면보다 거칠어도 되므로, 먼 캐스케이드일수록 크게 줘서 삼각형 수를 줄인다.
-        // 마지막 메시 LOD 에서 멈추므로 그림자 거리는 줄지 않는다 (TreeForestCull.comp).
+        // 캐스케이드(ShadowManager.SPLITS = {40, 120, 350, 1000}m)별 나무 그림자 LOD 가산치. 메시로 그리는 두 캐스케이드에만 쓴다.
+        // 그림자는 화면보다 거칠어도 되므로 한 단계 가벼운 메시로 그린다. 마지막 메시 LOD 에서 멈춘다 (TreeForestCull.comp).
         // LOD0 은 실제 잎과 가지(나무 하나에 삼각형 3~10만)라서 가장 가까운 캐스케이드도 LOD1 로 그린다. 잎이 덮는 면적은 두 단계가 같다.
         // 배열 길이가 캐스케이드 수보다 적으면 마지막 값을 그 뒤로도 그대로 쓴다.
-        private static readonly int[] TREE_SHADOW_LOD_BIAS = { 1, 1, 1, 2 };
+        private static readonly int[] TREE_SHADOW_LOD_BIAS = { 1, 1 };
 
-        // 캐스케이드별 나무 그림자 바람 여부. 40m 밖(C1~)은 1024 섀도맵에서 흔들림이 안 보이므로 바람 계산을 건너뛴다.
-        private static readonly bool[] TREE_SHADOW_WIND = { true, false, false, false };
+        // 캐스케이드별 나무 그림자 바람 여부. 40m 밖(C1~)은 섀도맵에서 흔들림이 안 보이므로 바람 계산을 건너뛴다.
+        private static readonly bool[] TREE_SHADOW_WIND = { true, false };
 
-        // 나무 그림자를 만드는 캐스케이드 수 (0부터). 2 = 캐스케이드 0·1 (카메라 ~120m) 까지만 그린다.
-        // 그보다 먼 나무는 자기 잎에 가려지는 만큼을 셰이더가 어림한다 (inc_crown_light.glsl, deferred_shading.frag).
-        // 먼 캐스케이드는 LOD 거리 컷 때문에 어차피 나무가 거의 안 남으므로, 컬링 컴퓨트·드로우 호출째 건너뛴다.
-        private const int TREE_SHADOW_CASCADE_COUNT = 2;
+        // 나무를 메시로 그리는 캐스케이드 수 (0부터). 2 = 카메라 ~120m. 그 안에서도 화면이 임포스터인 먼 나무는 임포스터로 그린다.
+        // 그보다 먼 캐스케이드는 모든 나무를 해를 향해 세운 임포스터(나무마다 삼각형 두 개)로 그린다 -> 땅과 집에 나무의 그림자가 진다.
+        // 임포스터는 자기 잎끼리의 그늘을 만들지 못하므로 그 거리의 나무는 셰이더가 어림한다 (inc_crown_light.glsl, deferred_shading.frag).
+        private const int TREE_SHADOW_MESH_CASCADE_COUNT = 2;
 
         // 캐스케이드별 구간 측정 이름 (F7). "Render_" 접두사를 피해 Render 그룹 합계에서 이중 계산되지 않게 한다.
         private static readonly string[] SHADOW_CASCADE_PROBE = { "Shadow_C0", "Shadow_C1", "Shadow_C2", "Shadow_C3" };
@@ -940,18 +963,18 @@ namespace csgl3d
                 using (new Probe("Shadow_P0")) _terrainRenderer.Plants.RenderShadow(lightProj * lightView);
             });
 
-            // 나무 (줄기 + 잎 알파 테스트). 화면에 나무를 그릴 때만, 가까운 캐스케이드에서만 그림자를 만든다.
+            // 나무 (줄기 + 잎 알파 테스트). 화면에 나무를 그릴 때만 그림자를 만든다. 먼 캐스케이드는 임포스터로 그린다.
             _shadow.AddCaster((cam, ubo, lightView, lightProj, planes, cascadeIndex) =>
             {
                 if (!_isVisibleTrees || _forestPass == null) return;
-                if (cascadeIndex >= TREE_SHADOW_CASCADE_COUNT) return;
 
                 int bias = TREE_SHADOW_LOD_BIAS[Math.Min(cascadeIndex, TREE_SHADOW_LOD_BIAS.Length - 1)];
                 bool wind = TREE_SHADOW_WIND[Math.Min(cascadeIndex, TREE_SHADOW_WIND.Length - 1)];
                 string probe = SHADOW_CASCADE_PROBE[Math.Min(cascadeIndex, SHADOW_CASCADE_PROBE.Length - 1)];
                 using (new Probe(probe))
                 {
-                    _forestPass.RenderShadow(lightView, lightProj, cam, TreeShadowFilter.All, 1, 0, bias, wind);
+                    _forestPass.RenderShadow(lightView, lightProj, cam, _sunLight.Direction, TreeShadowFilter.All, 1, 0, bias, wind,
+                        impostorOnly: cascadeIndex >= TREE_SHADOW_MESH_CASCADE_COUNT);
                 }
             });
         }

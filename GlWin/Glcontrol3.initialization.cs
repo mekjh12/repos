@@ -213,6 +213,7 @@ namespace GlWindow
 
             // 전 프레임 GPU 샘플 수집 (비동기, 블로킹 없음)
             GpuTimerManager.Collect();
+            FrameTimeline.Begin();
 
             if (!_isInitiazed)
             {
@@ -295,10 +296,13 @@ namespace GlWindow
                 }
 
                 // 새 UI 는 모든 것 위에 그린다 (HUD 위, 커서 포함)
+                GpuTimerManager.Begin("RenderUi");
                 using (PerfTimer.Measure("RenderUi"))
                 {
                     RenderUiRoot();
                 }
+                GpuTimerManager.End("RenderUi");
+                FrameTimeline.Mark("UI");
             }
 
             // 종료 예약: UI 콜백(확인 창의 버튼 처리) 안에서 UiRoot 를 해제하지 않도록 프레임 끝에서 처리한다

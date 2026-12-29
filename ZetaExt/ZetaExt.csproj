@@ -86,6 +86,7 @@
   <ItemGroup>
     <Compile Include="Assert.cs" />
     <Compile Include="BoolF.cs" />
+    <Compile Include="FrameTimeline.cs" />
     <Compile Include="PerfGraphHud.cs" />
     <Compile Include="PerfHud.cs" />
     <Compile Include="PerfTimer.cs" />

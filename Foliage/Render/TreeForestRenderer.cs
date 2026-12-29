@@ -84,6 +84,8 @@ namespace Foliage
         private const int MAX_LODS = 4;                    // 수종당 LOD 최대 개수 (LOD3 = 임포스터 단계 포함)
         private const float BOUND_SCALE = 1.15f;           // 바람으로 흔들리는 만큼 바운딩 구 여유
         private const float MIP_ALPHA_SCALE = 0.25f;       // 밉 레벨당 잎 알파 증가율
+        private const float SHADOW_IMPOSTOR_SUN = 100000f;  // 그림자용 임포스터가 바라볼 점까지의 거리 [m]. 해처럼 멀어야 모든 판이 같은 쪽을 본다
+        private const float SHADOW_IMPOSTOR_PUSH = 0.8f;   // 그림자용 임포스터를 빛이 나아가는 쪽으로 미는 거리 (바운딩 구 중심 높이의 배수). 1 을 넘으면 해가 높을 때 판이 땅 밑으로 들어가 그림자가 사라진다
         private const int STATS_RING = 3;                  // 통계 리드백 지연 프레임 수 (링 버퍼 개수)
         private const int STATS_COUNT = 1 + MAX_LODS;      // 통계 칸 수: [0] = 전체, [1 + lod] = LOD별
         private const float NO_LOD = 1e30f;                // 해당 LOD 전환 없음을 뜻하는 거리 값
@@ -113,6 +115,7 @@ namespace Foliage
 
         // ── 임포스터 (LOD3) ──────────────────────────────────────────
         private readonly TreeImpostorShader _impostorShader;           // null 이면 임포스터 사용 안 함
+        private readonly TreeImpostorShader _impostorShadowShader;     // 임포스터 (섀도맵 깊이 전용)
         private readonly ImpostorAtlasArray _impostorArray = new ImpostorAtlasArray();   // 수종별 임포스터 텍스처 배열
         private uint _quadVao;                                         // 임포스터 사각형 VAO
         private uint _quadVbo;                                         // 사각형 모서리 정점 버퍼
@@ -232,9 +235,6 @@ namespace Foliage
         /// </summary>
         public int ForcedLod { get; set; } = -1;
 
-        /// <summary>true 면 임포스터(LOD3) 구간의 먼 나무도 그림자를 드린다 (마지막 메시 LOD). 기본 false = 생략.</summary>
-        public bool ShadowImpostor { get; set; } = false;
-
         /// <summary>첫 수종의 LOD 개수 (1수종 단계용 HUD 표시).</summary>
         public int LodCount { get; private set; }
 
@@ -306,6 +306,7 @@ namespace Foliage
             try
             {
                 _impostorShader = new TreeImpostorShader(projectPath);
+                _impostorShadowShader = new TreeImpostorShader(projectPath, shadow: true);
                 CreateQuad();
             }
             catch (Exception ex)
@@ -334,6 +335,7 @@ namespace Foliage
             _leafArray.Dispose();
 
             _impostorShader?.Dispose();
+            _impostorShadowShader?.Dispose();
             _impostorArray.Dispose();
             if (_quadVao != 0) { Gl.DeleteVertexArrays(_quadVao); _quadVao = 0; }
             DeleteBuffer(ref _quadVbo);

@@ -56,15 +56,13 @@ namespace Renderer
             Gl.Viewport(0, 0, width, height);
         }
 
-        /// <summary>그린 화면을 프레임버퍼 0 으로 옮기며 계단을 줄인다. 끝나면 프레임버퍼 0 이 붙어 있다.</summary>
+        /// <summary>그린 화면을 프레임버퍼 0 으로 옮기며 계단을 줄인다. 끝나면 프레임버퍼 0 이 붙어 있고, 깊이 검사와 면 제거는 꺼져 있다.</summary>
         public void End()
         {
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
             if (!_isDrawing) return;
             _isDrawing = false;
 
-            bool isDepthTested = Gl.IsEnabled(EnableCap.DepthTest);
-            bool isCulled = Gl.IsEnabled(EnableCap.CullFace);
             Gl.Disable(EnableCap.DepthTest);
             Gl.Disable(EnableCap.CullFace);
             Gl.Disable(EnableCap.Blend);
@@ -77,9 +75,6 @@ namespace Renderer
             Gl.BindVertexArray(0);
             Gl.BindTexture(TextureTarget.Texture2d, 0);
             _shader.Unbind();
-
-            if (isDepthTested) Gl.Enable(EnableCap.DepthTest);
-            if (isCulled) Gl.Enable(EnableCap.CullFace);
         }
 
         /// <summary>

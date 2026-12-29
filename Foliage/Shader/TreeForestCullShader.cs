@@ -130,14 +130,14 @@ namespace Foliage
         /// <summary>-1 = 거리로 LOD 선택, 0 이상 = 모든 나무를 이 LOD로 고정.</summary>
         public void UploadForcedLod(int lod) => LoadUniform1i(_locForcedLod, lod);
 
-        /// <summary>true = 섀도맵 패스 (임포스터 대신 마지막 메시 LOD 를 고른다).</summary>
+        /// <summary>true = 섀도맵 패스.</summary>
         public void UploadShadowPass(bool shadow) => LoadUniform1i(_locShadowPass, shadow ? 1 : 0);
 
         /// <summary>섀도 패스 전용: 정적(바람 안 받는 LOD)만 / 동적(바람 받는 LOD)만 / 전부. 셰이더 기본값 All.</summary>
         public void UploadShadowFilter(TreeShadowFilter filter) => LoadUniform1i(_locShadowFilter, (int)filter);
 
-        /// <summary>섀도 패스 전용: true = 임포스터 구간 나무도 그림자를 드리움 (마지막 메시 LOD), false = 생략. 셰이더 기본값 false.</summary>
-        public void UploadShadowImpostor(bool cast) => LoadUniform1i(_locShadowImpostor, cast ? 1 : 0);
+        /// <summary>섀도 패스 전용: true = 거리와 상관없이 모든 나무를 임포스터로 그림, false = 임포스터 구간의 나무만. 셰이더 기본값 false.</summary>
+        public void UploadShadowImpostor(bool all) => LoadUniform1i(_locShadowImpostor, all ? 1 : 0);
 
         /// <summary>바람을 받는 LOD 마스크 (비트 n = LOD n). TreeWindInstancedShader.UploadWindLodMask 와 같은 값이어야 한다. 셰이더 기본값 3.</summary>
         public void UploadWindLodMask(int mask) => LoadUniform1i(_locWindLodMask, mask);

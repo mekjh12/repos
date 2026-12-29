@@ -76,11 +76,12 @@ namespace csgl3d
             return false;
         }
 
-        /// <summary>GPU 시간과 메모리를 콘솔에 쓰고, 이번 프레임의 화면 점검을 요청한다. (F7)</summary>
+        /// <summary>GPU 시간과 메모리를 콘솔에 쓰고, 프레임의 흐름과 이번 프레임의 화면 점검을 요청한다. (F7)</summary>
         private void PrintMeasurements()
         {
             GpuTimerManager.PrintAll();
             PrintMemory();
+            FrameTimeline.RequestPrint();
             _isScreenCheckRequested = true;
         }
 
@@ -246,6 +247,13 @@ namespace csgl3d
         {
             _isProbeEnabled = !_isProbeEnabled;
             _hudGroup.SetText("culled", $"구간 측정 {(_isProbeEnabled ? "ON" : "OFF")}");
+        }
+
+        /// <summary>명령을 나누어 GPU 로 먼저 보내기를 켜고 끈다. F7 의 프레임의 흐름으로 견준다.</summary>
+        private void ToggleEarlySend()
+        {
+            _isSentEarly = !_isSentEarly;
+            _hudGroup.SetText("culled", $"명령을 나누어 먼저 보내기 {(_isSentEarly ? "ON" : "OFF")}");
         }
 
         /// <summary>해소기를 재어 콘솔과 resolver_benchmark.txt 에 남긴다. 끝날 때까지 멈춘다.</summary>

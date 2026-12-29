@@ -15,8 +15,11 @@ uniform sampler2DArrayShadow gCascadeShadowMap;
 // 그림자 디버그 : 0 = 끔, 1 = 캐스케이드 색 (꺼져 있으면 자홍), 2 = 그림자 값만, 3 = UBO·위치 점검
 uniform int uShadowDebug = 0;
 
-// 나무를 섀도맵에 그리는 캐스케이드의 수. 그보다 먼 식생은 섀도맵 대신 G-버퍼 알베도의 A (스스로 가리고 남는 햇빛)를 쓴다
+// 나무를 섀도맵에 메시로 그리는 캐스케이드의 수. 그보다 먼 나무는 판이라 자기 잎의 그늘이 없으므로 G-버퍼 알베도의 A (스스로 가리고 남는 햇빛)를 곱한다
 uniform int uFoliageShadowCascades = 2;
+
+// 판으로 그린 나무가 제 그림자에 얼룩지지 않게, 식생은 햇빛 쪽으로 이만큼(m) 안에 있는 것의 그림자를 받지 않는다. 수관의 반지름쯤이다
+const float FOLIAGE_SHADOW_SKIP = 4.0;
 
 in  vec2 TexCoord;
 out vec4 fragColor;
@@ -140,7 +143,7 @@ float ComputeShadow(vec3 p, vec3 n, float viewZ, out int cascade)
     return mix(1.0, s, fade);
 }
 
-/// 나무가 섀도맵에 없는 거리인가 (0 = 있음, 1 = 없음). 섀도맵이 다음 캐스케이드로 넘어가는 구간에서 함께 넘어간다.
+/// 나무가 섀도맵에 판으로만 있는 거리인가 (0 = 메시, 1 = 판). 섀도맵이 다음 캐스케이드로 넘어가는 구간에서 함께 넘어간다.
 ///   p : 카메라 상대 위치
 float GetFoliageShadowLoss(vec3 p)
 {
@@ -209,11 +212,11 @@ void main()
     if ((isFoliage || nDotL > -0.2) && reach > 0.002)
     {
         // 식생 법선은 믿을 수 없으므로 태양 쪽으로 민다
-        shadow = ComputeShadow(relPos, isFoliage ? lightDir : normal, GBufDecodeDepth(depth), cascade);
+        float loss = isFoliage ? GetFoliageShadowLoss(relPos) : 0.0;
+        shadow = ComputeShadow(relPos + lightDir * (FOLIAGE_SHADOW_SKIP * loss), isFoliage ? lightDir : normal, GBufDecodeDepth(depth), cascade);
 
-        // 먼 나무는 섀도맵에 없으므로 자기 잎에 가려지는 만큼을 따로 곱한다
-        if (isFoliage)
-            shadow *= mix(1.0, albedo.a, GetFoliageShadowLoss(relPos));
+        // 먼 나무는 섀도맵에 판으로만 있으므로 자기 잎에 가려지는 만큼을 따로 곱한다
+        shadow *= mix(1.0, albedo.a, loss);
     }
 
     // 명암 경계 근처부터만 그림자를 적용한다 (식생은 하프 램버트라 태양 반대편에도 빛이 닿으므로 항상 적용)

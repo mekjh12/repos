@@ -31,9 +31,9 @@ namespace csgl3d
             Matrix4x4f lightView, Matrix4x4f lightProj, Vertex4f[] cullPlanes, int cascadeIndex);
 
         // ── 설정 상수 ────────────────────────────────────────────────
-        private static readonly float[] SPLITS = { 40f, 120f, 350f };   // 캐스케이드 끝 거리 bₖ (m), 오름차순 1~4개. 마지막 = 그림자 최대 거리. 350 m 밖에 그림자를 드리우는 캐스터는 없다
-        private static readonly int[] HOLD_FRAMES = { 1, 2, 30 };     // 섀도맵을 다시 쓰는 가장 긴 프레임 수. 세 번째에는 움직이지 않는 구조물과 절벽만 있다
-        private static readonly float[] HOLD_MARGINS = { 0f, 0.05f, 0.12f };   // 다시 쓰는 동안 카메라가 움직일 여유. 상자(와 텍셀)가 이 비율만큼 커진다
+        private static readonly float[] SPLITS = { 40f, 120f, 350f, 1000f };   // 캐스케이드 끝 거리 bₖ (m), 오름차순 1~4개. 마지막 = 그림자 최대 거리
+        private static readonly int[] HOLD_FRAMES = { 1, 2, 30, 60 };  // 섀도맵을 다시 쓰는 가장 긴 프레임 수. 세 번째부터는 움직이지 않는 구조물과 절벽, 먼 나무만 있다
+        private static readonly float[] HOLD_MARGINS = { 0f, 0.05f, 0.12f, 0.12f };   // 다시 쓰는 동안 카메라가 움직일 여유. 상자(와 텍셀)가 이 비율만큼 커진다
         private const float OVERLAP = 0.1f;                  // 인접 캐스케이드 겹침 비율
         private const int RESOLUTION = 2048;                 // 섀도맵 한 변 (2의 거듭제곱). 2048 → 1024: 잎 알파 테스트 겹침이 대부분이라 그림자 GPU 약 2ms 절감 (실측 3.94 → 1.85ms)
         private const int BORDER_TEXELS = 2;                 // 가장자리 여유 텍셀

@@ -5,7 +5,7 @@ using System.IO;
 namespace Foliage
 {
     /// <summary>
-    /// 숲 LOD3 임포스터 셰이더 (TreeImpostor.vert / .frag).
+    /// 숲 LOD3 임포스터 셰이더 (TreeImpostor.vert / .frag). 섀도맵용은 깊이만 쓰는 TreeShadowImpostor.frag 를 붙인다.
     ///   속성: location 0 = 사각형 모서리 (vec2), location 8 = visible 버퍼 (uint, divisor 1)
     ///   SSBO: binding 0 = 인스턴스, 2 = 수종
     ///   텍스처: 유닛 2 = 기본색 배열, 유닛 3 = 법선·깊이 배열 (Texture2DArray, 셰이더에 binding 고정)
@@ -27,12 +27,18 @@ namespace Foliage
         private int _locPitchMax;
         private int _locAlphaToCoverage;
         private int _locMipAlphaScale;
+        private int _locShadowPush;
 
-        public TreeImpostorShader(string projectPath)
+        /// <summary>
+        /// 생성자
+        /// </summary>
+        /// <param name="projectPath">프로젝트 폴더 (`StrRes.PROJECT_PATH`)</param>
+        /// <param name="shadow">섀도맵에 깊이만 쓰는 것인가</param>
+        public TreeImpostorShader(string projectPath, bool shadow = false)
         {
-            _name = "TreeImpostor";
+            _name = shadow ? "TreeShadowImpostor" : "TreeImpostor";
             _vertFilename = Path.Combine(projectPath, @"Foliage\Shader\TreeImpostor.vert");
-            _fragFilename = Path.Combine(projectPath, @"Foliage\Shader\TreeImpostor.frag");
+            _fragFilename = Path.Combine(projectPath, @"Foliage\Shader\" + _name + ".frag");
 
             InitCompileShader();
         }
@@ -57,6 +63,7 @@ namespace Foliage
             _locPitchMax = GetUniformLocation("uPitchMaxDeg");
             _locAlphaToCoverage = GetUniformLocation("uAlphaToCoverage");
             _locMipAlphaScale = GetUniformLocation("uMipAlphaScale");
+            _locShadowPush = GetUniformLocation("uShadowPush");
         }
 
         public void UploadVP(Matrix4x4f vp) => LoadUniformMatrix4(_locVP, vp);
@@ -71,6 +78,8 @@ namespace Foliage
         public void UploadDebugLodColor(bool enable) => LoadUniform1i(_locDebugLodColor, enable ? 1 : 0);
         public void UploadAlphaToCoverage(bool enable) => LoadUniform1i(_locAlphaToCoverage, enable ? 1 : 0);
         public void UploadMipAlphaScale(float scale) => LoadUniform1f(_locMipAlphaScale, scale);
+        /// <summary>섀도맵에서 판을 빛이 나아가는 쪽으로 미는 거리 (바운딩 구 중심 높이의 배수).</summary>
+        public void UploadShadowPush(float heights) => LoadUniform1f(_locShadowPush, heights);
 
         /// <summary>아틀라스 배치 (BillBoard.ImpostorSettings 와 같은 값).</summary>
         public void UploadLayout(int yawCount, int pitchCount, float pitchMinDeg, float pitchMaxDeg)

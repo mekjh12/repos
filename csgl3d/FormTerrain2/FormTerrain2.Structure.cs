@@ -45,7 +45,7 @@ namespace csgl3d
         private const int WHEEL_NOTCH = 120;                     // 휠 한 칸의 Delta
         private const float STRUCTURE_AIM_RAISE = 0.5f;          // 겨눈 높이에 더하는 값 (m). 살짝 내려다볼 때(약 7도)부터 천장이 되게 한다
 
-        private const int STRUCTURE_SHADOW_CASCADE_COUNT = 3;    // 구조물이 그림자를 드리우는 캐스케이드 수. 3 = 카메라에서 350 m 까지 (ShadowManager.SPLITS)
+        private const int STRUCTURE_SHADOW_CASCADE_COUNT = 4;    // 구조물이 그림자를 드리우는 캐스케이드 수. 4 = 카메라에서 1 km 까지 (ShadowManager.SPLITS)
         private const int STRUCTURE_SHADOW_LOD_BIAS = 1;         // 그림자는 화면의 LOD 보다 이만큼 단순한 메시로 그린다
         private const float STRUCTURE_SHADOW_REACH = 100.0f;     // 캐스케이드의 끝에서 이만큼 더 먼 구조물까지 그림자를 그린다 (m). 해가 낮으면 먼 집의 그림자가 안으로 들어온다
         private static readonly string[] STRUCTURE_SHADOW_PROBE = { "Shadow_S0", "Shadow_S1", "Shadow_S2", "Shadow_S3" };    // 캐스케이드마다의 측정 이름 (F7)

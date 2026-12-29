@@ -9,6 +9,8 @@ namespace UiText2
     /// 3D 패스가 쓰던 상태는 End 에서 그대로 돌려준다. (블렌드 함수·방정식 포함)
     /// Begin/End 는 중첩될 수 있고, 가장 바깥 Begin/End 만 실제로 GL 을 건드린다.
     ///
+    /// 드라이버는 상태를 묻는 호출에 답하려고 밀린 명령을 먼저 처리할 수 있다. 상태를 아는 폼은 IsStateKnown 을 켜서 묻지 않게 한다.
+    ///
     /// GC: 상태 조회는 out int 로 받는다. 할당 없음.
     /// </summary>
     public static class UiRenderState
@@ -32,6 +34,12 @@ namespace UiText2
         /// <summary>Begin 과 End 사이인지 여부. true 면 렌더러는 GL 상태를 건드리지 않는다.</summary>
         public static bool IsActive => _depth > 0;
 
+        /// <summary>
+        /// 켜면 앞의 상태를 묻지 않고, 끝난 뒤에 컬링 끔 · 깊이 테스트 끔 · 알파 블렌드 켬으로 남긴다. 기본은 꺼짐.
+        /// 프레임마다 3D 의 상태를 스스로 다시 정하는 폼만 켠다.
+        /// </summary>
+        public static bool IsStateKnown { get; set; }
+
         // ── 공개함수 ─────────────────────────────────────────────────
 
         /// <summary>
@@ -43,7 +51,8 @@ namespace UiText2
             _depth++;
             if (_depth > 1) return;
 
-            Save();
+            if (IsStateKnown) SaveKnown();
+            else Save();
             ApplyUiState();
         }
 
@@ -78,12 +87,23 @@ namespace UiText2
             Gl.Get(GetPName.BlendEquationAlpha, out _equationAlpha);
         }
 
+        /// <summary>묻지 않고 UI 의 상태를 앞의 상태로 삼는다. 끝난 뒤에도 그 상태로 남는다.</summary>
+        private static void SaveKnown()
+        {
+            _cullWasOn = false;
+            _depthWasOn = false;
+            _blendWasOn = true;
+            _srcRgb = _srcAlpha = (int)BlendingFactor.SrcAlpha;
+            _dstRgb = _dstAlpha = (int)BlendingFactor.OneMinusSrcAlpha;
+            _equationRgb = _equationAlpha = (int)BlendEquationMode.FuncAdd;
+        }
+
         /// <summary>컬링·깊이 테스트를 끄고, 블렌드를 켜고 SrcAlpha / OneMinusSrcAlpha 로 설정한다.</summary>
         private static void ApplyUiState()
         {
-            if (_cullWasOn) Gl.Disable(EnableCap.CullFace);
-            if (_depthWasOn) Gl.Disable(EnableCap.DepthTest);
-            if (!_blendWasOn) Gl.Enable(EnableCap.Blend);
+            Gl.Disable(EnableCap.CullFace);
+            Gl.Disable(EnableCap.DepthTest);
+            Gl.Enable(EnableCap.Blend);
 
             Gl.BlendEquation(BlendEquationMode.FuncAdd);
             Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);

@@ -148,8 +148,6 @@ namespace Structures
             Resize((width + 1) / 2, (height + 1) / 2);
             if (_framebuffer == 0) return;
 
-            bool isDepthTested = Gl.IsEnabled(EnableCap.DepthTest);
-            bool isCulled = Gl.IsEnabled(EnableCap.CullFace);
             Gl.Disable(EnableCap.DepthTest);
             Gl.Disable(EnableCap.CullFace);
             Gl.Disable(EnableCap.Blend);
@@ -174,8 +172,6 @@ namespace Structures
             Gl.BindVertexArray(0);
             Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
             Gl.Disable(EnableCap.Blend);
-            if (isDepthTested) Gl.Enable(EnableCap.DepthTest);
-            if (isCulled) Gl.Enable(EnableCap.CullFace);
         }
 
         /// <summary>GL 자원을 해제한다. 만들던 지도는 버린다.</summary>

@@ -71,25 +71,29 @@ namespace Foliage
         public void Cull(Matrix4x4f vp, Vertex3f camPos) => CullCore(vp, camPos, false);
 
         /// <summary>
-        /// 섀도맵 캐스케이드 한 장에 나무 깊이를 그린다 (줄기 + 잎 알파 테스트, 임포스터 없음).
+        /// 섀도맵 캐스케이드 한 장에 나무 깊이를 그린다 (줄기 + 잎 알파 테스트, 먼 나무는 임포스터).
+        /// 임포스터는 해를 향해 세운다. 화면의 판과 겹쳐 제 그림자에 얼룩지므로 가까운 캐스케이드에서는 빛이 나아가는 쪽으로 조금 민다.
+        /// 먼 캐스케이드는 텍셀이 굵어 밀면 땅의 그림자가 사라진다 -> 밀지 않고, 디퍼드 셰이더가 제 그림자를 건너뛴다 (FOLIAGE_SHADOW_SKIP).
         /// 컬링은 광원 VP 로 하고 LOD 는 실제 카메라 거리로 고른다 (화면과 같은 LOD).
         /// 컬링 결과가 화면 패스와 같은 버퍼를 쓰므로 끝에서 _culledFrame 을 무효화해
         /// 이어지는 Render() 가 카메라 기준으로 다시 컬링하게 한다.
         /// 호출 전에 대상 FBO·뷰포트·깊이 클리어, 깊이 테스트 켬, 블렌드·컬링 끔이 되어 있어야 한다.
         /// </summary>
+        /// <param name="sunDir">해를 향하는 방향</param>
         /// <param name="filter">All = 전부, StaticOnly = 바람 안 받는 LOD 만, DynamicOnly = 바람 받는 LOD 만 (WindLodMask 기준)</param>
         /// <param name="groupCount">DynamicOnly 에서 인스턴스를 나눌 묶음 수 (1 = 나누지 않음)</param>
         /// <param name="group">이번에 그릴 묶음 번호 (인스턴스 번호 % groupCount)</param>
         /// <param name="lodBias">거리로 고른 메시 LOD 에 더할 값 (0 = 추가 없음). 마지막 메시 LOD 에서 멈추므로 그림자가 빠지지는 않는다.</param>
         /// <param name="wind">false 면 이 캐스케이드의 그림자는 바람에 흔들리지 않는다 (정점 셰이더의 바람 계산을 건너뜀). 먼 캐스케이드용.</param>
-        public void RenderShadow(Matrix4x4f lightVP, Vertex3f camPos, float time,
+        /// <param name="impostorOnly">true 면 거리와 상관없이 모든 나무를 임포스터로 그린다 (나무마다 삼각형 두 개). 텍셀이 굵은 먼 캐스케이드용.</param>
+        public void RenderShadow(Matrix4x4f lightVP, Vertex3f camPos, Vertex3f sunDir, float time,
             Vertex4f windFlow, float windStrength,
             TreeShadowFilter filter = TreeShadowFilter.All, int groupCount = 1, int group = 0, int lodBias = 0,
-            bool wind = true)
+            bool wind = true, bool impostorOnly = false)
         {
             if (!_isReady) return;
 
-            CullCore(lightVP, camPos, shadow: true, filter: filter, groupCount: groupCount, group: group, lodBias: lodBias);
+            CullCore(lightVP, camPos, shadow: true, filter: filter, groupCount: groupCount, group: group, lodBias: lodBias, impostorOnly: impostorOnly);
             BindAllSsbo(_frame % STATS_RING);
 
             Gl.BindVertexArray(_atlas.VAO);
@@ -122,6 +126,9 @@ namespace Foliage
             Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt,
                 new IntPtr(_groupCount * cmdSize), _groupCount, cmdSize);
             _leafShadowShader.Unbind();
+
+            // 임포스터: [2G, 2G + S)
+            if (HasImpostor) DrawShadowImpostors(lightVP, camPos, sunDir, impostorOnly ? 0f : SHADOW_IMPOSTOR_PUSH, cmdSize);
 
             Gl.BindVertexArray(0);
             Gl.BindBuffer(BufferTarget.DrawIndirectBuffer, 0);
@@ -270,7 +277,7 @@ namespace Foliage
         }
 
         private void CullCore(Matrix4x4f vp, Vertex3f camPos, bool shadow,
-            TreeShadowFilter filter = TreeShadowFilter.All, int groupCount = 1, int group = 0, int lodBias = 0)
+            TreeShadowFilter filter = TreeShadowFilter.All, int groupCount = 1, int group = 0, int lodBias = 0, bool impostorOnly = false)
         {
             if (!_isReady) return;
 
@@ -303,7 +310,7 @@ namespace Foliage
             _cullShader.UploadForcedLod(ForcedLod);
             _cullShader.UploadShadowPass(shadow);
             _cullShader.UploadWindLodMask(WindLodMask);
-            _cullShader.UploadShadowImpostor(ShadowImpostor);
+            _cullShader.UploadShadowImpostor(impostorOnly);
             _cullShader.UploadShadowFilter(filter);
             _cullShader.UploadGroup(groupCount, group);
             _cullShader.UploadCollectStats(collectStats);
@@ -360,6 +367,30 @@ namespace Foliage
             Gl.BindTexture(TextureTarget.Texture2dArray, 0);
             Gl.ActiveTexture(TextureUnit.Texture0 + TreeImpostorShader.ALBEDO_TEXTURE_UNIT);
             Gl.BindTexture(TextureTarget.Texture2dArray, 0);
+        }
+
+        /// <summary>LOD3 임포스터를 해를 향해 세워 섀도맵에 그린다. DrawIndirectBuffer · SSBO(0, 2) 는 이미 바인딩된 상태.</summary>
+        private void DrawShadowImpostors(Matrix4x4f lightVP, Vertex3f camPos, Vertex3f sunDir, float push, int cmdSize)
+        {
+            ImpostorSettings layout = _impostorArray.Settings;
+
+            Gl.BindVertexArray(_quadVao);
+            Gl.ActiveTexture(TextureUnit.Texture0 + TreeImpostorShader.ALBEDO_TEXTURE_UNIT);
+            Gl.BindTexture(TextureTarget.Texture2dArray, _impostorArray.AlbedoTexture);
+
+            _impostorShadowShader.Bind();
+            _impostorShadowShader.UploadVP(lightVP);
+            _impostorShadowShader.UploadCamPos(camPos + sunDir * SHADOW_IMPOSTOR_SUN);
+            _impostorShadowShader.UploadShadowPush(push);
+            _impostorShadowShader.UploadMipAlphaScale(MIP_ALPHA_SCALE);
+            _impostorShadowShader.UploadLayout(layout.YawCount, layout.PitchCount, layout.PitchMinDeg, layout.PitchMaxDeg);
+
+            Gl.MultiDrawElementsIndirect(PrimitiveType.Triangles, DrawElementsType.UnsignedInt,
+                new IntPtr(_groupCount * 2 * cmdSize), _speciesCount, cmdSize);
+
+            _impostorShadowShader.Unbind();
+            Gl.BindTexture(TextureTarget.Texture2dArray, 0);
+            Gl.ActiveTexture(TextureUnit.Texture0 + TreeWindInstancedShader.LEAF_TEXTURE_UNIT);
         }
 
         private void UploadCommon(TreeWindInstancedShader shader, Matrix4x4f vp, Matrix4x4f view, Vertex3f camPos, float time,
