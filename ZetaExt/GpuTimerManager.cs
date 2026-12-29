@@ -20,6 +20,10 @@ namespace ZetaExt
             { "Shadow_C2", "Render_Shadow 안에 포함 (캐스케이드 2)" },
             { "Shadow_C3", "Render_Shadow 안에 포함 (캐스케이드 3)" },
             { "Shadow_P0", "Render_Shadow 안에 포함 (큰 풀, 캐스케이드 0)" },
+            { "Water_Copy", "Blit_Water 안에 포함 (물 밑의 바닥을 읽을 화면 베끼기. 비침을 구했으면 Blit_Reflect 에서 베낀다)" },
+            { "Water_Far", "Blit_Water 안에 포함 (먼 물)" },
+            { "Water_Near", "Blit_Water 안에 포함 (가까운 강의 수면)" },
+            { "Water_Wake", "Blit_Water 안에 포함 (바위와 캐릭터 둘레의 물살, 물방울)" },
             { "Frame_All", "프레임 전체: 다음 프레임 시작까지 (GlControl3 작업 + SwapBuffers + 대기 포함)" },
             { "Frame_Code", "UpdateFrame 시작 ~ BlitToScreen 끝" },
         };

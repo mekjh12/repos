@@ -13,7 +13,7 @@ layout(std140, binding = 0) uniform CameraBlock {
     vec4 cameraPos;
 } camera;
 
-const float HORIZON_MARGIN = 0.05;      // 지평선보다 이만큼 위까지 덮는다 (기울기). 눈보다 높은 상류의 물이 빠지지 않게 한다
+const float HORIZON_MARGIN = 0.05;      // 지평선보다 이만큼 위까지 덮는다 (기울기). 눈보다 높은 상류의 물이 빠지지 않게 한다. RiverRenderer 의 값과 같게
 const float COVER = 2.0;                // 화면의 모서리(1.42)보다 큰 값
 
 void main()

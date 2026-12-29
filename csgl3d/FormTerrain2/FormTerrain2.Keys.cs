@@ -155,7 +155,6 @@ namespace csgl3d
 
                 Title("재기와 진단"),
                 Key(Keys.F4, "F4", "그리는 픽셀 줄이기", CycleRenderScale),
-                Key(Keys.Shift | Keys.F4, "Shift + F4", "명령을 나누어 먼저 보내기", ToggleEarlySend),
                 Key(Keys.F6, "F6", "캐스케이드의 정보", () => _hudGroup.SetText("culled", _shadow.DumpCascades(_sunLight.Elevation))),
                 Key(Keys.F7, "F7", "GPU 시간, 프레임의 흐름, 메모리 (콘솔)", PrintMeasurements),
                 Key(Keys.Shift | Keys.F8, "Shift + F8", "구간 측정", ToggleProbe),

@@ -249,13 +249,6 @@ namespace csgl3d
             _hudGroup.SetText("culled", $"구간 측정 {(_isProbeEnabled ? "ON" : "OFF")}");
         }
 
-        /// <summary>명령을 나누어 GPU 로 먼저 보내기를 켜고 끈다. F7 의 프레임의 흐름으로 견준다.</summary>
-        private void ToggleEarlySend()
-        {
-            _isSentEarly = !_isSentEarly;
-            _hudGroup.SetText("culled", $"명령을 나누어 먼저 보내기 {(_isSentEarly ? "ON" : "OFF")}");
-        }
-
         /// <summary>해소기를 재어 콘솔과 resolver_benchmark.txt 에 남긴다. 끝날 때까지 멈춘다.</summary>
         private void RunResolverBenchmark()
         {

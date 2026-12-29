@@ -7,6 +7,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Terrain.Streamer;
+using ZetaExt;
 
 namespace Structures
 {
@@ -28,6 +29,8 @@ namespace Structures
     /// 3. 존마다 수면을 그린다. 가려졌는지는 셰이더가 G-버퍼의 깊이로 본다. 여울의 거품과 물가의 젖은 모래도 여기서 칠한다
     /// 4. 바위와 기둥 둘레의 물살을 그린다 (`RiverWakes`)
     ///
+    /// 화면이 모두 하늘이면 위의 일을 하나도 하지 않는다 (`Look`)
+    ///
     /// ---
     /// > 수면은 정밀한 땅이 있는 곳(약 900 m)까지만 놓는다. 그 가장자리에서 수면이 사라지는 만큼 밑에 그린 먼 물이 드러난다
     /// ! 디퍼드가 올린 UBO 를 읽는다. 디퍼드 뒤, 연기 앞에 그린다
@@ -39,6 +42,8 @@ namespace Structures
         private const int FLOATS_PER_VERTEX = 7;                    // 자리 3, 흐름 2, 물가까지의 거리 1, 여울의 세기 1
         private const float DRY_SHORE = 7.0f;                       // 물가의 바깥으로 이보다 먼 칸은 그리지 않는다 (m). River.frag 의 SHORE_FADE 보다 커야 한다
         private const float DRIFT_SPEED = 0.012f;                   // 바람의 빠르기 가운데 잔물결이 밀리는 정도
+        private const int BLOCKS = 8;                               // 존의 한 변을 나눈 수. 하늘을 볼 때 이 칸마다 수면이 화면에 드는지 본다
+        private const float HORIZON_MARGIN = 0.05f;                 // 먼 물을 그리는 가장 높은 시선 (앞으로 1 갈 때 오르는 높이). FarWater.vert 의 값과 같게
         private const float TIME_RANGE = 4200.0f;                   // 시계가 처음으로 돌아가는 간격 (초). River.frag 의 두 주기(3, 2.1)로 나누어떨어진다
 
         /// <summary>존 하나의 수면</summary>
@@ -50,6 +55,7 @@ namespace Structures
             public int Count;           // 인덱스 수. 0 이면 그릴 것이 없다
             public float MinZ;          // 가장 낮은 수면 (m)
             public float MaxZ;          // 가장 높은 수면 (m)
+            public float[] Tops;        // 칸(`BLOCKS`)마다 가장 높은 수면 (m). 물이 없으면 -∞
         }
 
         private readonly StructureGround _ground;                   // 화면에 그려지는 땅
@@ -65,6 +71,9 @@ namespace Structures
         private readonly int _zoneSize;                             // 존 한 변 (m)
         private readonly Dictionary<(int, int), Surface> _surfaces = new Dictionary<(int, int), Surface>();     // 올린 존
         private readonly List<(int, int)> _keys = new List<(int, int)>();       // 치울 존, 그릴 존 (재사용)
+        private readonly Vertex3f[] _rays = new Vertex3f[4];        // 화면의 네 귀퉁이로 나가는 시선 (월드, 앞으로 1 m 가는 만큼)
+        private bool _isFarSeen;                                    // 먼 물이 보일 수 있는가. 화면이 모두 지평선 위이면 아니다
+        private float _rise;                                        // 화면에서 가장 낮은 시선의 기울기 (옆으로 1 m 갈 때 오르는 높이). 음수 = 내려다보는 시선이 있다
         private Task<RiverMap> _loading;                            // 지도를 읽거나 만드는 일 (null = 끝남)
         private RiverMap _map;                                      // 강의 지도 (null = 아직 없음)
         private readonly uint _ripple;                              // 잔물결과 거품의 무늬 텍스처
@@ -237,6 +246,7 @@ namespace Structures
                 return;
             }
             if (!_reflection.IsWaterSeen || width <= 0 || height <= 0) return;
+            if (!Look(viewProj, eye)) return;
 
             CopyScene(width, height);
             if (_reflection.Begin(width, height))
@@ -245,13 +255,14 @@ namespace Structures
                 Gl.Disable(EnableCap.CullFace);
                 Gl.Disable(EnableCap.Blend);
 
-                _farReflectShader.Bind();
-                _farReflectShader.LoadFrame(normal, depth, _scene, skyLut, cloud, width, height);
-                Gl.BindVertexArray(_farVao);
-                Gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
-                _farReflectShader.Unbind();
-
-                Select(viewProj);
+                if (_isFarSeen)
+                {
+                    _farReflectShader.Bind();
+                    _farReflectShader.LoadFrame(normal, depth, _scene, skyLut, cloud, width, height);
+                    Gl.BindVertexArray(_farVao);
+                    Gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
+                    _farReflectShader.Unbind();
+                }
                 if (_keys.Count > 0)
                 {
                     _reflectShader.Bind();
@@ -293,29 +304,47 @@ namespace Structures
                 return;
             }
 
-            Select(viewProj);
+            if (!Look(viewProj, eye) && _splashes.Count == 0)
+            {
+                _wakes.ClearMoving();
+                return;
+            }
             DrawnCount = _keys.Count;
 
             uint reflection = _isReflectionReady ? _reflection.Texture : 0;
-            if (_keys.Count > 0 && !_isSceneCopied) CopyScene(width, height);      // 먼 물을 그리기 전에 베낀다. 가까운 물의 바닥에 먼 물이 비치지 않는다
+            if (_keys.Count > 0 && !_isSceneCopied)     // 먼 물을 그리기 전에 베낀다. 가까운 물의 바닥에 먼 물이 비치지 않는다
+            {
+                GpuTimerManager.Begin("Water_Copy");
+                CopyScene(width, height);
+                GpuTimerManager.End("Water_Copy");
+            }
             Gl.Disable(EnableCap.DepthTest);        // 가려졌는지는 셰이더가 G-버퍼의 깊이로 본다
             Gl.Disable(EnableCap.CullFace);
             Gl.Enable(EnableCap.Blend);
             Gl.BlendFuncSeparate(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha, BlendingFactor.Zero, BlendingFactor.One);
 
             if (IsReflected) _reflection.BeginCount();
-            _farShader.Bind();
-            _farShader.LoadFrame(albedo, normal, depth, skyLut, airLut, reflection, width, height);
-            Gl.BindVertexArray(_farVao);
-            Gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
-            _farShader.Unbind();
-            if (_keys.Count > 0) RenderSurfaces(eye, depth, skyLut, airLut, reflection, width, height);
-            _reflection.EndCount();
+            if (_isFarSeen)
+            {
+                GpuTimerManager.Begin("Water_Far");
+                _farShader.Bind();
+                _farShader.LoadFrame(albedo, normal, depth, skyLut, airLut, reflection, width, height);
+                Gl.BindVertexArray(_farVao);
+                Gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
+                _farShader.Unbind();
+                GpuTimerManager.End("Water_Far");
+            }
             if (_keys.Count > 0)
             {
-                _wakes.Render(depth, _ripple, airLut, width, height, _time);
-                _splashes.Render(depth, airLut, width, height);
+                GpuTimerManager.Begin("Water_Near");
+                RenderSurfaces(eye, depth, skyLut, airLut, reflection, width, height);
+                GpuTimerManager.End("Water_Near");
             }
+            _reflection.EndCount();
+            GpuTimerManager.Begin("Water_Wake");
+            if (_keys.Count > 0) _wakes.Render(depth, _ripple, airLut, width, height, _time);
+            _splashes.Render(depth, airLut, width, height);     // 물방울은 수면보다 높이 튀므로 수면이 보이지 않아도 그린다
+            GpuTimerManager.End("Water_Wake");
             _wakes.ClearMoving();
             Gl.BindVertexArray(0);
             _isSceneCopied = false;         // 다음 프레임에는 다시 베낀다
@@ -345,12 +374,33 @@ namespace Structures
             _loading = null;
         }
 
-        /// <summary>화면에 들어올 수 있는 존을 고른다 (`_keys`).</summary>
-        private void Select(Matrix4x4f viewProj)
+        /// <summary>
+        /// 화면에 들어올 수 있는 물을 고른다. 가까운 존은 `_keys`, 먼 물은 `_isFarSeen` 에 남긴다.
+        /// 하늘만 보고 있으면 둘 다 비고 false 를 돌려준다. 그때는 화면을 베낄 것도 없다
+        /// </summary>
+        /// <param name="viewProj">월드 기준의 투영 x 뷰 행렬</param>
+        /// <param name="eye">카메라 자리 (월드)</param>
+        private bool Look(Matrix4x4f viewProj, Vertex3f eye)
         {
+            // 화면의 (sx, sy) 로 나가는 시선 d 는 a·d = sx, b·d = sy, c·d = 1 을 만족한다 (a, b, c = 클립 x, y, w 의 행)
+            Vertex3f a = new Vertex3f(viewProj[0, 0], viewProj[1, 0], viewProj[2, 0]);
+            Vertex3f b = new Vertex3f(viewProj[0, 1], viewProj[1, 1], viewProj[2, 1]);
+            Vertex3f c = new Vertex3f(viewProj[0, 3], viewProj[1, 3], viewProj[2, 3]);
+            Vertex3f right = Cross(b, c), up = Cross(c, a), middle = Cross(a, b);
+            float scale = 1.0f / (a.x * right.x + a.y * right.y + a.z * right.z);
+            _isFarSeen = false;
+            _rise = float.MaxValue;
+            for (int i = 0; i < _rays.Length; i++)
+            {
+                _rays[i] = (right * ((i & 1) == 0 ? -1.0f : 1.0f) + up * ((i & 2) == 0 ? -1.0f : 1.0f) + middle) * scale;
+                _isFarSeen |= _rays[i].z < HORIZON_MARGIN;
+                _rise = Math.Min(_rise, _rays[i].z <= 0.0f ? -1.0f : _rays[i].z / (float)Math.Sqrt(_rays[i].x * _rays[i].x + _rays[i].y * _rays[i].y + 1.0e-12f));
+            }
+
             _keys.Clear();
             foreach (KeyValuePair<(int x, int y), Surface> pair in _surfaces)
-                if (pair.Value.Count > 0 && _ground.IsHighDrawn(pair.Key.x, pair.Key.y, _zoneSize) && IsVisible(viewProj, pair.Key.x, pair.Key.y, pair.Value)) _keys.Add(pair.Key);
+                if (pair.Value.Count > 0 && _ground.IsHighDrawn(pair.Key.x, pair.Key.y, _zoneSize) && IsVisible(viewProj, eye, pair.Key.x, pair.Key.y, pair.Value)) _keys.Add(pair.Key);
+            return _isFarSeen || _keys.Count > 0;
         }
 
         /// <summary>고른 존(`_keys`)의 수면을 그린다.</summary>
@@ -407,6 +457,7 @@ namespace Structures
             if (indices.Count == 0) return new Surface();
 
             surface.Count = indices.Count;
+            surface.Tops = GetTops(vertices, _zoneSize);
             surface.Vao = Gl.GenVertexArray();
             surface.Vertices = Gl.GenBuffer();
             surface.Indices = Gl.GenBuffer();
@@ -461,13 +512,30 @@ namespace Structures
             }
         }
 
-        /// <summary>존의 상자가 화면에 들어올 수 있는가. 여덟 꼭짓점이 모두 한쪽 면의 밖이면 아니다</summary>
-        private bool IsVisible(Matrix4x4f viewProj, int zoneX, int zoneY, Surface surface)
+        /// <summary>
+        /// 존의 상자가 화면에 들어올 수 있는가. 여덟 꼭짓점이 모두 화면의 한쪽 면 밖이면 아니다.
+        /// 상자의 바깥에서 모든 시선이 상자와 멀어져도 아니다. 물가에 서서 하늘을 볼 때는 앞의 검사로 걸러지지 않는다
+        /// </summary>
+        private bool IsVisible(Matrix4x4f viewProj, Vertex3f eye, int zoneX, int zoneY, Surface surface)
         {
+            Vertex3f min = new Vertex3f(zoneX * (float)_zoneSize, zoneY * (float)_zoneSize, surface.MinZ);
+            Vertex3f max = new Vertex3f(min.x + _zoneSize, min.y + _zoneSize, surface.MaxZ);
+            bool isBelow = eye.z <= min.z, isEast = eye.x >= max.x, isWest = eye.x <= min.x, isNorth = eye.y >= max.y, isSouth = eye.y <= min.y;
+            foreach (Vertex3f ray in _rays)
+            {
+                isBelow &= ray.z <= 0.0f;
+                isEast &= ray.x >= 0.0f;
+                isWest &= ray.x <= 0.0f;
+                isNorth &= ray.y >= 0.0f;
+                isSouth &= ray.y <= 0.0f;
+            }
+            if (isBelow || isEast || isWest || isNorth || isSouth) return false;
+            if (_rise > 0.0f && !IsHigher(eye, min.x, min.y, surface)) return false;
+
             int left = 0, right = 0, below = 0, above = 0, behind = 0;
             for (int i = 0; i < 8; i++)
             {
-                float x = (zoneX + (i & 1)) * (float)_zoneSize, y = (zoneY + ((i >> 1) & 1)) * (float)_zoneSize, z = (i & 4) == 0 ? surface.MinZ : surface.MaxZ;
+                float x = (i & 1) == 0 ? min.x : max.x, y = (i & 2) == 0 ? min.y : max.y, z = (i & 4) == 0 ? min.z : max.z;
                 float clipX = viewProj[0, 0] * x + viewProj[1, 0] * y + viewProj[2, 0] * z + viewProj[3, 0];
                 float clipY = viewProj[0, 1] * x + viewProj[1, 1] * y + viewProj[2, 1] * z + viewProj[3, 1];
                 float clipW = viewProj[0, 3] * x + viewProj[1, 3] * y + viewProj[2, 3] * z + viewProj[3, 3];
@@ -478,6 +546,27 @@ namespace Structures
                 if (clipW <= 0.0f) behind++;
             }
             return left < 8 && right < 8 && below < 8 && above < 8 && behind < 8;
+        }
+
+        /// <summary>
+        /// 화면이 모두 지평선 위일 때, 존의 수면 가운데 가장 낮은 시선보다 높은 곳이 있는가.
+        /// 눈보다 높은 상류의 물만 보일 수 있다. 멀수록 더 높아야 한다
+        /// </summary>
+        private bool IsHigher(Vertex3f eye, float zoneX, float zoneY, Surface surface)
+        {
+            if (eye.z >= surface.MaxZ) return false;
+
+            float size = _zoneSize / (float)BLOCKS;
+            for (int i = 0; i < surface.Tops.Length; i++)
+            {
+                float high = surface.Tops[i] - eye.z;
+                if (high <= 0.0f) continue;
+
+                float left = zoneX + i % BLOCKS * size, low = zoneY + i / BLOCKS * size;
+                float dx = Math.Max(Math.Max(left - eye.x, eye.x - left - size), 0.0f), dy = Math.Max(Math.Max(low - eye.y, eye.y - low - size), 0.0f);
+                if (high >= _rise * (float)Math.Sqrt(dx * dx + dy * dy)) return true;
+            }
+            return false;
         }
 
         /// <summary>지도를 새로 만들어 파일로 남긴다 (백그라운드)</summary>
@@ -509,6 +598,25 @@ namespace Structures
             if (float.IsNaN(data[a * CHANNELS] + data[b * CHANNELS] + data[c * CHANNELS] + data[d * CHANNELS])) return false;
             return Math.Min(Math.Min(data[a * CHANNELS + 3], data[b * CHANNELS + 3]), Math.Min(data[c * CHANNELS + 3], data[d * CHANNELS + 3])) < DRY_SHORE;
         }
+
+        /// <summary>칸(`BLOCKS`)마다 가장 높은 수면 (m). 칸의 경계에 걸친 수면은 두 칸에 모두 넣는다</summary>
+        private static float[] GetTops(List<float> vertices, int zoneSize)
+        {
+            float[] tops = new float[BLOCKS * BLOCKS];
+            for (int i = 0; i < tops.Length; i++) tops[i] = float.NegativeInfinity;
+
+            float size = zoneSize / (float)BLOCKS;
+            for (int i = 0; i < vertices.Count; i += FLOATS_PER_VERTEX)
+            {
+                int right = Math.Min((int)(vertices[i] / size), BLOCKS - 1), left = Math.Max((int)((vertices[i] - RiverMap.CELL) / size), 0);
+                int high = Math.Min((int)(vertices[i + 1] / size), BLOCKS - 1), low = Math.Max((int)((vertices[i + 1] - RiverMap.CELL) / size), 0);
+                for (int y = low; y <= high; y++)
+                    for (int x = left; x <= right; x++) tops[y * BLOCKS + x] = Math.Max(tops[y * BLOCKS + x], vertices[i + 2]);
+            }
+            return tops;
+        }
+
+        private static Vertex3f Cross(Vertex3f a, Vertex3f b) => new Vertex3f(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 
         private static uint AddVertex(float[] data, float[] rapids, int x, int y, int[] numbers, List<float> vertices, ref Surface surface)
         {

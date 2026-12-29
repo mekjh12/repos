@@ -69,6 +69,9 @@ namespace Structures
         private readonly Dictionary<int, Wader> _waders = new Dictionary<int, Wader>();     // 캐릭터의 번호 -> 상태
         private readonly Random _random = new Random(7);    // 물방울의 난수
 
+        /// <summary>그릴 물결과 물방울의 수</summary>
+        public int Count => _rings.Count + _drops.Count;
+
         /// <summary>
         /// 생성자 (GL 컨텍스트 필요)
         /// </summary>
@@ -179,7 +182,7 @@ namespace Structures
         /// <param name="height">화면 높이 (픽셀)</param>
         public void Render(uint depth, uint airLut, int width, int height)
         {
-            if (_rings.Count + _drops.Count == 0) return;
+            if (Count == 0) return;
 
             FillInstances();
             Gl.BindBuffer(BufferTarget.ArrayBuffer, _buffer);

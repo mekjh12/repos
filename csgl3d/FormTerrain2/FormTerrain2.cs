@@ -53,7 +53,6 @@ namespace csgl3d
         private bool _frameCodeOpen;                         // Frame_Code 가 열려 있는가 (BlitToScreen 끝에서 닫는다)
         private PerfTimer.Scope _frameAllCpu;                // Frame_All CPU 측정 (프레임을 넘어가므로 필드에 보관)
         private PerfTimer.Scope _frameCodeCpu;               // Frame_Code CPU 측정
-        private bool _isSentEarly = true;                    // 명령을 나누어 GPU 로 먼저 보내는가 (개발자 키 Shift + F4). 견주어 볼 때만 끈다
 
         // 토글
         private bool _isVisibleWorldAxis = false;
@@ -420,7 +419,7 @@ namespace csgl3d
                 PrepareStructureView();
                 _hiZ.Update(camera, duration);
             }
-            SendToGpu("HiZ");
+            FrameTimeline.Mark("HiZ");
 
             _vp = camera.VPMatrix;
             _view = camera.ViewMatrix;
@@ -561,7 +560,7 @@ namespace csgl3d
             {
                 _shadow.RenderDepth(camera, _glControl3.CameraUBO);
             }
-            SendToGpu("그림자");
+            FrameTimeline.Mark("그림자");
 
             _gbuffer.Bind();
             Gl.Disable(EnableCap.Blend);
@@ -621,18 +620,7 @@ namespace csgl3d
             }
 
             _gbuffer.Unbind();
-            SendToGpu("G-버퍼");
-        }
-
-        /// <summary>
-        /// 지금까지 만든 명령을 GPU 로 먼저 보낸다. 큰 묶음 하나를 만들 때마다 부른다.
-        /// 드라이버는 명령을 모아 두었다가 보내므로, 그냥 두면 CPU 가 명령을 다 만들 때까지 GPU 가 논다.
-        /// </summary>
-        /// <param name="name">프레임의 흐름에 남길 자리의 이름 (F7)</param>
-        private void SendToGpu(string name)
-        {
-            FrameTimeline.Mark(name);
-            if (_isSentEarly) Gl.Flush();
+            FrameTimeline.Mark("G-버퍼");
         }
 
 
@@ -692,7 +680,7 @@ namespace csgl3d
 
                     _deferredRenderer.Render(w, h);
                 }
-                SendToGpu("디퍼드");
+                FrameTimeline.Mark("디퍼드");
 
                 // 강에 비친 풍경 (FormTerrain2.Structure.cs): 절반 해상도로 미리 구해 둔다. 메뉴의 "풍경 비침" 으로 끈다
                 using (new Probe("Blit_Reflect"))

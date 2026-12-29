@@ -7,6 +7,8 @@ namespace ZetaExt
     /// <summary>
     /// 한 프레임 안에서 CPU 가 명령을 보낸 때와 GPU 가 거기에 닿은 때를 같은 시계로 잰다.
     /// - CPU 와 GPU 가 겹쳐 일하는지, 어느 쪽이 기다리는지 본다. 구간마다의 시간은 `GpuTimer` 가 잰다
+    /// - 늦음이 언제나 0 보다 크면 GPU 앞에 밀린 명령이 있는 것이다 -> GPU 가 프레임의 길이를 정한다. CPU 를 줄여도 빨라지지 않는다
+    /// ! 명령을 `Gl.Flush` 로 나누어 보내지 않는다. 재어 보니 나눈 자리마다 GPU 에 빈틈이 생겨 느려졌다 (2026-12-29, 7.3 -> 8.5 ms)
     /// - 프레임마다 타임스탬프 쿼리 일고여덟 개라 언제나 켜 둔다. 구간 측정을 꺼도 남는다
     /// - 결과는 준비된 것만 읽으므로 GPU 를 기다리지 않는다. 출력할 때 한 번만 두 시계를 맞추느라 기다린다
     /// </summary>
@@ -145,7 +147,10 @@ namespace ZetaExt
             PrintRow("다음 시작", _cpuPeriod, _gpuPeriod + late);
             int last = _count - 1;
             Console.WriteLine($"  화면을 넘기고 다음 프레임까지 (CPU) {_cpuPeriod - _cpu[last]:F3}   " +
-                $"다 그리고 다음 프레임까지 (GPU 가 쉰 시간) {_gpuPeriod - _gpu[last]:F3}   프레임 {_cpuPeriod:F3} ms = {1000.0 / Math.Max(_cpuPeriod, 0.001):F0} FPS");
+                $"다 그리고 다음 프레임까지 (GPU, 우리 명령이 없던 시간) {_gpuPeriod - _gpu[last]:F3}   프레임 {_cpuPeriod:F3} ms = {1000.0 / Math.Max(_cpuPeriod, 0.001):F0} FPS");
+            Console.WriteLine(late > 0.5 * _cpuPeriod
+                ? $"  GPU 가 {late / Math.Max(_cpuPeriod, 0.001):F1} 프레임 뒤에서 쉬지 않고 따라온다 -> GPU 가 할 일을 줄여야 빨라진다"
+                : "  GPU 가 거의 바로 따라온다 -> CPU 가 명령을 만드는 동안 GPU 가 기다린다");
         }
 
         private static void PrintRow(string name, double cpu, double gpu)
