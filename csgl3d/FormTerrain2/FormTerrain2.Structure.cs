@@ -128,6 +128,7 @@ namespace csgl3d
             _river = new RiverRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, riverBed, _structures, Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"),
                 Path.Combine(ProjectFolder.RiverCache, _world.Name + ".river"), Constants.TERRAIN_ZONE_SIZE)
             { Wind = _wind, IsReflected = IniFile.GetPrivateProfileString("river", "Reflection", "True") == "True" };
+            InitFog();         // 안개 (FormTerrain2.Fog.cs)
             InitLivestock();   // 마을의 가축 (FormTerrain2.Npc.cs)
             _structureOccluders = new StructureOccluders(_structureRenderer, _structures);
             _hiZ.AttachRenderer(_structureOccluders);   // 지형 다음에 이어 그린다
@@ -644,6 +645,7 @@ namespace csgl3d
             _terrainStreamer?.NearTreeStreamer?.SaveEdits();
             _structureStreamer?.Dispose();
             _structureStreamer = null;
+            DisposeFog();
             _river?.Dispose();
             _river = null;
             DisposeLivestock();

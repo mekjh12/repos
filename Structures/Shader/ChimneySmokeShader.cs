@@ -19,6 +19,8 @@ namespace Structures
         private const int DEPTH_UNIT = 0;           // G-버퍼 깊이의 텍스처 유닛
         private const int NOISE_UNIT = 1;           // 무늬의 텍스처 유닛
         private const int AIR_UNIT = 2;             // 공기의 색 표의 텍스처 유닛
+        private const int FOG_MAP_UNIT = 3;         // 안개의 바닥 지도의 텍스처 유닛
+        private const int FOG_NOISE_UNIT = 4;       // 안개의 무늬의 텍스처 유닛
 
         private int _locDepth;              // gDepth 위치
         private int _locNoise;              // uSmokeNoise 위치
@@ -26,6 +28,9 @@ namespace Structures
         private int _locScreenSize;         // uScreenSize 위치
         private int _locWindFlow;           // uWindFlow 위치
         private int _locDrift;              // uDrift 위치
+        private int _locFogMap;             // uFogMap 위치
+        private int _locFogNoise;           // uFogNoise 위치
+        private int _locIsFogged;           // uIsFogged 위치
 
         /// <summary>
         /// 생성자 (GL 컨텍스트 필요)
@@ -49,6 +54,17 @@ namespace Structures
             LoadTexture(_locDepth, DEPTH_UNIT, depth);
             LoadTexture(_locNoise, NOISE_UNIT, noise);
             LoadTexture(_locAir, AIR_UNIT, airLut);
+            Gl.ActiveTexture(TextureUnit.Texture0);
+        }
+
+        /// <summary>안개. 끼어 있지 않으면 연기는 안개를 재지 않는다</summary>
+        /// <param name="fog">안개. 없으면 null</param>
+        public void LoadFog(FogRenderer fog)
+        {
+            bool isFogged = fog != null && fog.IsVisible;
+            LoadUniformBool(_locIsFogged, isFogged);
+            LoadTexture(_locFogMap, FOG_MAP_UNIT, isFogged ? fog.MapTexture : 0);
+            LoadTexture(_locFogNoise, FOG_NOISE_UNIT, isFogged ? fog.NoiseTexture : 0);
             Gl.ActiveTexture(TextureUnit.Texture0);
         }
 
@@ -77,6 +93,9 @@ namespace Structures
             _locScreenSize = GetUniformLocation("uScreenSize");
             _locWindFlow = GetUniformLocation("uWindFlow");
             _locDrift = GetUniformLocation("uDrift");
+            _locFogMap = GetUniformLocation("uFogMap");
+            _locFogNoise = GetUniformLocation("uFogNoise");
+            _locIsFogged = GetUniformLocation("uIsFogged");
         }
 
         private void LoadTexture(int location, int unit, uint texture)

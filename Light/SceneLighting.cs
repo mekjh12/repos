@@ -41,6 +41,8 @@ namespace Light
         public const double AMBIENT_BOOST = 4.0;        // 하늘 앰비언트 추가 배율 (그늘 밝기)
         public const float DEFAULT_SHADE_BRIGHTNESS = 1.6f;     // ShadeBrightness 의 기본값. 태양 고도 30도에서 그늘진 땅이 햇빛 받는 땅의 약 40% 밝기로 보인다 (1 이면 30%)
         private const double SHADE_FULL_DEG = 20.0;     // 이 고도 이상: 그늘 밝기를 모두 곱한다. 0도에서는 곱하지 않는다. 해가 낮으면 그늘과 햇빛의 차이가 이미 작아서, 곱하면 하늘보다 땅이 밝아진다
+        private const double OVERCAST_SUN = 0.12;       // 온통 안개일 때 땅에 곧장 닿는 햇빛의 비율
+        private const double OVERCAST_SPREAD = 0.45;    // 온통 안개에 막힌 햇빛 가운데 하늘빛이 되어 닿는 비율
         public const double AMBIENT_DESAT = 0.35;       // 하늘 앰비언트 채도를 줄이는 비율 (그늘이 너무 파랗지 않게)
 
         // 직사광만의 추가 배율. 햇빛 받는 면이 밝아 보이면 낮추고(그늘은 그대로), 어두워 보이면 올린다.
@@ -96,6 +98,22 @@ namespace Light
             {
                 if (_isGammaCorrected == value) return;
                 _isGammaCorrected = value;
+                _valid = false;
+                UpdateByElevation(_lastElevation);
+            }
+        }
+
+        /// <summary>
+        /// 하늘이 흐린 정도 (0 = 맑음, 1 = 온통 안개). 땅에 닿는 햇빛이 줄어 그림자가 옅어지고, 줄어든 만큼 하늘빛이 는다. 하늘과 구름의 색은 바뀌지 않는다.
+        /// 바꾸면 바로 다시 계산한다. UBO 에 올리려면 LightingManager.SetDirty 를 부른다.
+        /// </summary>
+        public float Overcast
+        {
+            get { return _overcast; }
+            set
+            {
+                if (_overcast == value) return;
+                _overcast = value;
                 _valid = false;
                 UpdateByElevation(_lastElevation);
             }
@@ -174,6 +192,7 @@ namespace Light
         private double _yRef;                                   // 정오 장면 밝기
         private float _shadeBrightness = DEFAULT_SHADE_BRIGHTNESS;  // 그늘 밝기 (ShadeBrightness)
         private bool _isGammaCorrected;                         // 감마 변환을 하는가 (IsGammaCorrected). 처음에는 끔
+        private float _overcast;                                // 하늘이 흐린 정도 (Overcast)
         private bool _valid;
         private float _lastElevation = 6.0f;
         private float _lastAltitude;
@@ -258,6 +277,9 @@ namespace Light
                 double night = _isGammaCorrected ? GetLinearNight(NIGHT_AMBIENT[c]) : NIGHT_AMBIENT[c];
                 double sun = s.SunRad[c] * sunScale;
                 double sky = s.SkyD[c] * skyScale;
+                double lost = sun * (1.0 - OVERCAST_SUN) * _overcast;       // 안개에 막힌 햇빛
+                sun -= lost;
+                sky += lost * sunH * OVERCAST_SPREAD;
                 double bounce = _isGammaCorrected ? GROUND_ALBEDO[c] * (sun * sunH + sky) : s.GroundD[c] * shade;
                 s.Sun[c] = sun;
                 s.Ambient[c] = Quad(sky, night);

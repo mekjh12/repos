@@ -403,6 +403,7 @@ namespace csgl3d
             {
                 UpdateCameraView(duration, camera);   // 피봇을 따라가는 눈의 자리 (FormTerrain2.Camera.cs)
             }
+            UpdateFog(duration, camera);   // 안개의 양 (FormTerrain2.Fog.cs)
             camera.UpdateCloseNear(GetCameraClearance(camera));   // 가까운 패스들이 함께 쓰는 NEAR. 카메라 자리가 정해진 뒤에 한다
 
             _viewFrustum = ViewFrustum.BuildFrustumPolyhedron(camera, scaled: 0.6f);
@@ -677,6 +678,12 @@ namespace csgl3d
                     RenderRiver(deltaTime * 0.001f, camera, w, h);
                 }
 
+                // 안개 (FormTerrain2.Fog.cs): 강까지 그린 화면 위에 덮는다. 연기는 스스로 안개에 잠긴다
+                using (new Probe("Blit_Fog"))
+                {
+                    RenderFog(w, h);
+                }
+
                 // 굴뚝 연기 (FormTerrain2.Structure.cs): 반투명이라 G-버퍼에 넣지 않고 디퍼드 위에 덮는다
                 using (new Probe("Blit_Smoke"))
                 {
@@ -857,6 +864,7 @@ namespace csgl3d
                 IniFile.WritePrivateProfileString("sunlight", "Gamma", _lightingManager.Lighting.IsGammaCorrected.ToString());
             }
             if (_glControl3 != null) SaveCameraSettings();
+            SaveFogSettings();
             if (_river != null) IniFile.WritePrivateProfileString("river", "Reflection", _river.IsReflected.ToString());
             if (_terrainRenderer != null) IniFile.WritePrivateProfileString("plant", "Density", _terrainRenderer.Plants.Density);
 

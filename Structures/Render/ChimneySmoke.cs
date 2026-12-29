@@ -18,7 +18,7 @@ namespace Structures
     /// ---
     /// > 뭉치의 자리를 저장하지 않으므로 CPU 가 할 일은 굴뚝의 목록뿐이다
     /// > 마을 만들기가 놓은 굴뚝은 `LitShare` 만큼만 불을 땐다. 손으로 놓은 굴뚝은 늘 땐다
-    /// ! 디퍼드가 올린 UBO (카메라, 조명, 대기)를 읽는다. 디퍼드 바로 뒤에 그린다
+    /// ! 디퍼드가 올린 UBO (카메라, 조명, 대기)를 읽는다. 디퍼드, 강, 안개를 그린 뒤에 그린다
     /// ! 메인 스레드 전용이다
     /// </summary>
     public sealed class ChimneySmoke : IDisposable
@@ -65,6 +65,9 @@ namespace Structures
 
         /// <summary>풀과 나무가 함께 읽는 바람</summary>
         public Wind Wind { get; set; }
+
+        /// <summary>안개. 연기가 안개에 잠긴 만큼 옅어진다. 없으면 null</summary>
+        public FogRenderer Fog { get; set; }
 
         /// <summary>둘레에서 불을 때는 굴뚝의 수</summary>
         public int LitCount => _sources.Count;
@@ -130,6 +133,7 @@ namespace Structures
 
             _shader.Bind();
             _shader.LoadTextures(depth, _noise, airLut);
+            _shader.LoadFog(Fog);
             _shader.LoadScreenSize(width, height);
             if (Wind != null) _shader.LoadWind(Wind.Flow, Wind.Speed * DRIFT_SHARE);
             Gl.BindVertexArray(_vao);

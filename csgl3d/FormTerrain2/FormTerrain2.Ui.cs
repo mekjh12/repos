@@ -40,7 +40,7 @@ namespace csgl3d
         private const float UI_MENU_PAD = 0.03f;     // 패널 안쪽 여백 (패널 대비 비율)
         private const float UI_MENU_GAP = 0.015f;    // 줄 사이 간격 (패널 대비 비율)
         private const float UI_MENU_COL_GAP = 0.04f; // 두 열 사이 간격 (패널 대비 비율)
-        private const int UI_MENU_ROWS = 17;         // 한 열의 줄 수
+        private const int UI_MENU_ROWS = 21;         // 한 열의 줄 수
         private const float UI_CAPTION_FONT = 20f;   // 설명 글자 FontSize (= 0.6 / LINE_HEIGHT(0.03), 줄 높이의 60%)
         private const float SUN_ELEVATION_MIN = -20f;    // 태양 고도 슬라이더 최소(도). 0 보다 낮으면 밤
         private const float SUN_ELEVATION_NIGHT = -29f;  // 시계로 옮길 때 가장 낮은 태양 고도(도). 방향키의 한계와 같다. 더 낮아도 똑같은 밤이다
@@ -192,6 +192,8 @@ namespace csgl3d
         private UiCheckBox _uiChkLivestock;          // 마을 가축 체크박스
         private UiCheckBox _uiChkRiver;              // 강 체크박스
         private UiCheckBox _uiChkReflection;         // 풍경 비침 체크박스
+        private UiCheckBox _uiChkCameraBlock;        // 벽에 막히는 카메라 체크박스
+        private UiCheckBox _uiChkThickFog;           // 온통 안개 체크박스
         private RadioGroup _uiMoveGroup;             // 이동 속도 라디오 그룹 (번호 = MOVE_SPEEDS 번호)
         private TextControl _uiTermCaption;          // 절기의 이름을 적는 줄
         private Slider _uiTermSlider;                // 절기 슬라이더
@@ -204,6 +206,8 @@ namespace csgl3d
         private Slider _uiShadeSlider;               // 그늘 밝기 슬라이더
         private Slider _uiAirSlider;                 // 공기의 흐림 슬라이더
         private Slider _uiPlantSlider;               // 풀 밀도 슬라이더
+        private Slider _uiMouseSlider;               // 마우스 감도 슬라이더
+        private Slider _uiFogSlider;                 // 안개 슬라이더
         private HotbarGroup[] _hotbarGroups;         // 핫바의 묶음. HOTBAR_GROUPS 의 나무 칸을 테마의 나무로 채운 것
         private SlotBar _uiHotbar;                   // 화면 하단 핫바 (UI 모드와 상관없이 항상 보인다. null = 아직 만들지 않음)
         private SlotBar _uiSubBar;                   // 핫바 위에 펼쳐지는 세부 칸
@@ -279,6 +283,9 @@ namespace csgl3d
             _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다", SplitRow(devRow, 0, 2));
             _uiChkDevKeys = AddMenuCheck("chkDevKeys", "개발자 키", ToggleDevKeys, "확인과 측정에 쓰는 단축키를 켭니다 (F12). 도움말에 목록이 나옵니다", SplitRow(devRow, 1, 2));
 
+            _uiChkThickFog = AddMenuCheck("chkThickFog", "온통 안개", ToggleThickFog, "흐린 날처럼 어디나 안개가 낍니다. 100 ~ 200 m 앞까지만 보입니다. 시각과 상관없습니다");
+            _uiChkCameraBlock = AddMenuCheck("chkCameraBlock", "벽에 막히는 카메라", ToggleCameraBlock, "캐릭터를 가리는 벽과 지붕, 땅 앞으로 카메라가 다가옵니다. 끄면 그대로 뚫고 지나갑니다");
+
             // ── 왼쪽 열: 끝내기 ──
             AddMenuButton("btnExit", "끝내기", () => _glControl3.RequestExit(), "프로그램을 종료합니다 (Esc)");
 
@@ -340,6 +347,18 @@ namespace csgl3d
             _uiPlantSlider.TooltipText = "억새, 갈대, 들꽃, 잡초를 얼마나 촘촘히 그릴지 바꿉니다. 줄이면 빨라집니다";
             _uiPlantSlider.ValueChanged += s => SetPlantDensity(s.Value);
 
+            // ── 오른쪽 열: 안개 슬라이더 ──
+            AddMenuCaption("capFog", "안개(%)");
+            _uiFogSlider = _uiMenu.AddSlider("sldFog", NextRowRect(1), 0f, FOG_AMOUNT_MAX, 100f, FOG_AMOUNT_STEP, showValue: true);   // 실제 값은 UpdateUi 가 맞춘다
+            _uiFogSlider.TooltipText = "새벽과 아침에 골짜기와 강에 끼는 안개의 짙기입니다. 0 이면 끼지 않습니다. 시각을 새벽 6시쯤으로 옮기면 바로 볼 수 있습니다";
+            _uiFogSlider.ValueChanged += s => SetFogAmount(s.Value);
+
+            // ── 오른쪽 열: 마우스 감도 슬라이더 ──
+            AddMenuCaption("capMouse", "마우스 감도(%)");
+            _uiMouseSlider = _uiMenu.AddSlider("sldMouse", NextRowRect(1), MOUSE_SENSITIVITY_MIN, MOUSE_SENSITIVITY_MAX, 100f, MOUSE_SENSITIVITY_STEP, showValue: true);   // 실제 값은 UpdateUi 가 맞춘다
+            _uiMouseSlider.TooltipText = "오른쪽 버튼을 누르고 둘러볼 때 화면이 도는 빠르기를 바꿉니다";
+            _uiMouseSlider.ValueChanged += s => SetMouseSensitivity(s.Value);
+
             InitHelpWindows(ui);
         }
 
@@ -370,6 +389,8 @@ namespace csgl3d
             _uiChkSmoke.IsChecked = _chimneySmoke != null && _chimneySmoke.IsEnabled;
             _uiChkLivestock.IsChecked = _isLivestockVisible;
             _uiChkRiver.IsChecked = _river != null && _river.IsEnabled;
+            _uiChkCameraBlock.IsChecked = _isCameraBlocked;
+            _uiChkThickFog.IsChecked = _fog != null && _fog.Weather.IsThick;
             _uiChkReflection.IsChecked = _river != null && _river.IsReflected;
 
             _uiMoveGroup.SelectedIndex = _moveSpeedIndex;
@@ -385,6 +406,10 @@ namespace csgl3d
                 _uiAirSlider.Value = _lightingManager.Lighting.AirDensity / SceneLighting.DEFAULT_AIR_DENSITY * 100f;
             if (!_uiPlantSlider.IsDragging && _terrainRenderer != null)
                 _uiPlantSlider.Value = _terrainRenderer.Plants.Density * 100f;
+            if (!_uiFogSlider.IsDragging && _fog != null)
+                _uiFogSlider.Value = _fog.Weather.Amount * 100f;
+            if (!_uiMouseSlider.IsDragging)
+                _uiMouseSlider.Value = _glControl3.MouseSensitivity / MOUSE_DEGREE * 100f;
         }
 
         /// <summary>절기와 시각의 슬라이더와 설명 글자를 시계에 맞춘다. 글자는 바뀔 때만 새로 만든다.</summary>

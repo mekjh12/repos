@@ -12,6 +12,7 @@
 //  빛은 꼭짓점에서 다 구한다. 픽셀은 모양만 만든다 (ChimneySmoke.frag)
 // ══════════════════════════════════════════════════════════════
 #include "./../../Shader/DeferredShader/inc_sky_light.glsl"    // 조명, 톤맵, 공기 원근
+#include "inc_fog.glsl"         // GetFogTransmittance()
 #include "./../../Terrain/GpuShader/inc_wind.glsl"             // uWindFlow, GetGust(), GNoise(), GHash12()
 
 layout(location = 0) in vec4 aChimney;      // xyz = 연기가 나오는 자리 (카메라 상대, m), w = 굴뚝마다의 난수 (0 ~ 1)
@@ -20,6 +21,7 @@ const int   PUFF_COUNT = 32;                // 굴뚝 하나의 뭉치 수. Chim
 const int   PUFF_BITS  = 5;                 // log2(PUFF_COUNT)
 const float SMOKE_LIFE = 26.0;              // 뭉치 하나의 목숨 (초)
 
+uniform bool uIsFogged = false;             // 안개가 끼어 있는가 (FogRenderer.IsVisible)
 uniform float uDrift      = 1.8;            // 바람에 실려 가는 빠르기 (m/s)
 uniform float uRise       = 11.0;           // 끝까지 올랐을 때의 높이 (m)
 uniform float uRiseTime   = 8.0;            // 식는 데 걸리는 시간 (초). 처음 오르는 빠르기 = uRise / uRiseTime
@@ -134,6 +136,9 @@ void main()
     vec3  ambient = mix(lighting.groundAmbient.rgb, sky, normal.z * 0.3 + 0.7);
 
     vColor = ApplyAir(ToneMap(ToLinear(uSmokeColor) * (ambient + sun)), pos, camera.cameraPos.z);
+
+    // 안개에 잠긴 만큼 옅어진다. 안개는 연기보다 먼저 화면에 덮여 있다
+    if (uIsFogged) vAlpha *= GetFogTransmittance(center, camera.cameraPos.xyz, 4);
 
     // 가려졌는지는 픽셀에서 G-버퍼의 깊이로 본다. 그래서 z 는 잘리지 않는 값이면 된다
     vec4 clip = camera.proj * camera.view * vec4(pos, 0.0);

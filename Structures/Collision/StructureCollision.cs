@@ -306,7 +306,7 @@ namespace Structures
         }
 
         /// <summary>가운데로 지나갈 수 있는가. 뚫린 곳이 있고, 문이면 열려 있어야 한다</summary>
-        private static bool IsPassable(Piece piece, Building owner)
+        internal static bool IsPassable(Piece piece, Building owner)
         {
             if (piece.Kind.OpeningWidth <= 0.0f) return false;
             if (!piece.Kind.IsDoor) return true;
@@ -314,7 +314,7 @@ namespace Structures
         }
 
         /// <summary>바위 좌표 (x, y) 에서 겉면의 높이 (월드). 바위가 없는 자리이면 `RockShape.EMPTY`</summary>
-        private static float GetRockTop(Piece rock, float x, float y)
+        internal static float GetRockTop(Piece rock, float x, float y)
         {
             float height = RockShape.Of(rock.Kind).GetHeight(x / rock.Scale, y / rock.Scale);
             return height == RockShape.EMPTY ? height : rock.TopZ + height * rock.Scale + rock.GetTiltHeight(x, y);

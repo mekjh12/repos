@@ -81,6 +81,10 @@
     <Compile Include="Farm\FarmOutline.cs" />
     <Compile Include="Farm\FarmPlanner.cs" />
     <Compile Include="Farm\FarmPlotMaker.cs" />
+    <Compile Include="Fog\FogMap.cs" />
+    <Compile Include="Fog\FogNoise.cs" />
+    <Compile Include="Fog\FogRenderer.cs" />
+    <Compile Include="Fog\FogWeather.cs" />
     <Compile Include="Ground\StructureFarYards.cs" />
     <Compile Include="Mesh\PieceMeshBuilder.Bridge.cs" />
     <Compile Include="Mesh\PieceMeshBuilder.Rock.cs" />
@@ -103,6 +107,8 @@
     <Compile Include="Shader\ChimneySmokeShader.cs" />
     <Compile Include="Shader\CliffShader.cs" />
     <Compile Include="Shader\FarWaterShader.cs" />
+    <Compile Include="Shader\FogBlendShader.cs" />
+    <Compile Include="Shader\FogTraceShader.cs" />
     <Compile Include="Shader\RiverShader.cs" />
     <Compile Include="Shader\RiverSplashShader.cs" />
     <Compile Include="Shader\RiverWakeShader.cs" />
@@ -175,6 +181,10 @@
     <None Include="Shader\FarWater.frag" />
     <None Include="Shader\FarWater.vert" />
     <None Include="Shader\FarWaterReflect.frag" />
+    <None Include="Shader\Fog.vert" />
+    <None Include="Shader\FogBlend.frag" />
+    <None Include="Shader\FogTrace.frag" />
+    <None Include="Shader\inc_fog.glsl" />
     <None Include="Shader\inc_structure.glsl" />
     <None Include="Shader\inc_structure_door.glsl" />
     <None Include="Shader\inc_structure_ground.glsl" />
@@ -211,6 +221,10 @@
       <Project>{21d594fb-f58e-49d5-803a-3e18f7fe3d3b}</Project>
       <Name>ZetaExt</Name>
     </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <Folder Include="Shader\glsl\" />
+    <Folder Include="Shader\inc\" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>
