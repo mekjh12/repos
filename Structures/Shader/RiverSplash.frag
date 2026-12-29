@@ -35,6 +35,7 @@ const float TAU = 6.2831853;
 
 void main()
 {
+    waterSunReach = GetSunReach(camera.cameraPos.xyz + vRelative);
     float sceneZ = GBufDecodeDepth(textureLod(gDepth, gl_FragCoord.xy / uScreenSize, 0.0).r);
     if (sceneZ <= vViewZ) discard;
     if (vKind > 0.5)

@@ -118,6 +118,7 @@
     <Compile Include="Streamer\AsyncTileStreamerBase.cs" />
     <Compile Include="Streamer\CurvatureStreamer.cs" />
     <Compile Include="Streamer\BaseStreamer.cs" />
+    <Compile Include="Streamer\ElevationGrid.cs" />
     <Compile Include="Streamer\FeatureSdfStreamer.cs" />
     <Compile Include="Streamer\FeatureStreamer.cs" />
     <Compile Include="Streamer\GeneratedTree.cs" />

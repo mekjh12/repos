@@ -116,6 +116,7 @@
     <None Include="DeferredShader\fxaa.frag" />
     <None Include="DeferredShader\inc_aerial.glsl" />
     <None Include="DeferredShader\inc_gbuffer.glsl" />
+    <None Include="DeferredShader\inc_sun_shade.glsl" />
     <None Include="DeferredShader\inc_water.glsl" />
     <None Include="DeferredShader\post.gs.glsl" />
     <None Include="DeferredShader\shadow_combine.frag" />

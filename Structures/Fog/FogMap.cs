@@ -19,10 +19,9 @@ namespace Structures
     public sealed class FogMap
     {
         public const int SIDE = 512;                    // 한 변의 칸 수
-        public const int CELL = 32;                     // 칸의 간격 (m)
+        public const int CELL = ElevationGrid.CELL;     // 칸의 간격 (m)
         public const int CHANNELS = 4;                  // 칸 하나의 값의 수 (바닥, 땅, 강, 남김)
-        private const int TILE_PIXELS = 33;             // 고도 타일 한 변의 텍셀 수
-        private const int TILE_CELLS = TILE_PIXELS - 1; // 고도 타일 한 변의 칸 수
+        private const int TILE_CELLS = ElevationGrid.TILE_CELLS;    // 고도 타일 한 변의 칸 수
         private const int FLOOR_REACH = 3;              // 낮은 땅을 찾는 거리 (칸)
         private const float FLAT_RISE = 4.0f;           // 둘레의 낮은 땅에서 이만큼까지는 들판이다. 땅의 높이를 바닥으로 한다 (m)
         private const float SLOPE_RISE = 16.0f;         // 이보다 높으면 비탈이다. 둘레의 낮은 땅을 바닥으로 한다 (m)
@@ -61,7 +60,7 @@ namespace Structures
 
             int tiles = SIDE / TILE_CELLS;
             int originX = (centerTileX - tiles / 2) * TILE_CELLS, originY = (centerTileY - tiles / 2) * TILE_CELLS;       // 칸으로 센 자리
-            float[] ground = ReadGround(elevation, originX / TILE_CELLS, originY / TILE_CELLS, tiles);
+            float[] ground = ElevationGrid.Read(elevation, originX / TILE_CELLS, originY / TILE_CELLS, tiles);
             float[] wet = ReadWater(river, originX, originY, ground);
 
             // 들판은 땅을 따라가고 비탈은 둘레의 낮은 땅을 따라간다. 땅이 없는 곳은 가까운 땅의 값을 받는다
@@ -90,28 +89,6 @@ namespace Structures
                 }
             }
             return new FogMap(originX * CELL, originY * CELL, data);
-        }
-
-        /// <summary>땅의 높이를 읽는다. 타일이 없는 곳은 NaN</summary>
-        private static float[] ReadGround(TilePackReader elevation, int tileX, int tileY, int tiles)
-        {
-            float[] ground = new float[SIDE * SIDE];
-            for (int i = 0; i < ground.Length; i++) ground[i] = float.NaN;
-
-            float[] heights = new float[TILE_PIXELS * TILE_PIXELS];
-            byte[] bytes = new byte[Math.Max(elevation.TileBytes, heights.Length * sizeof(float))];
-            for (int ty = 0; ty < tiles; ty++)
-            {
-                for (int tx = 0; tx < tiles; tx++)
-                {
-                    if (!elevation.HasTile(tileX + tx, tileY + ty) || !elevation.TryRead(tileX + tx, tileY + ty, bytes)) continue;
-
-                    Buffer.BlockCopy(bytes, 0, heights, 0, heights.Length * sizeof(float));
-                    for (int y = 0; y < TILE_CELLS; y++)
-                        Array.Copy(heights, y * TILE_PIXELS, ground, (ty * TILE_CELLS + y) * SIDE + tx * TILE_CELLS, TILE_CELLS);
-                }
-            }
-            return ground;
         }
 
         /// <summary>강인 칸을 적고, 그 칸의 땅을 수면의 높이로 바꾼다.</summary>

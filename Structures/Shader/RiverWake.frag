@@ -40,6 +40,7 @@ const float SPREAD = 0.14;                  // 갈래가 벌어지는 정도 (1 
 
 void main()
 {
+    waterSunReach = GetSunReach(camera.cameraPos.xyz + vRelative);
     vec3  toEye  = normalize(-vRelative);
     float sceneZ = GBufDecodeDepth(textureLod(gDepth, gl_FragCoord.xy / uScreenSize, 0.0).r);
     float depth  = (sceneZ - vViewZ) / vViewZ * length(vRelative) * toEye.z;

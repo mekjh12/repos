@@ -34,8 +34,8 @@ namespace Renderer
         private const int MAP_COUNT = 3;                // 지도 장수
 
         private const float EARTH_RADIUS = 6_356_000f;  // 지구 반지름 (m). inc_cloud.glsl 의 CLOUD_EARTH_RADIUS 와 같은 값
-        private const float CLOUD_BOTTOM = 3_000f;      // 구름층 하단 고도 (m). 가장 높은 산보다 높아야 한다
-        private const float CLOUD_TOP = 6_500f;         // 구름층 상단 고도 (m). 실제 구름은 층의 80% 높이까지만 생긴다
+        internal const float CLOUD_BOTTOM = 3_000f;      // 구름층 하단 고도 (m). 가장 높은 산보다 높아야 한다
+        internal const float CLOUD_TOP = 6_500f;         // 구름층 상단 고도 (m). 실제 구름은 층의 80% 높이까지만 생긴다
         private const float CLOUD_REF_ALTITUDE = 3_500f;    // 읽는 자리를 옮길 때 구름이 있다고 보는 고도 (m)
         private const float REBAKE_DISTANCE = 3_000f;   // 카메라가 이만큼 멀어지면 한 프레임에 통째로 다시 굽는다 (m, 순간이동)
         private const float REBAKE_SUN_COS = 0.99939f;  // 태양이 이보다 크게 움직이면 통째로 다시 굽는다 (cos 2도)
@@ -77,6 +77,20 @@ namespace Renderer
 
         /// <summary>구름을 그리는가.</summary>
         public bool IsEnabled { get; set; } = true;
+
+        /// <summary>지금 하늘에 구름이 보이는가. 켜져 있어도 카메라가 구름층 위에 있으면 아니다.</summary>
+        public bool IsVisible => _isReady;
+
+        /// <summary>구름이 지금까지 바람에 흘러간 거리 (무늬 한 변의 비율, 0 이상 1 미만). 구름의 그림자가 함께 흐른다.</summary>
+        public Vertex2f WindShift
+        {
+            get
+            {
+                double moved = (double)_cloudSpeed * _elapsedTime * _cloudScale;
+                double x = _windDir.x * moved, y = _windDir.y * moved;
+                return new Vertex2f((float)(x - Math.Floor(x)), (float)(y - Math.Floor(y)));
+            }
+        }
 
         /// <summary>구름의 양 (0 = 맑음, 1 = 흐림).</summary>
         public float CloudCoverage
@@ -200,6 +214,13 @@ namespace Renderer
                 CurrentOffset = GetOffset(_captures[_cur]),
                 Height = CLOUD_REF_ALTITUDE - _cameraPos.z,
             };
+        }
+
+        /// <summary>구름의 값(CloudBlock)을 묶고 저주파 노이즈 텍스처를 준다. 구름의 그림자를 구울 때 쓴다.</summary>
+        internal uint BindShape()
+        {
+            _shader.BindCloudUBO();
+            return _noise.LowFreqTextureId;
         }
 
         public void Dispose()

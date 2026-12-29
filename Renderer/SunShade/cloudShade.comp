@@ -1,0 +1,41 @@
+﻿//-----------------------------------------------------------------------------
+// cloudShade.comp - 구름을 뚫고 나온 햇빛 굽기 (컴퓨트 셰이더)
+//-----------------------------------------------------------------------------
+// 구름층의 밑면을 칸으로 나누고, 칸마다 해 쪽으로 구름층을 지나며 남는 빛을 구한다.
+// 구름의 무늬가 되풀이되므로 무늬 한 변(1 / cloudScale, 10 km)만 구우면 어디서나 쓴다. 바람은 읽는 자리를 옮겨 맞춘다 (inc_sun_shade.glsl).
+// 땅이 둥근 것은 보지 않는다. 그림자가 드는 거리에서는 차이가 없다.
+//-----------------------------------------------------------------------------
+#version 430 core
+
+#include "./../Atmosphere/inc_cloud.glsl"       // SampleDensityLow(), CloudBlock
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(r8, binding = 0) writeonly uniform image2D uCloudShade;
+
+uniform vec3  uSunDir      = vec3(0.0, 0.0, 1.0);   // 표면 -> 태양 (정규화)
+uniform float uCloudBottom = 3000.0;                // 구름층 하단 고도 (m)
+uniform float uCloudTop    = 6500.0;                // 구름층 상단 고도 (m)
+
+const int   STEPS     = 24;         // 구름층을 나누는 걸음 수
+const float MIN_SLOPE = 0.35;       // 해가 이보다 낮으면 이 기울기로 지난다. 그대로 두면 구름 여러 겹을 지나 어디나 똑같이 어두워진다
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(uCloudShade);
+    if (cell.x >= size.x || cell.y >= size.y) return;
+
+    vec3  entry = vec3((vec2(cell) + 0.5) / vec2(size) / cloud.cloudScale, uCloudBottom);
+    vec3  dir   = normalize(vec3(uSunDir.xy, max(uSunDir.z, MIN_SLOPE)));
+    float thick = (uCloudTop - uCloudBottom) * CLOUD_FADE_END;          // 이 위에는 구름이 없다
+    float stride = thick / dir.z / float(STEPS);
+
+    float sum = 0.0;
+    for (int i = 0; i < STEPS; i++)
+    {
+        float height = (float(i) + 0.5) / float(STEPS) * CLOUD_FADE_END;        // 구름층 안의 높이 비율
+        sum += SampleDensityLow(entry + dir * (stride * (float(i) + 0.5)), height, 0.0);
+    }
+    imageStore(uCloudShade, cell, vec4(exp(-sum * stride * CLOUD_EXTINCTION), 0.0, 0.0, 0.0));
+}

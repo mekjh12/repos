@@ -6,6 +6,7 @@
 //  밝기는 그쪽 지평선의 하늘빛과 하늘과 해에서 받은 빛에서 구한다. 해 쪽은 밝고 따뜻하며, 밤에는 저절로 어둡다
 // ══════════════════════════════════════════════════════════════
 #include "./../../Shader/DeferredShader/inc_sky_light.glsl"    // GetAirLight(), ToneMap(), SkyToneMap()
+#include "./../../Shader/DeferredShader/inc_sun_shade.glsl"    // GetSunReach() : 산과 구름의 그림자
 #include "inc_fog.glsl"                                         // FogBlock
 
 uniform sampler2D gDepth;                   // G-버퍼의 선형 깊이
@@ -22,45 +23,45 @@ layout(std140, binding = 0) uniform CameraBlock {
 
 out vec4 fragColor;
 
+const float DEPTH_SCALE = 100000.0;                 // inc_gbuffer.glsl 의 GBUF_DEPTH_SCALE
+const float SHADE_REACH = 200.0;                    // 이보다 먼 곳은 여기에서 산그늘을 본다 (m). 눈에 보이는 안개는 대개 이 안에 있다
 const float BRIGHTEST = 0.86;                       // 안개의 가장 밝은 화면 값
-const vec3  COOL = vec3(0.93, 1.00, 1.07);          // 해를 등진 쪽의 빛깔 (밝기 1)
-const vec3  WARM = vec3(1.09, 0.985, 0.85);         // 해가 낮을 때 해 쪽의 빛깔
+const vec3  COOL = vec3(0.95, 1.00, 1.05);          // 해를 등진 쪽의 빛깔 (밝기 1)
+const vec3  WARM = vec3(1.06, 0.988, 0.89);         // 해가 낮을 때 해 쪽의 빛깔
 
-/// 깊이가 비슷한 이웃 넷을 섞은, 남는 빛의 비율
-float GetLeft(ivec2 pixel)
+/// 깊이가 비슷한 이웃 넷을 섞은, 남는 빛의 비율. depth = 이 픽셀의 선형 깊이
+float GetLeft(ivec2 pixel, float depth)
 {
-    float depth = texelFetch(gDepth, pixel, 0).r;
-    ivec2 last  = textureSize(uFogHalf, 0) - 1;
     ivec2 base  = pixel / 2;
     vec2  part  = vec2(pixel - base * 2) * 0.5;
 
-    float sum = 0.0, weights = 0.0;
-    for (int i = 0; i < 4; i++)
-    {
-        ivec2 corner = ivec2(i & 1, i >> 1);
-        vec2  near   = mix(1.0 - part, part, vec2(corner));
-        vec2  value  = texelFetch(uFogHalf, min(base + corner, last), 0).rg;
-        float weight = (near.x * near.y + 0.001) / (0.02 + abs(value.g - depth) / max(depth, 1e-7));
-        sum     += value.r * weight;
-        weights += weight;
-    }
-    return sum / weights;
+    // 이웃 넷을 한 번에 읽는다. 차례는 왼쪽 위, 오른쪽 위, 오른쪽 아래, 왼쪽 아래이다
+    vec2 middle = vec2(base + 1) / vec2(textureSize(uFogHalf, 0));
+    vec4 lefts  = textureGather(uFogHalf, middle, 0);
+    vec4 depths = textureGather(uFogHalf, middle, 1);
+    vec4 near   = vec4(1.0 - part.x, part.x, part.x, 1.0 - part.x) * vec4(part.y, part.y, 1.0 - part.y, 1.0 - part.y);
+    vec4 weight = (near + 0.001) / (0.02 + abs(depths - depth) / max(depth, 1e-7));
+    return dot(lefts, weight) / dot(weight, vec4(1.0));
 }
 
 void main()
 {
-    float left = GetLeft(ivec2(gl_FragCoord.xy));
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    float depth = texelFetch(gDepth, pixel, 0).r;
+    float left  = GetLeft(pixel, depth);
     if (left > 0.998) discard;
 
     vec2 ndc = gl_FragCoord.xy / uScreenSize * 2.0 - 1.0;
-    vec3 dir = normalize(transpose(mat3(camera.view)) * vec3(ndc.x / camera.proj[0][0], ndc.y / camera.proj[1][1], 1.0));
+    vec3 ray = transpose(mat3(camera.view)) * vec3(ndc.x / camera.proj[0][0], ndc.y / camera.proj[1][1], 1.0);      // 앞으로 1 m 갈 때 움직이는 거리
+    vec3 dir = normalize(ray);
 
     // ── 안개의 밝기 ──────────────────────────────────────────
     // 그쪽 지평선의 하늘빛과, 물방울이 하늘과 해에서 받은 빛의 가운데이다. 위를 볼 때 갑자기 바뀌지 않게 시선을 눕혀 읽는다
     vec3  sunDir = normalize(lighting.lightDirection.xyz);
     float facing = dot(dir, sunDir) * 0.5 + 0.5;                    // 0 = 해를 등짐, 1 = 해를 마주 봄
     float toward = pow(facing, 6.0);
-    vec3  light  = lighting.ambientColor.rgb * lighting.ambientColor.a + lighting.lightColor.rgb * lighting.lightColor.a * (0.10 + 0.40 * toward);
+    float reach  = GetSunReach(camera.cameraPos.xyz + ray * min(depth * DEPTH_SCALE, SHADE_REACH));      // 산그늘에 든 안개는 해의 빛깔이 없다
+    vec3  light  = lighting.ambientColor.rgb * lighting.ambientColor.a + lighting.lightColor.rgb * (lighting.lightColor.a * reach) * (0.10 + 0.40 * toward);
     vec3  color  = mix(SkyToneMap(GetAirLight(vec3(dir.xy, max(dir.z, 0.0) * 0.3))), ToneMap(light * 0.8), 0.45);
     float gray   = dot(color, vec3(0.299, 0.587, 0.114));
     float gain   = mix(1.1, 2.0, smoothstep(0.15, 0.45, gray));             // 밤에는 하늘보다 밝아지지 않는다
@@ -68,8 +69,8 @@ void main()
 
     // ── 안개의 색 ────────────────────────────────────────────
     // 물방울은 색을 가리지 않으므로 거의 희다. 해가 낮으면 해 쪽은 따뜻하고 반대쪽은 푸르다. 흐린 날에는 어디나 잿빛이다
-    float low  = (1.0 - smoothstep(0.08, 0.45, sunDir.z)) * smoothstep(-0.25, 0.0, sunDir.z) * (1.0 - fog.wide.w);
-    vec3  tint = mix(COOL, WARM, pow(facing, 3.0) * low);
+    float low  = (1.0 - smoothstep(0.08, 0.45, sunDir.z)) * smoothstep(-0.25, 0.0, sunDir.z) * (1.0 - fog.wide.w) * mix(0.35, 1.0, reach);
+    vec3  tint = mix(COOL, WARM, facing * facing * low);
     tint  = mix(tint, vec3(0.98, 1.0, 1.02), fog.wide.w);
     color = mix(bright * tint, color * (bright / max(gray, 1e-4)), 0.25 * (1.0 - low));
 

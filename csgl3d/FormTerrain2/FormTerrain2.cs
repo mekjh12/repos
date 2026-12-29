@@ -644,6 +644,12 @@ namespace csgl3d
                     }
                 }
 
+                // 산과 구름의 그림자 (FormTerrain2.SunShade.cs). 해가 움직일 때만 다시 만든다. 구름 지도를 구운 뒤에 한다
+                using (new Probe("Blit_SunShade"))
+                {
+                    UpdateSunShade(camera);
+                }
+
                 _antiAliasing.Begin(w, h);   // 켜져 있으면 여기부터 End 까지 텍스처에 그린다
 
                 using (new Probe("Blit_Deferred"))
@@ -870,6 +876,7 @@ namespace csgl3d
 
             DisposePhysics();
             DisposeStructures();
+            DisposeSunShade();
             _antiAliasing?.Dispose();
             _cloudRenderer?.Dispose();
             _cloudNoise?.Dispose();

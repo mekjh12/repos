@@ -106,6 +106,8 @@ void main()
     if (toEye.z <= 0.0) discard;                        // 물속에서 올려다본다
     if (depth < -uWetHeight * 1.3 || (depth <= 0.0 && vViewZ > WET_FADE.y)) discard;        // 땅이나 물체에 가려졌다. 젖은 땅만 남긴다
 
+    waterSunReach = GetSunReach(camera.cameraPos.xyz + vRelative);
+
     // ── 무늬 ─────────────────────────────────────────────────
     // 밉맵을 고르는 읽기는 갈라지기 전에 모두 한다. 한쪽만 읽으면 물가의 선에 점이 튄다
     vec2  base   = vLocal.xy / RIPPLE_SIZE;

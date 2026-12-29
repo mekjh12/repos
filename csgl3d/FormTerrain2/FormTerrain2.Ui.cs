@@ -187,6 +187,7 @@ namespace csgl3d
         private UiCheckBox _uiChkPerf;               // 성능 표시 체크박스
         private UiCheckBox _uiChkDevKeys;            // 개발자 키 체크박스
         private UiCheckBox _uiChkGrid;               // 그리드 체크박스
+        private UiCheckBox _uiChkSunShade;           // 산과 구름 그림자 체크박스
         private UiCheckBox _uiChkCloud;              // 구름 체크박스
         private UiCheckBox _uiChkSmoke;              // 연기 체크박스
         private UiCheckBox _uiChkLivestock;          // 마을 가축 체크박스
@@ -267,6 +268,7 @@ namespace csgl3d
             Rect shadowRow = NextRowRect(0);
             _uiChkShadow = AddMenuCheck("chkShadow", "그림자", ToggleShadow, "그림자 켜기/끄기", SplitRow(shadowRow, 0, 2));
             _uiChkGrid = AddMenuCheck("chkGrid", "그리드", ToggleGrid, "바닥 그리드 켜기/끄기", SplitRow(shadowRow, 1, 2));
+            _uiChkSunShade = AddMenuCheck("chkSunShade", "산과 구름 그림자", ToggleSunShade, "해가 낮으면 산이 골짜기에 그늘을 드리우고, 구름의 그림자가 들판을 흘러갑니다");
             Rect screenRow = NextRowRect(0);
             _uiChkAntiAlias = AddMenuCheck("chkAntiAlias", "계단 줄이기", ToggleAntiAliasing, "지붕과 나뭇가지의 울퉁불퉁한 가장자리를 부드럽게 합니다", SplitRow(screenRow, 0, 2));
             _uiChkGamma = AddMenuCheck("chkGamma", "감마 변환", ToggleGamma, "빛을 화면의 밝기에 맞춰 계산합니다. 저녁과 밤의 땅과 등불이 자연스러워집니다. 하늘은 그대로입니다", SplitRow(screenRow, 1, 2));
@@ -378,6 +380,7 @@ namespace csgl3d
             if (!visible) return;
 
             _uiChkShadow.IsChecked = _shadow != null && _shadow.Enabled;
+            _uiChkSunShade.IsChecked = _sunShade != null && _sunShade.IsEnabled;
             _uiChkAntiAlias.IsChecked = _antiAliasing != null && _antiAliasing.IsEnabled;
             _uiChkGamma.IsChecked = _lightingManager != null && _lightingManager.Lighting.IsGammaCorrected;
             _uiChkTrees.IsChecked = _isVisibleTrees;

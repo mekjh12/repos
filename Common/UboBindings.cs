@@ -20,6 +20,7 @@ namespace Common
         public const int Cloud = 6;        // 구름 파라미터 (inc_cloud.glsl 의 CloudBlock)
         public const int TerrainTextures = 7;   // BindlessTerrainTextures.UBO_BINDING 과 같은 값
         public const int Fog = 8;          // 안개 (FogRenderer, inc_fog.glsl 의 FogBlock)
+        public const int SunShade = 9;     // 산과 구름의 그림자 (SunShadeRenderer, inc_sun_shade.glsl 의 SunShadeBlock)
         public const int Bone = 10;        // Animate 의 BoneMatrixUBO 와 같은 값
     }
 }

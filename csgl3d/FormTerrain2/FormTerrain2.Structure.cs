@@ -129,6 +129,7 @@ namespace csgl3d
                 Path.Combine(ProjectFolder.RiverCache, _world.Name + ".river"), Constants.TERRAIN_ZONE_SIZE)
             { Wind = _wind, IsReflected = IniFile.GetPrivateProfileString("river", "Reflection", "True") == "True" };
             InitFog();         // 안개 (FormTerrain2.Fog.cs)
+            InitSunShade();    // 산과 구름의 그림자 (FormTerrain2.SunShade.cs)
             InitLivestock();   // 마을의 가축 (FormTerrain2.Npc.cs)
             _structureOccluders = new StructureOccluders(_structureRenderer, _structures);
             _hiZ.AttachRenderer(_structureOccluders);   // 지형 다음에 이어 그린다

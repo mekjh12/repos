@@ -26,8 +26,8 @@ namespace Structures
     /// </summary>
     public sealed class FogRenderer : IDisposable
     {
-        private const float LOW_DENSITY = 0.12f;        // 깔린 안개의 가장 짙은 곳 (1/m)
-        private const float LOW_TOP = 7.0f;             // 깔린 안개의 높이 (m). 무늬에 따라 절반에서 두 배까지 달라진다
+        private const float LOW_DENSITY = 0.055f;       // 깔린 안개의 가장 짙은 곳 (1/m). 바닥에서 약 55 m 앞에 5% 가 남는다
+        private const float LOW_TOP = 6.5f;             // 깔린 안개의 높이 (m). 무늬에 따라 3분의 1에서 두 배까지 달라진다
         private const float HAZE_DENSITY = 0.0016f;     // 깔린 안개와 함께 끼는 옅은 안개의 짙기 (1/m)
         private const float HAZE_TOP = 26.0f;           // 옅은 안개의 두께 (m)
         private const float THICK_DENSITY = 0.023f;     // 온통 안개의 짙기 (1/m). 약 130 m 앞에서 5% 가 남는다
@@ -252,7 +252,7 @@ namespace Structures
             GCHandle handle = GCHandle.Alloc(map.Data, GCHandleType.Pinned);
             try
             {
-                if (isNew) Gl.TexImage2D(TextureTarget.Texture2d, 0, InternalFormat.Rgba32f, FogMap.SIDE, FogMap.SIDE, 0, PixelFormat.Rgba, PixelType.Float, handle.AddrOfPinnedObject());
+                if (isNew) Gl.TexImage2D(TextureTarget.Texture2d, 0, InternalFormat.Rgba16f, FogMap.SIDE, FogMap.SIDE, 0, PixelFormat.Rgba, PixelType.Float, handle.AddrOfPinnedObject());
                 else Gl.TexSubImage2D(TextureTarget.Texture2d, 0, 0, 0, FogMap.SIDE, FogMap.SIDE, PixelFormat.Rgba, PixelType.Float, handle.AddrOfPinnedObject());
             }
             finally { handle.Free(); }

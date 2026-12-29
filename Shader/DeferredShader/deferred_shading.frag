@@ -2,6 +2,7 @@
 
 #include "inc_gbuffer.glsl"     // 같은 폴더 (Shader/DeferredShader)
 #include "inc_sky_light.glsl"   // LightingBlock, AtmosphereBlock, 하늘빛, 톤맵, 공기 원근
+#include "inc_sun_shade.glsl"   // GetSunReach() : 산과 구름의 그림자
 #include "./../../Renderer/Atmosphere/inc_cloud_sample.glsl" // SampleCloudMap()
 
 uniform sampler2D gAlbedo;
@@ -201,8 +202,11 @@ void main()
     int   cascade   = 0;
     float shadow    = 1.0;
 
-    // 태양 반대편 면은 어차피 그림자와 무관하므로 샘플을 생략한다 (식생은 투과광 때문에 항상 계산)
-    if (isFoliage || nDotL > -0.2)
+    // 산과 구름에 가리고 남는 햇빛. 멀리 있는 것이 가리므로 표면의 방향과 상관없이 곱한다
+    float reach = GetSunReach(camera.cameraPos.xyz + relPos);
+
+    // 태양 반대편 면은 어차피 그림자와 무관하므로 샘플을 생략한다 (식생은 투과광 때문에 항상 계산). 산그늘 속도 그렇다
+    if ((isFoliage || nDotL > -0.2) && reach > 0.002)
     {
         // 식생 법선은 믿을 수 없으므로 태양 쪽으로 민다
         shadow = ComputeShadow(relPos, isFoliage ? lightDir : normal, GBufDecodeDepth(depth), cascade);
@@ -214,7 +218,7 @@ void main()
 
     // 명암 경계 근처부터만 그림자를 적용한다 (식생은 하프 램버트라 태양 반대편에도 빛이 닿으므로 항상 적용)
     float shadowWeight   = isFoliage ? 1.0 : smoothstep(-0.1, 0.2, nDotL);
-    float combinedShadow = mix(1.0, shadow, shadowWeight);
+    float combinedShadow = mix(1.0, shadow, shadowWeight) * reach;
 
     // 일반 표면은 램버트 (태양 반대편에는 직사광 없음). 식생은 법선을 믿을 수 없어 하프 램버트로 부드럽게.
     float halfLambert = nDotL * 0.5 + 0.5;

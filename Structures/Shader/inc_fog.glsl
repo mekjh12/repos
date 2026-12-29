@@ -28,7 +28,7 @@ const float FOG_DISTANCE   = 6000.0;        // 이보다 먼 곳은 여기까지
 const float FOG_LARGE      = 1.0 / 520.0;   // 1 / 큰 무늬 한 변 (1/m)
 const float FOG_SMALL      = 1.0 / 170.0;   // 1 / 작은 무늬 한 변 (1/m)
 const float FOG_TEXELS     = 256.0;         // 무늬 한 변의 텍셀 수. FogNoise.SIZE 와 같아야 한다
-const float FOG_TOP_RANGE  = 2.4;           // 무늬와 강 때문에 가장 높아지는 비율
+const float FOG_TOP_RANGE  = 2.3;           // 무늬와 강 때문에 가장 높아지는 비율
 
 /// 바닥 지도에서 읽는다. 지도의 밖에는 안개가 없다 (가장자리의 양이 0 이다)
 vec3 GetFogGround(vec2 worldXY)
@@ -45,16 +45,20 @@ float GetLowFog(vec3 p, float stepLength)
     float height = max(p.z - ground.r, 0.0);
     if (amount < 0.01 || height > fog.low.y * FOG_TOP_RANGE) return 0.0;
 
-    float lod   = log2(max(stepLength * 0.5 * FOG_TEXELS * FOG_LARGE, 1.0));
+    float lod   = floor(log2(max(stepLength * 0.4 * FOG_TEXELS * FOG_LARGE, 1.0)) + 0.5);     // 밉맵 두 장을 섞지 않는다. 읽는 값이 절반으로 준다
     float large = textureLod(uFogNoise, p.xy * FOG_LARGE + fog.drift.xy, lod).r;
-    float small = textureLod(uFogNoise, (p.xy + height * vec2(3.0, 2.0)) * FOG_SMALL + fog.drift.zw, lod + 1.6).g;
+    float small = textureLod(uFogNoise, (p.xy + height * vec2(3.0, 2.0)) * FOG_SMALL + fog.drift.zw, lod + 1.0).g;
     float shape = large * 0.62 + small * 0.38;
 
     // 양이 적으면 무늬의 짙은 곳에만 남는다
-    float start = mix(0.62, 0.27, clamp(amount, 0.0, 1.0)) - 0.08 * ground.b;
-    float cover = smoothstep(start, start + 0.40, shape);
-    float top   = fog.low.y * (0.45 + 1.25 * shape) * (1.0 + 0.4 * ground.b);
-    return fog.low.x * max(amount, 0.5) * cover * (1.0 - smoothstep(0.2, 1.0, height / top));
+    float start = mix(0.62, 0.31, clamp(amount, 0.0, 1.0));
+    float cover = smoothstep(start, start + 0.36, shape);
+
+    // 윗면은 무늬를 따라 너울지고, 위로 갈수록 천천히 옅어진다. 높이가 고르면 멀리서 벽처럼 보인다
+    float swell = smoothstep(0.28, 0.72, large) + (small - 0.5) * 0.7;
+    float top   = fog.low.y * clamp(0.25 + 1.35 * swell, 0.25, 1.7) * (1.0 + 0.3 * ground.b);
+    float under = 1.0 - min(height / top, 1.0);
+    return fog.low.x * max(amount, 0.5) * cover * under * sqrt(under);
 }
 
 /// 눈에서 그 자리까지 남는 빛의 비율 (1 = 안개 없음).

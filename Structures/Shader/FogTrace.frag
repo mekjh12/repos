@@ -20,7 +20,7 @@ layout(std140, binding = 0) uniform CameraBlock {
 
 out vec2 fragColor;
 
-const int   STEPS = 8;                      // 깔린 안개를 나누는 걸음 수
+const int   STEPS = 6;                      // 깔린 안개를 나누는 걸음 수
 const float DEPTH_SCALE = 100000.0;         // inc_gbuffer.glsl 의 GBUF_DEPTH_SCALE
 
 void main()

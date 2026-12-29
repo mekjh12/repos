@@ -12,6 +12,7 @@
 //  빛은 꼭짓점에서 다 구한다. 픽셀은 모양만 만든다 (ChimneySmoke.frag)
 // ══════════════════════════════════════════════════════════════
 #include "./../../Shader/DeferredShader/inc_sky_light.glsl"    // 조명, 톤맵, 공기 원근
+#include "./../../Shader/DeferredShader/inc_sun_shade.glsl"    // GetSunReach() : 산과 구름의 그림자
 #include "inc_fog.glsl"         // GetFogTransmittance()
 #include "./../../Terrain/GpuShader/inc_wind.glsl"             // uWindFlow, GetGust(), GNoise(), GHash12()
 
@@ -131,7 +132,7 @@ void main()
     vec3  sunDir  = normalize(lighting.lightDirection.xyz);
     vec3  normal  = normalize(axis * corner.x + side * corner.y + toEye * 0.8);
     float forward = pow(max(dot(-toEye, sunDir), 0.0), 8.0);
-    vec3  sun     = lighting.lightColor.rgb * lighting.lightColor.a * (0.30 + 0.35 * max(dot(normal, sunDir), 0.0) + 0.9 * forward);
+    vec3  sun     = lighting.lightColor.rgb * (lighting.lightColor.a * GetSunReach(center)) * (0.30 + 0.35 * max(dot(normal, sunDir), 0.0) + 0.9 * forward);
     vec3  sky     = lighting.ambientColor.rgb * lighting.ambientColor.a;
     vec3  ambient = mix(lighting.groundAmbient.rgb, sky, normal.z * 0.3 + 0.7);
 

@@ -43,6 +43,8 @@ void main()
     vec3  toEye = normalize(-relative);
     toEye.z = max(toEye.z, 0.02);           // 먼 땅은 거칠어 수면보다 높이 솟은 곳이 있다. 그 너머도 물로 그린다
 
+    waterSunReach = GetSunReach(camera.cameraPos.xyz + relative);
+
     float path   = GetWaterPath(param * GBUF_WATER_DEPTH, min(toEye.z, 1.0));
     float mirror = GetWaterMirror(toEye.z);
     vec3  dir    = normalize(vec3(-toEye.xy, toEye.z + 0.02));      // 평평한 수면에 비친 방향. River.frag 와 같다

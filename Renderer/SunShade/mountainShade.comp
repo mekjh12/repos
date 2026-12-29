@@ -1,0 +1,44 @@
+﻿//-----------------------------------------------------------------------------
+// mountainShade.comp - 해가 산에 가리는 높이 구하기 (컴퓨트 셰이더)
+//-----------------------------------------------------------------------------
+// 칸마다 해 쪽으로 가면서 땅의 높이를 본다. 거리가 d 인 땅의 높이가 h 이면, 여기서는 h - d x tan(해의 고도) 보다 낮은 곳이 가린다.
+// 그 가운데 가장 높은 것이 답이다.
+//
+// 한 칸씩 걷지 않고 구간을 두 배씩 늘린다.
+//   첫 번째 : 해 쪽 한 칸 앞의 땅만 본다
+//   그다음  : 지금까지의 답과, 지금까지 본 거리만큼 앞에 있는 칸의 답을 견준다. 본 거리가 두 배가 된다
+// 열 번이면 512 칸(16 km) 앞까지 본다.
+//-----------------------------------------------------------------------------
+#version 430 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(rg32f, binding = 0) writeonly uniform image2D uShade;
+
+uniform sampler2D uSource;              // 첫 번째는 땅의 높이, 그다음은 앞에서 구한 것
+uniform int   uIsFirst = 0;             // 1 = 첫 번째
+uniform vec2  uMove    = vec2(0.0);     // 해 쪽으로 가는 거리 (지도 한 변의 비율)
+uniform float uDrop    = 0.0;           // 그만큼 가는 동안 햇빛이 올라가는 높이 (m)
+uniform float uReach   = 0.0;           // 해 쪽으로 가는 거리 (m)
+
+const vec2 NOTHING = vec2(-10000.0, 0.0);       // 지도의 밖에는 산이 없다
+
+void main()
+{
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(uShade);
+    if (cell.x >= size.x || cell.y >= size.y) return;
+
+    vec2 there = (vec2(cell) + 0.5) / vec2(size) + uMove;
+    bool isInside = all(greaterThanEqual(there, vec2(0.0))) && all(lessThanEqual(there, vec2(1.0)));
+    vec2 ahead = isInside ? textureLod(uSource, there, 0.0).rg : NOTHING;
+
+    if (uIsFirst != 0)
+    {
+        imageStore(uShade, cell, vec4(ahead.r - uDrop, uReach, 0.0, 0.0));
+        return;
+    }
+    vec2 here = texelFetch(uSource, cell, 0).rg;
+    ahead += vec2(-uDrop, uReach);
+    imageStore(uShade, cell, vec4(ahead.r > here.r ? ahead : here, 0.0, 0.0));
+}

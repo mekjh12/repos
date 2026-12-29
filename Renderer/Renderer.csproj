@@ -85,6 +85,9 @@
     <Compile Include="Shadow\ShadowUbo.cs" />
     <Compile Include="SimpFrameBuffer.cs" />
     <Compile Include="SkyRenderer.cs" />
+    <Compile Include="SunShade\CloudShadeShader.cs" />
+    <Compile Include="SunShade\MountainShadeShader.cs" />
+    <Compile Include="SunShade\SunShadeRenderer.cs" />
     <Compile Include="UnifiedModelRenderer.cs" />
     <Compile Include="Water\DebugTextureShader.cs" />
     <Compile Include="Water\WaterShader.cs" />
@@ -104,6 +107,8 @@
     <None Include="Atmosphere\volumetricCloud.frag" />
     <None Include="Atmosphere\volumetricCloud.vert" />
     <None Include="packages.config" />
+    <None Include="SunShade\cloudShade.comp" />
+    <None Include="SunShade\mountainShade.comp" />
     <None Include="Water\debug_texture.frag" />
     <None Include="Water\debug_texture.vert" />
     <None Include="Water\water.frag" />
