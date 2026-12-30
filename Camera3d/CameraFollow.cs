@@ -27,12 +27,12 @@ namespace Camera3d
     /// </summary>
     public sealed class CameraFollow
     {
-        private const float HEIGHT_TIME = 0.12f;        // 높이를 따라가는 데 걸리는 시간 (초)
-        private const float HEIGHT_MAX_LAG = 0.5f;      // 높이가 가장 많이 뒤처지는 거리 (m)
-        private const float ZOOM_TIME = 0.08f;          // 줌이 따라가는 빠르기 (초). 이 시간마다 남은 차이가 37% 로 준다
+        private const float HEIGHT_TIME = 0.07f;        // 높이를 따라가는 데 걸리는 시간 (초)
+        private const float HEIGHT_MAX_LAG = 0.3f;      // 높이가 가장 많이 뒤처지는 거리 (m)
+        private const float ZOOM_TIME = 0.05f;          // 줌이 따라가는 빠르기 (초). 이 시간마다 남은 차이가 37% 로 준다
         private const float PULL_TIME = 0.03f;          // 막혔을 때 다가오는 빠르기 (초)
-        private const float RELEASE_TIME = 0.25f;       // 트였을 때 물러나는 빠르기 (초)
-        private const float RELEASE_DELAY = 0.25f;      // 트인 뒤 물러나기까지 기다리는 시간 (초)
+        private const float RELEASE_TIME = 0.15f;       // 트였을 때 물러나는 빠르기 (초)
+        private const float RELEASE_DELAY = 0.15f;      // 트인 뒤 물러나기까지 기다리는 시간 (초)
         private const float RAISE_FROM = 1.8f;          // 이 거리보다 가까우면 바라보는 점을 올리기 시작한다 (m)
         private const float RAISE_TO = 0.8f;            // 이 거리에서 끝까지 올라간다 (m)
         private const float RAISE_HEIGHT = 0.4f;        // 올리는 높이 (m)
