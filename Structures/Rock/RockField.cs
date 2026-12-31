@@ -2,21 +2,20 @@
 using Common.Abstractions;
 using System;
 using System.Collections.Generic;
-using Terrain.Farm;
 using Terrain.Streamer;
 
 namespace Structures
 {
     /// <summary>
     /// # 저절로 난 바위 (RockField)
-    /// 캐릭터 둘레의 존에 바위를 깔고, 땅이나 집, 논밭이 바뀌면 그 존만 다시 깐다. 어디에 나는지는 `RockPlanner` 가 정한다
+    /// 캐릭터 둘레의 존에 바위를 깔고, 땅이나 집, 비워 둔 땅(논밭)이 바뀌면 그 존만 다시 깐다. 어디에 나는지는 `RockPlanner` 가 정한다
     ///
     /// ## 저장
     /// 바위는 저장하지 않는다. 땅에서 다시 구하면 같은 것이 나온다. 사용자가 지운 것만 번호로 저장한다 (`StructureStore.RemoveWild`)
     ///
     /// ## 다시 까는 때
     /// 존마다 아래의 것을 섞은 값(`GetStamp`)을 적어 두고, 달라지면 다시 깐다. 한 프레임에 존 하나씩, 가까운 것부터 한다
-    /// - 둘레의 구조물, 논밭, 파거나 닦은 땅
+    /// - 둘레의 구조물, 비워 둔 땅, 파거나 닦은 땅
     /// - 이웃 존의 정밀한 높이가 올라왔는가 (경계에서는 옆 존의 땅도 본다)
     /// - 지운 바위의 수
     /// - 강의 지도가 생겼는가
@@ -30,7 +29,7 @@ namespace Structures
         private const int LOAD_RADIUS = ZoneStreamer.RADIUS_NORMAL;     // 까는 거리 (존)
         private const int UNLOAD_RADIUS = LOAD_RADIUS + 1;              // 이보다 멀면 치운다 (존)
         private const float FEATURE_REACH = 20.0f;                      // 존 밖으로 길과 물을 더 읽는 거리 (m)
-        private const float FARM_GAP = 1.0f;                            // 논밭에서 띄우는 거리 (m)
+        private const float RESERVED_GAP = 1.0f;                        // 비워 둔 땅에서 띄우는 거리 (m)
         private const float BUILDING_GAP = 2.5f;                        // 집에서 띄우는 거리 (m)
         private const float PIECE_GAP = 0.6f;                           // 담장과 살림, 놓은 바위에서 띄우는 거리 (m)
         private const float TREE_GAP = 0.3f;                            // 나무 줄기에서 띄우는 거리 (m)
@@ -43,7 +42,7 @@ namespace Structures
         private readonly StructureStreamer _streamer;                   // 구조물 스트리머
         private readonly TerrainStreamingManager2 _terrain;             // 지형
         private readonly IGroundCover _cover;                           // 마당과 고샅
-        private readonly FarmStore _farms;                              // 논밭
+        private readonly IReservedLand _reserved;                       // 비워 둔 땅
         private readonly FeatureField _features;                        // 길과 물의 거리
         private readonly RockPlanner _planner;                          // 자리 정하기
         private RiverBed _river;                                        // 강. 여울에 바위를 박는다 (null = 강에는 놓지 않는다)
@@ -87,17 +86,17 @@ namespace Structures
         /// <param name="streamer">구조물 스트리머. 다 읽은 존에만 깐다</param>
         /// <param name="terrain">지형</param>
         /// <param name="cover">마당과 고샅</param>
-        /// <param name="farms">논밭</param>
-        public RockField(StructureStore store, StructureStreamer streamer, TerrainStreamingManager2 terrain, IGroundCover cover, FarmStore farms)
+        /// <param name="reserved">비워 둔 땅. 논밭처럼 바위가 없어야 하는 곳</param>
+        public RockField(StructureStore store, StructureStreamer streamer, TerrainStreamingManager2 terrain, IGroundCover cover, IReservedLand reserved)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _streamer = streamer ?? throw new ArgumentNullException(nameof(streamer));
             _terrain = terrain ?? throw new ArgumentNullException(nameof(terrain));
             _cover = cover ?? throw new ArgumentNullException(nameof(cover));
-            _farms = farms ?? throw new ArgumentNullException(nameof(farms));
+            _reserved = reserved ?? throw new ArgumentNullException(nameof(reserved));
             _features = new FeatureField(terrain.MidFeaturePack);
             _planner = new RockPlanner((x, y) => _terrain.SampleHeight(x, y), (x, y) => _features.Sample(x, y).Water,
-                (x, y) => VillageGround.GetWayDistance(_features.Sample(x, y)), IsBlocked);
+                (x, y) => _features.Sample(x, y).WayEdge, IsBlocked);
             _rocks = new StructureStore(store.ZoneSize);
             _store.Wild = _rocks;
         }
@@ -189,7 +188,7 @@ namespace Structures
                 for (int dy = -1; dy <= 1; dy++)
                     for (int dx = -1; dx <= 1; dx++) stamp = stamp * 31 + (HasHeight(zoneX + dx, zoneY + dy) ? 1 : 0);
                 stamp = stamp * 31 + _terrain.GetZoneEditVersion(zoneX, zoneY);
-                stamp = stamp * 31 + _farms.GetVersion(zoneX, zoneY);
+                stamp = stamp * 31 + _reserved.GetVersion(zoneX, zoneY);
                 stamp = stamp * 31 + (_store.FindZone(zoneX, zoneY)?.RemovedIds.Length ?? 0);
                 stamp = stamp * 31 + (_river?.Map?.Find(zoneX, zoneY) == null ? 0 : 1);
                 stamp = stamp * 31 + (_terrain.NearTreeStreamer == null || _terrain.NearTreeStreamer.IsReady ? 1 : 0);
@@ -212,7 +211,7 @@ namespace Structures
             return _rapids[y * RiverMap.SIDE + x];
         }
 
-        /// <summary>그 자리에 마당, 논밭, 집, 놓은 조각, 나무가 있는가 (지금 까는 존 안에서만 부른다)</summary>
+        /// <summary>그 자리에 마당, 비워 둔 땅, 집, 놓은 조각, 나무가 있는가 (지금 까는 존 안에서만 부른다)</summary>
         private bool IsBlocked(float worldX, float worldY, float radius)
         {
             if (_hasYard)
@@ -221,7 +220,7 @@ namespace Structures
                 int y = Math.Max(0, Math.Min(YARD_PIXELS - 1, (int)Math.Round(worldY - _zoneY * _store.ZoneSize)));
                 if (_yard[y * YARD_PIXELS + x] > YARD_LIMIT) return true;
             }
-            if (_farms.FindPlot(worldX, worldY, radius + FARM_GAP) != null) return true;
+            if (_reserved.IsReserved(worldX, worldY, radius + RESERVED_GAP)) return true;
 
             float side = radius * 2.0f;
             Footprint area = new Footprint(worldX, worldY, side, side, 0.0f);

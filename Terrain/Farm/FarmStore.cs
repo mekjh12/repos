@@ -1,4 +1,5 @@
 ﻿using Common;
+using Common.Abstractions;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -26,10 +27,11 @@ namespace Terrain.Farm
     /// - 땅의 높이가 아니라 **배미의 모양만** 저장한다. 마을 하나가 20 KB 안팎이라 시작할 때 모두 읽는다
     /// - 땅은 존을 읽을 때마다 원본에서 다시 닦는다 -> 지우면 원래 땅으로 돌아간다
     /// > 곡괭이로 판 것(`.edit`)은 닦은 땅 위에 더한다
+    /// > 숲, 바위, 절벽에는 논밭인 줄 모르게 비워 둔 땅(`IReservedLand`)으로만 넘긴다
     ///
     /// ! 더하고 지우는 것은 메인 스레드에서 한다. `Find` 는 어느 스레드에서 불러도 된다
     /// </summary>
-    public sealed class FarmStore
+    public sealed class FarmStore : IReservedLand
     {
         private const string PREFIX = "farm_";              // 파일 이름의 앞
         private const string EXTENSION = ".farm";           // 파일의 확장자
@@ -81,6 +83,12 @@ namespace Terrain.Farm
 
         /// <summary>존의 논밭이 바뀔 때마다 달라지는 값. 닿은 적이 없으면 0</summary>
         public int GetVersion(int zoneX, int zoneY) => Find(zoneX, zoneY)?.Version ?? 0;
+
+        /// <summary>존에 닿는 배미를 비워 둘 자리로 준다. 없으면 null. 어느 스레드에서 불러도 된다.</summary>
+        public IReservedArea[] FindAreas(int zoneX, int zoneY) => Find(zoneX, zoneY)?.Plots;
+
+        /// <summary>배미이거나 그 둘레인가</summary>
+        public bool IsReserved(double worldX, double worldY, float margin) => FindPlot(worldX, worldY, margin) != null;
 
         /// <summary>그 자리의 배미. 없으면 null</summary>
         /// <param name="margin">둘레에서 이만큼 밖까지 배미로 본다 (m). `FarmGround.SHAPE_REACH` 보다 작아야 한다</param>

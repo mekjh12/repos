@@ -10,7 +10,7 @@ namespace Foliage
     /// <summary>
     /// TreeStreamer 의 활성 타일 → TreeForestRenderer 슬롯 연결.
     /// 타일 하나가 슬롯 하나를 차지하고, 지형 높이가 준비되면 나무 높이(z)를 구워서 올린다.
-    /// 구조물이 선 자리와 마당, 고샅(GroundCover), 논밭(FarmStore)의 나무는 빼고 굽는다. 구조물이나 논밭이 바뀌면 그 타일만 다시 굽는다. 무엇을 뺄지는 TreeClearing 이 정한다.
+    /// 구조물이 선 자리와 마당, 고샅(GroundCover), 비워 둔 땅(ReservedLand)의 나무는 빼고 굽는다. 구조물이나 비워 둔 땅이 바뀌면 그 타일만 다시 굽는다. 무엇을 뺄지는 TreeClearing 이 정한다.
     /// 땅을 파거나 터를 닦은 존도 편집이 멈추면 다시 굽는다. 나무가 바뀐 땅에 맞춰 선다.
     /// 메인 스레드(GL 컨텍스트 현재)에서 Update() 를 매 프레임 불러야 한다.
     /// 측정·진단 코드는 ForestTileBinder.Debug.cs 에 있다.
@@ -98,6 +98,9 @@ namespace Foliage
 
         /// <summary>나무를 뺄 자리를 알려 주는 것 (null = 빼지 않음). 바꾸면 다음 갱신부터 다시 굽는다</summary>
         public IGroundCover GroundCover { get; set; }
+
+        /// <summary>논밭처럼 숲을 비워 둘 땅 (null = 없음). 바꾸면 다음 갱신부터 다시 굽는다</summary>
+        public IReservedLand ReservedLand { get; set; }
 
         /// <summary>지금 슬롯을 차지하고 있는 타일 수</summary>
         public int ActiveSlotCount => _tileToSlot.Count;
@@ -397,12 +400,12 @@ namespace Foliage
             if (changed) SpeciesCountsVersion++;
         }
 
-        /// <summary>타일 자리의 구조물과 논밭의 버전. 타일은 존과 같은 칸이다.</summary>
+        /// <summary>타일 자리의 구조물과 비워 둔 땅의 버전. 타일은 존과 같은 칸이다.</summary>
         private int GetCoverVersion(TreeTile tile)
         {
             int cover = GroundCover != null ? GroundCover.GetVersion(tile.Tx, tile.Ty) : 0;
-            int farm = _terrain.NearZoneStreamer.Farms?.GetVersion(tile.Tx, tile.Ty) ?? 0;
-            return unchecked(cover + farm * 1000003);
+            int reserved = ReservedLand?.GetVersion(tile.Tx, tile.Ty) ?? 0;
+            return unchecked(cover + reserved * 1000003);
         }
 
         private bool HasZoneHeightAtCenter(TreeTile tile)
@@ -449,7 +452,7 @@ namespace Foliage
             _bakedCount = 0;
             _bakedCoverVersion = GetCoverVersion(tile);
             _bakedEditVersion = _terrain.GetZoneEditVersion(tile.Tx, tile.Ty);
-            _clearing.Collect(GroundCover, _terrain.NearZoneStreamer.Farms, tile);
+            _clearing.Collect(GroundCover, ReservedLand, tile);
 
             for (int i = 0; i < count; i++)
             {

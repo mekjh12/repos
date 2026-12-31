@@ -75,4 +75,50 @@ namespace Common.Abstractions
         /// <param name="pixels">그림 한 변의 텍셀 수</param>
         bool FillYards(int zoneX, int zoneY, byte[] mask, int pixels);
     }
+
+    /// <summary>
+    /// # 비워 둘 자리 하나 (IReservedArea)
+    /// 숲, 바위, 절벽이 들어오지 말아야 할 땅 한 조각. 모양은 구현하는 쪽만 안다
+    /// > 한 번 만들면 바뀌지 않아야 한다. 여러 스레드에서 읽는다
+    /// </summary>
+    public interface IReservedArea
+    {
+        /// <summary>자리의 안이거나 둘레에서 margin 안인가</summary>
+        /// <param name="worldX">월드 X</param>
+        /// <param name="worldY">월드 Y</param>
+        /// <param name="margin">둘레에서 더 보는 거리 (m)</param>
+        bool IsNear(double worldX, double worldY, float margin);
+
+        /// <summary>자리와 모양의 표시. 같은 모양이면 게임을 다시 켜도 같은 값이다. 만들어 둔 것을 다시 쓸지 가리는 데 쓴다</summary>
+        long GetShapeHash();
+    }
+
+    /// <summary>
+    /// # 비워 둔 땅 (IReservedLand)
+    /// 게임이 쓰는 땅을 존마다 알려 준다. 한국 마을에서는 논밭(`FarmStore`)이 구현한다
+    ///
+    /// | | `IGroundCover` | `IReservedLand` |
+    /// |---|---|---|
+    /// | 무엇 | 놓인 구조물이 덮은 자리 | 게임이 정해 둔 땅 |
+    /// | 읽는 곳 | 풀, 숲, 바위, 지형 | 숲, 바위, 절벽 |
+    /// | 스레드 | 메인만 | 어디서나 |
+    ///
+    /// > 숲과 바위, 절벽은 그 땅이 논밭인지 모른다. 그래서 다른 게임에서도 고치지 않고 쓴다
+    /// </summary>
+    public interface IReservedLand
+    {
+        /// <summary>존에 닿는 자리. 없으면 null 이거나 비어 있다. ! 돌려받은 배열은 고치지 않는다</summary>
+        /// <param name="zoneX">존 X</param>
+        /// <param name="zoneY">존 Y</param>
+        IReservedArea[] FindAreas(int zoneX, int zoneY);
+
+        /// <summary>존의 자리가 바뀔 때마다 달라지는 값. 닿은 적이 없으면 0</summary>
+        int GetVersion(int zoneX, int zoneY);
+
+        /// <summary>비워 둔 땅이거나 그 둘레인가</summary>
+        /// <param name="worldX">월드 X</param>
+        /// <param name="worldY">월드 Y</param>
+        /// <param name="margin">둘레에서 더 보는 거리 (m). 몇 m 안에서만 쓴다. 그보다 먼 자리는 이웃 존에 있어 놓칠 수 있다</param>
+        bool IsReserved(double worldX, double worldY, float margin);
+    }
 }

@@ -7,18 +7,29 @@ using Terrain.Streamer;
 
 namespace Structures
 {
-    /// <summary>한 자리에서 물과 길까지의 거리 (m). 160 m 보다 먼 것은 160 이다</summary>
+    /// <summary>
+    /// # 물과 길까지의 거리 (FeatureDistances)
+    /// 한 자리에서 잰 거리 (m). 160 m 보다 먼 것은 160 이다
+    /// > 길의 폭은 지형에 그려지는 폭에 맞춘다. 길을 넓게 그리면 아래 값도 키운다
+    /// </summary>
     public struct FeatureDistances
     {
+        private const float MOTORWAY_HALF = 20.0f;      // 고속도로 폭의 절반 (m)
+        private const float ROAD_HALF = 10.0f;          // 큰길 폭의 절반 (m)
+        private const float PATH_HALF = 4.0f;           // 작은 길 폭의 절반 (m)
+
         public float Water;         // 물가까지. 물 안쪽은 음수
         public float Motorway;      // 고속도로 가운데까지
         public float Road;          // 큰길 가운데까지
         public float Path;          // 작은 길 가운데까지
+
+        /// <summary>가장 가까운 길의 가장자리까지의 거리 (m). 길 위는 음수</summary>
+        public float WayEdge => Math.Min(Motorway - MOTORWAY_HALF, Math.Min(Road - ROAD_HALF, Path - PATH_HALF));
     }
 
     /// <summary>
     /// # 길과 물의 거리 (FeatureField)
-    /// `mid_feature.pack` 의 거리 그림(2 m 간격)을 CPU 에서 읽는다. 마을을 놓을 자리를 고르는 데 쓴다
+    /// `mid_feature.pack` 의 거리 그림(2 m 간격)을 CPU 에서 읽는다. 길과 물을 피해야 하는 것(마을, 바위, 절벽)이 쓴다
     ///
     /// ## 쓰는 순서
     /// 1. 쓸 범위를 `Prepare` 로 부탁한다. 다 읽을 때까지 매 프레임 다시 부른다 (백그라운드에서 읽는다)

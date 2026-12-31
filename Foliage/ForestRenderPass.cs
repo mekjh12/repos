@@ -67,6 +67,13 @@ namespace Foliage
             set => _binder.GroundCover = value;
         }
 
+        /// <summary>논밭처럼 숲을 비워 둘 땅 (null = 없음).</summary>
+        public IReservedLand ReservedLand
+        {
+            get => _binder.ReservedLand;
+            set => _binder.ReservedLand = value;
+        }
+
         /// <summary>[데이터 수종 번호] = 불러오지 못해 다른 나무로 대신 그리는 `.ftree` 의 이름. 제대로 불러왔으면 null</summary>
         public IReadOnlyList<string> MissingFiles => _loaded.MissingFiles;
 

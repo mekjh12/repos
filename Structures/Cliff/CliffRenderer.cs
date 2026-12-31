@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
-using Terrain.Farm;
 using Terrain.Streamer;
 
 namespace Structures
@@ -27,7 +26,7 @@ namespace Structures
     ///
     /// - 이웃 존의 땅과 구조물까지 다 올라온 뒤에 만든다. 올라오는 도중에 만들면 두 번 세 번 다시 만들게 된다
     /// - 존 둘레의 땅을 파거나 닦으면, 절벽 곁에 집을 지으면 그 존만 다시 만든다. 다 만들 때까지는 앞의 것을 그린다
-    /// - 길에서 `WAY_GAP`, 집과 담장에서 `STRUCTURE_GAP`, 논밭에서 `FARM_GAP` 안으로는 기둥이 나오지 않는다
+    /// - 길에서 `WAY_GAP`, 집과 담장에서 `STRUCTURE_GAP`, 비워 둔 땅(논밭)에서 `RESERVED_GAP` 안으로는 기둥이 나오지 않는다
     /// - 같은 땅에서는 언제나 같은 절벽이 나온다. 만든 것은 존마다 파일로 남겨 두고 다음에는 읽기만 한다 (`CliffCache`)
     /// - 손으로 세운 절벽(`CragStore`)도 같은 메시에 함께 만든다. 놓거나 지우면 기다리지 않고 그 둘레의 존을 다시 만든다
     ///
@@ -53,7 +52,7 @@ namespace Structures
         private const float PULL_RATE = 0.003f;                         // 땅에 이기도록 깊이를 당기는 정도 (100 m 에 0.3 m)
         private const float WAY_GAP = 3.0f;                             // 길에서 비워 두는 거리 (m)
         private const float STRUCTURE_GAP = 2.5f;                       // 집과 담장에서 비워 두는 거리 (m)
-        private const float FARM_GAP = 2.0f;                            // 논밭에서 비워 두는 거리 (m)
+        private const float RESERVED_GAP = 2.0f;                        // 비워 둔 땅에서 띄우는 거리 (m)
         private const float SOFT_GAP = 6.0f;                            // 비워 둔 곳에서 온전한 기둥까지 이어지는 거리 (m)
         private static readonly float[] LOD_DISTANCES = { 110.0f, 300.0f };     // LOD 를 바꾸는 거리 (타일의 상자까지, m)
 
@@ -90,7 +89,7 @@ namespace Structures
             public List<Crag> Crags;            // 닿는 손으로 세운 절벽
             public float[] Heights;             // 존과 그 둘레의 땅
             public List<Footprint> Areas;       // 비워 둘 집과 조각
-            public List<FarmPlot> Plots;        // 비워 둘 배미
+            public List<IReservedArea> Reserved;        // 비워 둔 땅
             public FeatureField Ways;           // 길의 그림
         }
 
@@ -115,7 +114,7 @@ namespace Structures
         private readonly StructureStore _store;                         // 구조물 저장소
         private readonly StructureStreamer _streamer;                   // 구조물을 다 읽었는지 묻는 곳
         private readonly IGroundCover _cover;                           // 구조물의 버전
-        private readonly FarmStore _farms;                              // 논밭
+        private readonly IReservedLand _reserved;                       // 비워 둔 땅
         private readonly CragStore _crags;                              // 손으로 세운 절벽
         private readonly string _cacheFolder;                           // 만든 절벽을 남기는 폴더
         private readonly string _tileFolder;                            // 지형의 타일 폴더. 지형이 바뀌었는지 볼 때만 쓴다
@@ -170,18 +169,18 @@ namespace Structures
         /// <param name="store">구조물 저장소. 집 둘레를 비우는 데 쓴다</param>
         /// <param name="streamer">구조물 스트리머. 다 읽은 존만 만든다</param>
         /// <param name="cover">구조물이 바뀌었는지 묻는 곳</param>
-        /// <param name="farms">논밭</param>
+        /// <param name="reserved">비워 둔 땅. 논밭처럼 절벽이 없어야 하는 곳</param>
         /// <param name="crags">손으로 세운 절벽</param>
         /// <param name="tileFolder">지형의 타일 폴더. 지형이 바뀌었는지 볼 때만 쓴다</param>
         /// <param name="cacheFolder">만든 절벽을 남기는 폴더</param>
         public CliffRenderer(string projectPath, TerrainStreamingManager2 terrain, StructureGround ground, StructureRenderer materials,
-            StructureStore store, StructureStreamer streamer, IGroundCover cover, FarmStore farms,
+            StructureStore store, StructureStreamer streamer, IGroundCover cover, IReservedLand reserved,
             CragStore crags, string tileFolder, string cacheFolder)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _streamer = streamer ?? throw new ArgumentNullException(nameof(streamer));
             _cover = cover ?? throw new ArgumentNullException(nameof(cover));
-            _farms = farms ?? throw new ArgumentNullException(nameof(farms));
+            _reserved = reserved ?? throw new ArgumentNullException(nameof(reserved));
             _crags = crags ?? throw new ArgumentNullException(nameof(crags));
             _tileFolder = tileFolder ?? throw new ArgumentNullException(nameof(tileFolder));
             _cacheFolder = cacheFolder ?? throw new ArgumentNullException(nameof(cacheFolder));
@@ -357,7 +356,7 @@ namespace Structures
                 Crags = crags,
                 Heights = heights,
                 Areas = CollectAreas(zoneX, zoneY),
-                Plots = CollectPlots(zoneX, zoneY),
+                Reserved = CollectReserved(zoneX, zoneY),
                 Ways = new FeatureField(_terrain.MidFeaturePack)
             });
         }
@@ -423,7 +422,7 @@ namespace Structures
             {
                 // 절벽이 있는 존만 길의 그림을 읽는다
                 while (!isRead && !_isDisposed && !(isRead = job.Ways.Prepare(originX + _side * 0.5, originY + _side * 0.5, _side * 0.5f))) Thread.Sleep(2);
-                return GetKeep(x, y, job.Ways, job.Areas, job.Plots);
+                return GetKeep(x, y, job.Ways, job.Areas, job.Reserved);
             });
             if (!baked.IsLoaded)
             {
@@ -443,20 +442,15 @@ namespace Structures
             return CliffCache.Mix(CliffCache.Mix(17, unchecked((int)crags)), job.Heights, _side, CliffShape.MARGIN, _zoneSize);      // 맞닿은 줄은 이웃의 것이라 뺀다
         }
 
-        /// <summary>이웃까지의 땅, 비워 둘 집과 논밭까지의 표시. 0 이 되지 않는다 (만드는 스레드)</summary>
+        /// <summary>이웃까지의 땅, 비워 둘 집과 비워 둔 땅까지의 표시. 0 이 되지 않는다 (만드는 스레드)</summary>
         private long GetAllHash(Job job, long own)
         {
-            // 집과 논밭은 읽은 차례가 다를 수 있으므로 하나씩 구해 더한다
-            long areas = 0, plots = 0;
+            // 집과 비워 둔 땅은 읽은 차례가 다를 수 있으므로 하나씩 구해 더한다
+            long areas = 0, reserved = 0;
             foreach (Footprint area in job.Areas)
                 areas = unchecked(areas + CliffCache.Mix(CliffCache.Mix(CliffCache.Mix(CliffCache.Mix(CliffCache.Mix(17, area.X), area.Y), area.HalfX), area.HalfY), area.Yaw));
-            foreach (FarmPlot plot in job.Plots)
-            {
-                long hash = CliffCache.Mix(CliffCache.Mix(17, plot.X), plot.Y);
-                foreach (short point in plot.Points) hash = CliffCache.Mix(hash, (int)point);
-                plots = unchecked(plots + hash);
-            }
-            return unchecked((CliffCache.Mix(own, job.Heights, _side, 0, _side) * 31 + areas) * 31 + plots) | 1;
+            foreach (IReservedArea area in job.Reserved) reserved = unchecked(reserved + area.GetShapeHash());
+            return unchecked((CliffCache.Mix(own, job.Heights, _side, 0, _side) * 31 + areas) * 31 + reserved) | 1;
         }
 
         /// <summary>존 둘레의 집과, 땅에 닿은 조각의 자리. 바위는 뺀다</summary>
@@ -473,25 +467,25 @@ namespace Structures
             return areas;
         }
 
-        /// <summary>존과 이웃 존에 닿는 배미</summary>
-        private List<FarmPlot> CollectPlots(int zoneX, int zoneY)
+        /// <summary>존과 이웃 존에 닿는 비워 둔 땅</summary>
+        private List<IReservedArea> CollectReserved(int zoneX, int zoneY)
         {
-            HashSet<FarmPlot> plots = new HashSet<FarmPlot>();
+            HashSet<IReservedArea> reserved = new HashSet<IReservedArea>();      // 여러 존에 걸친 것은 한 번만 넣는다
             for (int dy = -1; dy <= 1; dy++)
             {
                 for (int dx = -1; dx <= 1; dx++)
                 {
-                    ZoneFarm farm = _farms.Find(zoneX + dx, zoneY + dy);
-                    if (farm != null) plots.UnionWith(farm.Plots);
+                    IReservedArea[] areas = _reserved.FindAreas(zoneX + dx, zoneY + dy);
+                    if (areas != null) reserved.UnionWith(areas);
                 }
             }
-            return new List<FarmPlot>(plots);
+            return new List<IReservedArea>(reserved);
         }
 
-        /// <summary>그 자리에 기둥이 나와도 되는 정도. 길, 집, 논밭에 가까우면 0 이다 (백그라운드에서 부른다)</summary>
-        private static float GetKeep(float x, float y, FeatureField ways, List<Footprint> areas, List<FarmPlot> plots)
+        /// <summary>그 자리에 기둥이 나와도 되는 정도. 길, 집, 비워 둔 땅에 가까우면 0 이다 (백그라운드에서 부른다)</summary>
+        private static float GetKeep(float x, float y, FeatureField ways, List<Footprint> areas, List<IReservedArea> reserved)
         {
-            float free = VillageGround.GetWayDistance(ways.Sample(x, y)) - WAY_GAP;
+            float free = ways.Sample(x, y).WayEdge - WAY_GAP;
             Footprint here = new Footprint(x, y, 0.0f, 0.0f, 0.0f);
             for (int i = 0; i < areas.Count && free > 0.0f; i++)
             {
@@ -500,8 +494,8 @@ namespace Structures
                 if (here.IsOverlapping(areas[i], -STRUCTURE_GAP)) return 0.0f;
                 if (here.IsOverlapping(areas[i], -STRUCTURE_GAP - SOFT_GAP * 0.5f)) free = Math.Min(free, SOFT_GAP * 0.4f);
             }
-            for (int i = 0; i < plots.Count && free > 0.0f; i++)
-                if (plots[i].IsNear(x, y, FARM_GAP)) return 0.0f;
+            for (int i = 0; i < reserved.Count && free > 0.0f; i++)
+                if (reserved[i].IsNear(x, y, RESERVED_GAP)) return 0.0f;
             return Math.Max(0.0f, Math.Min(1.0f, free / SOFT_GAP));
         }
 

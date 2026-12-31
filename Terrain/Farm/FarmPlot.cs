@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Common.Abstractions;
+using System;
 
 namespace Terrain.Farm
 {
@@ -17,7 +18,7 @@ namespace Terrain.Farm
     /// - 이웃한 배미는 둑의 점을 함께 쓴다 -> 사이가 뜨거나 겹치지 않는다
     /// > 한 번 만들면 바뀌지 않는다. 여러 스레드에서 읽어도 된다
     /// </summary>
-    public sealed class FarmPlot
+    public sealed class FarmPlot : IReservedArea
     {
         public const int DIRECTION_COUNT = 32;          // 이랑 방향의 수 (반 바퀴를 나눈다)
         public const int TONE_COUNT = 8;                // 배미마다 다른 땅빛의 수
@@ -152,5 +153,18 @@ namespace Terrain.Farm
             if (dx < MinX - margin || dx > MaxX + margin || dy < MinY - margin || dy > MaxY + margin) return false;
             return GetEdgeDistance(dx, dy, out bool isInside) <= margin || isInside;
         }
+
+        /// <summary>자리와 둘레의 모양의 표시. ! 식을 바꾸면 논밭 둘레의 남겨 둔 절벽(`CliffCache`)을 모두 다시 만든다</summary>
+        public long GetShapeHash()
+        {
+            long hash = MixHash(MixHash(17, ToMillimeter(X)), ToMillimeter(Y));
+            foreach (short point in _points) hash = MixHash(hash, point);
+            return hash;
+        }
+
+        private static int ToMillimeter(double value) => unchecked((int)(long)Math.Round(value * 1000.0));
+
+        /// <summary>값을 표시에 더한다 (FNV-1a).</summary>
+        private static long MixHash(long hash, int value) => unchecked((hash ^ value) * 1099511628211L);
     }
 }

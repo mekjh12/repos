@@ -98,7 +98,7 @@ namespace Structures
 
         public float GetWayDistance(double worldX, double worldY)
         {
-            return VillageGround.GetWayDistance(_features.Sample(worldX, worldY));
+            return _features.Sample(worldX, worldY).WayEdge;
         }
     }
 }
