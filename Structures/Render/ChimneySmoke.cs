@@ -159,21 +159,22 @@ namespace Structures
         private void CollectSources(Vertex3f eye)
         {
             _sources.Clear();
-            foreach (StructureZone zone in _store.Zones) AddZone(zone.ZoneX, zone.ZoneY, zone.GetChimneys(), eye);
+            foreach (StructureZone zone in _store.Zones) AddZone(zone.ZoneX, zone.ZoneY, zone.GetSpots(), eye);
 
             _streamer.CollectFarZones(_farZones);
-            for (int i = 0; i < _farZones.Count; i++) AddZone(_farZones[i].ZoneX, _farZones[i].ZoneY, _farZones[i].Chimneys, eye);
+            for (int i = 0; i < _farZones.Count; i++) AddZone(_farZones[i].ZoneX, _farZones[i].ZoneY, _farZones[i].Spots, eye);
         }
 
-        private void AddZone(int zoneX, int zoneY, List<Chimney> chimneys, Vertex3f eye)
+        private void AddZone(int zoneX, int zoneY, List<PieceSpot> spots, Vertex3f eye)
         {
-            if (chimneys.Count == 0) return;
+            if (spots.Count == 0) return;
 
             int size = _store.ZoneSize;
             bool isHigh = _ground.IsHighDrawn(zoneX, zoneY, size);
-            for (int i = 0; i < chimneys.Count; i++)
+            for (int i = 0; i < spots.Count; i++)
             {
-                Chimney chimney = chimneys[i];
+                PieceSpot chimney = spots[i];
+                if (chimney.Kind != PieceKind.Chimney) continue;
                 if (chimney.IsGenerated && chimney.Seed >= LitShare) continue;
 
                 double x = zoneX * (double)size + chimney.LocalX;

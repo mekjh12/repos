@@ -85,6 +85,7 @@
     <Compile Include="Fog\FogNoise.cs" />
     <Compile Include="Fog\FogRenderer.cs" />
     <Compile Include="Fog\FogWeather.cs" />
+    <Compile Include="Ground\IYardPainter.cs" />
     <Compile Include="Ground\StructureFarYards.cs" />
     <Compile Include="Mesh\PieceMeshBuilder.Bridge.cs" />
     <Compile Include="Mesh\PieceMeshBuilder.Rock.cs" />
@@ -141,6 +142,7 @@
     <Compile Include="Streamer\StructureFarStreamer.cs" />
     <Compile Include="Collision\StructureCollision.cs" />
     <Compile Include="Streamer\StructureFileWorker.cs" />
+    <Compile Include="Zone\PieceSpot.cs" />
     <Compile Include="Zone\StructureFarZone.cs" />
     <Compile Include="Ground\StructureGround.cs" />
     <Compile Include="Ground\StructureGroundCover.cs" />

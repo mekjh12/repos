@@ -5,8 +5,8 @@ using System.Collections.Generic;
 namespace Structures
 {
     /// <summary>
-    /// # 먼 마을의 마당과 고샅 (StructureFarYards)
-    /// 저장된 존을 백그라운드에서 읽어, 가까운 땅과 같은 식(`StructureYardGround`)으로 흙바닥을 그린 뒤 성긴 그림으로 줄인다
+    /// # 먼 마을의 흙바닥 (StructureFarYards)
+    /// 저장된 존을 백그라운드에서 읽어, 가까운 땅과 같은 식(`IYardPainter`)으로 흙바닥을 그린 뒤 성긴 그림으로 줄인다
     ///
     /// - 타일 하나(존 4 × 4)와 바로 둘레의 존을 한꺼번에 읽는다. 저장소(`StructureStore`)는 건드리지 않고 따로 하나를 만들어 쓴다
     /// - 집을 짓거나 지우면 저장한 뒤에 그 타일과 이웃 타일의 버전이 바뀐다
@@ -19,6 +19,7 @@ namespace Structures
         private readonly StructureStreamer _streamer;                       // 저장된 존을 읽는 곳
         private readonly int _zoneSize;                                     // 존 한 변 (m)
         private readonly Dictionary<(int, int), int> _versions = new Dictionary<(int, int), int>();     // 타일 -> 바뀐 횟수
+        private readonly Func<StructureStore, IYardPainter> _createPainter;     // 저장소의 흙바닥을 그리는 것을 만든다
         private byte[] _mask;                       // 존 하나의 흙바닥 (1 m 간격, 재사용)
 
         /// <summary>
@@ -26,10 +27,12 @@ namespace Structures
         /// </summary>
         /// <param name="streamer">구조물 스트리머</param>
         /// <param name="zoneSize">존 한 변의 길이 (m)</param>
-        public StructureFarYards(StructureStreamer streamer, int zoneSize)
+        /// <param name="createPainter">저장소를 받아 그 흙바닥을 그리는 것을 만든다. 백그라운드에서 부른다</param>
+        public StructureFarYards(StructureStreamer streamer, int zoneSize, Func<StructureStore, IYardPainter> createPainter)
         {
             _streamer = streamer ?? throw new ArgumentNullException(nameof(streamer));
             _zoneSize = zoneSize;
+            _createPainter = createPainter ?? throw new ArgumentNullException(nameof(createPainter));
             _streamer.ZoneSaved += OnZoneSaved;
         }
 
@@ -54,7 +57,7 @@ namespace Structures
             Array.Clear(cover, 0, pixels * pixels);
             int side = _zoneSize + 1;
             if (_mask == null) _mask = new byte[side * side];
-            StructureYardGround yards = new StructureYardGround(store);
+            IYardPainter yards = _createPainter(store);
             bool hasSoil = false;
             for (int y = 0; y < ZONES; y++)
                 for (int x = 0; x < ZONES; x++)

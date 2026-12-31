@@ -105,7 +105,7 @@ namespace csgl3d
             _bridgePlanner = new BridgePlanner(_structures, zoneHeight);    // 다리 놓기 (FormTerrain2.Bridge.cs)
             _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
             _villageMaker = new VillageMaker(_structures, _buildingPlacer, _piecePlacer, new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded));
-            _structureGroundCover = new StructureGroundCover(_structures);
+            _structureGroundCover = new StructureGroundCover(_structures, new StructureYardGround(_structures));
             RiverBed riverBed = new RiverBed();
             _terrainStreamer.NearZoneStreamer.River = riverBed;    // 강바닥과 강가를 수면에 맞춘다. 지도는 아래의 _river 가 넣는다
             InitFarms();   // 논밭 (FormTerrain2.Farm.cs). 월드 마을이 닦은 땅을 보므로 먼저 만든다
@@ -114,7 +114,7 @@ namespace csgl3d
             InitTrees();   // 나무 심기와 베기 (FormTerrain2.Tree.cs)
             _rocks = new RockField(_structures, _structureStreamer, _terrainStreamer, _structureGroundCover, _farms) { Density = _theme.Ground.BoulderDensity, River = riverBed };
             _terrainStreamer.NearZoneStreamer.GroundCover = _structureGroundCover;   // 마당과 고샅의 흙바닥
-            _terrainRenderer.LandUse.Yards = new StructureFarYards(_structureStreamer, Constants.TERRAIN_ZONE_SIZE);      // 먼 마을의 흙바닥
+            _terrainRenderer.LandUse.Yards = new StructureFarYards(_structureStreamer, Constants.TERRAIN_ZONE_SIZE, store => new StructureYardGround(store));      // 먼 마을의 흙바닥
             _terrainRenderer.Plants.GroundCover = _structureGroundCover;   // 나무는 숲을 만든 뒤에 잇는다 (Start)
             _structureGround = new StructureGround(zoneHeight, (x, y) => _terrainStreamer.SampleTileHeight(x, y),
                 (zoneX, zoneY) => _terrainStreamer.GetZoneBlendFactor(zoneX, zoneY), NearTerrainRenderer.OUTER_BLEND_WIDTH);

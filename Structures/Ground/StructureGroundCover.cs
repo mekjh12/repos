@@ -12,7 +12,7 @@ namespace Structures
     /// |---|---|---|
     /// | 풀 | 땅에 닿는 부재마다. 건물은 이어 붙인 기단이라 몇 개뿐이다 | `GRASS_GAP` |
     /// | 나무 | 건물은 전체를 감싸는 사각형, 낱개는 땅에 닿는 부재마다 | `TREE_GAP`, 담장은 `FENCE_TREE_GAP` |
-    /// | 흙바닥 | 마당과 고샅. 지형이 그리고, 숲은 그 위의 나무를 치운다 | `StructureYardGround` |
+    /// | 흙바닥 | 밟아 다져진 땅. 지형이 그리고, 숲은 그 위의 나무를 치운다 | `IYardPainter` 가 정한다 |
     ///
     /// - 흙바닥은 그리는 데 시간이 걸린다. 존마다 한 번 그린 것을 기억해 두고 지형과 숲이 나눠 쓴다
     ///
@@ -38,7 +38,7 @@ namespace Structures
         }
 
         private readonly StructureStore _store;                                 // 구조물 저장소
-        private readonly StructureYardGround _yards;                            // 마당과 고샅
+        private readonly IYardPainter _yards;                                   // 흙바닥을 그리는 것 (null = 흙바닥 없음)
         private readonly List<Piece> _pieces = new List<Piece>();               // 둘레의 조각 (재사용)
         private readonly List<Building> _buildings = new List<Building>();      // 둘레의 건물 (재사용)
         private readonly YardPage[] _yardPages = new YardPage[YARD_CACHE_SIDE * YARD_CACHE_SIDE];      // 기억해 둔 흙바닥. 존 좌표의 아래 비트가 칸 번호이다
@@ -47,10 +47,11 @@ namespace Structures
         /// 생성자
         /// </summary>
         /// <param name="store">구조물 저장소</param>
-        public StructureGroundCover(StructureStore store)
+        /// <param name="yards">흙바닥을 그리는 것. null 이면 흙바닥이 없다</param>
+        public StructureGroundCover(StructureStore store, IYardPainter yards)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
-            _yards = new StructureYardGround(store);
+            _yards = yards;
         }
 
         /// <summary>땅에 닿는 부재의 자리를 덧붙인다. (풀)</summary>
@@ -101,9 +102,11 @@ namespace Structures
             for (int i = 0; i < _buildings.Count; i++) output.Add(ToRect(Footprint.Of(_buildings[i], _store.ZoneSize), TREE_GAP));
         }
 
-        /// <summary>존의 마당과 고샅을 그림으로 채운다. 흙이 없으면 false 이고 그림은 건드리지 않는다. 바뀌지 않은 존은 기억해 둔 것을 준다.</summary>
+        /// <summary>존의 흙바닥을 그림으로 채운다. 흙이 없으면 false 이고 그림은 건드리지 않는다. 바뀌지 않은 존은 기억해 둔 것을 준다.</summary>
         public bool FillYards(int zoneX, int zoneY, byte[] mask, int pixels)
         {
+            if (_yards == null) return false;
+
             int version = GetVersion(zoneX, zoneY);
             if (version == 0) return false;     // 둘레에 올라온 존이 없다
 

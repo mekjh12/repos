@@ -28,7 +28,7 @@ namespace Structures
     /// > 저장소에 올라와 있는 것만 본다. 이웃 존의 것도 `MARGIN` 만큼 살피므로 존 경계에서 이어진다
     /// ! 메인 스레드 전용이다
     /// </summary>
-    internal sealed class StructureYardGround
+    public sealed class StructureYardGround : IYardPainter
     {
         private const int MARGIN = 48;                  // 존 밖으로 더 살피는 거리 (m). 가장 큰 마당보다 커야 한다
         private const int MAX_YARD = 2500;              // 막힌 마당의 최대 넓이 (칸 = 1 m²)

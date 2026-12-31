@@ -140,7 +140,7 @@ namespace Structures
         public static readonly PieceKind Haystack = new PieceKind(28, "짚가리", PieceRole.Prop, 2.2f, 2.2f, 2.7f, 2.7f, isSingle: true, turnSymmetry: 4);
 
         /// <summary>마당 굴뚝</summary>
-        public static readonly PieceKind Chimney = new PieceKind(29, "굴뚝", PieceRole.Prop, 0.7f, 0.7f, 2.7f, 2.7f, isSingle: true, turnSymmetry: 2);
+        public static readonly PieceKind Chimney = new PieceKind(29, "굴뚝", PieceRole.Prop, 0.7f, 0.7f, 2.7f, 2.7f, isSingle: true, turnSymmetry: 2, hasSpot: true);
 
         /// <summary>장승 한 쌍. -y 쪽을 보고, 사이로 지나갈 수 있다</summary>
         public static readonly PieceKind Guardians = new PieceKind(30, "장승", PieceRole.Prop, 2.0f, 0.4f, 2.7f, 2.7f, openingWidth: 1.2f, isSingle: true, turnSymmetry: 1);
@@ -246,6 +246,9 @@ namespace Structures
         /// <summary>한 바퀴 도는 동안 모양과 자리가 같아지는 횟수. 4 = 90도마다, 2 = 180도마다, 1 = 방향이 하나뿐</summary>
         public int TurnSymmetry { get; }
 
+        /// <summary>자리를 알리는 부재인가. 존이 그 자리를 따로 뽑아 둔다 (`PieceSpot`)</summary>
+        public bool HasSpot { get; }
+
         /// <summary>바위인가</summary>
         public bool IsRock => Role == PieceRole.Rock;
 
@@ -257,7 +260,7 @@ namespace Structures
         /// </summary>
         private PieceKind(int id, string name, PieceRole role, float width, float depth, float rise, float thickness,
             float openingWidth = 0.0f, bool isCarrier = false, bool isFence = false, bool isSingle = false, int turnSymmetry = 0,
-            bool isThatched = false, int stepCount = 0, bool isDoor = false, bool isOpenAtFirst = false)
+            bool isThatched = false, int stepCount = 0, bool isDoor = false, bool isOpenAtFirst = false, bool hasSpot = false)
         {
             Id = id;
             Name = name;
@@ -274,6 +277,7 @@ namespace Structures
             IsSingle = isSingle || role == PieceRole.Post || role == PieceRole.Rock;
             IsThatched = isThatched;
             StepCount = stepCount;
+            HasSpot = hasSpot;
             TurnSymmetry = turnSymmetry > 0 ? turnSymmetry : role == PieceRole.Rock ? 1 : role == PieceRole.Floor || role == PieceRole.Deck || role == PieceRole.Post ? 4 : 2;
             Radius = (float)Math.Sqrt(width * width + depth * depth) * 0.5f;
         }
