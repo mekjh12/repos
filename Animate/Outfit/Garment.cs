@@ -1,7 +1,6 @@
 ﻿using Model3d;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 
 namespace Animate
 {
@@ -49,8 +48,12 @@ namespace Animate
         public static Garment Load(string key, string slot, string[] hiddenMaterials, string file, string hipBoneName, AnimRig body)
         {
             AniRigLoader.LoadFile(file, hipBoneName, out Armature armature, out _, out List<TexturedModel> models, out _, out _);
-            if (!armature.BoneNames.SequenceEqual(body.Armature.BoneNames))
-                throw new InvalidDataException($"{file}: 옷의 뼈대가 몸과 다름 (옷 {armature.BoneNames.Length}개, 몸 {body.Armature.BoneNames.Length}개)");
+
+            // 옷의 뼈는 몸에서도 같은 번호여야 한다. 몸에는 부착용 뼈가 뒤에 더 붙어 있어 수는 다르다
+            string[] bones = armature.BoneNames;
+            for (int i = 0; i < bones.Length; i++)
+                if (body.Armature.GetBoneIndex(bones[i]) != i)
+                    throw new InvalidDataException($"{file}: 옷의 뼈대가 몸과 다름 ({i}번 뼈 {bones[i]}, 몸에서는 {body.Armature.GetBoneIndex(bones[i])}번)");
 
             return new Garment(key, slot, hiddenMaterials, models);
         }
