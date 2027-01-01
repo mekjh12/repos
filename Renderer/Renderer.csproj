@@ -56,22 +56,13 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="AABBRenderer.cs" />
     <Compile Include="AntiAliasing.cs" />
     <Compile Include="Atmosphere\AtmosphereDataBuilder.cs" />
     <Compile Include="Atmosphere\CloudMapRenderer.cs" />
     <Compile Include="Atmosphere\CloudMapShader.cs" />
-    <Compile Include="Atmosphere\GaussianBlurShader.cs" />
-    <Compile Include="Billboard\CrossBillboardRenderer.cs" />
-    <Compile Include="Billboard\ImposterRenderer.cs" />
-    <Compile Include="Atmosphere\AtmosphericParams.cs" />
-    <Compile Include="Atmosphere\CloudNoiseDebugger.cs" />
     <Compile Include="Atmosphere\CloudNoiseGenerator.cs" />
     <Compile Include="Atmosphere\CloudNoiseTgaIO.cs" />
     <Compile Include="Atmosphere\PerlinWorleyNoise.cs" />
-    <Compile Include="Atmosphere\VolumetricCloudRenderer.cs" />
-    <Compile Include="Atmosphere\VolumetricCloudShader.cs" />
-    <Compile Include="Atmosphere\WeatherTexture.cs" />
     <Compile Include="DeferredRenderer.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Renderer3d.cs" />
@@ -83,19 +74,13 @@
     <Compile Include="Shadow\ShadowManager.cs" />
     <Compile Include="Shadow\ShadowSettings.cs" />
     <Compile Include="Shadow\ShadowUbo.cs" />
-    <Compile Include="SimpFrameBuffer.cs" />
-    <Compile Include="SkyRenderer.cs" />
     <Compile Include="SunShade\CloudShadeShader.cs" />
     <Compile Include="SunShade\MountainShadeShader.cs" />
     <Compile Include="SunShade\SunShadeRenderer.cs" />
     <Compile Include="UnifiedModelRenderer.cs" />
-    <Compile Include="Water\DebugTextureShader.cs" />
-    <Compile Include="Water\WaterShader.cs" />
-    <Compile Include="Water\WaterTerrainShader.cs" />
     <Compile Include="WorldAxisRenderer.cs" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="Atmosphere\CloudCompositeShader.cs" />
     <None Include="app.config" />
     <None Include="Atmosphere\cloudComposite.frag" />
     <None Include="Atmosphere\cloudComposite.vert" />

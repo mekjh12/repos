@@ -58,10 +58,8 @@
   <ItemGroup>
     <Compile Include="CameraFollow.cs" />
     <Compile Include="CameraUBO.cs" />
-    <Compile Include="FPSCamera.cs" />
     <Compile Include="OrbitCamera.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
-    <Compile Include="SpectatorCamera.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />

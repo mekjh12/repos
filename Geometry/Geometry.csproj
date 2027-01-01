@@ -56,19 +56,14 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="AABB.cs" />
-    <Compile Include="AABB3fHelper.cs" />
     <Compile Include="BoundBoxComponent.cs" />
     <Compile Include="Edge.cs" />
     <Compile Include="Face.cs" />
     <Compile Include="IBoundBoxable.cs" />
     <Compile Include="OBB.cs" />
-    <Compile Include="OBB3f.cs" />
-    <Compile Include="OBB3fHelper.cs" />
     <Compile Include="OBBUtility.cs" />
     <Compile Include="Polygon.cs" />
     <Compile Include="Polyhedron.cs" />
-    <Compile Include="PrimitiveEntity.cs" />
-    <Compile Include="ProjectionMatrix4x4.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Triangle.cs" />
   </ItemGroup>

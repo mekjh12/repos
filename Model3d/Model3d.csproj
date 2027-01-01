@@ -64,29 +64,18 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="BakeModel3d.cs" />
     <Compile Include="Entity.cs" />
     <Compile Include="GPUBuffer.cs" />
     <Compile Include="GpuLoader.cs" />
-    <Compile Include="ILodable.cs" />
-    <Compile Include="Loader.cs" />
     <Compile Include="Loader3d.cs" />
-    <Compile Include="LODComponent.cs" />
-    <Compile Include="LodEntity.cs" />
     <Compile Include="Material.cs" />
-    <Compile Include="MeshLODGenerator.cs" />
-    <Compile Include="Model3dManager.cs" />
-    <Compile Include="ObjLoader.cs" />
     <Compile Include="ObjLoaderEx.cs" />
-    <Compile Include="Pose.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="RawModel3d.cs" />
     <Compile Include="TangentSpace.cs" />
     <Compile Include="TexturedModel.cs" />
     <Compile Include="TextureStorage.cs" />
     <Compile Include="UnifiedTexturedModel.cs" />
-    <Compile Include="UnifiedTexturedModelLOD.cs" />
-    <Compile Include="WorldCoordinate.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Camera3d\Camera3d.csproj">

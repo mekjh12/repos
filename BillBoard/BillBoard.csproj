@@ -59,10 +59,6 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="BoundingInfo.cs" />
-    <Compile Include="CrossBillboardAtlasGenerator.cs" />
-    <Compile Include="CrossBillboardAtlasLayout.cs" />
-    <Compile Include="CrossBillboardData.cs" />
     <Compile Include="IImpostorBakeSource.cs" />
     <Compile Include="ImpostorAtlasArray.cs" />
     <Compile Include="ImpostorBaker.cs" />
@@ -72,7 +68,6 @@
     <Compile Include="ImpostorImageIO.cs" />
     <Compile Include="ImpostorLayout.cs" />
     <Compile Include="ImpostorMetadata.cs" />
-    <Compile Include="ImpostorMetadataLoader.cs" />
     <Compile Include="ImpostorPixels.cs" />
     <Compile Include="ImpostorSettings.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />

@@ -84,8 +84,6 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="Assert.cs" />
-    <Compile Include="BoolF.cs" />
     <Compile Include="FrameTimeline.cs" />
     <Compile Include="PerfGraphHud.cs" />
     <Compile Include="PerfHud.cs" />
@@ -93,17 +91,12 @@
     <Compile Include="Color4f.cs" />
     <Compile Include="Debug.cs" />
     <Compile Include="EulerAngle.cs" />
-    <Compile Include="EulerConverter.cs" />
     <Compile Include="FileHashManager.cs" />
     <Compile Include="Float1F.cs" />
     <Compile Include="FramePerSecond.cs" />
-    <Compile Include="FrameTimer.cs" />
-    <Compile Include="GPUDownload.cs" />
     <Compile Include="GpuTimer.cs" />
     <Compile Include="GpuTimerManager.cs" />
-    <Compile Include="GUID.cs" />
     <Compile Include="IniFile.cs" />
-    <Compile Include="ListExtensions.cs" />
     <Compile Include="LogProfile.cs" />
     <Compile Include="MathF.cs" />
     <Compile Include="Matrix3x3F.cs" />
@@ -111,19 +104,14 @@
     <Compile Include="Matrix4x4fExtensions.cs" />
     <Compile Include="Matrix4x4NoGC.cs" />
     <Compile Include="MemoryProfiler.cs" />
-    <Compile Include="PngHandler.cs" />
     <Compile Include="ProcessStats.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Quaternion.cs" />
     <Compile Include="Quaternion4.cs" />
-    <Compile Include="QuaternionExtensions.cs" />
     <Compile Include="Rand.cs" />
     <Compile Include="RenderLine.cs" />
     <Compile Include="RenderPont.cs" />
-    <Compile Include="ScreenCapture.cs" />
     <Compile Include="ShaderCleaner.cs" />
-    <Compile Include="TgaDecoder.cs" />
-    <Compile Include="VaoDebugger.cs" />
     <Compile Include="Vertex2F.cs" />
     <Compile Include="Vertex3F.cs" />
     <Compile Include="Vertex3NoGC.cs" />

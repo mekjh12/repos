@@ -84,7 +84,6 @@
     <Compile Include="Renderer\FontRenderer.cs" />
     <Compile Include="Renderer\ImageRenderer.cs" />
     <Compile Include="Shader\FontShader.cs" />
-    <Compile Include="HudTextGroup.cs" />
     <Compile Include="Core\LoaderFont.cs" />
     <Compile Include="Core\MetaFile.cs" />
     <Compile Include="Panel.cs" />

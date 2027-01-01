@@ -61,7 +61,6 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="AnimateEntity.cs" />
     <Compile Include="AniModels\Actor\Bear.cs" />
     <Compile Include="AniModels\Actor\Bird.cs" />
     <Compile Include="AniModels\Actor\Donkey.cs" />
@@ -74,9 +73,7 @@
     <Compile Include="AniModels\AniActor\AnimActor.Equip.cs" />
     <Compile Include="AniModels\AniActor\AnimalActor.cs" />
     <Compile Include="AniModels\AniActor\IAnimActor.cs" />
-    <Compile Include="AniModels\AnimateComponent.cs" />
     <Compile Include="AniModels\Animator.cs" />
-    <Compile Include="AniModels\BlendingAnimator.cs" />
     <Compile Include="AniModels\ItemAttachment.cs" />
     <Compile Include="AniModels\Rig\AnimRig.Correction.cs" />
     <Compile Include="AniModels\Rig\AnimRig.cs" />
@@ -93,11 +90,6 @@
     <Compile Include="Armature\BoneJointConstraint.cs" />
     <Compile Include="Armature\BoneMatrixSet.cs" />
     <Compile Include="Armature\BoneTraverse.cs" />
-    <Compile Include="Armature\HorseBone.cs" />
-    <Compile Include="Armature\HorseBoneExtensions.cs" />
-    <Compile Include="Armature\IBoneEnum.cs" />
-    <Compile Include="Armature\MixamoBone.cs" />
-    <Compile Include="Armature\MixamoBoneExtensions.cs" />
     <Compile Include="Collider\ActorCollider.cs" />
     <Compile Include="Constraint\HingeConstraint.cs" />
     <Compile Include="Constraint\JointConstraint.cs" />
@@ -106,13 +98,10 @@
     <Compile Include="Constraint\SwingTwistConstraint.cs" />
     <Compile Include="Core\BoneTransform.cs" />
     <Compile Include="Core\BoneWeightVector4.cs" />
-    <Compile Include="Core\ColorPoint.cs" />
     <Compile Include="Core\EulerConverter.cs" />
-    <Compile Include="Core\IComponent.cs" />
     <Compile Include="Core\JointAngle.cs" />
     <Compile Include="Core\MeshTriangles.cs" />
     <Compile Include="Core\OBBMat.cs" />
-    <Compile Include="Core\Render3d.cs" />
     <Compile Include="Core\Transform.cs" />
     <Compile Include="IK\ArmTwoBoneIK.cs" />
     <Compile Include="IK\FootPlacementIK.cs" />
@@ -122,24 +111,17 @@
     <Compile Include="IK\ThreeBoneLookAtIK.cs" />
     <Compile Include="IK\ThreeBoneRoll.cs" />
     <Compile Include="IK\TwoBoneIK.cs" />
-    <Compile Include="IK\TwoBoneLookAtIK.cs" />
-    <Compile Include="IK\TwoBoneRoll.cs" />
-    <Compile Include="Kinematic\Clothes.cs" />
-    <Compile Include="Kinematic\Kinetics.cs" />
     <Compile Include="Loader\AniColladaLoader.cs" />
     <Compile Include="Loader\AniRigLoader.cs" />
     <Compile Include="Loader\MotionLoader.cs" />
-    <Compile Include="Loader\SimpleDaeLoader.cs" />
     <Compile Include="Material\TextureStorage.cs" />
     <Compile Include="Motion\BlendMotion.cs" />
     <Compile Include="Motion\FootStepAnalyzer.cs" />
     <Compile Include="Motion\KeyFrame.cs" />
-    <Compile Include="Motion\LayeredMotion.cs" />
     <Compile Include="Motion\MixamoRotMotionStorage.cs" />
     <Compile Include="Motion\Motion.cs" />
     <Compile Include="Motion\Motion.Utils.cs" />
     <Compile Include="Motion\Motionable.cs" />
-    <Compile Include="Motion\MotionBlender.cs" />
     <Compile Include="Motion\MotionCache.cs" />
     <Compile Include="Motion\MotionExtensions.cs" />
     <Compile Include="Motion\MotionShaper.cs" />

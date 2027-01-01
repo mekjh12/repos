@@ -85,12 +85,6 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="Form1.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Include="Form1.Designer.cs">
-      <DependentUpon>Form1.cs</DependentUpon>
-    </Compile>
     <Compile Include="FormAni.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -344,10 +338,6 @@
     <ProjectReference Include="..\Terrain\Terrain.csproj">
       <Project>{7b835010-9096-4dd3-bcc9-45eb1b5d45d8}</Project>
       <Name>Terrain</Name>
-    </ProjectReference>
-    <ProjectReference Include="..\Ui2d\Ui2d.csproj">
-      <Project>{3f7a8f7e-8337-4ecf-af6d-957df950f279}</Project>
-      <Name>Ui2d</Name>
     </ProjectReference>
     <ProjectReference Include="..\Ui3d\Ui3d.csproj">
       <Project>{4691d006-9299-444a-850d-26f0a775056c}</Project>

@@ -62,8 +62,6 @@
     <Reference Include="WindowsBase" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="FpsStringCache.cs" />
-    <Compile Include="GameInfoStringCache.cs" />
     <Compile Include="GBuffer.cs" />
     <Compile Include="Glcontrol3.core.cs">
       <SubType>UserControl</SubType>
@@ -86,7 +84,6 @@
     </Compile>
     <Compile Include="GlControlerable.cs" />
     <Compile Include="InfiniteGrid.cs" />
-    <Compile Include="IRenderable.cs" />
     <Compile Include="Mouse.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
@@ -109,10 +106,6 @@
     <ProjectReference Include="..\Shader\Shader.csproj">
       <Project>{9d6c6623-1355-4293-8f30-0f45490cbe5b}</Project>
       <Name>Shader</Name>
-    </ProjectReference>
-    <ProjectReference Include="..\Ui2d\Ui2d.csproj">
-      <Project>{3f7a8f7e-8337-4ecf-af6d-957df950f279}</Project>
-      <Name>Ui2d</Name>
     </ProjectReference>
     <ProjectReference Include="..\UiText2\UiText2.csproj">
       <Project>{a4b036b0-3511-4a6c-a9ad-df2ed57b7044}</Project>

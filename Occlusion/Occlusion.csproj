@@ -56,27 +56,10 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="BoundingVolume.cs" />
-    <Compile Include="BoxOccluder.cs" />
-    <Compile Include="FogOcclusion.cs" />
-    <Compile Include="HiZBuffer\DebugZBufferVisualizer.cs" />
-    <Compile Include="HiZBuffer\HierarchicalZBuffer.cs" />
-    <Compile Include="HiZBuffer\HierarchiyCompZBuffer.cs" />
     <Compile Include="HiZBuffer\HierarchyZBuffer.cs" />
     <Compile Include="HiZBuffer\HierarchyZBufferDebug.cs" />
     <Compile Include="HiZBuffer\HiZPass.cs" />
-    <Compile Include="IOcclusionable.cs" />
-    <Compile Include="Occluder.cs" />
-    <Compile Include="OccluderEntity.cs" />
-    <Compile Include="OcclusionComponent.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
-    <Compile Include="QuadTree\QuadNode.cs" />
-    <Compile Include="QuadTree\QuadTree3f.cs" />
-    <Compile Include="QuadTree\QuadTreeEx.cs" />
-    <Compile Include="QuadTree\QuadTreeGPUBuffers.cs" />
-    <Compile Include="QuadTree\WorldObject.cs" />
-    <Compile Include="RenderTarget.cs" />
-    <Compile Include="TerrainOccluder3.cs" />
     <Compile Include="ViewFrustum.cs" />
   </ItemGroup>
   <ItemGroup>

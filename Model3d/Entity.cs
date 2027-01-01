@@ -1,5 +1,4 @@
 ﻿using Common.Abstractions;
-using Common.Mathematics;
 using Geometry;
 using OpenGL;
 using System.Collections.Generic;

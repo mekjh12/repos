@@ -75,13 +75,10 @@
     <Compile Include="Shader\TreeMeshAtlas.cs" />
     <Compile Include="Shader\TreeTextureArray.cs" />
     <Compile Include="Shader\TreeWindInstancedShader.cs" />
-    <Compile Include="Shader\TreeWindShader2.cs" />
-    <Compile Include="Shader\TreeWindShader.cs" />
     <Compile Include="Imposter\TreeImpostorBaker.cs" />
     <Compile Include="Shader\TreeImpostorBakeShader.cs" />
     <Compile Include="Imposter\TreeImpostorSource.cs" />
     <Compile Include="Loader\TreeMeshData.cs" />
-    <Compile Include="Loader\TreeMeshUploader.cs" />
     <Compile Include="Stream\TreeClearing.cs" />
   </ItemGroup>
   <ItemGroup>
