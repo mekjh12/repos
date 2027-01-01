@@ -67,6 +67,7 @@
     <Compile Include="AniModels\Actor\Horse.cs" />
     <Compile Include="Outfit\EyeGaze.cs" />
     <Compile Include="Outfit\Garment.cs" />
+    <Compile Include="Outfit\HemSway.cs" />
     <Compile Include="Outfit\Outfit.cs" />
     <Compile Include="AniModels\Actor\Human.cs" />
     <Compile Include="AniModels\Actor\Primate.cs" />

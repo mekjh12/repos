@@ -63,6 +63,7 @@ namespace csgl3d
         private const float ACTOR_DONKEY_YIELD_SPEED = 0.4f; // 사람이 밀 때 당나귀가 비켜서는 빠르기 (m/s)
         private const float ACTOR_FULL_DISTANCE = 20.0f; // 이 거리(m) 안의 캐릭터만 매 프레임 애니메이션을 풀고 그림자를 그린다
         private const float ACTOR_RENDER_DISTANCE = 150.0f; // 이 거리(m) 밖의 캐릭터는 그리지 않는다
+        private const float ACTOR_WIND_SPEED = 2.5f; // 풀이 눕는 세기가 1일 때 도포 자락에 부는 바람 (m/s)
         private const int ACTOR_REDUCED_STRIDE = 4; // 먼 캐릭터의 애니메이션을 몇 프레임에 한 번 푸는가
 
         private AnimateShader _animateShader; // 스키닝 셰이더
@@ -300,6 +301,8 @@ namespace csgl3d
                 }
 
                 _human.ViewerPosition = camera.Position;   // 가까우면 눈을 움직이고 앞에서 보면 쳐다본다
+                Vertex4f flow = _wind.Flow;
+                _human.Wind = new Vertex3f(flow.x, flow.y, 0.0f) * (ACTOR_WIND_SPEED * _wind.PlantStrength);   // 도포 자락이 날린다
                 _characters.Update(duration);
             }
 

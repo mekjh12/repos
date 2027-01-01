@@ -12,7 +12,9 @@ namespace Animate
     /// </summary>
     public sealed class Garment
     {
-        private readonly string[] _hiddenMaterials;         // 이 옷을 입으면 그리지 않는 몸의 재질
+        private const string HEM_BONE = "hem_0_0";          // 자락 뼈의 첫째
+
+        private readonly string[] _hiddenMaterials;         // 이 옷을 입으면 그리지 않는 재질 (몸과 다른 옷)
         private readonly List<TexturedModel> _models;       // 옷의 모델
 
         /// <summary>옷의 이름</summary>
@@ -21,18 +23,22 @@ namespace Animate
         /// <summary>자리. 한 자리에는 한 벌만 입는다</summary>
         public string Slot { get; private set; }
 
-        /// <summary>이 옷을 입으면 그리지 않는 몸의 재질</summary>
+        /// <summary>흔들리는 자락이 있는가. 있으면 `HemSway` 가 자락 뼈를 돌린다</summary>
+        public bool HasHem { get; private set; }
+
+        /// <summary>이 옷을 입으면 그리지 않는 재질 (몸과 다른 옷)</summary>
         public IReadOnlyList<string> HiddenMaterials => _hiddenMaterials;
 
         /// <summary>옷의 모델</summary>
         public IReadOnlyList<TexturedModel> Models => _models;
 
-        private Garment(string key, string slot, string[] hiddenMaterials, List<TexturedModel> models)
+        private Garment(string key, string slot, string[] hiddenMaterials, List<TexturedModel> models, bool hasHem)
         {
             Key = key;
             Slot = slot;
             _hiddenMaterials = hiddenMaterials ?? new string[0];
             _models = models;
+            HasHem = hasHem;
         }
 
         /// <summary>
@@ -41,7 +47,7 @@ namespace Animate
         /// </summary>
         /// <param name="key">옷의 이름</param>
         /// <param name="slot">자리</param>
-        /// <param name="hiddenMaterials">입으면 그리지 않는 몸의 재질</param>
+        /// <param name="hiddenMaterials">입으면 그리지 않는 재질 (몸과 다른 옷)</param>
         /// <param name="file">옷 모델 파일 (.dae)</param>
         /// <param name="hipBoneName">엉덩이 뼈의 이름</param>
         /// <param name="body">입을 몸의 리그</param>
@@ -55,7 +61,7 @@ namespace Animate
                 if (body.Armature.GetBoneIndex(bones[i]) != i)
                     throw new InvalidDataException($"{file}: 옷의 뼈대가 몸과 다름 ({i}번 뼈 {bones[i]}, 몸에서는 {body.Armature.GetBoneIndex(bones[i])}번)");
 
-            return new Garment(key, slot, hiddenMaterials, models);
+            return new Garment(key, slot, hiddenMaterials, models, armature.IsExistBoneIndex(HEM_BONE));
         }
     }
 }

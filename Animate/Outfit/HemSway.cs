@@ -1,0 +1,491 @@
+﻿using OpenGL;
+using System;
+using ZetaExt;
+
+namespace Animate
+{
+    /// <summary>
+    /// # 도포 자락의 흔들림
+    /// 허리에 늘어뜨린 자락 뼈 24개(둘레 8줄, 줄마다 3마디)를 매 프레임 계산해서 돌린다
+    /// > 모션 파일에는 자락 뼈가 없다. 어떤 모션이든 따로 만들 것이 없다
+    ///
+    /// ## 동작
+    /// 1. 골반에서 허리의 여덟 점을 잡는다. 이 점들은 골반에 붙어 있다
+    /// 2. 아래의 점 24개를 중력, 바람, 몸이 나아가는 빠르기로 움직인다. 그래서 몸보다 늦게 따라온다
+    /// 3. 마디의 길이와 이웃한 줄의 간격을 지킨다
+    /// 4. 허벅지와 종아리를 기둥으로 보고, 속에 든 점을 밖으로 민다
+    /// 5. 점을 이어 뼈의 방향을 정하고 애니메이터에 덮어쓴다
+    ///
+    /// ---
+    /// ! 애니메이터와 발 배치 IK 가 다리와 골반을 정한 **뒤에** `Update` 를 불러야 한다
+    /// > 점은 캐릭터의 자리를 원점으로 하는 좌표(축은 월드)로 둔다. 월드 좌표로 두면 수천 m 밖에서 반올림 때문에 떤다
+    /// > 자락 뼈(`hem_줄_마디`)가 없는 모델에서는 `IsAvailable` 이 false 이고 아무것도 하지 않는다
+    /// </summary>
+    public sealed class HemSway
+    {
+        private const int COLUMNS = 8;                          // 둘레의 줄 수 (앞에서 왼쪽으로 돈다)
+        private const int ROWS = 3;                             // 한 줄의 마디 수
+        private const int NODES = ROWS + 1;                     // 한 줄의 점 수. 0번은 골반에 붙은 허리의 점이다
+        private const int LEG_PARTS = 4;                        // 다리 기둥의 수 (왼 허벅지, 왼 종아리, 오른 허벅지, 오른 종아리)
+        private const string HIP_BONE = "mixamorig_Hips";       // 허리의 점이 붙는 뼈
+        private const float STEP_TIME = 1.0f / 90.0f;           // 한 번에 푸는 가장 긴 시간 (초)
+        private const int MAX_STEPS = 4;                        // 한 프레임에 나눠 푸는 가장 많은 횟수
+        private const float LONG_PAUSE = 0.5f;                  // 이보다 오래 쉬었으면 처음 자리에서 다시 시작한다 (초)
+        private const int ITERATIONS = 3;                       // 한 번 풀 때 길이와 충돌을 맞추는 횟수
+        private const float GRAVITY = 9.8f;                     // 중력 (m/s^2)
+        private const float AIR_DRAG = 3.5f;                    // 공기를 따라가는 정도 (1/초). 클수록 바람에 잘 날리고 빨리 가라앉는다
+        private const float SHAPE_PULL = 3.0f;                  // 본래의 모양으로 돌아가려는 정도 (1/초)
+        private const float LYING_PULL = 40.0f;                 // 눕거나 구를 때 본래의 모양으로 돌아가려는 정도 (1/초)
+        private const float LYING_START = 0.30f;                // 골반이 70도 넘게 기울면 누운 것으로 보기 시작한다 (기울기의 코사인)
+        private const float LYING_RANGE = 0.35f;                // 다 누운 것으로 볼 때까지의 폭 (코사인)
+        private const float MAX_AIR_SPEED = 4.5f;               // 자락이 느끼는 맞바람의 한계 (m/s)
+        private const float MAX_INERTIA = 10.0f;                // 자락이 느끼는 몸의 가속도의 한계 (m/s^2)
+        private const float MAX_POINT_SPEED = 5.0f;             // 점의 빠르기의 한계 (m/s)
+        private const float KICK = 0.4f;                        // 다리에 밀리거나 길이를 맞춘 몫 가운데 빠르기로 남는 비율. 작을수록 덜 튄다
+        private const float SPEED_SMOOTH = 0.10f;               // 몸의 빠르기를 고르게 하는 시간 (초)
+        private const float RING_MIN = 0.55f;                   // 이웃한 줄의 가장 좁은 간격 (본래 간격의 비율)
+        private const float RING_MAX = 1.25f;                   // 이웃한 줄의 가장 넓은 간격 (본래 간격의 비율)
+        private const float THIGH_TOP_RADIUS = 0.108f;          // 허벅지 위쪽의 반지름 (바지 포함, m)
+        private const float KNEE_RADIUS = 0.090f;               // 무릎의 반지름 (바지 포함, m)
+        private const float ANKLE_RADIUS = 0.076f;              // 발목의 반지름 (바지 포함, m)
+        private const float SAMPLE_REACH = 0.045f;              // 살피는 점 사이로 다리가 빠지지 않게 기둥을 옆으로 넓히는 폭 (m)
+        private const float MAX_PUSH = 0.06f;                   // 한 번에 미는 가장 긴 거리 (m)
+        private const float PASS_RATIO = 0.5f;                  // 기둥의 반대쪽으로 이만큼 지나온 점은 그쪽으로 내보낸다 (반지름의 비율)
+        private const float GROUND_GAP = 0.03f;                 // 땅에서 띄우는 높이 (m)
+        private const float GUST_RATE = 1.7f;                   // 바람이 세졌다 약해지는 빠르기 (라디안/초)
+        private const float TINY = 1.0e-5f;                     // 이보다 짧으면 방향이 없다고 본다
+
+        private readonly Bone[] _bones = new Bone[COLUMNS * ROWS];          // 자락 뼈 (줄 * ROWS + 마디)
+        private readonly Bone _hip;                                         // 골반 뼈
+        private readonly Bone[] _legs = new Bone[LEG_PARTS];                // 다리 기둥의 위쪽 뼈
+        private readonly Bone[] _legEnds = new Bone[LEG_PARTS];             // 다리 기둥의 아래쪽 뼈
+        private readonly Vertex3f[] _bind = new Vertex3f[COLUMNS * NODES];  // 본래 모양의 점 (골반 뼈의 공간)
+        private readonly Matrix4x4f[] _toBind = new Matrix4x4f[COLUMNS * ROWS];         // 본래 모양의 마디 틀에서 바인드 뼈로 가는 변환
+        private readonly Vertex3f[] _outward = new Vertex3f[COLUMNS * LEG_PARTS];       // 줄마다 바깥쪽 (다리 뼈의 공간)
+        private readonly float[] _ringRest = new float[COLUMNS * NODES];    // 다음 줄까지의 본래 간격 (m)
+        private readonly Vertex3f[] _points = new Vertex3f[COLUMNS * NODES];    // 지금의 점 (캐릭터 기준, m)
+        private readonly Vertex3f[] _before = new Vertex3f[COLUMNS * NODES];    // 이번에 풀기 전의 점
+        private readonly Vertex3f[] _free = new Vertex3f[COLUMNS * NODES];      // 길이와 충돌을 맞추기 전의 점
+        private readonly Vertex3f[] _speeds = new Vertex3f[COLUMNS * NODES];    // 점의 빠르기 (m/s)
+        private readonly Vertex3f[] _shape = new Vertex3f[COLUMNS * NODES];     // 골반을 따라온 본래 모양 (캐릭터 기준, m)
+        private readonly Vertex3f[] _shapeBefore = new Vertex3f[COLUMNS * NODES];   // 지난 프레임의 `_shape`
+        private readonly LegPart[] _parts = new LegPart[LEG_PARTS];         // 지금의 다리 기둥
+        private readonly LegPart[] _partsBefore = new LegPart[LEG_PARTS];   // 지난 프레임의 다리 기둥
+        private readonly Vertex3f[] _sides = new Vertex3f[COLUMNS * LEG_PARTS];         // 줄마다 바깥쪽 (월드의 축)
+        private float _segment;                                             // 마디의 길이 (m)
+        private Vertex3f _place;                                            // 지난 프레임의 캐릭터 자리 (월드)
+        private Vertex3f _bodySpeed;                                        // 고르게 한 몸의 빠르기 (m/s)
+        private float _time;                                                // 바람의 시계 (초)
+        private bool _hasPoints;                                            // 점이 자리를 잡았는가
+
+        /// <summary>
+        /// 다리 기둥 하나
+        /// </summary>
+        private struct LegPart
+        {
+            public Vertex3f Top;        // 위 끝 (캐릭터 기준, m)
+            public Vertex3f Bottom;     // 아래 끝 (캐릭터 기준, m)
+        }
+
+        /// <summary>
+        /// 자락 뼈 24개와 다리 뼈가 모두 있는가
+        /// </summary>
+        public bool IsAvailable { get; }
+
+        /// <summary>
+        /// 바람의 빠르기 (월드, m/s). 세졌다 약해지는 것은 여기서 더한다
+        /// </summary>
+        public Vertex3f Wind { get; set; }
+
+        /// <summary>
+        /// 뼈대에서 자락 뼈를 찾고 본래 모양을 적어 둔다
+        /// </summary>
+        /// <param name="armature">뼈대</param>
+        public HemSway(Armature armature)
+        {
+            _hip = armature[HIP_BONE];
+            bool isFound = _hip != null;
+            for (int i = 0; i < _bones.Length; i++)
+            {
+                _bones[i] = armature[$"hem_{i / ROWS}_{i % ROWS}"];
+                isFound &= _bones[i] != null;
+            }
+
+            string[] names = { "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot" };
+            for (int i = 0; i < LEG_PARTS; i++)
+            {
+                int first = i / 2 * 3 + i % 2;
+                _legs[i] = armature["mixamorig_" + names[first]];
+                _legEnds[i] = armature["mixamorig_" + names[first + 1]];
+                isFound &= _legs[i] != null && _legEnds[i] != null;
+            }
+
+            IsAvailable = isFound;
+            if (isFound) ReadBindShape();
+        }
+
+        /// <summary>
+        /// 자락을 본래 모양에서 다시 시작하게 한다. 도포를 입을 때 부른다
+        /// </summary>
+        public void Reset()
+        {
+            _hasPoints = false;
+        }
+
+        /// <summary>
+        /// 자락을 움직이고 자락 뼈의 변환을 덮어쓴다
+        /// </summary>
+        /// <param name="duration">지난 시간 (초)</param>
+        /// <param name="model">캐릭터의 모델 행렬</param>
+        /// <param name="animator">이번 프레임의 포즈를 만든 애니메이터</param>
+        public void Update(float duration, Matrix4x4f model, Animator animator)
+        {
+            if (!IsAvailable || animator.CurrentMotion == null) return;
+
+            // 캐릭터의 자리를 원점으로 옮긴 모델 행렬
+            Vertex3f place = model.Position;
+            Matrix4x4f turn = model;
+            turn[3, 0] = 0.0f;
+            turn[3, 1] = 0.0f;
+            turn[3, 2] = 0.0f;
+
+            bool isFresh = !_hasPoints || duration > LONG_PAUSE;
+            ReadBody(turn, animator, isFresh);
+            if (isFresh) Settle(place);
+
+            if (duration > 0.0f)
+            {
+                Vertex3f inertia = UpdateBodySpeed(duration, place);
+                float time = Math.Min(duration, STEP_TIME * MAX_STEPS);
+                int steps = Math.Max(1, (int)Math.Ceiling(time / STEP_TIME - 0.01f));
+                for (int i = 1; i <= steps; i++) Solve(time / steps, (float)i / steps, inertia);
+            }
+
+            Array.Copy(_shape, _shapeBefore, _shape.Length);
+            Array.Copy(_parts, _partsBefore, _parts.Length);
+            Apply(turn, animator);
+        }
+
+        /// <summary>
+        /// 바인드 자세에서 본래 모양, 마디의 길이, 줄의 간격, 바깥쪽을 적어 둔다
+        /// </summary>
+        private void ReadBindShape()
+        {
+            Matrix4x4f[] bindPoses = new Matrix4x4f[_bones.Length];
+            Vertex3f[] nodes = new Vertex3f[COLUMNS * NODES];
+            for (int i = 0; i < _bones.Length; i++)
+            {
+                bindPoses[i] = _bones[i].BoneMatrixSet.InverseBindPoseTransform.Inversed();
+                nodes[i / ROWS * NODES + i % ROWS] = bindPoses[i].Position;
+            }
+            for (int c = 0; c < COLUMNS; c++)   // 밑단의 점은 뼈가 없다. 마지막 마디를 그대로 늘인다
+                nodes[c * NODES + ROWS] = nodes[c * NODES + ROWS - 1] * 2.0f - nodes[c * NODES + ROWS - 2];
+
+            for (int i = 0; i < _bones.Length; i++)
+                _toBind[i] = GetFrame(nodes, i / ROWS, i % ROWS).Inversed() * bindPoses[i];
+
+            Matrix4x4f toHip = _hip.BoneMatrixSet.InverseBindPoseTransform;
+            for (int i = 0; i < nodes.Length; i++) _bind[i] = Transform(toHip, nodes[i]);
+
+            // 줄마다 바깥쪽: 자락의 겉면에서 밖을 보는 쪽
+            for (int c = 0; c < COLUMNS; c++)
+            {
+                Vertex3f along = nodes[Next(c) * NODES] - nodes[Previous(c) * NODES];
+                Vertex3f outward = along.Cross(nodes[c * NODES + 1] - nodes[c * NODES]);
+                Vertex3f fromCenter = nodes[c * NODES] - nodes[(c + COLUMNS / 2) % COLUMNS * NODES];
+                if (outward.Dot(fromCenter) < 0.0f) outward = outward * -1.0f;
+                for (int i = 0; i < LEG_PARTS; i++)
+                    _outward[c * LEG_PARTS + i] = Unit(Rotate(_legs[i].BoneMatrixSet.InverseBindPoseTransform, outward));
+            }
+        }
+
+        /// <summary>
+        /// 이번 프레임의 골반과 다리를 캐릭터 기준 좌표로 읽는다
+        /// </summary>
+        private void ReadBody(Matrix4x4f turn, Animator animator, bool isFresh)
+        {
+            Matrix4x4f hip = turn * animator.RootTransforms[_hip.Index];
+            for (int i = 0; i < _shape.Length; i++) _shape[i] = Transform(hip, _bind[i]);
+
+            for (int i = 0; i < LEG_PARTS; i++)
+            {
+                Matrix4x4f leg = turn * animator.RootTransforms[_legs[i].Index];
+                _parts[i].Top = leg.Position;
+                _parts[i].Bottom = (turn * animator.RootTransforms[_legEnds[i].Index]).Position;
+
+                // 바깥쪽은 다리를 따라 돈다. 허벅지를 앞으로 들면 앞줄의 바깥쪽은 위가 된다
+                Vertex3f axis = Unit(_parts[i].Bottom - _parts[i].Top);
+                for (int c = 0; c < COLUMNS; c++)
+                {
+                    Vertex3f side = Rotate(leg, _outward[c * LEG_PARTS + i]);
+                    _sides[c * LEG_PARTS + i] = Unit(side - axis * side.Dot(axis));
+                }
+            }
+
+            if (isFresh)
+            {
+                Array.Copy(_shape, _shapeBefore, _shape.Length);
+                Array.Copy(_parts, _partsBefore, _parts.Length);
+
+                // 모델 행렬의 크기가 들어간 길이 (m)
+                _segment = (_shape[1] - _shape[0]).Length();
+                for (int c = 0; c < COLUMNS; c++)
+                    for (int r = 0; r < NODES; r++)
+                        _ringRest[c * NODES + r] = (_shape[Next(c) * NODES + r] - _shape[c * NODES + r]).Length();
+            }
+        }
+
+        /// <summary>
+        /// 점을 본래 모양에 놓고 멈춘다
+        /// </summary>
+        private void Settle(Vertex3f place)
+        {
+            Array.Copy(_shape, _points, _points.Length);
+            Array.Clear(_speeds, 0, _speeds.Length);
+            _place = place;
+            _bodySpeed = Vertex3f.Zero;
+            _hasPoints = true;
+        }
+
+        /// <summary>
+        /// 몸의 빠르기를 고르게 갱신한다
+        /// </summary>
+        /// <returns>자락이 느끼는 관성 (몸의 가속도의 반대, m/s^2)</returns>
+        private Vertex3f UpdateBodySpeed(float duration, Vertex3f place)
+        {
+            Vertex3f speed = Limit((place - _place) * (1.0f / duration), MAX_AIR_SPEED);   // 순간 이동해도 자락이 뒤집히지 않는다
+            _place = place;
+
+            Vertex3f change = (speed - _bodySpeed) * (1.0f - (float)Math.Exp(-duration / SPEED_SMOOTH));
+            _bodySpeed += change;
+            return Limit(change * (-1.0f / duration), MAX_INERTIA);
+        }
+
+        /// <summary>
+        /// 점을 `time` 만큼 움직이고 길이, 간격, 다리, 땅에 맞춘다
+        /// </summary>
+        /// <param name="time">푸는 시간 (초)</param>
+        /// <param name="progress">지난 프레임에서 이번 프레임의 몸까지 온 비율 (0 ~ 1)</param>
+        /// <param name="inertia">관성 (m/s^2)</param>
+        private void Solve(float time, float progress, Vertex3f inertia)
+        {
+            _time += time;
+            float gust = 0.6f + 0.25f * (float)Math.Sin(_time * GUST_RATE) + 0.15f * (float)Math.Sin(_time * GUST_RATE * 2.7f);
+            Vertex3f air = Limit(Wind * gust - _bodySpeed, MAX_AIR_SPEED);
+            Vertex3f force = inertia - new Vertex3f(0.0f, 0.0f, GRAVITY);
+            float drag = 1.0f - (float)Math.Exp(-AIR_DRAG * time);
+
+            // 골반이 누울수록 본래 모양을 지킨다. 구르는 동안 자락이 몸에 말리지 않는다
+            Vertex3f down = Unit(_shape[ROWS] + _shape[COLUMNS / 2 * NODES + ROWS] - _shape[0] - _shape[COLUMNS / 2 * NODES]);
+            float lying = Math.Min(1.0f, Math.Max(0.0f, (LYING_START + down.z) / LYING_RANGE));
+            float pull = 1.0f - (float)Math.Exp(-(SHAPE_PULL + (LYING_PULL - SHAPE_PULL) * lying) * time);
+
+            for (int c = 0; c < COLUMNS; c++)
+            {
+                int first = c * NODES;
+                _points[first] = Mix(_shapeBefore[first], _shape[first], progress);
+                for (int i = first + 1; i < first + NODES; i++)
+                {
+                    _before[i] = _points[i];
+                    Vertex3f speed = _speeds[i] + force * time;
+                    speed += (air - speed) * drag;
+                    _points[i] += Limit(speed, MAX_POINT_SPEED) * time;
+                    _points[i] += (Mix(_shapeBefore[i], _shape[i], progress) - _points[i]) * pull;
+                    _free[i] = _points[i];
+                }
+            }
+
+            for (int i = 0; i < ITERATIONS; i++)
+            {
+                KeepRings();
+                KeepLengths();
+                PushOutOfLegs(progress);
+                KeepAboveGround();
+            }
+
+            for (int i = 0; i < _points.Length; i++)
+                if (i % NODES != 0) _speeds[i] = Limit((Mix(_free[i], _points[i], KICK) - _before[i]) * (1.0f / time), MAX_POINT_SPEED);
+        }
+
+        /// <summary>
+        /// 마디의 길이를 지킨다. 허리부터 차례로 맞춘다
+        /// </summary>
+        private void KeepLengths()
+        {
+            for (int i = 0; i < _points.Length; i++)
+            {
+                if (i % NODES == 0) continue;
+                Vertex3f gap = _points[i] - _points[i - 1];
+                float length = gap.Length();
+                if (length > TINY) _points[i] = _points[i - 1] + gap * (_segment / length);
+            }
+        }
+
+        /// <summary>
+        /// 이웃한 줄이 너무 붙거나 벌어지지 않게 한다
+        /// </summary>
+        private void KeepRings()
+        {
+            for (int i = 0; i < _points.Length; i++)
+            {
+                if (i % NODES == 0) continue;
+                int other = (i + NODES) % _points.Length;
+                Vertex3f gap = _points[other] - _points[i];
+                float length = gap.Length();
+                if (length < TINY) continue;
+
+                float target = Math.Min(Math.Max(length, _ringRest[i] * RING_MIN), _ringRest[i] * RING_MAX);
+                Vertex3f move = gap * (0.5f * (length - target) / length);
+                _points[i] += move;
+                _points[other] -= move;
+            }
+        }
+
+        /// <summary>
+        /// 다리 기둥 속에 든 점을 밖으로 민다. 점뿐 아니라 마디의 가운데와 이웃한 줄의 사이도 본다
+        /// </summary>
+        private void PushOutOfLegs(float progress)
+        {
+            for (int part = 0; part < LEG_PARTS; part++)
+            {
+                Vertex3f top = Mix(_partsBefore[part].Top, _parts[part].Top, progress);
+                Vertex3f axis = Mix(_partsBefore[part].Bottom, _parts[part].Bottom, progress) - top;
+                float length = axis.Length();
+                if (length < TINY) continue;
+                axis = axis * (1.0f / length);
+
+                float topRadius = part % 2 == 0 ? THIGH_TOP_RADIUS : KNEE_RADIUS;
+                float bottomRadius = part % 2 == 0 ? KNEE_RADIUS : ANKLE_RADIUS;
+                for (int c = 0; c < COLUMNS; c++)
+                {
+                    Vertex3f side = _sides[c * LEG_PARTS + part];
+                    Vertex3f across = axis.Cross(side);
+                    Vertex3f middleSide = Unit(side + _sides[Next(c) * LEG_PARTS + part]);
+                    Vertex3f middleAcross = axis.Cross(middleSide);
+                    for (int r = 1; r < NODES; r++)
+                    {
+                        int i = c * NODES + r;
+                        int next = Next(c) * NODES + r;
+                        float push = GetPush(_points[i], top, axis, side, across, length, topRadius, bottomRadius);
+                        if (push != 0.0f) _points[i] += side * push;
+
+                        // 허리의 점은 움직이지 않으므로 첫 마디는 아래의 점을 두 배로 민다
+                        push = GetPush((_points[i] + _points[i - 1]) * 0.5f, top, axis, side, across, length, topRadius, bottomRadius);
+                        if (push != 0.0f)
+                        {
+                            _points[i] += side * (r == 1 ? push * 2.0f : push);
+                            if (r > 1) _points[i - 1] += side * push;
+                        }
+
+                        push = GetPush((_points[i] + _points[next]) * 0.5f, top, axis, middleSide, middleAcross, length, topRadius, bottomRadius);
+                        if (push != 0.0f)
+                        {
+                            _points[i] += middleSide * push;
+                            _points[next] += middleSide * push;
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 점을 땅(캐릭터의 발 높이) 위에 둔다
+        /// </summary>
+        private void KeepAboveGround()
+        {
+            for (int i = 0; i < _points.Length; i++)
+                if (_points[i].z < GROUND_GAP) _points[i].z = GROUND_GAP;
+        }
+
+        /// <summary>
+        /// 점을 이어 뼈의 변환을 만들고 애니메이터에 덮어쓴다
+        /// </summary>
+        private void Apply(Matrix4x4f turn, Animator animator)
+        {
+            Matrix4x4f toRoot = turn.Inversed();
+            for (int i = 0; i < _points.Length; i++) _before[i] = Transform(toRoot, _points[i]);
+
+            for (int i = 0; i < _bones.Length; i++)
+            {
+                Matrix4x4f root = GetFrame(_before, i / ROWS, i % ROWS) * _toBind[i];
+                animator.SetRootTransform(_bones[i].Index, root);
+                animator.SetAnimatedTransform(_bones[i].Index, root * _bones[i].BoneMatrixSet.InverseBindPoseTransform);
+            }
+        }
+
+        /// <summary>
+        /// 기둥 속에 든 점을 `side` 쪽의 겉까지 옮기는 거리 (m). 속이 아니면 0, 반대쪽으로 내보내면 음수이다
+        /// > 가까운 겉이 아니라 정해진 쪽으로 민다. 빠르게 지나간 다리의 반대쪽에 자락이 걸리지 않는다
+        /// </summary>
+        private static float GetPush(Vertex3f point, Vertex3f top, Vertex3f axis, Vertex3f side, Vertex3f across, float length, float topRadius, float bottomRadius)
+        {
+            float x = point.x - top.x;
+            float y = point.y - top.y;
+            float z = point.z - top.z;
+            float off = Math.Max(0.0f, Math.Abs(x * across.x + y * across.y + z * across.z) - SAMPLE_REACH);
+            if (off >= topRadius) return 0.0f;
+
+            float height = x * side.x + y * side.y + z * side.z;
+            if (height >= topRadius) return 0.0f;
+
+            float along = x * axis.x + y * axis.y + z * axis.z;
+            float inside = along < 0.0f ? 0.0f : along > length ? length : along;
+            float radius = topRadius + (bottomRadius - topRadius) * inside / length;
+            float room = radius * radius - off * off - (along - inside) * (along - inside);
+            if (room <= 0.0f) return 0.0f;
+
+            // 기둥을 거의 지나온 점은 되돌려 보낸다. 접은 종아리 위에 얹힌 앞자락을 종아리 밑으로 끌어내리지 않는다
+            float edge = (float)Math.Sqrt(room);
+            if (height >= edge || height <= -edge) return 0.0f;
+            return height > -PASS_RATIO * edge ? Math.Min(edge - height, MAX_PUSH) : Math.Max(-edge - height, -MAX_PUSH);
+        }
+
+        /// <summary>
+        /// 마디의 틀. y = 마디를 따라 아래로, z = 바깥쪽, 자리 = 위의 점
+        /// </summary>
+        private static Matrix4x4f GetFrame(Vertex3f[] nodes, int column, int row)
+        {
+            int i = column * NODES + row;
+            int next = Next(column) * NODES + row;
+            int previous = Previous(column) * NODES + row;
+            Vertex3f y = Unit(nodes[i + 1] - nodes[i]);
+            Vertex3f x = nodes[next] + nodes[next + 1] - nodes[previous] - nodes[previous + 1];
+            x = Unit(x - y * x.Dot(y));
+            Vertex3f z = x.Cross(y);
+            Vertex3f p = nodes[i];
+            return new Matrix4x4f(x.x, x.y, x.z, 0.0f, y.x, y.y, y.z, 0.0f, z.x, z.y, z.z, 0.0f, p.x, p.y, p.z, 1.0f);
+        }
+
+        private static int Next(int column) => (column + 1) % COLUMNS;
+
+        private static int Previous(int column) => (column + COLUMNS - 1) % COLUMNS;
+
+        private static Vertex3f Mix(Vertex3f from, Vertex3f to, float weight) => from + (to - from) * weight;
+
+        /// <summary>점을 변환한다</summary>
+        private static Vertex3f Transform(Matrix4x4f m, Vertex3f p) => Rotate(m, p) + m.Position;
+
+        /// <summary>방향을 변환한다 (자리는 더하지 않는다)</summary>
+        private static Vertex3f Rotate(Matrix4x4f m, Vertex3f v)
+        {
+            return new Vertex3f(
+                m[0, 0] * v.x + m[1, 0] * v.y + m[2, 0] * v.z,
+                m[0, 1] * v.x + m[1, 1] * v.y + m[2, 1] * v.z,
+                m[0, 2] * v.x + m[1, 2] * v.y + m[2, 2] * v.z);
+        }
+
+        /// <summary>단위 길이로 만든다. 너무 짧으면 그대로 돌려준다</summary>
+        private static Vertex3f Unit(Vertex3f v)
+        {
+            float length = v.Length();
+            return length > TINY ? v * (1.0f / length) : v;
+        }
+
+        /// <summary>길이를 `max` 까지로 줄인다</summary>
+        private static Vertex3f Limit(Vertex3f v, float max)
+        {
+            float length = v.Length();
+            return length > max ? v * (max / length) : v;
+        }
+    }
+}

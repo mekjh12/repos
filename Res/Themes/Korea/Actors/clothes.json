@@ -1,9 +1,10 @@
 // 옷의 목록. 몸과 같은 뼈대여야 한다
 //   slot  = 자리. 한 자리에는 한 벌만 입는다
-//   hides = 이 옷을 입으면 그리지 않는 몸의 재질
+//   hides = 이 옷을 입으면 그리지 않는 재질. 몸의 것과 다른 옷의 것을 함께 적는다
 [
   { "key": "baji", "title": "바지", "file": "clothes/baji.dae", "slot": "bottom", "hides": [ "skin_lower" ] },
   { "key": "jeogori", "title": "저고리", "file": "clothes/jeogori.dae", "slot": "top", "hides": [ "skin_upper" ] },
+  { "key": "dopo", "title": "도포", "file": "clothes/dopo.dae", "slot": "coat", "hides": [ "jeogori", "goreum", "baji_upper" ] },
   { "key": "beoseon", "title": "버선", "file": "clothes/beoseon.dae", "slot": "socks", "hides": [ "skin_foot" ] },
   { "key": "taesahye", "title": "태사혜", "file": "clothes/taesahye.dae", "slot": "shoes", "hides": [] },
   { "key": "jipsin", "title": "짚신", "file": "clothes/jipsin.dae", "slot": "shoes", "hides": [] },

@@ -14,8 +14,11 @@ namespace Animate
         private readonly List<Garment> _worn = new List<Garment>();             // 입은 옷
         private readonly List<TexturedModel> _models = new List<TexturedModel>(); // 그릴 모델
 
-        /// <summary>그릴 모델. 가려지지 않은 몸과 입은 옷이다</summary>
+        /// <summary>그릴 모델. 가려지지 않은 몸과 옷이다</summary>
         public List<TexturedModel> Models => _models;
+
+        /// <summary>흔들리는 자락이 있는 옷을 입었는가</summary>
+        public bool HasHem { get; private set; }
 
         /// <summary>아무것도 입지 않은 옷차림을 만든다</summary>
         /// <param name="body">몸의 모델</param>
@@ -48,9 +51,16 @@ namespace Animate
             foreach (Garment garment in _worn) hidden.UnionWith(garment.HiddenMaterials);
 
             _models.Clear();
-            foreach (TexturedModel model in _body)
+            AddVisible(_body, hidden);
+            foreach (Garment garment in _worn) AddVisible(garment.Models, hidden);
+
+            HasHem = _worn.Exists(garment => garment.HasHem);
+        }
+
+        private void AddVisible(IReadOnlyList<TexturedModel> models, HashSet<string> hidden)
+        {
+            foreach (TexturedModel model in models)
                 if (model.MaterialName == null || !hidden.Contains(model.MaterialName)) _models.Add(model);
-            foreach (Garment garment in _worn) _models.AddRange(garment.Models);
         }
     }
 }
