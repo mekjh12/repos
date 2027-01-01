@@ -59,6 +59,30 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Pieces\KoreaPieceBuilder.cs" />
+    <Compile Include="Pieces\KoreaPieceBuilder.Bridge.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Pieces\KoreaPieceBuilder.Door.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Pieces\KoreaPieceBuilder.Mud.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Pieces\KoreaPieceBuilder.Props.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Pieces\KoreaPieceBuilder.Roof.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Pieces\KoreaPieceBuilder.Thatch.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Pieces\KoreaPieceBuilder.Wood.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Pieces\KoreaPieces.cs" />
+    <Compile Include="Pieces\RoofVolume.cs" />
     <Compile Include="Bridge\BridgePlan.cs" />
     <Compile Include="Bridge\BridgePlanner.cs" />
     <Compile Include="Bridge\RoadCrossingFinder.cs" />

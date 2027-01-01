@@ -16,7 +16,7 @@ namespace Structures
     /// | `ONE_OPEN` | -x 쪽이 열림. +x 쪽이 열려야 하면 180도 돌려서 쓴다 |
     /// | `BOTH_OPEN` | 양쪽 열림 |
     ///
-    /// > 번호는 `PieceKind.All` 의 순서가 먼저이고, 그 뒤에 `OPENABLE` 의 순서대로 이 두 개씩 온다. 저장하지 않는 값이라 바뀌어도 된다
+    /// > 번호는 `PieceKind.All` 의 순서가 먼저이고, 그 뒤에 `_openable` 의 순서대로 이 두 개씩 온다. 저장하지 않는 값이라 바뀌어도 된다
     /// </summary>
     internal static class PieceModel
     {
@@ -27,16 +27,23 @@ namespace Structures
         private const float LEVEL_RANGE = 0.05f;    // 높이 차이가 이 안이면 이어진 지붕으로 본다 (m)
         private const float LOOK_OUT = 0.1f;        // 끝에서 이만큼 밖을 살펴 이웃 지붕을 찾는다 (m)
 
-        private static readonly PieceKind[] OPENABLE = PieceKind.All.Where(k => k.RoofForm == RoofForm.Gable).ToArray();   // 끝이 열리는 종류 (맞배)
-        private static readonly Dictionary<PieceKind, int> KIND_MODELS = MakeKindModels();      // 종류 -> 모델 번호
+        private static PieceKind[] _openable;                       // 끝이 열리는 종류 (맞배)
+        private static Dictionary<PieceKind, int> _kindModels;      // 종류 -> 모델 번호
 
         /// <summary>모델의 수</summary>
-        public static int Count => PieceKind.All.Count + OPENABLE.Length * BOTH_OPEN;
+        public static int Count => PieceKind.All.Count + _openable.Length * BOTH_OPEN;
+
+        /// <summary>모델 번호를 정한다. `PieceKind.Register` 가 부른다</summary>
+        public static void Build()
+        {
+            _openable = PieceKind.All.Where(k => k.RoofForm == RoofForm.Gable).ToArray();
+            _kindModels = MakeKindModels();
+        }
 
         /// <summary>모델의 종류</summary>
         public static PieceKind GetKind(int model)
         {
-            return model < PieceKind.All.Count ? PieceKind.All[model] : OPENABLE[(model - PieceKind.All.Count) / BOTH_OPEN];
+            return model < PieceKind.All.Count ? PieceKind.All[model] : _openable[(model - PieceKind.All.Count) / BOTH_OPEN];
         }
 
         /// <summary>모델의 열린 끝 (`CLOSED`, `ONE_OPEN`, `BOTH_OPEN`)</summary>
@@ -48,13 +55,13 @@ namespace Structures
         /// <summary>둘레의 지붕에 따라 모델이 달라지는 종류인가</summary>
         public static bool HasOpenEnds(PieceKind kind)
         {
-            return Array.IndexOf(OPENABLE, kind) >= 0;
+            return Array.IndexOf(_openable, kind) >= 0;
         }
 
         /// <summary>종류의 기본 모델</summary>
         public static int Of(PieceKind kind)
         {
-            return KIND_MODELS[kind];
+            return _kindModels[kind];
         }
 
         /// <summary>
@@ -67,12 +74,12 @@ namespace Structures
         public static int Of(Piece piece, IReadOnlyList<Piece> near, int zoneSize, out bool isTurned)
         {
             isTurned = false;
-            int openable = Array.IndexOf(OPENABLE, piece.Kind);
-            if (openable < 0) return KIND_MODELS[piece.Kind];
+            int openable = Array.IndexOf(_openable, piece.Kind);
+            if (openable < 0) return _kindModels[piece.Kind];
 
             bool isLeftOpen = IsJoined(piece, -1.0f, near, zoneSize);
             bool isRightOpen = IsJoined(piece, 1.0f, near, zoneSize);
-            if (!isLeftOpen && !isRightOpen) return KIND_MODELS[piece.Kind];
+            if (!isLeftOpen && !isRightOpen) return _kindModels[piece.Kind];
 
             isTurned = !isLeftOpen;
             return PieceKind.All.Count + openable * BOTH_OPEN - 1 + (isLeftOpen && isRightOpen ? BOTH_OPEN : ONE_OPEN);

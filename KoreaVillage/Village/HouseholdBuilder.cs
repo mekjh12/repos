@@ -21,7 +21,7 @@ namespace KoreaVillage
     /// </summary>
     internal sealed class HouseholdBuilder
     {
-        private const float KAN = PieceKind.KAN;            // 울타리 한 칸
+        private const float KAN = KoreaPieces.KAN;            // 울타리 한 칸
         private const float WATER_GAP = 8.0f;               // 물가에서 떨어지는 거리 (m)
         private const float WAY_GAP = 0.6f;                 // 길 가장자리에서 떨어지는 거리 (m)
         private const float MAX_DROP = 5.0f;                // 집터 안의 땅 높이 차이의 최대 (m)
@@ -139,8 +139,8 @@ namespace KoreaVillage
         /// <summary>집터의 네 변에 울타리를 두르고 앞에 대문을 낸다.</summary>
         private void AddFences(HouseholdPlan plan, VillageLot lot)
         {
-            PieceKind fence = plan.IsTiled ? PieceKind.YardWall : PieceKind.BrushFence;
-            PieceKind gate = plan.IsTiled ? PieceKind.Gate : PieceKind.BrushGate;
+            PieceKind fence = plan.IsTiled ? KoreaPieces.YardWall : KoreaPieces.BrushFence;
+            PieceKind gate = plan.IsTiled ? KoreaPieces.Gate : KoreaPieces.BrushGate;
             float halfW = lot.Width * 0.5f, halfD = lot.Depth * 0.5f;
             for (int i = 0; i < plan.Columns; i++)
             {
@@ -183,15 +183,15 @@ namespace KoreaVillage
         {
             int side = isBack ? 1 : -1;
             float yaw = isBack ? building.Yaw + (float)Math.PI : building.Yaw;
-            float depth = PieceKind.StoneStairs.Depth;
-            float flight = PieceKind.StoneStairs.StepCount * PieceKind.STAIR_RISE;
+            float depth = KoreaPieces.StoneStairs.Depth;
+            float flight = KoreaPieces.StoneStairs.StepCount * KoreaPieces.STAIR_RISE;
             for (int i = 0; i < MAX_FLIGHTS; i++)
             {
                 ToWorld(building, edge.LocalX, edge.LocalY + side * (edge.Kind.Depth * 0.5f + depth * (i + 0.5f)), out double x, out double y);
                 float? ground = _ground.SampleHeight((float)x, (float)y);
                 float top = building.BaseZ + edge.TopZ - i * flight;
                 if (!ground.HasValue || top - ground.Value <= STEP_HEIGHT) return true;
-                if (!TryAddPiece(PieceKind.StoneStairs, x, y, yaw, float.MaxValue, out Piece stairs)) return i > 0;
+                if (!TryAddPiece(KoreaPieces.StoneStairs, x, y, yaw, float.MaxValue, out Piece stairs)) return i > 0;
 
                 _used.Add(Footprint.Of(stairs, _store.ZoneSize));
             }
@@ -296,24 +296,24 @@ namespace KoreaVillage
             bool isInn = plan.Role == HouseRole.Inn;
 
             // 뒤꼍: 굴뚝은 처마(0.9 m) 바깥에, 장독대는 그 반대쪽 울타리 앞에
-            TryAddProp(PieceKind.Chimney, lot, plan.HouseU + side * houseHalf * 0.7f, back + 1.4f, 0.0f);
+            TryAddProp(KoreaPieces.Chimney, lot, plan.HouseU + side * houseHalf * 0.7f, back + 1.4f, 0.0f);
             for (int i = 0; i < 3; i++)
-                if (TryAddProp(PieceKind.JarStand, lot, plan.HouseU - side * (houseHalf * 0.6f - i * houseHalf * 0.5f), halfD - 1.0f, 0.0f)) break;
+                if (TryAddProp(KoreaPieces.JarStand, lot, plan.HouseU - side * (houseHalf * 0.6f - i * houseHalf * 0.5f), halfD - 1.0f, 0.0f)) break;
 
             // 집 옆의 처마 밑
             if (!plan.IsTiled || random.Next(2) == 0)
-                if (!TryAddProp(PieceKind.Firewood, lot, plan.HouseU - side * (houseHalf + 0.6f), plan.HouseV, HALF_PI))
-                    TryAddProp(PieceKind.Firewood, lot, plan.HouseU + side * (houseHalf + 0.6f), plan.HouseV, HALF_PI);
+                if (!TryAddProp(KoreaPieces.Firewood, lot, plan.HouseU - side * (houseHalf + 0.6f), plan.HouseV, HALF_PI))
+                    TryAddProp(KoreaPieces.Firewood, lot, plan.HouseU + side * (houseHalf + 0.6f), plan.HouseV, HALF_PI);
 
             // 마당
             int tables = isInn ? 2 : random.Next(3) > 0 ? 1 : 0;
             for (int i = 0; i < tables; i++)
-                TryAddAnywhere(PieceKind.LowTable, lot, -halfW + 1.6f, halfW - 1.6f, -halfD + 1.4f, front - FRONT_GAP - 0.9f, random);
+                TryAddAnywhere(KoreaPieces.LowTable, lot, -halfW + 1.6f, halfW - 1.6f, -halfD + 1.4f, front - FRONT_GAP - 0.9f, random);
             if (plan.Role == HouseRole.Cottage && random.NextDouble() < 0.5)
-                if (!TryAddProp(PieceKind.Haystack, lot, -side * (halfW - 1.7f), -halfD + 1.7f, 0.0f))
-                    TryAddProp(PieceKind.Haystack, lot, side * (halfW - 1.7f), -halfD + 1.7f, 0.0f);
+                if (!TryAddProp(KoreaPieces.Haystack, lot, -side * (halfW - 1.7f), -halfD + 1.7f, 0.0f))
+                    TryAddProp(KoreaPieces.Haystack, lot, side * (halfW - 1.7f), -halfD + 1.7f, 0.0f);
             if (plan.Role == HouseRole.Manor && random.NextDouble() < 0.35)
-                TryAddAnywhere(PieceKind.Well, lot, -halfW + 1.6f, halfW - 1.6f, -halfD + 1.6f, front - FRONT_GAP - 1.0f, random);
+                TryAddAnywhere(KoreaPieces.Well, lot, -halfW + 1.6f, halfW - 1.6f, -halfD + 1.6f, front - FRONT_GAP - 1.0f, random);
         }
 
         /// <summary>네모난 범위 안의 빈 곳을 몇 번 찾아 놓는다.</summary>

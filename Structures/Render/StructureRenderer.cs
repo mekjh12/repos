@@ -127,7 +127,7 @@ namespace Structures
         /// <summary>모든 조각을 이 LOD 로 그린다 (확인용). -1 이면 거리로 고른다</summary>
         public int ForcedLod { get; set; } = -1;
 
-        /// <summary>가까운 면에 시차를 쓰는 세기. 0 이면 끈다. 기본 2 (1 = `KoreaPieceBuilder.PARALLAX_MATERIALS` 의 깊이)</summary>
+        /// <summary>가까운 면에 시차를 쓰는 세기. 0 이면 끈다. 기본 2 (1 = `PieceMesher.ParallaxMaterials` 의 깊이)</summary>
         public float Parallax { get; set; } = 2.0f;
 
         /// <summary>기둥 모양으로 보여 줄 자리. 없으면 null</summary>
@@ -141,19 +141,21 @@ namespace Structures
         /// </summary>
         /// <param name="projectPath">프로젝트 폴더 (`StrRes.PROJECT_PATH`)</param>
         /// <param name="rockTexture">바위의 그림 (전체 경로). 테마가 정한다. 없으면 회색으로 그린다</param>
-        public StructureRenderer(string projectPath, string rockTexture)
+        /// <param name="builder">부재의 모양을 만드는 것. 게임이 준다. 새로 만든 것이어야 한다</param>
+        public StructureRenderer(string projectPath, string rockTexture, PieceMesher builder)
         {
+            if (builder == null) throw new ArgumentNullException(nameof(builder));
+
             _shader = new StructureShader(projectPath);
             _instancedShader = new StructureInstancedShader(projectPath);
             _cullShader = new StructureCullShader(projectPath);
             _depthShader = new StructureDepthShader(projectPath, false);
             _shadowShader = new StructureDepthShader(projectPath, true);
-            _textures = new StructureTextureArray(Path.Combine(projectPath, TEXTURE_FOLDER), KoreaPieceBuilder.MATERIALS, KoreaPieceBuilder.PARALLAX_MATERIALS,
+            _textures = new StructureTextureArray(Path.Combine(projectPath, TEXTURE_FOLDER), builder.Materials, builder.ParallaxMaterials,
                 new Dictionary<string, string> { { PieceMesher.ROCK_MATERIAL, rockTexture } });
             _instances = new StructureInstanceBuffer();
 
             // 메시: 모델마다 LOD 순서로, 마지막에 기초로 쓰는 상자와 원기둥
-            PieceMesher builder = new KoreaPieceBuilder();
             int modelCount = PieceModel.Count;
             float[] models = new float[modelCount * MODEL_FLOATS];
             _meshes = new MeshRange[modelCount];

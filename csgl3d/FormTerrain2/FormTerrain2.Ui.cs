@@ -143,16 +143,16 @@ namespace csgl3d
         private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다. 쓸 때는 _hotbarGroups 를 읽는다
         {
             new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3, ITEM_PADDY, ITEM_FIELD),
-            new HotbarGroup("바닥과 다리", GetPieceItem(PieceKind.Platform), GetPieceItem(PieceKind.EarthPlatform), GetPieceItem(PieceKind.WoodDeck), GetPieceItem(PieceKind.Railing),
-                GetPieceItem(PieceKind.StoneStairs), ITEM_BRIDGE, ITEM_BRIDGE + 1),
-            new HotbarGroup("기둥과 벽", PieceKind.Column, PieceKind.PlasterWall, PieceKind.MudWall, PieceKind.MudWindow),
-            new HotbarGroup("문", PieceKind.PaperDoor, PieceKind.MudDoor, PieceKind.PlankDoor),
-            new HotbarGroup("지붕", PieceKind.TileRoof, PieceKind.HipRoof, PieceKind.CornerRoof, PieceKind.PavilionRoof, PieceKind.ThatchRoof, PieceKind.ThatchEnd, PieceKind.ThatchCorner),
-            new HotbarGroup("바위와 절벽", GetPieceItem(PieceKind.RoundRock), GetPieceItem(PieceKind.EdgedRock), GetPieceItem(PieceKind.FlatRock), GetPieceItem(PieceKind.WideRock),
-                GetPieceItem(PieceKind.StandingRock), GetPieceItem(PieceKind.GreatRock), GetPieceItem(PieceKind.Rubble), ITEM_CRAG, ITEM_CRAG + 1, ITEM_CRAG + 2),
-            new HotbarGroup("담장과 대문", PieceKind.YardWall, PieceKind.Gate, PieceKind.BrushFence, PieceKind.BrushGate, PieceKind.RedGate),
-            new HotbarGroup("마당과 마을", PieceKind.JarStand, PieceKind.Well, PieceKind.LowTable, PieceKind.Firewood, PieceKind.Haystack, PieceKind.Chimney,
-                PieceKind.Guardians, PieceKind.SpiritPole, PieceKind.StoneTower),
+            new HotbarGroup("바닥과 다리", GetPieceItem(KoreaPieces.Platform), GetPieceItem(KoreaPieces.EarthPlatform), GetPieceItem(KoreaPieces.WoodDeck), GetPieceItem(KoreaPieces.Railing),
+                GetPieceItem(KoreaPieces.StoneStairs), ITEM_BRIDGE, ITEM_BRIDGE + 1),
+            new HotbarGroup("기둥과 벽", KoreaPieces.Column, KoreaPieces.PlasterWall, KoreaPieces.MudWall, KoreaPieces.MudWindow),
+            new HotbarGroup("문", KoreaPieces.PaperDoor, KoreaPieces.MudDoor, KoreaPieces.PlankDoor),
+            new HotbarGroup("지붕", KoreaPieces.TileRoof, KoreaPieces.HipRoof, KoreaPieces.CornerRoof, KoreaPieces.PavilionRoof, KoreaPieces.ThatchRoof, KoreaPieces.ThatchEnd, KoreaPieces.ThatchCorner),
+            new HotbarGroup("바위와 절벽", GetPieceItem(RockKinds.RoundRock), GetPieceItem(RockKinds.EdgedRock), GetPieceItem(RockKinds.FlatRock), GetPieceItem(RockKinds.WideRock),
+                GetPieceItem(RockKinds.StandingRock), GetPieceItem(RockKinds.GreatRock), GetPieceItem(RockKinds.Rubble), ITEM_CRAG, ITEM_CRAG + 1, ITEM_CRAG + 2),
+            new HotbarGroup("담장과 대문", KoreaPieces.YardWall, KoreaPieces.Gate, KoreaPieces.BrushFence, KoreaPieces.BrushGate, KoreaPieces.RedGate),
+            new HotbarGroup("마당과 마을", KoreaPieces.JarStand, KoreaPieces.Well, KoreaPieces.LowTable, KoreaPieces.Firewood, KoreaPieces.Haystack, KoreaPieces.Chimney,
+                KoreaPieces.Guardians, KoreaPieces.SpiritPole, KoreaPieces.StoneTower),
             new HotbarGroup(TREE_GROUP, new int[0]),    // 테마의 나무로 채운다 (CreateHotbarGroups)
             new HotbarGroup("도면", ITEM_BLUEPRINT),    // 세부 칸은 저장한 도면으로 채운다
         };

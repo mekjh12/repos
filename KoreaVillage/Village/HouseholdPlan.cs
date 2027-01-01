@@ -13,7 +13,7 @@ namespace KoreaVillage
     /// </summary>
     internal sealed class HouseholdPlan
     {
-        private const float KAN = PieceKind.KAN;            // 울타리 한 칸
+        private const float KAN = KoreaPieces.KAN;            // 울타리 한 칸
         private const float BACK_YARD = 3.4f;               // 집 뒤에서 울타리까지 (m)
         private const float SIDE_YARD = 2.3f;               // 집 옆에서 울타리까지의 최소 (m)
         private const float FENCE_GAP = 1.5f;               // 부속채와 울타리 사이 (m)

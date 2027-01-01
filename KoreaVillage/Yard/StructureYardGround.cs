@@ -115,7 +115,7 @@ namespace KoreaVillage
                 if (kind.OpeningWidth > 0.0f) Paint(new Footprint(area.X, area.Y, kind.OpeningWidth, GATE_REACH * 2.0f, area.Yaw), 0.8f);
             }
             else if (kind.Role == PieceRole.Floor) AddHouse(area);
-            else if (kind.Role == PieceRole.Prop || kind.Role == PieceRole.Stair) Paint(area, kind == PieceKind.Well ? WELL_MARGIN : PROP_MARGIN);
+            else if (kind.Role == PieceRole.Prop || kind.Role == PieceRole.Stair) Paint(area, kind == KoreaPieces.Well ? WELL_MARGIN : PROP_MARGIN);
         }
 
         /// <summary>집(이나 낱개 기단)의 둘레를 칠하고, 담장으로 막혀 있으면 마당 전체를 칠한다.</summary>
@@ -281,7 +281,7 @@ namespace KoreaVillage
         /// <summary>마당을 두르는 것인가. 홍살문은 길에 홀로 서 있으므로 뺀다</summary>
         private static bool IsWall(PieceKind kind)
         {
-            return kind.IsFence && kind != PieceKind.RedGate;
+            return kind.IsFence && kind != KoreaPieces.RedGate;
         }
     }
 }

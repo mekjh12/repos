@@ -122,7 +122,7 @@ namespace KoreaVillage
                 for (int k = 0; k < _near.Count; k++)
                 {
                     Piece other = _near[k];
-                    if (other.Kind.Role != PieceRole.Bridge || (other.Kind == PieceKind.SteppingStone) != (start.Kind == PieceKind.SteppingStone)) continue;
+                    if (other.Kind.Role != PieceRole.Bridge || (other.Kind == KoreaPieces.SteppingStone) != (start.Kind == KoreaPieces.SteppingStone)) continue;
 
                     double dx = other.ZoneX * (double)_store.ZoneSize + other.LocalX - x, dy = other.ZoneY * (double)_store.ZoneSize + other.LocalY - y;
                     if (dx * dx + dy * dy <= LINK * LINK && visited.Add(other)) output.Add(other);
@@ -214,7 +214,7 @@ namespace KoreaVillage
                 }
                 if (i == 0 || i == count - 1)
                 {
-                    float outward = i == 0 ? -1.0f : 1.0f, edge = PieceKind.SteppingStone.Width * 0.5f;
+                    float outward = i == 0 ? -1.0f : 1.0f, edge = KoreaPieces.SteppingStone.Width * 0.5f;
                     float bank = Math.Min(GetEdgeGround(line, t + outward * (edge + 0.05f), ground.Value), GetEdgeGround(line, t + outward * (edge + 0.35f), ground.Value));
                     if (top - bank > MAX_CLIMB) return "강가가 너무 낮음";
                 }
@@ -222,7 +222,7 @@ namespace KoreaVillage
 
                 before = top;
                 float turn = (GetDice(i, 2) - 0.5f) * 0.30f + (GetDice(i, 3) < 0.5f ? (float)Math.PI : 0.0f);      // 돌마다 조금 돌리고, 반은 뒤집어 놓는다
-                pieces.Add(Create(PieceKind.SteppingStone, x, y, top, ground.Value - 0.15f, line.Yaw + turn, true));
+                pieces.Add(Create(KoreaPieces.SteppingStone, x, y, top, ground.Value - 0.15f, line.Yaw + turn, true));
             }
             plan = new BridgePlan(BridgeKind.Stones, pieces, far - near);
             return null;
@@ -235,7 +235,7 @@ namespace KoreaVillage
             const float LOW = 0.32f;    // 물 위의 상판이 수면에서 적어도 떨어져 있는 높이 (m)
 
             plan = null;
-            int count = Math.Max(2, (int)Math.Ceiling((to - from) / PieceKind.BridgeDeck.Width));
+            int count = Math.Max(2, (int)Math.Ceiling((to - from) / KoreaPieces.BridgeDeck.Width));
             float pitch = (to - from) / count;
             float[] lowest = new float[count];      // 상판이 이보다 낮으면 땅이나 물에 잠긴다
             float highest = float.MinValue;         // 물의 가장 높은 수면
@@ -271,17 +271,17 @@ namespace KoreaVillage
             for (int i = 0; i < count; i++)
             {
                 float t = from + (i + 0.5f) * pitch, top = tops[i] + (i % 2 == 0 ? 0.0f : 0.008f);       // 겹친 자리에서 윗면이 번갈아 보이지 않게 조금 어긋나게 한다
-                pieces.Add(Create(PieceKind.BridgeDeck, line.GetX(t), line.GetY(t), top, top - PieceKind.BridgeDeck.Thickness,
+                pieces.Add(Create(KoreaPieces.BridgeDeck, line.GetX(t), line.GetY(t), top, top - KoreaPieces.BridgeDeck.Thickness,
                     line.Yaw + (GetDice(i, 4) < 0.5f ? (float)Math.PI : 0.0f), false));
             }
             for (int i = 0; i <= count; i++)
             {
                 float t = from + i * pitch, x = line.GetX(t), y = line.GetY(t);
-                float top = Math.Min(tops[Math.Max(0, i - 1)], tops[Math.Min(count - 1, i)]) - PieceKind.BridgeDeck.Thickness + 0.05f;
+                float top = Math.Min(tops[Math.Max(0, i - 1)], tops[Math.Min(count - 1, i)]) - KoreaPieces.BridgeDeck.Thickness + 0.05f;
                 float ground = GetEdgeGround(line, t, top);
                 if (top - ground < 0.12f) continue;                 // 뭍에 얹힌 곳에는 다리가 없다
-                if (top - ground > PieceKind.BridgeLeg.Thickness - LEG_BURIED) return $"물이 너무 깊음 ({top - ground:F1} m)";
-                pieces.Add(Create(PieceKind.BridgeLeg, x, y, top, ground - LEG_BURIED, line.Yaw, true));
+                if (top - ground > KoreaPieces.BridgeLeg.Thickness - LEG_BURIED) return $"물이 너무 깊음 ({top - ground:F1} m)";
+                pieces.Add(Create(KoreaPieces.BridgeLeg, x, y, top, ground - LEG_BURIED, line.Yaw, true));
             }
             plan = new BridgePlan(BridgeKind.Brush, pieces, to - from);
             return null;

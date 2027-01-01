@@ -309,18 +309,18 @@ namespace Structures
             float halfX = kind.Width * 0.5f, halfY = kind.Depth * 0.5f, rise = kind.Rise, root = kind.Thickness - kind.Rise;
             List<Stone> stones = new List<Stone>();
 
-            if (kind == PieceKind.RoundRock) stones.Add(MakeStone(random, 0.0f, 0.0f, halfX, halfY, rise, root, 9, 6, 11.0f, 0.06f, 0.10f));
-            else if (kind == PieceKind.EdgedRock) stones.Add(MakeStone(random, 0.0f, 0.0f, halfX, halfY, rise, root, 5, 4, 60.0f, 0.045f, 0.20f));
-            else if (kind == PieceKind.FlatRock) stones.Add(MakeStone(random, 0.0f, 0.0f, halfX, halfY, rise, root, 7, 4, 45.0f, 0.045f, 0.07f));
-            else if (kind == PieceKind.StandingRock) stones.Add(MakeStone(random, 0.0f, 0.0f, halfX, halfY, rise, root, 5, 5, 45.0f, 0.06f, 0.26f));
-            else if (kind == PieceKind.GreatRock)
+            if (kind == RockKinds.RoundRock) stones.Add(MakeStone(random, 0.0f, 0.0f, halfX, halfY, rise, root, 9, 6, 11.0f, 0.06f, 0.10f));
+            else if (kind == RockKinds.EdgedRock) stones.Add(MakeStone(random, 0.0f, 0.0f, halfX, halfY, rise, root, 5, 4, 60.0f, 0.045f, 0.20f));
+            else if (kind == RockKinds.FlatRock) stones.Add(MakeStone(random, 0.0f, 0.0f, halfX, halfY, rise, root, 7, 4, 45.0f, 0.045f, 0.07f));
+            else if (kind == RockKinds.StandingRock) stones.Add(MakeStone(random, 0.0f, 0.0f, halfX, halfY, rise, root, 5, 5, 45.0f, 0.06f, 0.26f));
+            else if (kind == RockKinds.GreatRock)
             {
                 // 높은 덩이와, 거기에 기댄 낮은 덩이 둘. 낮은 것부터 딛고 오른다
                 stones.Add(MakeStone(random, 0.35f, 0.15f, halfX * 0.72f, halfY * 0.80f, rise, root, 6, 5, 50.0f, 0.06f, 0.14f));
                 stones.Add(MakeStone(random, -halfX * 0.42f, -halfY * 0.18f, halfX * 0.55f, halfY * 0.62f, rise * 0.64f, root, 5, 4, 50.0f, 0.06f, 0.12f));
                 stones.Add(MakeStone(random, -halfX * 0.36f, -halfY * 0.60f, halfX * 0.48f, halfY * 0.38f, rise * 0.30f, root, 5, 3, 50.0f, 0.05f, 0.10f));
             }
-            else if (kind == PieceKind.WideRock)
+            else if (kind == RockKinds.WideRock)
             {
                 stones.Add(MakeStone(random, 0.15f, 0.12f, halfX * 0.88f, halfY * 0.88f, rise, root, 8, 5, 36.0f, 0.05f, 0.05f));
                 stones.Add(MakeStone(random, -halfX * 0.40f, -halfY * 0.58f, halfX * 0.55f, halfY * 0.40f, rise * 0.5f, root, 6, 3, 40.0f, 0.05f, 0.08f));

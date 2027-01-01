@@ -120,7 +120,7 @@ namespace csgl3d
             _terrainRenderer.Plants.GroundCover = _structureGroundCover;   // 나무는 숲을 만든 뒤에 잇는다 (Start)
             _structureGround = new StructureGround(zoneHeight, (x, y) => _terrainStreamer.SampleTileHeight(x, y),
                 (zoneX, zoneY) => _terrainStreamer.GetZoneBlendFactor(zoneX, zoneY), NearTerrainRenderer.OUTER_BLEND_WIDTH);
-            _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH, _theme.FindGround(_theme.Ground.Boulder)) { Streamer = _structureStreamer, Ground = _structureGround };
+            _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH, _theme.FindGround(_theme.Ground.Boulder), new KoreaPieceBuilder()) { Streamer = _structureStreamer, Ground = _structureGround };
             _cliffs = new CliffRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, _structureRenderer,
                 _structures, _structureStreamer, _structureGroundCover, _farms,
                 new CragStore(Path.Combine(GetSaveFolder(CRAG_SAVE_FOLDER), CRAG_SAVE_FILE)),

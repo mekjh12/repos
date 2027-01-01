@@ -85,7 +85,7 @@ namespace KoreaVillage
             for (int i = 0; i < blueprint.Pieces.Count; i++)
             {
                 Piece piece = blueprint.Pieces[i];
-                bool isRoomDoor = piece.Kind == PieceKind.PaperDoor || piece.Kind == PieceKind.MudDoor;
+                bool isRoomDoor = piece.Kind == KoreaPieces.PaperDoor || piece.Kind == KoreaPieces.MudDoor;
                 if (isRoomDoor && !HasWall(blueprint, piece, piece.LocalX, piece.LocalY)) doors++;
                 if (piece.Kind.Role == PieceRole.Deck) decks++;
                 if (piece.Kind.Role == PieceRole.Roof)

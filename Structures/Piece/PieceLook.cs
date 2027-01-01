@@ -6,33 +6,21 @@
     /// </summary>
     public sealed class PieceLook
     {
-        private const float DETAIL = 0.06f;         // LOD0 에서 1 로 갈 때 없어지는 크기 (m). 수키와의 높이, 인방이 튀어나온 깊이
-        private const float FRAME_DETAIL = 0.4f;    // 벽의 LOD1 -> 2 크기 (m). 벽의 뼈대
-        private const float EDGE_DETAIL = 0.18f;    // 나머지의 LOD1 -> 2 크기 (m). 처마 두께와 주춧돌
-        private const float FAR_DETAIL = 1.0f;      // LOD2 -> 3 크기 (m). 처마 두께, 용마루의 줄. 900 m 쯤에서 바꾸려고 정한 값이다
+        public const float DETAIL = 0.06f;         // LOD0 에서 1 로 갈 때 없어지는 크기 (m). 수키와의 높이, 인방이 튀어나온 깊이
+        public const float FRAME_DETAIL = 0.4f;    // 벽의 LOD1 -> 2 크기 (m). 벽의 뼈대
+        public const float EDGE_DETAIL = 0.18f;    // 나머지의 LOD1 -> 2 크기 (m). 처마 두께와 주춧돌
+        public const float FAR_DETAIL = 1.0f;      // LOD2 -> 3 크기 (m). 처마 두께, 용마루의 줄. 900 m 쯤에서 바꾸려고 정한 값이다
 
         private readonly float _detail0;            // LOD0 -> 1 크기 (m)
         private readonly float _detail1;            // LOD1 -> 2 크기 (m)
         private readonly float _detail2;            // LOD2 -> 3 크기 (m)
 
-        /// <summary>기와를 얹은 담장과 토방</summary>
-        public static readonly PieceLook YardWall = new PieceLook(KoreaPieceBuilder.LAYER_YARD_WALL, DETAIL, EDGE_DETAIL, FAR_DETAIL, isTextureWorldAligned: true);
+        private static readonly PieceLook WALL = new PieceLook(PieceMesher.LAYER_STONE_BASE, FRAME_DETAIL);     // 벽
+        private static readonly PieceLook PROP = new PieceLook(PieceMesher.LAYER_FIELD_STONE);     // 살림
+        private static readonly PieceLook ROCK = new PieceLook(PieceMesher.LAYER_STONE_BASE, 0.08f, detail0: 0.03f, detail2: 0.2f);                   // 바위. 겉면의 굴곡
+        private static readonly PieceLook PLAIN = new PieceLook(PieceMesher.LAYER_STONE_BASE);     // 나머지
 
-        /// <summary>싸리울</summary>
-        public static readonly PieceLook BrushFence = new PieceLook(KoreaPieceBuilder.LAYER_BRUSH, DETAIL, EDGE_DETAIL, FAR_DETAIL);
-
-        /// <summary>사립문</summary>
-        public static readonly PieceLook BrushGate = new PieceLook(KoreaPieceBuilder.LAYER_BRUSH, DETAIL, FRAME_DETAIL, FAR_DETAIL);
-
-        /// <summary>몸체가 둥근 살림 (우물, 짚가리, 돌탑)</summary>
-        public static readonly PieceLook RoundProp = new PieceLook(KoreaPieceBuilder.LAYER_FIELD_STONE, DETAIL, EDGE_DETAIL, FAR_DETAIL, isRound: true);
-
-        private static readonly PieceLook WALL = new PieceLook(KoreaPieceBuilder.LAYER_STONE_BASE, DETAIL, FRAME_DETAIL, FAR_DETAIL);     // 벽
-        private static readonly PieceLook PROP = new PieceLook(KoreaPieceBuilder.LAYER_FIELD_STONE, DETAIL, EDGE_DETAIL, FAR_DETAIL);     // 살림
-        private static readonly PieceLook ROCK = new PieceLook(KoreaPieceBuilder.LAYER_STONE_BASE, 0.03f, 0.08f, 0.2f);                   // 바위. 겉면의 굴곡
-        private static readonly PieceLook PLAIN = new PieceLook(KoreaPieceBuilder.LAYER_STONE_BASE, DETAIL, EDGE_DETAIL, FAR_DETAIL);     // 나머지
-
-        /// <summary>땅까지 내려가는 기초에 입힐 재질 번호 (`KoreaPieceBuilder.MATERIALS`)</summary>
+        /// <summary>땅까지 내려가는 기초에 입힐 재질 번호 (`PieceMesher.Materials`)</summary>
         public float FoundationLayer { get; }
 
         /// <summary>몸체가 둥근가. 기초도 둥글게 깔아 네모난 모서리가 밖으로 나오지 않게 한다</summary>
@@ -44,7 +32,14 @@
         /// <summary>
         /// 생성자
         /// </summary>
-        private PieceLook(float foundationLayer, float detail0, float detail1, float detail2, bool isRound = false, bool isTextureWorldAligned = false)
+        /// <param name="foundationLayer">기초에 입힐 재질 번호</param>
+        /// <param name="detail1">LOD1 -> 2 크기 (m). 보통 `EDGE_DETAIL`, 벽의 뼈대는 `FRAME_DETAIL`</param>
+        /// <param name="isRound">몸체가 둥근가</param>
+        /// <param name="isTextureWorldAligned">텍스처의 세로 기준이 월드 높이인가</param>
+        /// <param name="detail0">LOD0 -> 1 크기 (m)</param>
+        /// <param name="detail2">LOD2 -> 3 크기 (m)</param>
+        public PieceLook(float foundationLayer, float detail1 = EDGE_DETAIL, bool isRound = false, bool isTextureWorldAligned = false,
+            float detail0 = DETAIL, float detail2 = FAR_DETAIL)
         {
             FoundationLayer = foundationLayer;
             _detail0 = detail0;

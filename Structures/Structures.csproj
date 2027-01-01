@@ -66,32 +66,9 @@
     <Compile Include="Blueprint\Footprint.cs" />
     <Compile Include="Blueprint\StructureDoors.cs" />
     <Compile Include="Collision\IPieceVolume.cs" />
-    <Compile Include="Collision\RoofVolume.cs" />
     <Compile Include="Collision\StructureSight.cs" />
     <Compile Include="Ground\IYardPainter.cs" />
     <Compile Include="Ground\StructureFarYards.cs" />
-    <Compile Include="Mesh\KoreaPieceBuilder.cs" />
-    <Compile Include="Mesh\KoreaPieceBuilder.Bridge.cs">
-      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
-    </Compile>
-    <Compile Include="Mesh\KoreaPieceBuilder.Door.cs">
-      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
-    </Compile>
-    <Compile Include="Mesh\KoreaPieceBuilder.Mud.cs">
-      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
-    </Compile>
-    <Compile Include="Mesh\KoreaPieceBuilder.Props.cs">
-      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
-    </Compile>
-    <Compile Include="Mesh\KoreaPieceBuilder.Roof.cs">
-      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
-    </Compile>
-    <Compile Include="Mesh\KoreaPieceBuilder.Thatch.cs">
-      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
-    </Compile>
-    <Compile Include="Mesh\KoreaPieceBuilder.Wood.cs">
-      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
-    </Compile>
     <Compile Include="Mesh\PieceMesher.cs" />
     <Compile Include="Mesh\PieceMesher.Rock.cs">
       <DependentUpon>PieceMesher.cs</DependentUpon>
@@ -102,6 +79,7 @@
     <Compile Include="Piece\Piece.cs" />
     <Compile Include="Piece\PieceKind.cs" />
     <Compile Include="Piece\PieceLook.cs" />
+    <Compile Include="Piece\RockKinds.cs" />
     <Compile Include="Mesh\PieceModel.cs" />
     <Compile Include="Piece\PiecePicker.cs" />
     <Compile Include="Piece\PiecePlacer.cs" />

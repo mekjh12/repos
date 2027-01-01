@@ -145,7 +145,7 @@ namespace csgl3d
         {
             _bridgePlanner.CollectBridge(start, _bridgePieces);
             foreach (Piece piece in _bridgePieces) _structures.Remove(piece);
-            _hudGroup.SetText("culled", $"{BridgePlan.GetName(start.Kind == PieceKind.SteppingStone ? BridgeKind.Stones : BridgeKind.Brush)} 지움 (조각 {_bridgePieces.Count}개)");
+            _hudGroup.SetText("culled", $"{BridgePlan.GetName(start.Kind == KoreaPieces.SteppingStone ? BridgeKind.Stones : BridgeKind.Brush)} 지움 (조각 {_bridgePieces.Count}개)");
             _bridgePieces.Clear();
         }
 
@@ -164,7 +164,7 @@ namespace csgl3d
             {
                 float x = piece.ZoneX * (float)Constants.TERRAIN_ZONE_SIZE + piece.LocalX, y = piece.ZoneY * (float)Constants.TERRAIN_ZONE_SIZE + piece.LocalY;
                 float cos = (float)Math.Cos(piece.Yaw), sin = (float)Math.Sin(piece.Yaw), halfX = piece.Width * 0.5f, halfY = piece.Depth * 0.5f;
-                if (piece.Kind == PieceKind.BridgeLeg)
+                if (piece.Kind == KoreaPieces.BridgeLeg)
                 {
                     for (int side = -1; side <= 1; side += 2)
                     {

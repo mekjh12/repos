@@ -238,7 +238,7 @@ namespace KoreaVillage
             PickInside(15.0f + _tries, out double x, out double y);
             VillageLot lot = new VillageLot(x, y, PLAZA, PLAZA, (float)(_random.NextDouble() * Math.PI));
             if (_ground.GetWayDistance(x, y) < 14.0f || _tries > SPOT_TRIES / 2 || !IsNearWay(x, y))
-                if (IsFree(lot, 1.0f) && _builder.IsGroundGood(lot, 1.0f) && _builder.TryAddPiece(PieceKind.Well, x, y, lot.Yaw, 0.6f, out _))
+                if (IsFree(lot, 1.0f) && _builder.IsGroundGood(lot, 1.0f) && _builder.TryAddPiece(KoreaPieces.Well, x, y, lot.Yaw, 0.6f, out _))
                 {
                     _lots.Add(lot);
                     _places.Add(new VillagePlace(VillagePlaceKind.Well, lot));
@@ -295,7 +295,7 @@ namespace KoreaVillage
                     midX = nextX;
                     midY = nextY;
                 }
-                if (_ground.GetWayDistance(midX, midY) > -MAX_GATE_WAY && _builder.TryAddPiece(PieceKind.RedGate, midX, midY, (float)Math.Atan2(awayY, awayX), 1.0f, out _))
+                if (_ground.GetWayDistance(midX, midY) > -MAX_GATE_WAY && _builder.TryAddPiece(KoreaPieces.RedGate, midX, midY, (float)Math.Atan2(awayY, awayX), 1.0f, out _))
                 {
                     _places.Add(new VillagePlace(VillagePlaceKind.Entrance, new VillageLot(midX, midY, 4.0f, 4.0f, (float)Math.Atan2(outX, -outY))));
                     return true;
@@ -315,10 +315,10 @@ namespace KoreaVillage
             float yaw = (float)Math.Atan2(outX, -outY);
             if (Character.HasGuardians)
             {
-                _builder.TryAddPiece(PieceKind.Guardians, x + sideX * 0.4, y + sideY * 0.4, yaw, 0.6f, out _);
-                _builder.TryAddPiece(PieceKind.SpiritPole, x - outX * 1.8 + sideX, y - outY * 1.8 + sideY, yaw, 0.6f, out _);
+                _builder.TryAddPiece(KoreaPieces.Guardians, x + sideX * 0.4, y + sideY * 0.4, yaw, 0.6f, out _);
+                _builder.TryAddPiece(KoreaPieces.SpiritPole, x - outX * 1.8 + sideX, y - outY * 1.8 + sideY, yaw, 0.6f, out _);
             }
-            if (Character.HasStoneTower) _builder.TryAddPiece(PieceKind.StoneTower, x - outX * 4.5 + sideX, y - outY * 4.5 + sideY, yaw, 0.7f, out _);
+            if (Character.HasStoneTower) _builder.TryAddPiece(KoreaPieces.StoneTower, x - outX * 4.5 + sideX, y - outY * 4.5 + sideY, yaw, 0.7f, out _);
             VillageLot lot = new VillageLot(x - outX * 2.0, y - outY * 2.0, 9.0f, 9.0f, yaw);
             _lots.Add(lot);
             _places.Add(new VillagePlace(VillagePlaceKind.Entrance, lot));

@@ -54,7 +54,7 @@ namespace KoreaVillage
             _store.CollectNear(worldX, worldY, PILE_REACH, PILE_REACH, _pieces);
             for (int i = 0; i < _pieces.Count; i++)
             {
-                PackLoad load = _pieces[i].Kind == PieceKind.Firewood ? PackLoad.Firewood : _pieces[i].Kind == PieceKind.Haystack ? PackLoad.Straw : PackLoad.None;
+                PackLoad load = _pieces[i].Kind == KoreaPieces.Firewood ? PackLoad.Firewood : _pieces[i].Kind == KoreaPieces.Haystack ? PackLoad.Straw : PackLoad.None;
                 if (load != PackLoad.None && IsInFront(Footprint.Of(_pieces[i], _store.ZoneSize), worldX, worldY, dirX, dirY, PILE_REACH, ref best)) found = load;
             }
 

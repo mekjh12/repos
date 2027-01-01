@@ -176,7 +176,7 @@ namespace KoreaVillage
             for (int i = 0; i < spots.Count; i++)
             {
                 PieceSpot chimney = spots[i];
-                if (chimney.Kind != PieceKind.Chimney) continue;
+                if (chimney.Kind != KoreaPieces.Chimney) continue;
                 if (chimney.IsGenerated && chimney.Seed >= LitShare) continue;
 
                 double x = zoneX * (double)size + chimney.LocalX;
@@ -185,7 +185,7 @@ namespace KoreaVillage
 
                 // 먼 집은 거친 지형에 맞춰 옮겨 그린다. 굴뚝도 그 땅 위에 있는 것으로 본다
                 float top = chimney.TopZ;
-                if (!isHigh) top = (_ground.GetLow((float)x, (float)y) + PieceKind.Chimney.Rise) ?? top;
+                if (!isHigh) top = (_ground.GetLow((float)x, (float)y) + KoreaPieces.Chimney.Rise) ?? top;
 
                 _sources.Add(new Source
                 {

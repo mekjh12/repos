@@ -7,7 +7,7 @@ namespace Structures
     /// <summary>
     /// # 부재 메시 만들기의 도구 (PieceMesher)
     /// 상자와 면으로 메시를 쌓는다. 면마다 재질 번호를 적는다. 사각형 하나 = 꼭짓점 4개 + 인덱스 6개.
-    /// 부재의 모양은 상속한 클래스가 `Build` 에서 만든다 (`KoreaPieceBuilder`). 바위는 자연이라 여기서 만든다
+    /// 부재의 모양은 상속한 클래스가 `Build` 에서 만든다 (한국 마을은 `KoreaPieceBuilder`). 바위는 자연이라 여기서 만든다
     ///
     /// ## 좌표
     /// - 가운데가 (0, 0), **윗면이 z = 0** 이고 아래로 내려간다. (`Piece.TopZ` 에 맞춘다)
@@ -35,6 +35,8 @@ namespace Structures
         public const int LOD_COUNT = 4;                // 종류마다 만드는 메시의 수
         public const string ROCK_MATERIAL = "rock";    // 바위 재질의 이름. 그림은 `Res\Structure` 가 아니라 테마의 `Ground` 에 있다
         private const int SWING_STEPS = 8;             // 문짝이 도는 자리를 잴 때 나누는 수
+        internal const float LAYER_STONE_BASE = 2.0f;  // 장대석. 따로 정하지 않은 부재와 바위의 기초
+        internal const float LAYER_FIELD_STONE = 13.0f; // 막돌. 살림의 기초
         internal const float LAYER_WOOD = 4.0f;        // 기둥, 보, 서까래
         protected const float LAYER_ROCK = 16.0f;      // 바위. 그림은 테마의 것을 쓴다. Structure.frag 와 같게
 
@@ -65,6 +67,12 @@ namespace Structures
         protected int _openEnds;                                             // 만드는 중인 지붕의 열린 끝 (`PieceModel`)
         protected Vertex3f _hinge;                                           // 만드는 중인 문짝의 돌쩌귀 자리 X, Y 와 활짝 열린 각도 (라디안). 문짝이 아니면 0
         protected int _woodCount;                                            // 이 종류에서 지금까지 만든 나무 수. 나무마다 다른 결을 쓰게 한다
+
+        /// <summary>재질 이름. 순서가 재질 번호이다 (`Res\Structure\{이름}_color.png`)</summary>
+        public abstract string[] Materials { get; }
+
+        /// <summary>시차로 파이는 깊이 (재질 이름 -> 실제 깊이에 곱하는 값). 없는 재질은 시차가 없다</summary>
+        public abstract IReadOnlyDictionary<string, float> ParallaxMaterials { get; }
 
         /// <summary>지금까지 만든 꼭짓점 수</summary>
         public int VertexCount => _vertices.Count / FLOATS_PER_VERTEX;

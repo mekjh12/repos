@@ -32,6 +32,8 @@ namespace csgl3d
                 return;
             }
 
+            KoreaVillage.KoreaPieces.Register();          // 구조물을 읽거나 그리기 전에 게임의 부재를 엔진에 알린다
+
             //Application.Run(new FormTilePack());          // 타일팩커
             Application.Run(new FormTerrain2());
             //Application.Run(new FormLSystemTree());

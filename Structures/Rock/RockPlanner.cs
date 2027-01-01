@@ -71,51 +71,51 @@ namespace Structures
 
         private static readonly Share[] BIG_CLIFF =         // 절벽 밑의 큰 것
         {
-            new Share(PieceKind.EdgedRock, 0.40f, 0.9f, 2.2f),
-            new Share(PieceKind.GreatRock, 0.28f, 0.7f, 1.9f),
-            new Share(PieceKind.Rubble, 0.32f, 1.0f, 2.0f)
+            new Share(RockKinds.EdgedRock, 0.40f, 0.9f, 2.2f),
+            new Share(RockKinds.GreatRock, 0.28f, 0.7f, 1.9f),
+            new Share(RockKinds.Rubble, 0.32f, 1.0f, 2.0f)
         };
         private static readonly Share[] BIG_RIDGE =         // 산등성이의 큰 것
         {
-            new Share(PieceKind.WideRock, 0.38f, 0.6f, 1.4f),
-            new Share(PieceKind.StandingRock, 0.16f, 0.6f, 1.4f),
-            new Share(PieceKind.GreatRock, 0.24f, 0.6f, 1.3f),
-            new Share(PieceKind.FlatRock, 0.22f, 0.7f, 1.6f)
+            new Share(RockKinds.WideRock, 0.38f, 0.6f, 1.4f),
+            new Share(RockKinds.StandingRock, 0.16f, 0.6f, 1.4f),
+            new Share(RockKinds.GreatRock, 0.24f, 0.6f, 1.3f),
+            new Share(RockKinds.FlatRock, 0.22f, 0.7f, 1.6f)
         };
         private static readonly Share[] BIG_HILL =          // 비탈의 큰 것
         {
-            new Share(PieceKind.RoundRock, 0.36f, 0.8f, 1.9f),
-            new Share(PieceKind.EdgedRock, 0.24f, 0.7f, 1.6f),
-            new Share(PieceKind.FlatRock, 0.20f, 0.7f, 1.4f),
-            new Share(PieceKind.WideRock, 0.10f, 0.6f, 1.1f),
-            new Share(PieceKind.GreatRock, 0.10f, 0.5f, 1.1f)
+            new Share(RockKinds.RoundRock, 0.36f, 0.8f, 1.9f),
+            new Share(RockKinds.EdgedRock, 0.24f, 0.7f, 1.6f),
+            new Share(RockKinds.FlatRock, 0.20f, 0.7f, 1.4f),
+            new Share(RockKinds.WideRock, 0.10f, 0.6f, 1.1f),
+            new Share(RockKinds.GreatRock, 0.10f, 0.5f, 1.1f)
         };
         private static readonly Share[] BIG_FIELD =         // 들의 큰 것
         {
-            new Share(PieceKind.RoundRock, 0.7f, 0.6f, 1.3f),
-            new Share(PieceKind.FlatRock, 0.3f, 0.5f, 0.9f)
+            new Share(RockKinds.RoundRock, 0.7f, 0.6f, 1.3f),
+            new Share(RockKinds.FlatRock, 0.3f, 0.5f, 0.9f)
         };
         private static readonly Share[] SMALL_CLIFF =       // 절벽 밑의 작은 것
         {
-            new Share(PieceKind.EdgedRock, 0.45f, 0.4f, 0.8f),
-            new Share(PieceKind.Rubble, 0.55f, 0.5f, 1.3f)
+            new Share(RockKinds.EdgedRock, 0.45f, 0.4f, 0.8f),
+            new Share(RockKinds.Rubble, 0.55f, 0.5f, 1.3f)
         };
         private static readonly Share[] SMALL_HILL =        // 비탈과 물가, 들의 작은 것
         {
-            new Share(PieceKind.RoundRock, 0.55f, 0.4f, 0.8f),
-            new Share(PieceKind.EdgedRock, 0.25f, 0.4f, 0.65f),
-            new Share(PieceKind.FlatRock, 0.20f, 0.4f, 0.55f)
+            new Share(RockKinds.RoundRock, 0.55f, 0.4f, 0.8f),
+            new Share(RockKinds.EdgedRock, 0.25f, 0.4f, 0.65f),
+            new Share(RockKinds.FlatRock, 0.20f, 0.4f, 0.55f)
         };
         private static readonly Share[] BIG_RIVER =         // 여울의 큰 것
         {
-            new Share(PieceKind.RoundRock, 0.55f, 1.0f, 2.1f),
-            new Share(PieceKind.FlatRock, 0.25f, 0.8f, 1.5f),
-            new Share(PieceKind.EdgedRock, 0.20f, 0.8f, 1.5f)
+            new Share(RockKinds.RoundRock, 0.55f, 1.0f, 2.1f),
+            new Share(RockKinds.FlatRock, 0.25f, 0.8f, 1.5f),
+            new Share(RockKinds.EdgedRock, 0.20f, 0.8f, 1.5f)
         };
         private static readonly Share[] SMALL_RIVER =       // 여울의 작은 것
         {
-            new Share(PieceKind.RoundRock, 0.75f, 0.5f, 1.1f),
-            new Share(PieceKind.EdgedRock, 0.25f, 0.4f, 0.8f)
+            new Share(RockKinds.RoundRock, 0.75f, 0.5f, 1.1f),
+            new Share(RockKinds.EdgedRock, 0.25f, 0.4f, 0.8f)
         };
 
         private readonly Func<float, float, float?> _height;                // 땅의 높이. 없으면 null
@@ -371,9 +371,9 @@ namespace Structures
         /// <summary>바위가 땅의 기울기를 따라가는 정도 (0 = 언제나 곧게, 1 = 땅과 나란히)</summary>
         private static double GetFollow(PieceKind kind)
         {
-            if (kind == PieceKind.Rubble) return 1.0;
-            if (kind == PieceKind.StandingRock) return 0.15;
-            return kind == PieceKind.FlatRock || kind == PieceKind.WideRock ? 0.65 : 0.45;
+            if (kind == RockKinds.Rubble) return 1.0;
+            if (kind == RockKinds.StandingRock) return 0.15;
+            return kind == RockKinds.FlatRock || kind == RockKinds.WideRock ? 0.65 : 0.45;
         }
 
         private static Share Pick(Share[] shares, float dice)
