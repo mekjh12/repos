@@ -78,8 +78,8 @@ namespace Terrain.Streamer
         public int GetEditVersion(int zx, int zy)
         {
             int edits = _editStore != null && _editStore.TryGet(zx, zy, out ZoneEditData data) ? data.Version : 0;
-            int farm = TryGetZone((zx, zy), out ZoneCachedTile tile) && _farmStates.TryGetValue(tile, out ZoneFarmState state) ? state.GroundVersion : 0;
-            return unchecked(edits + farm * 1000003);       // 논밭을 만들거나 지워 땅이 바뀌어도 달라진다 (ZoneStreamer.Farm.cs)
+            int land = TryGetZone((zx, zy), out ZoneCachedTile tile) && _landStates.TryGetValue(tile, out LandState state) ? state.GroundVersion : 0;
+            return unchecked(edits + land * 1000003);       // 논밭을 만들거나 지워 땅이 바뀌어도 달라진다 (ZoneStreamer.Land.cs)
         }
 
         // ── 비공개 함수 ──────────────────────────────────────────────

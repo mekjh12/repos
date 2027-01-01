@@ -167,7 +167,7 @@ namespace Terrain.Plant
             {
                 int version = zones.GetEditVersion(zoneX, zoneY);
                 version = version * 31 + zones.GetYardVersion(zoneX, zoneY);
-                version = version * 31 + zones.GetFarmVersion(zoneX, zoneY);
+                version = version * 31 + zones.GetLandVersion(zoneX, zoneY);
                 version = version * 31 + (GroundCover?.GetWildRockVersion(zoneX, zoneY) ?? 0);
                 version = version * 31 + height.GetHashCode();
                 version = version * 31 + _streamer.GetZoneNormalHandle(zoneX, zoneY).GetHashCode();
@@ -188,7 +188,7 @@ namespace Terrain.Plant
             ZoneStreamer zones = _streamer.NearZoneStreamer;
             _shader.LoadZone(_streamer.GetZoneElevHandle(zoneX, zoneY), _streamer.GetZoneNormalHandle(zoneX, zoneY),
                 zones.GetFeatureHandle(zoneX, zoneY), zones.GetEditMaskHandle(zoneX, zoneY), zones.GetYardMaskHandle(zoneX, zoneY),
-                zones.GetFarmHandle(zoneX, zoneY));
+                zones.GetLandHandle(zoneX, zoneY));
             _shader.LoadCell(x, y, (uint)slot);
             _shader.LoadClearCount(UploadClears(x, y));
             Gl.DispatchCompute(1, 1, 1);

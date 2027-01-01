@@ -6,7 +6,6 @@ using System;
 using System.IO;
 using Structures;
 using Terrain.Edit;
-using Terrain.Farm;
 
 namespace csgl3d
 {
@@ -67,9 +66,9 @@ namespace csgl3d
             _farms = new FarmStore(GetSaveFolder(FARM_SAVE_FOLDER));
             _farmSoil = new FarmSoilTexture();
             _terrainRenderer.FarmSoilHandle = _farmSoil.Handle;  // 논밭을 그리기 전에 넣는다
-            _terrainRenderer.LandUse.Farms = _farms;             // 먼 땅에도 논밭의 색을 칠한다
-            _terrainStreamer.NearZoneStreamer.Farms = _farms;    // 첫 존을 읽기 전에 넣어야 닦은 땅이 바로 올라온다
-            _farmMaker = new FarmMaker(_structureStreamer, _terrainStreamer);
+            _terrainRenderer.LandUse.Land = _farms;              // 먼 땅에도 논밭의 색을 칠한다
+            _terrainStreamer.NearZoneStreamer.Land = _farms;     // 첫 존을 읽기 전에 넣어야 닦은 땅이 바로 올라온다
+            _farmMaker = new FarmMaker(_structureStreamer, _terrainStreamer, _farms);
             _farmPlotMaker = new FarmPlotMaker(new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded), _structureGroundCover, _farms);
         }
 

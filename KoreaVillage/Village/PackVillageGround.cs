@@ -1,7 +1,6 @@
 ﻿using Common;
 using System;
 using System.Threading;
-using Terrain.Farm;
 using Terrain.Streamer;
 using Structures;
 
@@ -35,11 +34,11 @@ namespace KoreaVillage
         /// <param name="midElevation">`mid_elev_low.pack`. 없으면 null</param>
         /// <param name="midFeature">`mid_feature.pack`. 없으면 null</param>
         /// <param name="editFolder">지형 편집의 폴더. 없으면 null</param>
-        /// <param name="farms">땅을 닦은 논밭. 없으면 null</param>
+        /// <param name="land">땅을 닦은 일군 땅. 없으면 null</param>
         /// <param name="river">수면에 맞춰 땅을 다듬는 것. 없으면 null</param>
-        public PackVillageGround(TilePackReader nearElevation, TilePackReader midElevation, TilePackReader midFeature, string editFolder, FarmStore farms, IZoneShaper river)
+        public PackVillageGround(TilePackReader nearElevation, TilePackReader midElevation, TilePackReader midFeature, string editFolder, IWorkedLand land, IZoneShaper river)
         {
-            _heights = new PackHeightField(nearElevation, Constants.TERRAIN_ZONE_SIZE, ZONE_PIXELS, editFolder, farms, river);
+            _heights = new PackHeightField(nearElevation, Constants.TERRAIN_ZONE_SIZE, ZONE_PIXELS, editFolder, land, river);
             _coarse = midElevation == null ? _heights : new PackHeightField(midElevation, Constants.TERRAIN_TILE_SIZE_LOW, COARSE_PIXELS, null);
             _features = new FeatureField(midFeature, true);
         }

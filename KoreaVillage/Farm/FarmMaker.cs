@@ -2,7 +2,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using Terrain.Farm;
 using Terrain.Streamer;
 using Structures;
 
@@ -61,14 +60,15 @@ namespace KoreaVillage
         /// 생성자
         /// </summary>
         /// <param name="streamer">존 파일을 읽고 저장하는 스트리머</param>
-        /// <param name="terrain">지형. `NearZoneStreamer.Farms` 에 논밭을 더한다</param>
-        public FarmMaker(StructureStreamer streamer, TerrainStreamingManager2 terrain)
+        /// <param name="terrain">지형</param>
+        /// <param name="farms">만든 논밭을 더할 저장소</param>
+        public FarmMaker(StructureStreamer streamer, TerrainStreamingManager2 terrain, FarmStore farms)
         {
             if (terrain == null) throw new ArgumentNullException(nameof(terrain));
 
             _streamer = streamer ?? throw new ArgumentNullException(nameof(streamer));
             _treeStreamer = terrain.NearTreeStreamer;
-            _farms = terrain.NearZoneStreamer.Farms ?? throw new ArgumentException("논밭 저장소가 없습니다", nameof(terrain));
+            _farms = farms ?? throw new ArgumentNullException(nameof(farms));
             if (terrain.NearElevationPack != null) _ground = new PackVillageGround(terrain.NearElevationPack, null, terrain.MidFeaturePack, terrain.NearZoneStreamer.EditFolder, _farms, terrain.NearZoneStreamer.River);
         }
 

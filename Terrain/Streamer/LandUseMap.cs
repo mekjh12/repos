@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using Terrain.Farm;
 
 namespace Terrain.Streamer
 {
@@ -28,7 +27,7 @@ namespace Terrain.Streamer
     /// - 밉도 쪽마다 따로 만든다. R, G, B 는 평균이고, A 는 섞을 수 없는 번호라 가장 많이 덮은 것을 고른다
     ///
     /// ---
-    /// > 저장하지 않는다. 논밭(`FarmStore`)과 저장된 구조물에서 언제든 다시 나온다
+    /// > 저장하지 않는다. 일군 땅(`IWorkedLand`)과 저장된 구조물에서 언제든 다시 나온다
     /// > 칠할 것이 생기기 전에는 텍스처를 만들지 않는다 (22 MB)
     /// ! 메인 스레드 전용이다. 백그라운드에서는 `Bake` 만 부른다
     /// </summary>
@@ -74,18 +73,18 @@ namespace Terrain.Streamer
         private int _cursor;                // 다음에 살필 `_offsets` 의 번호
         private int _centerX = int.MinValue;        // 캐릭터가 있는 타일 X
         private int _centerY = int.MinValue;        // 캐릭터가 있는 타일 Y
-        private FarmStore _farms;           // 월드의 논밭
+        private IWorkedLand _land;          // 게임이 일군 땅
         private IFarYards _yards;           // 먼 마을의 흙바닥
         private bool _isDescribed;          // 다 만든 것을 콘솔에 알렸는가
         private uint _texture;              // 그림 (0 = 아직 만들지 않음)
 
-        /// <summary>월드의 논밭. null 이면 논밭을 칠하지 않는다</summary>
-        public FarmStore Farms
+        /// <summary>게임이 일군 땅 (논밭). null 이면 칠하지 않는다</summary>
+        public IWorkedLand Land
         {
-            get => _farms;
+            get => _land;
             set
             {
-                _farms = value;
+                _land = value;
                 Forget();
             }
         }
@@ -201,9 +200,9 @@ namespace Terrain.Streamer
 
         private void Request(int tileX, int tileY, int stamp)
         {
-            FarmStore farms = _farms;
+            IWorkedLand land = _land;
             IFarYards yards = _yards;
-            _task = Task.Run(() => new Baked { TileX = tileX, TileY = tileY, Stamp = stamp, Levels = Bake(tileX, tileY, farms, yards) });
+            _task = Task.Run(() => new Baked { TileX = tileX, TileY = tileY, Stamp = stamp, Levels = Bake(tileX, tileY, land, yards) });
         }
 
         /// <summary>만든 쪽을 올린다. 그사이 다른 타일이 차지한 쪽이면 버린다.</summary>
@@ -263,11 +262,11 @@ namespace Terrain.Streamer
         {
             const int ZONES = TILE_SIZE / Constants.TERRAIN_ZONE_SIZE;
             int stamp = _yards?.GetVersion(tileX, tileY) ?? 0;
-            if (_farms == null) return stamp;
+            if (_land == null) return stamp;
             unchecked
             {
                 for (int y = 0; y < ZONES; y++)
-                    for (int x = 0; x < ZONES; x++) stamp = stamp * 31 + _farms.GetVersion(tileX * ZONES + x, tileY * ZONES + y);
+                    for (int x = 0; x < ZONES; x++) stamp = stamp * 31 + (_land.Find(tileX * ZONES + x, tileY * ZONES + y)?.Version ?? 0);
             }
             return stamp;
         }
@@ -275,30 +274,18 @@ namespace Terrain.Streamer
         private static int GetIndex(int tileX, int tileY) => (tileY & (PAGES - 1)) * PAGES + (tileX & (PAGES - 1));
 
         /// <summary>(백그라운드) 타일 하나의 그림과 밉을 만든다. 칠할 것이 없으면 null.</summary>
-        private static byte[][] Bake(int tileX, int tileY, FarmStore farms, IFarYards yards)
+        private static byte[][] Bake(int tileX, int tileY, IWorkedLand land, IFarYards yards)
         {
-            const int ZONES = TILE_SIZE / Constants.TERRAIN_ZONE_SIZE;
-            byte[] page = null;
-            HashSet<FarmPlot> plots = new HashSet<FarmPlot>();      // 존의 경계에 걸친 배미는 여러 존에 들어 있다
-            for (int y = 0; farms != null && y < ZONES; y++)
-                for (int x = 0; x < ZONES; x++)
-                {
-                    ZoneFarm zone = farms.Find(tileX * ZONES + x, tileY * ZONES + y);
-                    if (zone != null) plots.UnionWith(zone.Plots);
-                }
-            if (plots.Count > 0)
-            {
-                page = new byte[PAGE * PAGE * 4];
-                FarmGround.DrawCover(tileX * (double)TILE_SIZE, tileY * (double)TILE_SIZE, plots, page, PAGE, TEXEL);
-            }
+            byte[] page = new byte[PAGE * PAGE * 4];
+            bool hasContent = land != null && land.DrawFar(tileX, tileY, page, PAGE, TEXEL);
 
             byte[] cover = yards == null ? null : new byte[PAGE * PAGE];
             if (cover != null && yards.Fill(tileX, tileY, cover, PAGE))
             {
-                if (page == null) page = new byte[PAGE * PAGE * 4];
+                hasContent = true;
                 for (int i = 0; i < cover.Length; i++) page[i * 4 + 2] = cover[i];
             }
-            if (page == null) return null;
+            if (!hasContent) return null;
 
             byte[][] levels = new byte[LEVELS][];
             levels[0] = page;

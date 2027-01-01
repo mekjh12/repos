@@ -102,7 +102,7 @@ namespace KoreaVillage
             _nearElevation = terrain.NearElevationPack;
             if (_nearElevation != null)
             {
-                _ground = new PackVillageGround(_nearElevation, terrain.MidElevationPack, terrain.MidFeaturePack, terrain.NearZoneStreamer.EditFolder, terrain.NearZoneStreamer.Farms, terrain.NearZoneStreamer.River);
+                _ground = new PackVillageGround(_nearElevation, terrain.MidElevationPack, terrain.MidFeaturePack, terrain.NearZoneStreamer.EditFolder, terrain.NearZoneStreamer.Land, terrain.NearZoneStreamer.River);
                 _finder = new VillageSiteFinder(_ground);
             }
             _store.ZoneChanged += OnZoneChanged;

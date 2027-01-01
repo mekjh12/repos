@@ -87,10 +87,14 @@
     <Compile Include="Bridge\BridgePlanner.cs" />
     <Compile Include="Bridge\RoadCrossingFinder.cs" />
     <Compile Include="Bridge\WorldBridgeMaker.cs" />
+    <Compile Include="Farm\FarmGround.cs" />
+    <Compile Include="Farm\Farmland.cs" />
     <Compile Include="Farm\FarmMaker.cs" />
     <Compile Include="Farm\FarmOutline.cs" />
+    <Compile Include="Farm\FarmPlot.cs" />
     <Compile Include="Farm\FarmPlanner.cs" />
     <Compile Include="Farm\FarmPlotMaker.cs" />
+    <Compile Include="Farm\FarmStore.cs" />
     <Compile Include="Farm\FarmSoilTexture.cs" />
     <Compile Include="Livestock\Animal.cs" />
     <Compile Include="Livestock\AnimalGround.cs" />

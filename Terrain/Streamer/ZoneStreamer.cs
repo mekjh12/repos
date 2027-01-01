@@ -421,11 +421,11 @@ namespace Terrain.Streamer
                 return;
             }
 
-            // 강의 수면과 논밭에 맞춰 닦는다 (ZoneStreamer.Farm.cs)
+            // 강의 수면과 일군 땅에 맞춰 닦는다 (ZoneStreamer.Land.cs)
             float[] shaped = new float[elevSize / 4];
             System.Buffer.BlockCopy(elevBuf, 0, shaped, 0, elevSize);
-            TexelRect farmRect = ShapeGround(zx, zy, shaped, out int farmVersion);
-            if (!farmRect.IsEmpty) System.Buffer.BlockCopy(shaped, 0, elevBuf, 0, elevSize);
+            TexelRect landRect = ShapeGround(zx, zy, shaped, out int landVersion);
+            if (!landRect.IsEmpty) System.Buffer.BlockCopy(shaped, 0, elevBuf, 0, elevSize);
 
             uint elevTexId = _elevTexPool.Count > 0 ? _elevTexPool.Dequeue() : CreateTexture(_elevFormat);
             UploadToGpu(elevTexId, elevBuf, _elevFormat);
@@ -471,7 +471,7 @@ namespace Terrain.Streamer
                 FadeSpeed = 0f,
             };
 
-            RegisterGround(zx, zy, _cache[(zx, zy)], farmVersion, farmRect);   // 닦은 땅의 법선 (ZoneStreamer.Farm.cs)
+            RegisterGround(zx, zy, _cache[(zx, zy)], landVersion, landRect);   // 닦은 땅의 법선 (ZoneStreamer.Land.cs)
             ApplyEditsOnLoad(zx, zy, _cache[(zx, zy)], null);   // 저장된 지형 편집 반영 (ZoneStreamer.Edit.cs)
             PatchSharedEdgesOnLoad(zx, zy, _cache[(zx, zy)]);   // 이웃 편집이 닿은 가장자리 법선 (ZoneStreamer.NormalPatch.cs)
 
@@ -496,7 +496,7 @@ namespace Terrain.Streamer
             tile.ElevCpuData = new float[size / 4];
             System.Buffer.BlockCopy(buf, 0, tile.ElevCpuData, 0, size);
             ArrayPool<byte>.Shared.Return(buf);
-            ShapeGround(zx, zy, tile.ElevCpuData, out _);   // GPU 의 땅과 같게 (ZoneStreamer.Farm.cs)
+            ShapeGround(zx, zy, tile.ElevCpuData, out _);   // GPU 의 땅과 같게 (ZoneStreamer.Land.cs)
         }
 
         private uint LoadOptionalTex(int zx, int zy, TilePackReader packReader, ZoneFormat fmt, Queue<uint> pool)
@@ -573,7 +573,7 @@ namespace Terrain.Streamer
             ReleaseErrorMap(tile);
             ReleaseEditMask(tile);
             ReleaseYardMask(tile);
-            ReleaseFarm(tile);
+            ReleaseLand(tile);
 
             if (tile.ElevHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.ElevHandle);
             if (tile.NormalHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.NormalHandle);
@@ -730,7 +730,7 @@ namespace Terrain.Streamer
         // ── Dispose ───────────────────────────────────────────────────
         public void Dispose()
         {
-            DisposeFarms();       // 백그라운드에서 땅을 닦는 일이 끝나기를 기다린다 (ZoneStreamer.Farm.cs)
+            DisposeLand();       // 백그라운드에서 땅을 닦는 일이 끝나기를 기다린다 (ZoneStreamer.Land.cs)
             DisposeEditSaver();   // 저장하지 않은 지형 편집을 먼저 파일에 쓴다 (ZoneStreamer.Edit.cs)
 
             foreach (var tile in _cache.Values) ReleaseGpu(tile);

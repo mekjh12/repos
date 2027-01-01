@@ -100,7 +100,7 @@ namespace KoreaVillage
             if (terrain.NearElevationPack == null || terrain.MidFeaturePack == null) return;
 
             ZoneStreamer zones = terrain.NearZoneStreamer;
-            _ground = new PackVillageGround(terrain.NearElevationPack, terrain.MidElevationPack, terrain.MidFeaturePack, zones.EditFolder, zones.Farms, zones.River);
+            _ground = new PackVillageGround(terrain.NearElevationPack, terrain.MidElevationPack, terrain.MidFeaturePack, zones.EditFolder, zones.Land, zones.River);
             _finder = new RoadCrossingFinder(_ground.SampleFeatures);
         }
 

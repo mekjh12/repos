@@ -70,10 +70,6 @@
     <Compile Include="Edit\ZoneEditFile.cs" />
     <Compile Include="Edit\ZoneEditSaver.cs" />
     <Compile Include="Edit\ZoneEditStore.cs" />
-    <Compile Include="Farm\FarmGround.cs" />
-    <Compile Include="Farm\Farmland.cs" />
-    <Compile Include="Farm\FarmPlot.cs" />
-    <Compile Include="Farm\FarmStore.cs" />
     <Compile Include="GpuShader\ZoneEdgeLevelShader.cs" />
     <Compile Include="GpuShader\ZoneErrorMapShader.cs" />
     <Compile Include="GpuShader\ZoneNormalPatchShader.cs" />
@@ -122,6 +118,7 @@
     <Compile Include="Streamer\FeatureStreamer.cs" />
     <Compile Include="Streamer\GeneratedTree.cs" />
     <Compile Include="Streamer\IZoneShaper.cs" />
+    <Compile Include="Streamer\IWorkedLand.cs" />
     <Compile Include="Streamer\LandUseMap.cs" />
     <Compile Include="Streamer\MidTerrainStreamer.cs" />
     <Compile Include="Streamer\RegionFeatureStreamer.cs" />
@@ -163,7 +160,7 @@
     <Compile Include="Streamer\ZoneStreamer.EdgeLevel.cs" />
     <Compile Include="Streamer\ZoneStreamer.Edit.cs" />
     <Compile Include="Streamer\ZoneStreamer.EditMask.cs" />
-    <Compile Include="Streamer\ZoneStreamer.Farm.cs" />
+    <Compile Include="Streamer\ZoneStreamer.Land.cs" />
     <Compile Include="Streamer\ZoneStreamer.NormalPatch.cs" />
     <Compile Include="Streamer\ZoneStreamer.Pad.cs" />
     <Compile Include="Streamer\ZoneStreamer.YardGround.cs" />
