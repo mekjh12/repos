@@ -35,6 +35,9 @@ namespace KoreaVillage
         private const float WALL_LINTEL = 0.35f;    // 벽에 난 문 위 인방의 높이 (m)
         private const float GATE_LINTEL = 0.9f;     // 대문 위 인방과 지붕의 높이 (m)
 
+        private const float PALACE_LINTEL = 0.4f;        // 사분합문 위 인방의 높이 (m)
+        private const float PALACE_GATE_LINTEL = 0.8f;   // 궁판문 위 홍살과 인방의 높이 (m)
+
         // 겉모양. 아래의 부재보다 먼저 만들어져야 하므로 위에 둔다
         private static readonly PieceLook YARD_WALL_LOOK = new PieceLook(KoreaPieceBuilder.LAYER_YARD_WALL, isTextureWorldAligned: true);   // 기와를 얹은 담장과 토방
         private static readonly PieceLook BRUSH_FENCE_LOOK = new PieceLook(KoreaPieceBuilder.LAYER_BRUSH);                                  // 싸리울
@@ -149,6 +152,42 @@ namespace KoreaVillage
         /// <summary>섶다리의 다리. 상판의 이음매를 받친다. 몸체가 강바닥 속까지 내려간다</summary>
         public static readonly PieceKind BridgeLeg = new PieceKind(43, "섶다리 다리", PieceRole.Bridge, 0.24f, 1.5f, 0.5f, 6.5f, isSingle: true, legSpread: 0.36f, legRadius: 0.13f);
 
+        /// <summary>궁기둥 밑토막. 주춧돌 위의 붉은 둥근 기둥. 큰 칸(4.8 m)마다 선다</summary>
+        public static readonly PieceKind PalaceColumn = new PieceKind(44, "궁기둥", PieceRole.Post, 0.5f, 0.5f, 3.0f, 3.0f, isCarrier: true, postSpan: KAN * 2.0f);
+
+        /// <summary>궁기둥 위토막. 밑토막 위에 얹으면 4.8 m 이다</summary>
+        public static readonly PieceKind PalaceColumnTop = new PieceKind(45, "궁기둥 위토막", PieceRole.Post, 0.48f, 0.48f, 1.8f, 1.8f, isCarrier: true, postSpan: KAN * 2.0f, isStacked: true);
+
+        /// <summary>다포 띠. 창방과 평방 위에 공포를 짜고 도리를 얹었다</summary>
+        public static readonly PieceKind BracketStrip = new PieceKind(46, "다포 띠", PieceRole.Wall, KAN, 0.6f, 1.2f, 1.2f, isCarrier: true, isStacked: true, isCap: true);
+
+        /// <summary>기둥머리의 다포. 네 방향과 모서리로 뻗는다</summary>
+        public static readonly PieceKind BracketHead = new PieceKind(47, "다포 귀", PieceRole.Post, 0.9f, 0.9f, 1.2f, 1.2f, isCarrier: true, postSpan: KAN * 2.0f, isStacked: true, isCap: true);
+
+        /// <summary>익공 띠. 회랑과 침전의 낮은 공포</summary>
+        public static readonly PieceKind IkgongStrip = new PieceKind(48, "익공 띠", PieceRole.Wall, KAN, 0.4f, 0.6f, 0.6f, isCarrier: true, isStacked: true, isCap: true);
+
+        /// <summary>궁벽. 아래는 돌, 위는 회벽에 붉은 틀</summary>
+        public static readonly PieceKind PalaceWall = new PieceKind(49, "궁벽", PieceRole.Wall, KAN, 0.2f, 3.0f, 3.0f, isCarrier: true);
+
+        /// <summary>궁창호. 머름 위의 빗살창. 막혀 있다</summary>
+        public static readonly PieceKind PalaceLattice = new PieceKind(50, "궁창호", PieceRole.Wall, KAN, 0.2f, 3.0f, 3.0f, isCarrier: true);
+
+        /// <summary>사분합문. 두 칸 너비이고 가운데 두 짝(2.4 m)이 밖(-y)으로 열린다</summary>
+        public static readonly PieceKind PalaceDoor = new PieceKind(51, "사분합문", PieceRole.Wall, KAN * 2.0f, 0.2f, 3.0f, 3.0f, openingWidth: KAN, isCarrier: true, turnSymmetry: 1, isDoor: true, lintelHeight: PALACE_LINTEL);
+
+        /// <summary>교창. 궁벽과 문 위, 위층에 두르는 낮은 빛창</summary>
+        public static readonly PieceKind PalaceTransom = new PieceKind(52, "교창", PieceRole.Wall, KAN, 0.2f, 1.8f, 1.8f, isCarrier: true, isStacked: true);
+
+        /// <summary>궁판문. 홍살을 얹은 중문. 붉은 널문 두 짝이 안(+y)으로 열린다</summary>
+        public static readonly PieceKind PalaceGate = new PieceKind(53, "궁판문", PieceRole.Wall, KAN * 2.0f, 0.3f, 3.0f, 3.0f, openingWidth: KAN, isCarrier: true, isSingle: true, turnSymmetry: 1, isDoor: true, lintelHeight: PALACE_GATE_LINTEL);
+
+        /// <summary>궁의 부재인가</summary>
+        public static bool IsPalace(PieceKind kind)
+        {
+            return kind.Id >= PalaceColumn.Id && kind.Id <= PalaceGate.Id;
+        }
+
         /// <summary>
         /// 바위를 함께 담아 모든 부재를 엔진에 알린다. 프로그램을 시작할 때 맨 먼저 한 번 부른다.
         /// </summary>
@@ -162,7 +201,8 @@ namespace KoreaVillage
                 MudWall, MudWindow, MudDoor, PlankDoor, EarthPlatform, BrushFence, BrushGate, JarStand,
                 Well, LowTable, Firewood, Haystack, Chimney, Guardians, SpiritPole, StoneTower,
                 StoneStairs, RockKinds.RoundRock, RockKinds.EdgedRock, RockKinds.FlatRock, RockKinds.StandingRock, RockKinds.GreatRock, RockKinds.WideRock, RockKinds.Rubble,
-                SteppingStone, BridgeDeck, BridgeLeg
+                SteppingStone, BridgeDeck, BridgeLeg,
+                PalaceColumn, PalaceColumnTop, BracketStrip, BracketHead, IkgongStrip, PalaceWall, PalaceLattice, PalaceDoor, PalaceTransom, PalaceGate
             });
         }
     }

@@ -90,12 +90,14 @@ const float LAYER_WOOD       = 4.0;         // KoreaPieceBuilder.MATERIALS 의 �
 const float LAYER_GATE_PLANK = 6.0;
 const float LAYER_ROOF_TILE  = 8.0;         // 여기부터 볏짚까지 지붕의 겉면
 const float LAYER_THATCH     = 10.0;
+const float LAYER_RED_WOOD   = 17.0;        // 여기부터 빗살창(20)까지 궁의 나무
+const float LAYER_LATTICE    = 20.0;
 
 // 앞에서부터: 지붕의 겉면과 벽의 나무 뼈대 (1) -> 회벽, 바닥 (0) -> 처마 밑과 지붕 속의 나무 (-1)
 float GetDepthOrder(float layer, vec2 order)
 {
     if (aNormal.z < -0.3) return -1.0;
-    if (layer == LAYER_WOOD || layer == LAYER_GATE_PLANK) return order.x;
+    if (layer == LAYER_WOOD || layer == LAYER_GATE_PLANK || (layer >= LAYER_RED_WOOD && layer <= LAYER_LATTICE)) return order.x;
     return layer >= LAYER_ROOF_TILE && layer <= LAYER_THATCH ? 1.0 : order.y;
 }
 

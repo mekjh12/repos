@@ -23,6 +23,7 @@ namespace Structures
     /// | 마루 | 마루 | 같은 높이 | 기준 + `ON_FLOOR_REACH` |
     /// | 벽, 기둥 | 기단 | 기단 윗면 + 벽 높이 | 기준 + `ON_FLOOR_REACH` |
     /// | 벽, 기둥 | 벽 | 벽 윗면 + 벽 높이 | 기준 + `WALL_ON_WALL_REACH` |
+    /// | 위에 쌓는 것 (`PieceKind.IsStacked`) | 공포는 벽과 기둥, 교창은 벽, 위토막은 기둥 | 가장 높은 것의 윗면 + 높이 | 기준 + `STACK_REACH` |
     /// | 난간 | 기단, 마루 | 가장 높은 것의 윗면 + 난간 높이 | 기준 + `ON_FLOOR_REACH` |
     /// | 살림 | 기단, 마루 | 가장 높은 것의 윗면 + 살림 높이 | 기준 + `ON_FLOOR_REACH` |
     /// | 돌계단 | 높은 쪽에 맞닿은 기단 (건물의 것도) | 그 기단과 같은 높이 | 기준 + `STAIR_REACH` |
@@ -56,6 +57,7 @@ namespace Structures
         private const float ROOF_REACH = 3.5f;           // 지붕을 얹을 때 기둥과 벽을 살피는 높이 (m)
         private const float STAIR_REACH = 4.0f;          // 돌계단이 닿을 기단을 살피는 높이. 비탈에 놓은 집의 기초(3 m)보다 높아야 한다 (m)
         private const float WALL_ON_WALL_REACH = 0.4f;   // 벽을 놓을 때 벽을 살피는 높이. 발밑의 벽 위에만 쌓는다 (m)
+        private const float STACK_REACH = 9.0f;          // 위에 쌓는 부재(`PieceKind.IsStacked`)가 벽과 기둥의 꼭대기를 살피는 높이 (m)
         private const float SAME_LEVEL_RANGE = 1.0f;     // 이 안의 높이 차이는 같은 층으로 본다 (m)
         private const float MIN_OVERLAP = 0.01f;         // 이보다 많이 겹쳐야 겹친 것으로 본다. 맞닿기만 한 것은 뺀다 (m)
         private const float FLOOR_JOIN_GAP = 0.02f;      // 바닥끼리는 이만큼 떨어져 있어도 이어진 것으로 본다 (m)
@@ -94,7 +96,7 @@ namespace Structures
         /// <param name="aimHeight">겨눈 높이 (발 기준, m). 바닥을 지금 층에 깔지 천장으로 얹을지 정한다. 0 이면 지금 층</param>
         /// <param name="isStacking">겹친 바닥과 같은 높이로 잇지 않고 그 위에 쌓는가 (바닥에만 쓴다)</param>
         /// <param name="piece">놓일 조각. 놓을 수 없으면 null</param>
-        /// <returns>놓을 수 있으면 true. 다섯 곳 중 지형 높이가 없는 곳이 있거나, 지붕을 받칠 것이 없으면 false</returns>
+        /// <returns>놓을 수 있으면 true. 다섯 곳 중 지형 높이가 없는 곳이 있거나, 지붕이나 공포를 받칠 것이 없으면 false</returns>
         public bool TryCreate(PieceKind kind, double worldX, double worldY, float yaw, float footZ, float aimHeight, bool isStacking,
             out Piece piece)
         {
@@ -127,6 +129,7 @@ namespace Structures
                     break;
                 default:
                     StandWall(kind, worldX, worldY, yaw, referenceZ, ref topZ, ref isGrounded);
+                    if (kind.IsCap && isGrounded) return false;     // 공포는 기둥이나 벽 위에만 얹힌다
                     break;
             }
 
@@ -264,7 +267,11 @@ namespace Structures
                 bool isWall = (on == PieceRole.Wall || on == PieceRole.Post) && !isOnDeck;
                 if (!isPlate && !isWall) continue;
 
-                float reach = isPlate ? ON_FLOOR_REACH : WALL_ON_WALL_REACH;
+                if (isWall && other.Kind.IsCap) continue;      // 공포 위에는 지붕만 얹는다
+                if (isWall && kind.IsStacked && !kind.IsCap && on != kind.Role) continue;  // 교창은 벽 위에, 기둥 위토막은 기둥 위에만
+                if (kind.IsCap && isPlate) continue;
+
+                float reach = isPlate ? ON_FLOOR_REACH : kind.IsStacked ? STACK_REACH : WALL_ON_WALL_REACH;
 
                 if (other.TopZ > referenceZ + reach || other.TopZ + kind.Rise <= topZ) continue;
                 if (!IsOverlapping(kind, worldX, worldY, yaw, other, MIN_OVERLAP)) continue;
@@ -274,7 +281,7 @@ namespace Structures
                 // 중심이 받치는 조각 위에 있으면 기초가 필요 없다. 끝만 걸쳤으면 나머지가 뜨지 않게 땅까지 채운다
                 _store.ToPieceSpace(other, (float)worldX, (float)worldY, out float x, out float y);
                 bool isCentered = Math.Abs(x) <= other.Kind.Width * 0.5f + EDGE_RANGE && Math.Abs(y) <= other.Kind.Depth * 0.5f + EDGE_RANGE;
-                isGrounded = !isCentered && other.IsGrounded;
+                isGrounded = !isCentered && other.IsGrounded && !(kind.IsStacked && isWall);    // 위에 쌓은 것은 끝만 걸쳐도 땅까지 채우지 않는다
             }
         }
 

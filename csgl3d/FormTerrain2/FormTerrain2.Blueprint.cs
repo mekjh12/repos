@@ -118,7 +118,25 @@ namespace csgl3d
                 return;
             }
 
-            Blueprint saved = _blueprints.Save(collected, out bool isNew);
+            // 이미 있는 도면은 이름을 묻지 않는다
+            if (_blueprints.FindSame(collected) != null) SaveBlueprint(collected, null);
+            else BeginInvoke(new Action(() => AskBlueprintName(collected)));     // 창은 이번 프레임이 끝난 뒤에 띄운다
+        }
+
+        /// <summary>새 도면의 이름을 물어 저장한다. 취소하면 저장하지 않는다.</summary>
+        private void AskBlueprintName(Blueprint collected)
+        {
+            using (BlueprintNameDialog dialog = new BlueprintNameDialog(_blueprints.NextName, BlueprintCatalog.MAX_NAME_LENGTH))
+            {
+                if (dialog.ShowDialog(this) == DialogResult.OK) SaveBlueprint(collected, dialog.BlueprintName);
+                else _hudGroup.SetText("culled", "도면을 저장하지 않음");
+            }
+        }
+
+        /// <summary>도면을 저장하고 지은 집을 건물로 바꾼다.</summary>
+        private void SaveBlueprint(Blueprint collected, string name)
+        {
+            Blueprint saved = _blueprints.Save(collected, name, out bool isNew);
             if (saved == null)
             {
                 _hudGroup.SetText("culled", "도면 파일을 쓰지 못함 (콘솔 참고)");

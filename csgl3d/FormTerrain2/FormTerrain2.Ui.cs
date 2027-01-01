@@ -95,7 +95,8 @@ namespace csgl3d
         private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문", "팔", "모", "사", "난", "홍", "초", "끝", "꺾", "흙", "봉", "방", "널", "토", "싸", "립",
             "독", "우", "평", "장", "짚", "굴", "승", "솟", "탑", "계",
             "둥", "각", "넓", "선", "큰", "럭", "돌",
-            "딤", "상", "각" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
+            "딤", "상", "각",
+            "궁", "위", "포", "귀", "익", "전", "살", "합", "교", "판" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f[] STRUCTURE_COLORS =   // PieceKind.All 의 순서 → 아이콘 색
         {
             new Vertex4f(0.62f, 0.61f, 0.58f, 1f),   // 기단
@@ -141,14 +142,26 @@ namespace csgl3d
             new Vertex4f(0.56f, 0.56f, 0.54f, 1f),   // 디딤돌 (낱개로 놓지 않는다. 다리는 ITEM_BRIDGE)
             new Vertex4f(0.52f, 0.46f, 0.34f, 1f),   // 섶다리 상판
             new Vertex4f(0.50f, 0.40f, 0.28f, 1f),   // 섶다리 다리
+            new Vertex4f(0.62f, 0.18f, 0.12f, 1f),   // 궁기둥
+            new Vertex4f(0.70f, 0.24f, 0.16f, 1f),   // 궁기둥 위토막
+            new Vertex4f(0.14f, 0.46f, 0.40f, 1f),   // 다포 띠
+            new Vertex4f(0.12f, 0.36f, 0.52f, 1f),   // 다포 귀
+            new Vertex4f(0.24f, 0.52f, 0.36f, 1f),   // 익공 띠
+            new Vertex4f(0.74f, 0.66f, 0.56f, 1f),   // 궁벽
+            new Vertex4f(0.66f, 0.46f, 0.30f, 1f),   // 궁창호
+            new Vertex4f(0.56f, 0.22f, 0.14f, 1f),   // 사분합문
+            new Vertex4f(0.70f, 0.52f, 0.34f, 1f),   // 교창
+            new Vertex4f(0.50f, 0.12f, 0.10f, 1f),   // 궁판문
         };
         private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다. 쓸 때는 _hotbarGroups 를 읽는다
         {
             new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3, ITEM_PADDY, ITEM_FIELD),
             new HotbarGroup("바닥과 다리", GetPieceItem(KoreaPieces.Platform), GetPieceItem(KoreaPieces.EarthPlatform), GetPieceItem(KoreaPieces.WoodDeck), GetPieceItem(KoreaPieces.Railing),
                 GetPieceItem(KoreaPieces.StoneStairs), ITEM_BRIDGE, ITEM_BRIDGE + 1),
-            new HotbarGroup("기둥과 벽", KoreaPieces.Column, KoreaPieces.PlasterWall, KoreaPieces.MudWall, KoreaPieces.MudWindow),
-            new HotbarGroup("문", KoreaPieces.PaperDoor, KoreaPieces.MudDoor, KoreaPieces.PlankDoor),
+            new HotbarGroup("기둥, 벽, 문", KoreaPieces.Column, KoreaPieces.PlasterWall, KoreaPieces.MudWall, KoreaPieces.MudWindow,
+                KoreaPieces.PaperDoor, KoreaPieces.MudDoor, KoreaPieces.PlankDoor),
+            new HotbarGroup("궁궐", KoreaPieces.PalaceColumn, KoreaPieces.PalaceColumnTop, KoreaPieces.BracketStrip, KoreaPieces.BracketHead, KoreaPieces.IkgongStrip,
+                KoreaPieces.PalaceWall, KoreaPieces.PalaceLattice, KoreaPieces.PalaceDoor, KoreaPieces.PalaceTransom, KoreaPieces.PalaceGate),
             new HotbarGroup("지붕", KoreaPieces.TileRoof, KoreaPieces.HipRoof, KoreaPieces.CornerRoof, KoreaPieces.PavilionRoof, KoreaPieces.ThatchRoof, KoreaPieces.ThatchEnd, KoreaPieces.ThatchCorner),
             new HotbarGroup("바위와 절벽", GetPieceItem(RockKinds.RoundRock), GetPieceItem(RockKinds.EdgedRock), GetPieceItem(RockKinds.FlatRock), GetPieceItem(RockKinds.WideRock),
                 GetPieceItem(RockKinds.StandingRock), GetPieceItem(RockKinds.GreatRock), GetPieceItem(RockKinds.Rubble), ITEM_CRAG, ITEM_CRAG + 1, ITEM_CRAG + 2),

@@ -319,7 +319,7 @@ namespace csgl3d
             }
             if (!canPlace)
             {
-                _hudGroup.SetText("culled", kind.Role == PieceRole.Roof
+                _hudGroup.SetText("culled", kind.Role == PieceRole.Roof || kind.IsCap
                     ? $"{kind.Name}: 기둥이나 벽 위를 겨눠야 한다"
                     : $"{kind.Name}: 지형 높이가 없어 놓을 수 없음");
                 return;

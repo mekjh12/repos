@@ -66,6 +66,9 @@
     <Compile Include="Pieces\KoreaPieceBuilder.Door.cs">
       <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
     </Compile>
+    <Compile Include="Pieces\KoreaPieceBuilder.Palace.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
     <Compile Include="Pieces\KoreaPieceBuilder.Mud.cs">
       <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
     </Compile>

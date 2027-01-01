@@ -104,6 +104,12 @@ namespace Structures
         /// <summary>계단의 단 수. 계단이 아니면 0</summary>
         public int StepCount { get; }
 
+        /// <summary>벽이나 기둥 위에 올려 쌓는 부재인가. 발밑보다 높은 꼭대기에도 닿는다 (기둥 위토막, 공포, 교창)</summary>
+        public bool IsStacked { get; }
+
+        /// <summary>기둥머리를 덮는 부재인가 (공포). 이 위에는 벽과 기둥을 쌓지 않고, 공포끼리도 겹쳐 쌓지 않는다</summary>
+        public bool IsCap { get; }
+
         /// <summary>볏짚을 덮은 지붕인가. 기와를 덮은 지붕과는 서로 이어지지 않는다</summary>
         public bool IsThatched { get; }
 
@@ -159,7 +165,7 @@ namespace Structures
             float openingWidth = 0.0f, bool isCarrier = false, bool isFence = false, bool isSingle = false, int turnSymmetry = 0,
             bool isThatched = false, int stepCount = 0, bool isDoor = false, bool isOpenAtFirst = false, bool hasSpot = false,
             RoofForm roofForm = RoofForm.None, float lintelHeight = 0.0f, bool opensOutward = false, float legSpread = 0.0f, float legRadius = 0.0f,
-            PieceLook look = null, IPieceVolume volume = null, float postSpan = 0.0f)
+            PieceLook look = null, IPieceVolume volume = null, float postSpan = 0.0f, bool isStacked = false, bool isCap = false)
         {
             Id = id;
             Name = name;
@@ -180,6 +186,8 @@ namespace Structures
             RoofForm = roofForm;
             Volume = volume;
             PostSpan = postSpan;
+            IsStacked = isStacked;
+            IsCap = isCap;
             LintelHeight = lintelHeight;
             OpensOutward = opensOutward;
             LegSpread = legSpread;

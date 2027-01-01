@@ -25,6 +25,7 @@ namespace Structures
     /// | 기둥 | 기단, 마루 | 네 모퉁이 |
     /// | 기둥 | 벽 | 양 끝 |
     /// | 기둥 | 기둥 | 네 방향으로 한 칸 |
+    /// | 위에 쌓는 것 | 벽, 기둥 | 바로 위 (`PieceKind.IsStacked`) |
     /// | 지붕 | 기둥, 벽 | 기둥이나 벽이 지붕의 모퉁이, 변, 가운데 줄에 오는 자리 |
     /// | 난간 | 기단, 마루 | 네 변 |
     /// | 난간 | 난간 | 양 끝에 이어서, 양 끝에서 직각으로 꺾어서 |
@@ -174,6 +175,7 @@ namespace Structures
                     {
                         AddPair(anchor, halfA + halfK, 0.0f, 0.0f, 0.0f);
                         AddCorners(anchor, halfA, halfK, HALF_PI);
+                        if (_kind.IsStacked) AddOnTop(anchor, halfA - halfK);
                     }
                     else if (on == PieceRole.Post)
                     {
@@ -203,7 +205,11 @@ namespace Structures
                 case PieceRole.Post:
                     if (isOnPlate) AddCorners(anchor, halfA, a.Depth * 0.5f, 0.0f);
                     else if (on == PieceRole.Wall) AddPair(anchor, halfA, 0.0f, 0.0f, 0.0f);
-                    else if (on == PieceRole.Post) AddCross(anchor, _kind.PostSpan, 0.0f);
+                    else if (on == PieceRole.Post)
+                    {
+                        AddCross(anchor, _kind.PostSpan, 0.0f);
+                        if (_kind.IsStacked) AddOnTop(anchor, 0.0f);
+                    }
                     break;
 
                 case PieceRole.Stair:
@@ -305,6 +311,14 @@ namespace Structures
                 case RoofForm.Corner: return CORNER_ARMS;
                 default: return NO_ARMS;
             }
+        }
+
+        /// <summary>기준 조각 바로 위의 후보를 넣는다. 기준이 더 길면 양 끝에 맞춘 두 자리이다.</summary>
+        /// <param name="slack">기준 조각이 놓을 조각보다 긴 길이의 절반 (m)</param>
+        private void AddOnTop(Piece anchor, float slack)
+        {
+            if (slack > 0.01f) AddPair(anchor, slack, 0.0f, 0.0f, 0.0f);
+            else AddCandidate(anchor, 0.0f, 0.0f, 0.0f, 0.0f);
         }
 
         /// <summary>(x, y) 와 그 반대쪽, 후보 두 개를 넣는다.</summary>
