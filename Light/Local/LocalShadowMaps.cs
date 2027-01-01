@@ -76,6 +76,7 @@ namespace Light
         private readonly List<Vertex4f> _movers = new List<Vertex4f>();         // 한 광원에 닿는 움직이는 것
         private readonly float[] _clearDepth = { 1f };                          // 깊이를 지우는 값
         private readonly uint _framebuffer;                                     // 깊이만 있는 프레임버퍼
+        private readonly uint _readFramebuffer;                                 // 그려 둔 것을 옮길 때 읽는 프레임버퍼
         private readonly uint _pointCache;                                      // 점광원: 움직이지 않는 것만
         private readonly uint _pointMap;                                        // 점광원: 셰이더가 읽는 것
         private readonly uint _spotCache;                                       // 스폿광: 움직이지 않는 것만
@@ -113,11 +114,8 @@ namespace Light
             _spotCache = CreateMap(SPOT_SIZE, SLOTS);
             _spotMap = CreateMap(SPOT_SIZE, SLOTS);
 
-            _framebuffer = Gl.GenFramebuffer();
-            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _framebuffer);
-            Gl.DrawBuffers(Gl.NONE);
-            Gl.ReadBuffer(ReadBufferMode.None);
-            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+            _framebuffer = CreateDepthFramebuffer();
+            _readFramebuffer = CreateDepthFramebuffer();
         }
 
         /// <summary>
@@ -181,7 +179,7 @@ namespace Light
         /// <summary>GL 자원을 지운다</summary>
         public void Dispose()
         {
-            Gl.DeleteFramebuffers(_framebuffer);
+            Gl.DeleteFramebuffers(_framebuffer, _readFramebuffer);
             Gl.DeleteTextures(_pointCache, _pointMap, _spotCache, _spotMap);
         }
 
@@ -324,18 +322,25 @@ namespace Light
             return false;
         }
 
-        /// <summary>움직이지 않는 것만 그린 것을 셰이더가 읽는 쪽으로 옮긴다.</summary>
+        /// <summary>움직이지 않는 것만 그린 것을 셰이더가 읽는 쪽으로 옮긴다. 끝나면 `_framebuffer` 가 붙어 있다.</summary>
         private void Restore(Slot slot, int index)
         {
             bool isSpot = IsSpot(slot);
             uint source = isSpot ? _spotCache : _pointCache;
             uint target = isSpot ? _spotMap : _pointMap;
             int size = isSpot ? SPOT_SIZE : POINT_SIZE;
-            int layer = isSpot ? index : index * FACES_PER_POINT;
+            int first = isSpot ? index : index * FACES_PER_POINT;
             int layers = isSpot ? 1 : FACES_PER_POINT;
 
-            Gl.CopyImageSubData(source, CopyImageSubDataTarget.Texture2dArray, 0, 0, 0, layer,
-                target, CopyImageSubDataTarget.Texture2dArray, 0, 0, 0, layer, size, size, layers);
+            Gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _readFramebuffer);
+            Gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, _framebuffer);
+            for (int layer = first; layer < first + layers; layer++)
+            {
+                Gl.FramebufferTextureLayer(FramebufferTarget.ReadFramebuffer, FramebufferAttachment.DepthAttachment, source, 0, layer);
+                Gl.FramebufferTextureLayer(FramebufferTarget.DrawFramebuffer, FramebufferAttachment.DepthAttachment, target, 0, layer);
+                Gl.BlitFramebuffer(0, 0, size, size, 0, 0, size, size, ClearBufferMask.DepthBufferBit, BlitFramebufferFilter.Nearest);
+            }
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _framebuffer);
         }
 
         private void Bind(uint map, bool isSpot, int index, int face)
@@ -344,6 +349,17 @@ namespace Light
             int size = isSpot ? SPOT_SIZE : POINT_SIZE;
             Gl.FramebufferTextureLayer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthAttachment, map, 0, layer);
             Gl.Viewport(0, 0, size, size);
+        }
+
+        /// <summary>색 버퍼가 없는 프레임버퍼를 만든다.</summary>
+        private static uint CreateDepthFramebuffer()
+        {
+            uint framebuffer = Gl.GenFramebuffer();
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, framebuffer);
+            Gl.DrawBuffer(DrawBufferMode.None);
+            Gl.ReadBuffer((ReadBufferMode)Gl.NONE);   // 이 버전의 열거형에는 None 이 없어 상수를 캐스트한다
+            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+            return framebuffer;
         }
 
         private static void Release(Slot slot)
