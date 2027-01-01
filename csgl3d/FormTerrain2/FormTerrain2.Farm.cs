@@ -50,6 +50,7 @@ namespace csgl3d
 
         // ── 멤버변수 ─────────────────────────────────────────────────
         private FarmStore _farms;                                // 월드의 논밭
+        private FarmSoilTexture _farmSoil;                       // 논밭의 흙 무늬. 지형이 핸들로 읽는다
         private FarmMaker _farmMaker;                            // 논밭 만들기
         private bool _farmToggleRequested;                       // 논밭 만들기나 멈추기 요청 (캐릭터 자리가 필요하므로 Update 에서 처리)
         private FarmPlotMaker _farmPlotMaker;                    // 손으로 놓는 배미 만들기
@@ -64,6 +65,8 @@ namespace csgl3d
         private void InitFarms()
         {
             _farms = new FarmStore(GetSaveFolder(FARM_SAVE_FOLDER));
+            _farmSoil = new FarmSoilTexture();
+            _terrainRenderer.FarmSoilHandle = _farmSoil.Handle;  // 논밭을 그리기 전에 넣는다
             _terrainRenderer.LandUse.Farms = _farms;             // 먼 땅에도 논밭의 색을 칠한다
             _terrainStreamer.NearZoneStreamer.Farms = _farms;    // 첫 존을 읽기 전에 넣어야 닦은 땅이 바로 올라온다
             _farmMaker = new FarmMaker(_structureStreamer, _terrainStreamer);
@@ -288,6 +291,9 @@ namespace csgl3d
             _farmPlotMaker = null;
             _farmMaker?.Dispose();      // 백그라운드에서 존 파일과 지형 파일을 읽으므로 먼저 멈춘다
             _farmMaker = null;
+            if (_terrainRenderer != null) _terrainRenderer.FarmSoilHandle = 0;      // 지운 무늬를 읽지 않게 먼저 뺀다
+            _farmSoil?.Dispose();
+            _farmSoil = null;
         }
 
         private static string GetFarmName(FarmKind kind) => kind == FarmKind.Paddy ? "논" : "밭";

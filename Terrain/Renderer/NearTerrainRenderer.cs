@@ -4,7 +4,6 @@ using Common.Abstractions;
 using OpenGL;
 using System;
 using System.IO;
-using Terrain.Farm;
 using Terrain.Grass;
 using Terrain.Loader2;
 using Terrain.Streamer;
@@ -72,7 +71,6 @@ namespace Terrain
         private readonly TerrainStreamingManager2 _streamingManager;
         private readonly BindlessTerrainTextures _bindlessTerrainTextures;
         private readonly GrassTurfTexture _turf;    // 가까운 땅의 풀 무늬
-        private readonly FarmSoilTexture _farmSoil; // 논밭의 흙 무늬
 
         // ── 프레임 상태 ──────────────────────────────────────────────
         private bool _enableCellCulling = true;
@@ -103,7 +101,6 @@ namespace Terrain
             _zoneShadowShader = new TerrainZoneShader(StrRes.PROJECT_PATH, TerrainZoneTarget.Shadow);
             _zoneHiZShader = new TerrainZoneShader(StrRes.PROJECT_PATH, TerrainZoneTarget.HiZ);
             _turf = new GrassTurfTexture(Path.Combine(StrRes.PROJECT_PATH, "Res", "Grass"));
-            _farmSoil = new FarmSoilTexture();
         }
 
         // ── 공개 메서드 / 속성 ───────────────────────────────────────
@@ -117,8 +114,8 @@ namespace Terrain
         /// <summary>먼 땅의 쓰임새. 거친 땅으로 바뀌는 가장자리에서 읽는다</summary>
         public LandUseMap LandUse { get; set; }
 
-        /// <summary>논밭의 흙 무늬의 핸들. 중거리 지형도 읽는다</summary>
-        public ulong FarmSoilHandle => _farmSoil.Handle;
+        /// <summary>논밭의 흙 무늬의 핸들 (`TerrainRenderer3.FarmSoilHandle`)</summary>
+        public ulong FarmSoilHandle { get; set; }
 
         /// <summary>때. 논의 땅색이 이 절기의 벼를 따른다. null 이면 처음의 절기(`WorldClock.DEFAULT_TERM`)이다</summary>
         public WorldClock Clock { get; set; }
@@ -191,7 +188,7 @@ namespace Terrain
             shader.LoadOuterBlendWidth(OUTER_BLEND_WIDTH);
             _loadedTurf = 0;
             shader.LoadTurf(0);         // 가까운 존에서만 올린다 (RenderZone)
-            shader.LoadFarmSoil(_farmSoil.Handle);
+            shader.LoadFarmSoil(FarmSoilHandle);
             shader.LoadLandUse(LandUse?.Handle ?? 0);
             shader.LoadCropTerm(Clock?.TermTime ?? WorldClock.DEFAULT_TERM);
 
@@ -399,7 +396,6 @@ namespace Terrain
             _zoneShadowShader?.Dispose();
             _zoneHiZShader?.Dispose();
             _turf?.Dispose();
-            _farmSoil?.Dispose();
         }
     }
 }

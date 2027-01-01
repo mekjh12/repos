@@ -73,7 +73,6 @@
     <Compile Include="Farm\FarmGround.cs" />
     <Compile Include="Farm\Farmland.cs" />
     <Compile Include="Farm\FarmPlot.cs" />
-    <Compile Include="Farm\FarmSoilTexture.cs" />
     <Compile Include="Farm\FarmStore.cs" />
     <Compile Include="GpuShader\ZoneEdgeLevelShader.cs" />
     <Compile Include="GpuShader\ZoneErrorMapShader.cs" />
@@ -138,7 +137,6 @@
     <Compile Include="Streamer\TreeCellGrid.cs" />
     <Compile Include="Streamer\TreeCollisionSpecies.cs" />
     <Compile Include="Edit\TreeEditStore.cs" />
-    <Compile Include="Streamer\TreeSpecies.cs" />
     <Compile Include="Streamer\TreeStreamer.cs" />
     <Compile Include="Streamer\TreeStreamer.Edit.cs" />
     <Compile Include="Streamer\TreeTile.cs" />

@@ -15,7 +15,7 @@ namespace Animate
             float positionx = 0.0f, float positionY = 0.0f, float positionZ = 0.0f,
             float pitch = 0.0f, float yaw = 0.0f, float roll = 0.0f)
         {
-            int boneIndex = ((PrimateRig)_aniRig)[where];
+            int boneIndex = _aniRig[where];
             EquipItem(boneIndex, itemUniqueName, itemName, model, size,
                      positionx, positionY, positionZ,
                      pitch, yaw, roll);

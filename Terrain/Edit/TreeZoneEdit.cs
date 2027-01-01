@@ -30,6 +30,8 @@ namespace Terrain.Edit
         private const int VERSION = 2;              // 파일 형식의 버전
         private const int SHARED_NUMBER_VERSION = 1;    // 은행나무와 수양버들이 숲의 번호를 쓰던 버전
         private const int HEADER_BYTES = 24;        // 머리말의 크기
+        private const byte OLD_GINKGO = 14;         // 버전 1 의 0, 2 번을 옮길 번호 (은행나무)
+        private const byte OLD_WILLOW = 15;         // 버전 1 의 1, 3 번을 옮길 번호 (수양버들)
 
         private readonly List<ulong> _planted = new List<ulong>();          // 심은 나무의 기록 (8 바이트를 그대로 담는다)
         private readonly HashSet<uint> _felled = new HashSet<uint>();       // 벤 원본 나무의 자리 (x + y × 65536)
@@ -158,7 +160,7 @@ namespace Terrain.Edit
         {
             int number = (int)(record >> 48) & 0xFF;
             if (number > 3) return record;
-            TreeSpecies species = (number & 1) == 0 ? TreeSpecies.Ginkgo : TreeSpecies.Willow;
+            byte species = (number & 1) == 0 ? OLD_GINKGO : OLD_WILLOW;
             return (record & ~(0xFFul << 48)) | ((ulong)species << 48);
         }
 

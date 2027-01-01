@@ -195,7 +195,7 @@ namespace KoreaVillage
                 {
                     X = x,
                     Y = y,
-                    Species = rule.Species,
+                    Species = (byte)rule.Species,
                     Yaw = (byte)_random.Next(256),
                     Scale = (byte)_random.Next(habit.MinScale, habit.MaxScale + 1),
                     Clearing = habit.Clearing
@@ -354,7 +354,7 @@ namespace KoreaVillage
         {
             for (int i = 0; i < _trees.Count; i++)
             {
-                double reach = Math.Max(gap, room > 0.0f ? room + HABITS[_trees[i].Species].Room : 0.0f);
+                double reach = Math.Max(gap, room > 0.0f ? room + HABITS[(TreeSpecies)_trees[i].Species].Room : 0.0f);
                 double dx = _trees[i].X - x, dy = _trees[i].Y - y;
                 if (dx * dx + dy * dy < reach * reach) return true;
             }

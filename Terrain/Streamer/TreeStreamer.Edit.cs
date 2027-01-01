@@ -126,7 +126,7 @@ namespace Terrain.Streamer
                 if (edit.Planted.Count >= TreeTile.SLOT_CAPACITY || edit.HasPlantedNear(qx, qy, GENERATED_GAP / _worldTileSizeF * 65536f, count)) continue;
 
                 byte mark = (byte)(TreeTile.GENERATED + Math.Min(tree.Clearing, (byte)TreeTile.MAX_CLEARING));
-                edit.Plant(qx, qy, tree.Yaw, tree.Scale, (byte)tree.Species, mark);
+                edit.Plant(qx, qy, tree.Yaw, tree.Scale, tree.Species, mark);
                 planted++;
             }
             foreach ((int x, int y) key in before.Keys) RequestRefresh(key);

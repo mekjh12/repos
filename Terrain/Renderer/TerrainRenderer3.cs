@@ -159,6 +159,16 @@ namespace Terrain
         /// <summary>먼 땅의 쓰임새. 논밭과 마을의 흙바닥을 알려 주는 것을 여기에 넣는다</summary>
         public LandUseMap LandUse => _landUse;
 
+        /// <summary>
+        /// 논밭의 흙 무늬의 바인드리스 핸들. 만들고 지우는 것은 넣는 쪽이 한다
+        /// ! 논밭이 있는 땅을 그리기 전에 넣어야 한다. 논밭이 없으면 셰이더가 읽지 않으므로 0 이어도 된다
+        /// </summary>
+        public ulong FarmSoilHandle
+        {
+            get => _nearRenderer.FarmSoilHandle;
+            set => _nearRenderer.FarmSoilHandle = _midRenderer.FarmSoilHandle = value;
+        }
+
         /// <summary>지형 공통 파라미터 UBO. 디버그 모드·높이 구간 등은 여기서 바꾼다.</summary>
         public TerrainParamBlock TerrainParams => _terrainParams;
 
@@ -192,7 +202,7 @@ namespace Terrain
             _midRenderer = new MidTerrainRenderer(
                 _streamingManager, _bindlessTerrainTextures, _gpuCuller,
                 _tileWindowUploader, _hizBuffer, _farRenderer, _quadVao)
-            { LandUse = _landUse, FarmSoilHandle = _nearRenderer.FarmSoilHandle };
+            { LandUse = _landUse };
             _nearRenderer.LandUse = _landUse;
             _grassGround = new GrassGround();
             _plantRenderer = new PlantRenderer(_streamingManager, _hizBuffer);

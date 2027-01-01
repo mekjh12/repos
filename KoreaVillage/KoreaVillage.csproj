@@ -67,6 +67,7 @@
     <Compile Include="Farm\FarmOutline.cs" />
     <Compile Include="Farm\FarmPlanner.cs" />
     <Compile Include="Farm\FarmPlotMaker.cs" />
+    <Compile Include="Farm\FarmSoilTexture.cs" />
     <Compile Include="Livestock\Animal.cs" />
     <Compile Include="Livestock\AnimalGround.cs" />
     <Compile Include="Livestock\AnimalKind.cs" />
@@ -85,6 +86,7 @@
     <Compile Include="Village\PackHeightField.cs" />
     <Compile Include="Village\PackPlaceFinder.cs" />
     <Compile Include="Village\PackVillageGround.cs" />
+    <Compile Include="Village\TreeSpecies.cs" />
     <Compile Include="Village\VillageBlueprints.cs" />
     <Compile Include="Village\VillageCharacter.cs" />
     <Compile Include="Village\VillageGround.cs" />

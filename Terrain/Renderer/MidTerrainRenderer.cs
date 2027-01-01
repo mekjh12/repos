@@ -61,7 +61,7 @@ namespace Terrain
         /// <summary>먼 땅의 쓰임새. null 이면 논밭과 마을의 흙바닥을 칠하지 않는다</summary>
         public LandUseMap LandUse { get; set; }
 
-        /// <summary>논밭의 흙 무늬의 핸들 (`NearTerrainRenderer.FarmSoilHandle`)</summary>
+        /// <summary>논밭의 흙 무늬의 핸들 (`TerrainRenderer3.FarmSoilHandle`)</summary>
         public ulong FarmSoilHandle { get; set; }
 
         /// <summary>때. 먼 논밭의 색이 절기를 따른다. null 이면 처음의 절기(`WorldClock.DEFAULT_TERM`)이다</summary>

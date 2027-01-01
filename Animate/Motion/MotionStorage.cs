@@ -1,5 +1,4 @@
-﻿using AutoGenEnums;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 namespace Animate
 {
@@ -32,11 +31,6 @@ namespace Animate
             {
                 _motions.Add(motionName, motion);
             }
-        }
-
-        public Motionable GetMotion(HUMAN_ACTION motion)
-        {
-            return (_motions.ContainsKey(motion.ToString())) ? _motions[motion.ToString()] : null;
         }
 
         public Motionable GetMotion(string motionName)
