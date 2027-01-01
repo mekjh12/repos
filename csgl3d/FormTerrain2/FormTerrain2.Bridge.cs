@@ -1,5 +1,6 @@
 ﻿using Common;
 using Common.Abstractions;
+using KoreaVillage;
 using OpenGL;
 using Structures;
 using System;
@@ -7,7 +8,7 @@ using System.Collections.Generic;
 
 namespace csgl3d
 {
-    // 다리 놓기의 폼 쪽 연결. 물가를 찾고 조각을 정하는 일은 Structures/Bridge 의 BridgePlanner 가 한다
+    // 다리 놓기의 폼 쪽 연결. 물가를 찾고 조각을 정하는 일은 KoreaVillage/Bridge 의 BridgePlanner 가 한다
     // 핫바 2 바닥과 다리에서 징검다리나 섶다리를 고르고, 강가에 서서 건널 쪽을 보고 왼쪽 클릭. 보는 쪽의 저쪽 물가까지 맞춰 놓인다
     //   Shift + 클릭 = 겨눈 다리 지우기. Delete 로 다리의 조각을 겨눠도 이어진 다리를 통째로 지운다
     //   하늘색 줄 = 놓일 다리, 빨강 = 놓을 수 없음, 노랑 = 지울 다리

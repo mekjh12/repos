@@ -34,3 +34,6 @@ using System.Runtime.InteropServices;
 // [assembly: AssemblyVersion("1.0.*")]
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
+
+// 게임 프로젝트가 구조물의 안쪽 것을 쓴다. 공개할 것은 표를 밖에서 등록할 때 가린다
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("KoreaVillage")]

@@ -329,6 +329,10 @@
       <Project>{9d6c6623-1355-4293-8f30-0f45490cbe5b}</Project>
       <Name>Shader</Name>
     </ProjectReference>
+    <ProjectReference Include="..\KoreaVillage\KoreaVillage.csproj">
+      <Project>{edb8ba8a-2285-5a1f-a47c-c55aab6dc624}</Project>
+      <Name>KoreaVillage</Name>
+    </ProjectReference>
     <ProjectReference Include="..\Structures\Structures.csproj">
       <Project>{d1d9c5c9-8b09-43d2-87f5-8e87f18e7884}</Project>
       <Name>Structures</Name>

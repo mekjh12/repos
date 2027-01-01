@@ -65,10 +65,6 @@
     <Compile Include="Blueprint\BuildingPlacer.cs" />
     <Compile Include="Blueprint\Footprint.cs" />
     <Compile Include="Blueprint\StructureDoors.cs" />
-    <Compile Include="Bridge\BridgePlan.cs" />
-    <Compile Include="Bridge\BridgePlanner.cs" />
-    <Compile Include="Bridge\RoadCrossingFinder.cs" />
-    <Compile Include="Bridge\WorldBridgeMaker.cs" />
     <Compile Include="Cliff\CliffCache.cs" />
     <Compile Include="Cliff\CliffCollision.cs" />
     <Compile Include="Cliff\CliffRenderer.cs" />
@@ -77,10 +73,6 @@
     <Compile Include="Cliff\Crag.cs" />
     <Compile Include="Cliff\CragStore.cs" />
     <Compile Include="Collision\StructureSight.cs" />
-    <Compile Include="Farm\FarmMaker.cs" />
-    <Compile Include="Farm\FarmOutline.cs" />
-    <Compile Include="Farm\FarmPlanner.cs" />
-    <Compile Include="Farm\FarmPlotMaker.cs" />
     <Compile Include="Fog\FogMap.cs" />
     <Compile Include="Fog\FogNoise.cs" />
     <Compile Include="Fog\FogRenderer.cs" />
@@ -89,9 +81,6 @@
     <Compile Include="Ground\StructureFarYards.cs" />
     <Compile Include="Mesh\PieceMeshBuilder.Bridge.cs" />
     <Compile Include="Mesh\PieceMeshBuilder.Rock.cs" />
-    <Compile Include="Render\ChimneySmoke.cs" />
-    <Compile Include="Render\PackLoadMesh.cs" />
-    <Compile Include="Render\TetherRenderer.cs" />
     <Compile Include="River\RiverBed.cs" />
     <Compile Include="River\RiverMap.cs" />
     <Compile Include="River\RiverMapMaker.cs" />
@@ -105,7 +94,6 @@
     <Compile Include="Rock\RockField.cs" />
     <Compile Include="Rock\RockPlanner.cs" />
     <Compile Include="Rock\RockShape.cs" />
-    <Compile Include="Shader\ChimneySmokeShader.cs" />
     <Compile Include="Shader\CliffShader.cs" />
     <Compile Include="Shader\FarWaterShader.cs" />
     <Compile Include="Shader\FogBlendShader.cs" />
@@ -113,11 +101,7 @@
     <Compile Include="Shader\RiverShader.cs" />
     <Compile Include="Shader\RiverSplashShader.cs" />
     <Compile Include="Shader\RiverWakeShader.cs" />
-    <Compile Include="Shader\TetherShader.cs" />
     <Compile Include="Shader\WaterReflectShader.cs" />
-    <Compile Include="Village\LivestockFinder.cs" />
-    <Compile Include="Village\PackPlaceFinder.cs" />
-    <Compile Include="Zone\Chimney.cs" />
     <Compile Include="Zone\IStructureContent.cs" />
     <Compile Include="Piece\Piece.cs" />
     <Compile Include="Piece\PieceKind.cs" />
@@ -155,29 +139,11 @@
     <Compile Include="Render\StructureTextureArray.cs" />
     <Compile Include="Zone\StructureZone.cs" />
     <Compile Include="Streamer\StructureZoneFile.cs" />
-    <Compile Include="Ground\StructureYardGround.cs" />
-    <Compile Include="Village\HouseholdBuilder.cs" />
-    <Compile Include="Village\HouseholdPlan.cs" />
-    <Compile Include="Village\IVillageGround.cs" />
-    <Compile Include="Village\PackHeightField.cs" />
-    <Compile Include="Village\PackVillageGround.cs" />
-    <Compile Include="Village\VillageBlueprints.cs" />
-    <Compile Include="Village\VillageCharacter.cs" />
-    <Compile Include="Village\VillageGround.cs" />
-    <Compile Include="Village\VillageLot.cs" />
-    <Compile Include="Village\VillageMaker.cs" />
-    <Compile Include="Village\VillagePlace.cs" />
-    <Compile Include="Village\VillageSiteFinder.cs" />
-    <Compile Include="Village\VillageTreePlanner.cs" />
-    <Compile Include="Village\VillageTreeRule.cs" />
-    <Compile Include="Village\WorldVillageMaker.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
     <None Include="packages.config" />
     <Compile Include="Mesh\PieceMeshBuilder.Mud.cs" />
-    <None Include="Shader\ChimneySmoke.frag" />
-    <None Include="Shader\ChimneySmoke.vert" />
     <None Include="Shader\Cliff.frag" />
     <None Include="Shader\Cliff.vert" />
     <None Include="Shader\FarWater.frag" />
@@ -206,8 +172,6 @@
     <None Include="Shader\StructureDepth.vert" />
     <None Include="Shader\StructureInstanced.vert" />
     <None Include="Shader\StructureShadow.frag" />
-    <None Include="Shader\Tether.frag" />
-    <None Include="Shader\Tether.vert" />
     <None Include="Shader\WaterReflect.frag" />
   </ItemGroup>
   <ItemGroup>

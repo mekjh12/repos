@@ -1,0 +1,46 @@
+@echo off
+cd /d "%~dp0"
+git rm -q --ignore-unmatch Structures/Village/HouseholdBuilder.cs
+git rm -q --ignore-unmatch Structures/Village/HouseholdPlan.cs
+git rm -q --ignore-unmatch Structures/Village/IVillageGround.cs
+git rm -q --ignore-unmatch Structures/Village/LivestockFinder.cs
+git rm -q --ignore-unmatch Structures/Village/PackHeightField.cs
+git rm -q --ignore-unmatch Structures/Village/PackPlaceFinder.cs
+git rm -q --ignore-unmatch Structures/Village/PackVillageGround.cs
+git rm -q --ignore-unmatch Structures/Village/VillageBlueprints.cs
+git rm -q --ignore-unmatch Structures/Village/VillageCharacter.cs
+git rm -q --ignore-unmatch Structures/Village/VillageGround.cs
+git rm -q --ignore-unmatch Structures/Village/VillageLot.cs
+git rm -q --ignore-unmatch Structures/Village/VillageMaker.cs
+git rm -q --ignore-unmatch Structures/Village/VillagePlace.cs
+git rm -q --ignore-unmatch Structures/Village/VillageSiteFinder.cs
+git rm -q --ignore-unmatch Structures/Village/VillageTreePlanner.cs
+git rm -q --ignore-unmatch Structures/Village/VillageTreeRule.cs
+git rm -q --ignore-unmatch Structures/Village/WorldVillageMaker.cs
+git rm -q --ignore-unmatch Structures/Farm/FarmMaker.cs
+git rm -q --ignore-unmatch Structures/Farm/FarmOutline.cs
+git rm -q --ignore-unmatch Structures/Farm/FarmPlanner.cs
+git rm -q --ignore-unmatch Structures/Farm/FarmPlotMaker.cs
+git rm -q --ignore-unmatch Structures/Bridge/BridgePlan.cs
+git rm -q --ignore-unmatch Structures/Bridge/BridgePlanner.cs
+git rm -q --ignore-unmatch Structures/Bridge/RoadCrossingFinder.cs
+git rm -q --ignore-unmatch Structures/Bridge/WorldBridgeMaker.cs
+git rm -q --ignore-unmatch Structures/Ground/StructureYardGround.cs
+git rm -q --ignore-unmatch Structures/Render/ChimneySmoke.cs
+git rm -q --ignore-unmatch Structures/Render/TetherRenderer.cs
+git rm -q --ignore-unmatch Structures/Render/PackLoadMesh.cs
+git rm -q --ignore-unmatch Characters/Animal.cs
+git rm -q --ignore-unmatch Characters/AnimalGround.cs
+git rm -q --ignore-unmatch Characters/AnimalKind.cs
+git rm -q --ignore-unmatch Characters/AnimalSystem.cs
+git rm -q --ignore-unmatch Characters/LivestockSystem.cs
+git rm -q --ignore-unmatch Characters/LeadTrail.cs
+git rm -q --ignore-unmatch Structures/Shader/ChimneySmokeShader.cs
+git rm -q --ignore-unmatch Structures/Shader/ChimneySmoke.vert
+git rm -q --ignore-unmatch Structures/Shader/ChimneySmoke.frag
+git rm -q --ignore-unmatch Structures/Shader/TetherShader.cs
+git rm -q --ignore-unmatch Structures/Shader/Tether.vert
+git rm -q --ignore-unmatch Structures/Shader/Tether.frag
+git rm -q --ignore-unmatch Structures/Zone/Chimney.cs
+echo Done. Old files removed.
+pause
