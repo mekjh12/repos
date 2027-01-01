@@ -104,8 +104,11 @@ void main(void)
     }
     
     // 최종 변환: 모델-뷰-투영 변환 적용
+    // 화면 자리는 두 행렬을 먼저 곱해서 구한다. 점마다 월드 좌표(수천 m)를 거치면 반올림 오차가 점마다 달라져,
+    // 얼굴에서 2 mm 안쪽에 있는 입속과 눈알이 겉 피부를 뚫고 튄다. 행렬끼리의 오차는 모든 점에 똑같아 괜찮다
+    mat4 mvp = vp * model;
+    gl_Position = mvp * totalLocalPos;
     vec4 worldPos = model * totalLocalPos;
-    gl_Position = vp * worldPos;
     pass_viewZ  = (camera.view * worldPos).z;
     
     // 프래그먼트 셰이더로 데이터 전달
