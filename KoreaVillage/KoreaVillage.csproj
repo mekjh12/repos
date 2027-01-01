@@ -134,6 +134,10 @@
       <Project>{8ad32533-c55b-451a-887f-fb644b2f0b9f}</Project>
       <Name>Physics</Name>
     </ProjectReference>
+    <ProjectReference Include="..\Landscape\Landscape.csproj">
+      <Project>{e135180d-c536-57cc-a266-991f9a355e35}</Project>
+      <Name>Landscape</Name>
+    </ProjectReference>
     <ProjectReference Include="..\Structures\Structures.csproj">
       <Project>{d1d9c5c9-8b09-43d2-87f5-8e87f18e7884}</Project>
       <Name>Structures</Name>

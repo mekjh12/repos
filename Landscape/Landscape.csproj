@@ -1,0 +1,133 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{E135180D-C536-57CC-A266-991F9A355E35}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <AppDesignerFolder>Properties</AppDesignerFolder>
+    <RootNamespace>Landscape</RootNamespace>
+    <AssemblyName>Landscape</AssemblyName>
+    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="OpenGL.Net, Version=0.8.4.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>..\csgl3d\packages\OpenGL.Net.0.8.4\lib\net461\OpenGL.Net.dll</HintPath>
+    </Reference>
+    <Reference Include="OpenGL.Net.Math, Version=0.8.4.0, Culture=neutral, processorArchitecture=MSIL">
+      <HintPath>..\csgl3d\packages\OpenGL.Net.Math.0.8.4\lib\net461\OpenGL.Net.Math.dll</HintPath>
+    </Reference>
+    <Reference Include="System" />
+    <Reference Include="System.Buffers, Version=4.0.5.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51, processorArchitecture=MSIL">
+      <HintPath>..\csgl3d\packages\System.Buffers.4.6.1\lib\net462\System.Buffers.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Numerics" />
+    <Reference Include="System.Numerics.Vectors, Version=4.1.2.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL">
+      <HintPath>..\csgl3d\packages\System.Numerics.Vectors.4.3.0\lib\net46\System.Numerics.Vectors.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Runtime.CompilerServices.Unsafe, Version=4.0.2.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL">
+      <HintPath>..\csgl3d\packages\System.Runtime.CompilerServices.Unsafe.4.3.0\lib\netstandard1.0\System.Runtime.CompilerServices.Unsafe.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Data.DataSetExtensions" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Xml" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Cliff\CliffCache.cs" />
+    <Compile Include="Cliff\CliffCollision.cs" />
+    <Compile Include="Cliff\CliffMesher.cs" />
+    <Compile Include="Cliff\CliffRenderer.cs" />
+    <Compile Include="Cliff\CliffShape.cs" />
+    <Compile Include="Cliff\Crag.cs" />
+    <Compile Include="Cliff\CragStore.cs" />
+    <Compile Include="Fog\FogMap.cs" />
+    <Compile Include="Fog\FogNoise.cs" />
+    <Compile Include="Fog\FogRenderer.cs" />
+    <Compile Include="Fog\FogWeather.cs" />
+    <Compile Include="River\RiverBed.cs" />
+    <Compile Include="River\RiverMap.cs" />
+    <Compile Include="River\RiverMapMaker.cs" />
+    <Compile Include="River\RiverMapPicture.cs" />
+    <Compile Include="River\RiverRapids.cs" />
+    <Compile Include="River\RiverReflection.cs" />
+    <Compile Include="River\RiverRenderer.cs" />
+    <Compile Include="River\RiverRipple.cs" />
+    <Compile Include="River\RiverSplashes.cs" />
+    <Compile Include="River\RiverWakes.cs" />
+    <Compile Include="Rock\RockField.cs" />
+    <Compile Include="Shader\CliffShader.cs" />
+    <Compile Include="Shader\FarWaterShader.cs" />
+    <Compile Include="Shader\FogBlendShader.cs" />
+    <Compile Include="Shader\FogTraceShader.cs" />
+    <Compile Include="Shader\RiverShader.cs" />
+    <Compile Include="Shader\RiverSplashShader.cs" />
+    <Compile Include="Shader\RiverWakeShader.cs" />
+    <Compile Include="Shader\WaterReflectShader.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="packages.config" />
+    <None Include="app.config" />
+    <None Include="Shader\Cliff.frag" />
+    <None Include="Shader\Cliff.vert" />
+    <None Include="Shader\FarWater.frag" />
+    <None Include="Shader\FarWater.vert" />
+    <None Include="Shader\FarWaterReflect.frag" />
+    <None Include="Shader\Fog.vert" />
+    <None Include="Shader\FogBlend.frag" />
+    <None Include="Shader\FogTrace.frag" />
+    <None Include="Shader\River.frag" />
+    <None Include="Shader\River.vert" />
+    <None Include="Shader\RiverSplash.frag" />
+    <None Include="Shader\RiverSplash.vert" />
+    <None Include="Shader\RiverWake.frag" />
+    <None Include="Shader\RiverWake.vert" />
+    <None Include="Shader\WaterReflect.frag" />
+    <None Include="Shader\inc_fog.glsl" />
+    <None Include="Shader\inc_water_trace.glsl" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Common\Common.csproj">
+      <Project>{bab3bc69-5b76-496c-8838-0d7073281c2e}</Project>
+      <Name>Common</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Structures\Structures.csproj">
+      <Project>{d1d9c5c9-8b09-43d2-87f5-8e87f18e7884}</Project>
+      <Name>Structures</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Terrain\Terrain.csproj">
+      <Project>{7b835010-9096-4dd3-bcc9-45eb1b5d45d8}</Project>
+      <Name>Terrain</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\ZetaExt\ZetaExt.csproj">
+      <Project>{21d594fb-f58e-49d5-803a-3e18f7fe3d3b}</Project>
+      <Name>ZetaExt</Name>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

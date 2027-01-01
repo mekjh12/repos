@@ -13,7 +13,7 @@
 // ══════════════════════════════════════════════════════════════
 #include "./../../Shader/DeferredShader/inc_sky_light.glsl"    // 조명, 톤맵, 공기 원근
 #include "./../../Shader/DeferredShader/inc_sun_shade.glsl"    // GetSunReach() : 산과 구름의 그림자
-#include "./../../Structures/Shader/inc_fog.glsl"      // GetFogTransmittance()
+#include "./../../Landscape/Shader/inc_fog.glsl"      // GetFogTransmittance()
 #include "./../../Terrain/GpuShader/inc_wind.glsl"             // uWindFlow, GetGust(), GNoise(), GHash12()
 
 layout(location = 0) in vec4 aChimney;      // xyz = 연기가 나오는 자리 (카메라 상대, m), w = 굴뚝마다의 난수 (0 ~ 1)
