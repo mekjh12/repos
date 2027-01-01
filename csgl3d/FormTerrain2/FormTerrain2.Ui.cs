@@ -20,7 +20,7 @@ namespace csgl3d
 {
     /// <summary>
     /// FormTerrain2 의 새 UI(UiText2) 테스트 메뉴. Tab(UI 모드)에서만 보인다.
-    /// 첫째 열: 도움말, 마을·논밭·다리 만들기와 지우기, 던진 물체 지우기, 마을 가축, 말 버튼, 옷 체크박스, 끝내기 버튼(Esc 와 같은 종료 확인 창).
+    /// 첫째 열: 도움말, 마을·논밭·다리 만들기와 지우기, 던진 물체 지우기, 마을 가축, 말과 여인 버튼, 옷 체크박스, 끝내기 버튼(Esc 와 같은 종료 확인 창).
     /// 둘째 열: 그림자, 그리드, 나무, 들풀, 구름, 강, 성능, 개발자 키, 시간 흐름, 광원, 카메라 같은 체크박스.
     /// 셋째 열: 이동 속도 라디오 4개(한 줄에 둘) + 절기, 시각, 태양 고도, 태양 방향, 그늘 밝기, 공기의 흐림, 풀 밀도 슬라이더.
     /// 단축키(FormTerrain2.Keys.cs)와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
@@ -305,6 +305,10 @@ namespace csgl3d
             _uiChkThickFog = AddMenuCheck("chkThickFog", "온통 안개", ToggleThickFog, "흐린 날처럼 어디나 안개가 낍니다. 100 ~ 200 m 앞까지만 보입니다. 시각과 상관없습니다", column: 1);
             _uiChkCameraBlock = AddMenuCheck("chkCameraBlock", "벽에 막히는 카메라", ToggleCameraBlock, "캐릭터를 가리는 벽과 지붕, 땅 앞으로 카메라가 다가옵니다. 끄면 그대로 뚫고 지나갑니다", column: 1);
             _uiChkCameraTurn = AddMenuCheck("chkCameraTurn", "뒤따라 도는 카메라", ToggleCameraTurn, "걸을 때 카메라가 가는 쪽의 뒤로 천천히 돕니다. 마우스로 돌리면 잠깐 기다립니다", column: 1);
+
+            Rect womanRow = NextRowRect(0);
+            AddMenuButton("btnWoman", "여인 세우기", RequestWoman, "한복 입은 여인을 캐릭터 앞에 한 명 세웁니다. 처음 누를 때는 모델을 읽느라 잠깐 멈춥니다", SplitRow(womanRow, 0, 2));
+            AddMenuButton("btnWomanClear", "여인 보내기", RequestClearWomen, "세운 여인을 모두 보냅니다", SplitRow(womanRow, 1, 2));
 
             // ── 첫째 열: 옷 입고 벗기 (FormTerrain2.Clothes.cs) ──
             AddClothMenu();

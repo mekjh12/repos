@@ -1,16 +1,22 @@
 // 옷의 목록. 몸과 같은 뼈대여야 한다
+//   body  = 옷이 맞는 몸 (actors.json 의 key). 옷은 몸마다 따로 만든다
 //   slot  = 자리. 한 자리에는 한 벌만 입는다
 //   hides = 이 옷을 입으면 그리지 않는 재질. 몸의 것과 다른 옷의 것을 함께 적는다
 [
-  { "key": "baji", "title": "바지", "file": "clothes/baji.dae", "slot": "bottom", "hides": [ "skin_lower" ] },
-  { "key": "jeogori", "title": "저고리", "file": "clothes/jeogori.dae", "slot": "top", "hides": [ "skin_upper" ] },
-  { "key": "dopo", "title": "도포", "file": "clothes/dopo.dae", "slot": "coat", "hides": [ "jeogori", "goreum", "baji_upper" ] },
-  { "key": "beoseon", "title": "버선", "file": "clothes/beoseon.dae", "slot": "socks", "hides": [ "skin_foot" ] },
-  { "key": "taesahye", "title": "태사혜", "file": "clothes/taesahye.dae", "slot": "shoes", "hides": [] },
-  { "key": "jipsin", "title": "짚신", "file": "clothes/jipsin.dae", "slot": "shoes", "hides": [] },
-  { "key": "tosi", "title": "토시", "file": "clothes/tosi.dae", "slot": "arm", "hides": [] },
-  { "key": "janggap", "title": "장갑", "file": "clothes/janggap.dae", "slot": "hand", "hides": [ "skin_hand" ] },
-  { "key": "suyeom", "title": "수염", "file": "clothes/suyeom.dae", "slot": "beard", "hides": [] },
-  { "key": "manggeon", "title": "망건", "file": "clothes/manggeon.dae", "slot": "band", "hides": [] },
-  { "key": "gat", "title": "갓", "file": "clothes/gat.dae", "slot": "hat", "hides": [] }
+  { "key": "baji", "title": "바지", "file": "clothes/baji.dae", "body": "sonbi", "slot": "bottom", "hides": [ "skin_lower" ] },
+  { "key": "jeogori", "title": "저고리", "file": "clothes/jeogori.dae", "body": "sonbi", "slot": "top", "hides": [ "skin_upper" ] },
+  { "key": "dopo", "title": "도포", "file": "clothes/dopo.dae", "body": "sonbi", "slot": "coat", "hides": [ "jeogori", "goreum", "baji_upper" ] },
+  { "key": "beoseon", "title": "버선", "file": "clothes/beoseon.dae", "body": "sonbi", "slot": "socks", "hides": [ "skin_foot" ] },
+  { "key": "taesahye", "title": "태사혜", "file": "clothes/taesahye.dae", "body": "sonbi", "slot": "shoes", "hides": [] },
+  { "key": "jipsin", "title": "짚신", "file": "clothes/jipsin.dae", "body": "sonbi", "slot": "shoes", "hides": [] },
+  { "key": "tosi", "title": "토시", "file": "clothes/tosi.dae", "body": "sonbi", "slot": "arm", "hides": [] },
+  { "key": "janggap", "title": "장갑", "file": "clothes/janggap.dae", "body": "sonbi", "slot": "hand", "hides": [ "skin_hand" ] },
+  { "key": "suyeom", "title": "수염", "file": "clothes/suyeom.dae", "body": "sonbi", "slot": "beard", "hides": [] },
+  { "key": "manggeon", "title": "망건", "file": "clothes/manggeon.dae", "body": "sonbi", "slot": "band", "hides": [] },
+  { "key": "gat", "title": "갓", "file": "clothes/gat.dae", "body": "sonbi", "slot": "hat", "hides": [] },
+  { "key": "yeoin_sokbaji", "title": "속바지", "file": "clothes/yeoin_sokbaji.dae", "body": "yeoin", "slot": "bottom", "hides": [ "skin_lower" ] },
+  { "key": "yeoin_chima", "title": "치마", "file": "clothes/yeoin_chima.dae", "body": "yeoin", "slot": "skirt", "hides": [ "sokbaji_upper" ] },
+  { "key": "yeoin_jeogori", "title": "저고리", "file": "clothes/yeoin_jeogori.dae", "body": "yeoin", "slot": "top", "hides": [ "skin_upper" ] },
+  { "key": "yeoin_beoseon", "title": "버선", "file": "clothes/yeoin_beoseon.dae", "body": "yeoin", "slot": "socks", "hides": [ "skin_foot" ] },
+  { "key": "yeoin_danghye", "title": "당혜", "file": "clothes/yeoin_danghye.dae", "body": "yeoin", "slot": "shoes", "hides": [] }
 ]

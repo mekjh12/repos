@@ -63,8 +63,14 @@ namespace Common.Theme
         /// <summary>자리 (`bottom`, `top` 처럼 적는다). 한 자리에는 한 벌만 입는다</summary>
         [JsonProperty("slot")] public string Slot { get; private set; }
 
-        /// <summary>이 옷을 입으면 그리지 않는 몸의 재질 이름</summary>
+        /// <summary>이 옷이 맞는 캐릭터의 이름 (`actors.json`). 비어 있으면 누구나 입는다</summary>
+        [JsonProperty("body")] public string Body { get; private set; }
+
+        /// <summary>이 옷을 입으면 그리지 않는 재질 이름 (몸과 다른 옷)</summary>
         [JsonProperty("hides")] public string[] Hides { get; private set; } = new string[0];
+
+        /// <summary>그 캐릭터의 몸에 맞는 옷인가</summary>
+        public bool Fits(ActorModel actor) => string.IsNullOrEmpty(Body) || Body == actor.Key;
     }
 
     /// <summary>테마의 땅 텍스처. 모두 `Ground` 폴더의 그림 이름이다 (확장자를 뺀 것). 경로는 `ThemeProfile.FindGround` 로 찾는다</summary>

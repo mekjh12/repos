@@ -2,10 +2,11 @@
 {
   "title": "한국",
 
-  // 캐릭터 (Actors/actors.json 의 key). player = 주인공, animal = 짐승 (NPC)
+  // 캐릭터 (Actors/actors.json 의 key). player = 주인공, animal = 짐승 (NPC), woman = 여인 (NPC). player 를 yeoin 으로 바꾸면 여인으로 다닌다
   "actors": {
     "player": "sonbi",
-    "animal": "donkey"
+    "animal": "donkey",
+    "woman": "yeoin"
   },
 
   // 땅 (Ground 폴더의 그림 이름). levels 는 낮은 곳부터 다섯 장

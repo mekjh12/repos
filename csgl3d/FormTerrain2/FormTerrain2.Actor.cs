@@ -290,6 +290,7 @@ namespace csgl3d
                 _physicsEngine.FollowPhysicsAreaFocus(pivot);
 
                 UpdateAnimals(duration);
+                UpdateWomen(camera);   // 여인 세우기와 보내기 (FormTerrain2.Woman.cs)
 
                 if (player != null)
                 {
@@ -301,8 +302,7 @@ namespace csgl3d
                 }
 
                 _human.ViewerPosition = camera.Position;   // 가까우면 눈을 움직이고 앞에서 보면 쳐다본다
-                Vertex4f flow = _wind.Flow;
-                _human.Wind = new Vertex3f(flow.x, flow.y, 0.0f) * (ACTOR_WIND_SPEED * _wind.PlantStrength);   // 도포 자락이 날린다
+                _human.Wind = GetActorWind();              // 도포 자락이 날린다
                 _characters.Update(duration);
             }
 
@@ -323,6 +323,13 @@ namespace csgl3d
 
             // 곡괭이질 중이면 지형 브러시를 적용한다. UpdateActorDig는 캐릭터가 배치되지 않아도 부른다.
             UpdateActorDig(duration);
+        }
+
+        /// <summary>사람의 옷자락에 부는 바람 (월드, m/s)</summary>
+        private Vertex3f GetActorWind()
+        {
+            Vertex4f flow = _wind.Flow;
+            return new Vertex3f(flow.x, flow.y, 0.0f) * (ACTOR_WIND_SPEED * _wind.PlantStrength);
         }
 
         /// <summary>점프 키를 누르면 플레이어를 뛰게 하고 true. 한 번 누르면 한 번만 뛴다. 폼의 KeyDown 에서 부른다.</summary>

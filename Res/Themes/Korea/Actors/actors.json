@@ -1,7 +1,8 @@
 // 한국의 캐릭터. 파일은 이 폴더에 둔다
 //   motions = Res/Action 아래의 폴더. 뼈대가 같으면 모션을 함께 쓴다
-//   sonbi 의 몸과 얼굴은 MPFB(MakeHuman) 의 CC0 자료로 만들었다. 믹사모 뼈 52개, 눈 뼈 4개, 자락 뼈 24개
+//   sonbi 와 yeoin 의 몸과 얼굴은 MPFB(MakeHuman) 의 CC0 자료로 만들었다. 믹사모 뼈 52개, 눈 뼈 4개, 자락 뼈 24개
 //   wears = 처음에 입고 있는 옷 (clothes.json 의 key)
 [
-  { "key": "sonbi", "title": "선비", "file": "sonbi/sonbi.dae", "hipBone": "mixamorig_Hips", "motions": "Human", "wears": [ "baji", "jeogori", "dopo", "suyeom", "manggeon", "gat", "beoseon", "taesahye", "tosi" ] }
+  { "key": "sonbi", "title": "선비", "file": "sonbi/sonbi.dae", "hipBone": "mixamorig_Hips", "motions": "Human", "wears": [ "baji", "jeogori", "dopo", "suyeom", "manggeon", "gat", "beoseon", "taesahye", "tosi" ] },
+  { "key": "yeoin", "title": "여인", "file": "yeoin/yeoin.dae", "hipBone": "mixamorig_Hips", "motions": "Human", "wears": [ "yeoin_sokbaji", "yeoin_chima", "yeoin_jeogori", "yeoin_beoseon", "yeoin_danghye" ] }
 ]

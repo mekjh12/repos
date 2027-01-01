@@ -30,6 +30,7 @@ namespace Common.Theme
         public const string COMMON_NAME = "Common";         // 함께 쓰는 것을 모은 폴더
         public const string PLAYER = "player";              // 캐릭터의 이름: 주인공
         public const string ANIMAL = "animal";              // 캐릭터의 이름: 짐승
+        public const string WOMAN = "woman";                // 캐릭터의 이름: 여자
         public const int FOREST_NUMBERS = 4;                // 숲의 원본이 쓰는 번호의 수 (0 ~ 3)
 
         internal const string THEME_FILE = "theme.json";    // 테마 파일
@@ -95,7 +96,7 @@ namespace Common.Theme
         }
 
         /// <summary>맡은 일로 캐릭터를 찾는다. 없으면 null.</summary>
-        /// <param name="role">맡은 일 (`PLAYER`, `ANIMAL`)</param>
+        /// <param name="role">맡은 일 (`PLAYER`, `ANIMAL`, `WOMAN`)</param>
         public ActorModel GetActor(string role) => _actors.TryGetValue(role, out ActorModel actor) ? actor : null;
 
         /// <summary>데이터 수종 번호의 나무. 표 밖의 번호는 숲을 그릴 때처럼 접고, 이 테마에 없는 나무는 숲의 첫 나무로 본다.</summary>
