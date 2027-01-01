@@ -188,6 +188,9 @@ namespace Animate
                 }
             }
 
+            // 다리 길이가 다른 몸에서도 발이 땅에 닿게 한다
+            MotionShaper.PutOnGround(targetAniRig, destMotion);
+
             // 지정된 애니메이션 모델에 모션을 추가한다.
             targetAniRig.AddMotion(destMotion);
         }

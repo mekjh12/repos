@@ -157,6 +157,14 @@ namespace Animate
                 lstPositions[i] = A0xS.Multiply(lstPositions[i]);
             }
 
+            // 법선도 같이 돌린다. 방향만 필요하므로 옮겨지는 몫은 빼고 길이를 1로 맞춘다.
+            // 돌리지 않으면 Y 가 위인 모델(믹사모)은 법선이 90도 누워 빛을 엉뚱한 쪽에서 받는다
+            Vertex3f origin = A0xS.Multiply(new Vertex3f(0.0f, 0.0f, 0.0f));
+            for (int i = 0; i < lstNormals.Count; i++)
+            {
+                lstNormals[i] = (A0xS.Multiply(lstNormals[i]) - origin).Normalized;
+            }
+
             Dictionary<string, Matrix4x4f> boneDict = new Dictionary<string, Matrix4x4f>();
 
             // 역바인딩포즈를 계산한다. 

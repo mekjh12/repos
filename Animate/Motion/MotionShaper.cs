@@ -12,6 +12,7 @@ namespace Animate
     /// | 함수 | 하는 일 |
     /// |---|---|
     /// | `MakeInPlace` | 앞으로 가거나 도는 만큼을 빼서 제자리에서 움직이게 한다 |
+    /// | `PutOnGround` | 엉덩이 높이를 맞춰 발이 땅에 묻히거나 뜨지 않게 한다 |
     /// | `Mix` | 두 모션을 발의 박자를 맞춰 섞은 모션을 만든다. 돌기 모션이 너무 굽을 때 걷기를 섞어 편다 |
     /// | `Mirror` | 좌우를 뒤집은 모션을 만든다. 오른쪽 돌기로 왼쪽 돌기를 만든다 |
     ///
@@ -22,7 +23,9 @@ namespace Animate
     public static class MotionShaper
     {
         private const float MIN_AXIS_LENGTH = 1.0e-6f;      // 축이 이보다 짧으면 방향이 없다고 본다
+        private const float MAX_GROUND_SHIFT = 0.25f;       // 발을 붙이려고 올리거나 내리는 한도 (m). 넘으면 눕거나 뛰는 모션으로 보고 그대로 둔다
 
+        private static readonly string[] FOOT_BONES = { "mixamorig_LeftFoot", "mixamorig_LeftToeBase", "mixamorig_RightFoot", "mixamorig_RightToeBase" };    // 땅에 닿는지 보는 뼈
         private static readonly string[] LEFT_MARKS = { "L_", "_L", "Left" };       // 왼쪽 뼈의 이름 표시 (앞, 뒤, 가운데)
         private static readonly string[] RIGHT_MARKS = { "R_", "_R", "Right" };     // 오른쪽 뼈의 이름 표시 (순서가 왼쪽과 같다)
 
@@ -57,6 +60,58 @@ namespace Animate
                 frame[hipBoneName] = new BoneTransform(position, back * hipPose.Rotation, hipPose.Scaling);
             }
             return turn / length;
+        }
+
+        /// <summary>
+        /// 모션에서 발이 가장 낮을 때의 높이가 서 있을 때(바인드 자세)와 같아지도록 엉덩이를 올리거나 내린다.
+        /// - 모션을 만든 몸과 게임의 몸은 다리 길이가 달라서, 그대로 쓰면 발이 땅에 묻히거나 뜬다
+        /// - 모션 전체를 같은 만큼 옮기므로 뛰어오르는 움직임은 남는다
+        /// - 발 뼈의 이름이 없는 뼈대(당나귀 등)는 그대로 둔다
+        /// </summary>
+        /// <param name="rig">모션을 쓸 리그</param>
+        /// <param name="motion">고칠 모션 (바로 고친다)</param>
+        /// <returns>올린 높이 (m, 내렸으면 음수). 고치지 않았으면 0</returns>
+        public static float PutOnGround(AnimRig rig, Motion motion)
+        {
+            // 부모가 먼저 나오는 순서의 뼈
+            List<Bone> bones = new List<Bone>(rig.Armature.RootBone.ToBFSList());
+            Bone hip = bones.Find(bone => bone.IsHipBone);
+            if (hip == null || hip.Parent == null) return 0.0f;
+
+            // 바인드 자세의 발 높이
+            Dictionary<string, Matrix4x4f> world = new Dictionary<string, Matrix4x4f>();
+            ToWorld(bones, null, world);
+            Matrix4x4f toHipParent = world[hip.Parent.Name].Inversed();
+            Dictionary<string, float> bindHeights = new Dictionary<string, float>();
+            foreach (string name in FOOT_BONES)
+            {
+                if (world.ContainsKey(name)) bindHeights[name] = world[name].Position.z;
+            }
+            if (bindHeights.Count == 0) return 0.0f;
+
+            // 모션 전체에서 발이 바인드 자세보다 가장 많이 내려간 만큼
+            float lowest = float.MaxValue;
+            foreach (KeyFrame frame in motion.Keyframes.Values)
+            {
+                ToWorld(bones, frame, world);
+                foreach (KeyValuePair<string, float> pair in bindHeights)
+                {
+                    lowest = Math.Min(lowest, world[pair.Key].Position.z - pair.Value);
+                }
+            }
+            float shift = -lowest;
+            if (Math.Abs(shift) > MAX_GROUND_SHIFT) return 0.0f;     // 키프레임이 없으면 여기에 걸린다
+
+            // 위아래 방향을 엉덩이의 부모 공간으로 바꿔 모든 키프레임에 더한다
+            Vertex3f move = toHipParent.Multiply(new Vertex3f(0.0f, 0.0f, shift)) - toHipParent.Multiply(new Vertex3f(0.0f, 0.0f, 0.0f));
+            foreach (KeyFrame frame in motion.Keyframes.Values)
+            {
+                if (!frame.ContainsKey(hip.Name)) continue;
+
+                BoneTransform pose = frame[hip.Name];
+                frame[hip.Name] = pose.WithPosition(pose.Position + move);
+            }
+            return shift;
         }
 
         /// <summary>
@@ -152,6 +207,16 @@ namespace Animate
                 result.AddKeyFrame(mirrored);
             }
             return result;
+        }
+
+        /// <summary>자세의 뼈를 캐릭터 공간으로 바꾼다. 자세에 없는 뼈와 `frame` 이 null 일 때는 바인드 자세를 쓴다.</summary>
+        private static void ToWorld(List<Bone> bones, KeyFrame frame, Dictionary<string, Matrix4x4f> world)
+        {
+            foreach (Bone bone in bones)
+            {
+                Matrix4x4f local = frame != null && frame.ContainsKey(bone.Name) ? frame[bone.Name].LocalTransform : bone.BoneMatrixSet.LocalBindTransform;
+                world[bone.Name] = bone.Parent == null ? local : world[bone.Parent.Name] * local;
+            }
         }
 
         /// <summary>뼈의 앞뒤 축이 위에서 보아 향하는 각도 (도). 가장 누운 축을 쓴다.</summary>

@@ -1,0 +1,6 @@
+// 한국의 캐릭터. 파일은 이 폴더에 둔다
+//   motions = Res/Action 아래의 폴더. 뼈대가 같으면 모션을 함께 쓴다
+//   sonbi 의 몸과 얼굴은 MPFB(MakeHuman) 의 CC0 자료로 만들었다. 믹사모 뼈 52개
+[
+  { "key": "sonbi", "title": "선비", "file": "sonbi/sonbi.dae", "hipBone": "mixamorig_Hips", "motions": "Human" }
+]

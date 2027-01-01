@@ -107,7 +107,7 @@ namespace csgl3d
             }
             storage.TransferRetargetMotions(targetAniRig: rig, sourceAniRig: rig);
 
-            _human = new Human("abe", rig);
+            _human = new Human(player.Key, rig);
             _human.Collider = new ActorCollider(ACTOR_COLLISION_RADIUS, ACTOR_HEIGHT);
             _human.SetMotion(HUMAN_ACTION.BREATHING_IDLE);
 
