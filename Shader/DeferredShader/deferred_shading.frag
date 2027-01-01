@@ -15,6 +15,13 @@ uniform sampler2DArrayShadow gCascadeShadowMap;
 // 그림자 디버그 : 0 = 끔, 1 = 캐스케이드 색 (꺼져 있으면 자홍), 2 = 그림자 값만, 3 = UBO·위치 점검
 uniform int uShadowDebug = 0;
 
+// 구석의 그늘 (Renderer.AmbientShade): 절반 해상도의 (열린 만큼, 깊이 m). 세기 0 = 끔
+uniform sampler2D uAoMap;
+uniform float uAoStrength = 0.0;
+
+const float AO_FADE_START = 60.0;      // 이 거리에서부터 (m) 서서히 없앤다
+const float AO_FADE_END   = 80.0;
+
 // 나무를 섀도맵에 메시로 그리는 캐스케이드의 수. 그보다 먼 나무는 판이라 자기 잎의 그늘이 없으므로 G-버퍼 알베도의 A (스스로 가리고 남는 햇빛)를 곱한다
 uniform int uFoliageShadowCascades = 2;
 
@@ -166,6 +173,30 @@ float GetLeafSoftness(float loss, float viewZ)
 }
 
 // ════════════════════════════════════════════════════════════
+//  구석의 그늘
+// ════════════════════════════════════════════════════════════
+
+/// 이 픽셀의 하늘빛에 곱할 값. 절반 해상도의 이웃 넷을 깊이가 비슷한 것일수록 많이 섞는다
+float GetAmbientOpen(float viewZ)
+{
+    if (uAoStrength <= 0.0 || viewZ >= AO_FADE_END) return 1.0;
+
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    ivec2 base  = pixel / 2;
+    vec2  part  = vec2(pixel - base * 2) * 0.5;
+
+    // 이웃 넷을 한 번에 읽는다. 차례는 왼쪽 위, 오른쪽 위, 오른쪽 아래, 왼쪽 아래이다
+    vec2 middle = vec2(base + 1) / vec2(textureSize(uAoMap, 0));
+    vec4 values = textureGather(uAoMap, middle, 0);
+    vec4 depths = textureGather(uAoMap, middle, 1);
+    vec4 near   = vec4(1.0 - part.x, part.x, part.x, 1.0 - part.x) * vec4(part.y, part.y, 1.0 - part.y, 1.0 - part.y);
+    vec4 weight = (near + 0.001) / (0.005 + abs(depths - viewZ) / viewZ);
+    float value = clamp(dot(values, weight) / dot(weight, vec4(1.0)), 0.0, 1.0);
+
+    return mix(pow(value, uAoStrength), 1.0, smoothstep(AO_FADE_START, AO_FADE_END, viewZ));
+}
+
+// ════════════════════════════════════════════════════════════
 //  하늘과 구름
 // ════════════════════════════════════════════════════════════
 
@@ -256,6 +287,8 @@ void main()
     // 반구 앰비언트: 위를 보는 면은 하늘빛, 아래를 보는 면은 지면 반사광 (월드 Z-up)
     vec3 skyAmbient = lighting.ambientColor.rgb * lighting.ambientColor.a;
     vec3 ambient    = mix(lighting.groundAmbient.rgb, skyAmbient, normal.z * 0.5 + 0.5);
+
+    ambient *= GetAmbientOpen(GBufDecodeDepth(depth));     // 하늘빛만 가린다. 햇빛은 그대로이다
 
     vec3 light = ambient + combinedShadow * diffuseTerm * sunRadiance;
 

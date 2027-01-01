@@ -18,6 +18,8 @@ namespace Shader
         private int loc_gCascadeShadowMap;
         private int loc_uShadowDebug;
         private int loc_uFoliageShadowCascades;
+        private int loc_uAoMap;
+        private int loc_uAoStrength;
         private int loc_uSunDirection;
         private int loc_uSunColor;
         private int loc_uSunIntensity;
@@ -38,7 +40,8 @@ namespace Shader
         private int loc_uCloudHeight;
 
         // ── 텍스처 유닛 ──────────────────────────────────────
-        // 0 albedo, 1 normal, 2 depth, 3 (예비), 4 캐스케이드 섀도맵, 6 스카이 LUT, 7~8 구름 지도, 9 공기의 색 표
+        // 0 albedo, 1 normal, 2 depth, 3 구석의 그늘, 4 캐스케이드 섀도맵, 6 스카이 LUT, 7~8 구름 지도, 9 공기의 색 표
+        private const int UNIT_AMBIENT_SHADE = 3;
         private const int UNIT_CASCADE_SHADOW = 4;
         private const int UNIT_SKY_LUT = 6;
         private const int UNIT_CLOUD_PREV = 7;
@@ -98,6 +101,8 @@ namespace Shader
             loc_gCascadeShadowMap = GetUniformLocation("gCascadeShadowMap");
             loc_uShadowDebug = GetUniformLocation("uShadowDebug");
             loc_uFoliageShadowCascades = GetUniformLocation("uFoliageShadowCascades");
+            loc_uAoMap = GetUniformLocation("uAoMap");
+            loc_uAoStrength = GetUniformLocation("uAoStrength");
             loc_uSunDirection = GetUniformLocation("uSunDirection");
             loc_uSunColor = GetUniformLocation("uSunColor");
             loc_uSunIntensity = GetUniformLocation("uSunIntensity");
@@ -136,6 +141,20 @@ namespace Shader
         /// <summary>나무를 섀도맵에 그리는 캐스케이드의 수. 그보다 먼 나무는 자기 잎에 가려지는 만큼을 어림해서 어둡게 한다.</summary>
         public void LoadFoliageShadowCascades(int count)
             => LoadUniform1i(loc_uFoliageShadowCascades, count);
+
+        /// <summary>
+        /// 구석의 그늘을 텍스처 유닛 3 에 바인딩한다. `Bind` 된 상태에서 호출한다.
+        /// </summary>
+        /// <param name="map">`AmbientShade.Texture`. 0 이면 끈다</param>
+        /// <param name="strength">`AmbientShade.Strength`</param>
+        public void LoadAmbientShade(uint map, float strength)
+        {
+            LoadUniform1i(loc_uAoMap, UNIT_AMBIENT_SHADE);
+            LoadUniform1f(loc_uAoStrength, map == 0 ? 0.0f : strength);
+            Gl.ActiveTexture(TextureUnit.Texture3);
+            Gl.BindTexture(TextureTarget.Texture2d, map);
+            Gl.ActiveTexture(TextureUnit.Texture0);
+        }
 
         /// <summary>
         /// G-버퍼 3장을 텍스처 유닛 0~2 에 바인딩한다. (위치 텍스처는 없다 — 필요하면 깊이로 복원)

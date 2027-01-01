@@ -291,6 +291,7 @@ namespace csgl3d
 
             _shadow = new ShadowManager();   // 캐스터는 Start() 에서 등록한다
             _antiAliasing = new AntiAliasing(StrRes.PROJECT_PATH);
+            InitAmbientShade();   // 구석의 그늘 (FormTerrain2.AmbientShade.cs)
 
             GlErrorLog.Check("셰이더와 섀도맵");
 
@@ -655,6 +656,12 @@ namespace csgl3d
                     UpdateSunShade(camera);
                 }
 
+                // 구석의 그늘 (FormTerrain2.AmbientShade.cs): 디퍼드가 읽는다
+                using (new Probe("Blit_Shade"))
+                {
+                    RenderAmbientShade(w, h);
+                }
+
                 _antiAliasing.Begin(w, h);   // 켜져 있으면 여기부터 End 까지 텍스처에 그린다
 
                 // 여기부터는 모두 화면을 덮는 그림이다. 깊이 검사와 면 제거를 끄고 시작하며, 켜는 패스가 없다
@@ -889,6 +896,7 @@ namespace csgl3d
             DisposePhysics();
             DisposeStructures();
             DisposeSunShade();
+            DisposeAmbientShade();
             _antiAliasing?.Dispose();
             _cloudRenderer?.Dispose();
             _cloudNoise?.Dispose();

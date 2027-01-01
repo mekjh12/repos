@@ -56,6 +56,10 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="AmbientShade\AmbientShade.cs" />
+    <Compile Include="AmbientShade\AoBlurShader.cs" />
+    <Compile Include="AmbientShade\AoDepthShader.cs" />
+    <Compile Include="AmbientShade\AoTraceShader.cs" />
     <Compile Include="AntiAliasing.cs" />
     <Compile Include="Atmosphere\AtmosphereDataBuilder.cs" />
     <Compile Include="Atmosphere\CloudMapRenderer.cs" />
@@ -81,6 +85,9 @@
     <Compile Include="WorldAxisRenderer.cs" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="AmbientShade\AoBlur.frag" />
+    <None Include="AmbientShade\AoDepth.frag" />
+    <None Include="AmbientShade\AoTrace.frag" />
     <None Include="app.config" />
     <None Include="Atmosphere\cloudComposite.frag" />
     <None Include="Atmosphere\cloudComposite.vert" />
