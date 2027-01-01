@@ -381,6 +381,9 @@ namespace csgl3d
             _uiMouseSlider.TooltipText = "오른쪽 버튼을 누르고 둘러볼 때 화면이 도는 빠르기를 바꿉니다";
             _uiMouseSlider.ValueChanged += s => SetMouseSensitivity(s.Value);
 
+            // ── 오른쪽 열: 옷 입고 벗기 (FormTerrain2.Clothes.cs) ──
+            AddClothMenu();
+
             InitHelpWindows(ui);
         }
 
@@ -417,6 +420,7 @@ namespace csgl3d
             _uiChkCameraTurn.IsChecked = _isCameraTurning;
             _uiChkTimeFlow.IsChecked = _isTimeFlowing;
             _uiChkLantern.IsChecked = _isLanternOn;
+            UpdateClothMenu();
             _uiChkTestLights.IsChecked = _testLights.Count > 0;
             _uiChkLightShadow.IsChecked = _localLights != null && _localLights.IsShadowEnabled;
             _uiChkThickFog.IsChecked = _fog != null && _fog.Weather.IsThick;

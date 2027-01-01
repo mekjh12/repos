@@ -1,0 +1,58 @@
+﻿using Model3d;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace Animate
+{
+    /// <summary>
+    /// # 옷 한 벌 (Garment)
+    /// 몸과 **같은 뼈대**에 가중치를 준 모델. 몸의 뼈 행렬을 그대로 쓰므로 따로 움직임을 풀지 않는다
+    /// > 모델은 한 번만 읽고 여러 사람이 함께 쓴다
+    /// > 누가 무엇을 입었는지는 `Outfit` 이 들고 있다
+    /// </summary>
+    public sealed class Garment
+    {
+        private readonly string[] _hiddenMaterials;         // 이 옷을 입으면 그리지 않는 몸의 재질
+        private readonly List<TexturedModel> _models;       // 옷의 모델
+
+        /// <summary>옷의 이름</summary>
+        public string Key { get; private set; }
+
+        /// <summary>자리. 한 자리에는 한 벌만 입는다</summary>
+        public string Slot { get; private set; }
+
+        /// <summary>이 옷을 입으면 그리지 않는 몸의 재질</summary>
+        public IReadOnlyList<string> HiddenMaterials => _hiddenMaterials;
+
+        /// <summary>옷의 모델</summary>
+        public IReadOnlyList<TexturedModel> Models => _models;
+
+        private Garment(string key, string slot, string[] hiddenMaterials, List<TexturedModel> models)
+        {
+            Key = key;
+            Slot = slot;
+            _hiddenMaterials = hiddenMaterials ?? new string[0];
+            _models = models;
+        }
+
+        /// <summary>
+        /// 옷 파일을 읽는다 (GL 컨텍스트 필요)
+        /// ! 뼈의 이름이나 차례가 몸과 다르면 예외를 던진다
+        /// </summary>
+        /// <param name="key">옷의 이름</param>
+        /// <param name="slot">자리</param>
+        /// <param name="hiddenMaterials">입으면 그리지 않는 몸의 재질</param>
+        /// <param name="file">옷 모델 파일 (.dae)</param>
+        /// <param name="hipBoneName">엉덩이 뼈의 이름</param>
+        /// <param name="body">입을 몸의 리그</param>
+        public static Garment Load(string key, string slot, string[] hiddenMaterials, string file, string hipBoneName, AnimRig body)
+        {
+            AniRigLoader.LoadFile(file, hipBoneName, out Armature armature, out _, out List<TexturedModel> models, out _, out _);
+            if (!armature.BoneNames.SequenceEqual(body.Armature.BoneNames))
+                throw new InvalidDataException($"{file}: 옷의 뼈대가 몸과 다름 (옷 {armature.BoneNames.Length}개, 몸 {body.Armature.BoneNames.Length}개)");
+
+            return new Garment(key, slot, hiddenMaterials, models);
+        }
+    }
+}

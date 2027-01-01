@@ -39,6 +39,7 @@ namespace Common.Theme
         internal const string TREE_FILE = "trees.json";     // 나무의 목록
         internal const string ACTOR_FOLDER = "Actors";      // 캐릭터의 폴더
         internal const string ACTOR_FILE = "actors.json";   // 캐릭터의 목록
+        internal const string CLOTH_FILE = "clothes.json";  // 옷의 목록 (캐릭터의 폴더에 둔다)
         private const string BASE_KEY = "base";             // 바탕 테마를 적는 항목
 
         [JsonProperty("actors")] private readonly Dictionary<string, string> _actorKeys = new Dictionary<string, string>();     // 맡은 일(주인공, 짐승)마다의 캐릭터
@@ -46,6 +47,7 @@ namespace Common.Theme
         [JsonProperty("forest")] private readonly List<string> _forestKeys = new List<string>();    // 숲의 자리 0 ~ 3 의 나무
         private readonly Dictionary<string, ActorModel> _actors = new Dictionary<string, ActorModel>();     // 맡은 일마다 찾은 캐릭터
         private string[] _folders;                          // 찾는 차례의 폴더 (전체 경로)
+        private ClothModel[] _clothes;                      // 이 테마의 옷
         private TreeModel[] _treeTable;                     // 데이터 수종 번호마다의 나무 (null = 이 테마에 없다)
         private int[] _plantNumbers;                        // 핫바에 나올 나무의 번호
 
@@ -67,6 +69,9 @@ namespace Common.Theme
         /// <summary>이 테마가 쓰는 캐릭터</summary>
         [JsonIgnore] public IEnumerable<ActorModel> Actors => _actors.Values;
 
+        /// <summary>이 테마의 옷. 목록에 적은 차례이다</summary>
+        [JsonIgnore] public IReadOnlyList<ClothModel> Clothes => _clothes;
+
         private ThemeProfile()
         {
         }
@@ -84,6 +89,7 @@ namespace Common.Theme
             names.Add(COMMON_NAME);
             theme._folders = names.Select(folder => Path.Combine(ProjectFolder.Themes, folder)).ToArray();
             theme.FindActors();
+            theme.FindClothes();
             theme.BuildTreeTable();
             return theme;
         }
@@ -133,6 +139,15 @@ namespace Common.Theme
         {
             Dictionary<string, ActorModel> items = CollectItems<ActorModel>(ACTOR_FOLDER, ACTOR_FILE);
             foreach (KeyValuePair<string, string> pair in _actorKeys) _actors.Add(pair.Key, Pick(items, pair.Value, ACTOR_FILE));
+        }
+
+        /// <summary>옷의 목록을 읽고, 캐릭터가 입는다고 적은 옷이 있는지 본다.</summary>
+        private void FindClothes()
+        {
+            Dictionary<string, ClothModel> items = CollectItems<ClothModel>(ACTOR_FOLDER, CLOTH_FILE);
+            foreach (ActorModel actor in _actors.Values)
+                foreach (string key in actor.Wears) Pick(items, key, CLOTH_FILE);
+            _clothes = items.Values.Where(cloth => !cloth.IsRetired).ToArray();
         }
 
         /// <summary>번호마다의 나무를 정한다.</summary>

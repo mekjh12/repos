@@ -118,6 +118,9 @@
     <Compile Include="FormTerrain2\FormTerrain2.Bridge.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormTerrain2\FormTerrain2.Clothes.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="FormTerrain2\FormTerrain2.Camera.cs">
       <SubType>Form</SubType>
     </Compile>

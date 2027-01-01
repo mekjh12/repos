@@ -13,6 +13,9 @@ namespace Model3d
             set => _textureType = value;
         }
 
+        /// <summary>모델 파일에 적힌 재질의 이름. 옷을 입었을 때 가릴 몸의 묶음을 고르는 데 쓴다 (null = 없음)</summary>
+        public string MaterialName { get; set; }
+
         public Texture Texture
         {
             get => _texture;

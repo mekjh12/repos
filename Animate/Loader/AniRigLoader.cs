@@ -227,6 +227,7 @@ namespace Animate
                 {
                     TexturedModel texturedModel = new TexturedModel(_rawModel, textures[imageName]);
                     texturedModel.IsDrawElement = false;
+                    texturedModel.MaterialName = meshTriangles.Material.Replace("-material", "");
                     texturedModels.Add(texturedModel);
                 }
 

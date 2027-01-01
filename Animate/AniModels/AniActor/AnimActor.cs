@@ -1,4 +1,5 @@
 ﻿using Common.Abstractions;
+using Model3d;
 using OpenGL;
 using System;
 using System.Collections.Generic;
@@ -17,6 +18,7 @@ namespace Animate
         protected Action _updateBefore; // 업데이트 전 콜백
         protected Action _updateAfter; // 업데이트 후 콜백
         protected Transform _transform; // 트랜스폼
+        protected Outfit _outfit; // 옷차림 (null = 리그의 모델을 그대로 그린다)
 
         // 아이템은 하나의 뼈대에 부착할 수 있는 텍스쳐 모델들이다.
         // 애니리그에 부착할 텍스쳐 모델 리스트(아이템으로 모자, 옷 등을 부착할 수 있다.)
@@ -27,6 +29,10 @@ namespace Animate
         public string Name { get => _name; set => _name = value; }
         public AnimRig AniRig => _aniRig;
         public Animator Animator => _animator;
+
+        /// <summary>이 액터의 옷차림. null 이면 리그의 모델을 그대로 그린다</summary>
+        public Outfit Outfit { get => _outfit; set => _outfit = value; }
+
         public Transform Transform => _transform;
         public float MotionTime => _animator.MotionTime;
         public Motionable CurrentMotion => _animator.CurrentMotion;
@@ -159,7 +165,8 @@ namespace Animate
 
             if (_renderingMode == RenderingMode.Animation)
             {
-                Renderer3d.RenderSkinning(ashader, finalModelMatrix, vp, _aniRig.TexturedModels, _animator.AnimatedTransforms);
+                List<TexturedModel> models = _outfit != null ? _outfit.Models : _aniRig.TexturedModels;
+                Renderer3d.RenderSkinning(ashader, finalModelMatrix, vp, models, _animator.AnimatedTransforms);
                 //Renderer3d.RenderRigidBody(ashader, ModelMatrix, vp, _items.Values.ToList(),  _animator.RootTransforms);
             }
             else if (_renderingMode == RenderingMode.BoneWeight)

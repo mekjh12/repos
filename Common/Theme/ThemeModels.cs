@@ -50,8 +50,21 @@ namespace Common.Theme
         /// <summary>모션 폴더 (`Res/Action` 아래). 뼈대가 같으면 테마가 달라도 함께 쓴다</summary>
         [JsonProperty("motions")] public string Motions { get; private set; }
 
+        /// <summary>처음에 입고 있는 옷의 이름 (`clothes.json`)</summary>
+        [JsonProperty("wears")] public string[] Wears { get; private set; } = new string[0];
+
         /// <summary>모션 폴더의 전체 경로</summary>
         [JsonIgnore] public string MotionFolder => Path.Combine(ProjectFolder.Motions, Motions ?? "");
+    }
+
+    /// <summary>옷 한 벌 (`Actors/clothes.json`)</summary>
+    public sealed class ClothModel : ThemeItem
+    {
+        /// <summary>자리 (`bottom`, `top` 처럼 적는다). 한 자리에는 한 벌만 입는다</summary>
+        [JsonProperty("slot")] public string Slot { get; private set; }
+
+        /// <summary>이 옷을 입으면 그리지 않는 몸의 재질 이름</summary>
+        [JsonProperty("hides")] public string[] Hides { get; private set; } = new string[0];
     }
 
     /// <summary>테마의 땅 텍스처. 모두 `Ground` 폴더의 그림 이름이다 (확장자를 뺀 것). 경로는 `ThemeProfile.FindGround` 로 찾는다</summary>

@@ -110,6 +110,7 @@ namespace csgl3d
             _human = new Human(player.Key, rig);
             _human.Collider = new ActorCollider(ACTOR_COLLISION_RADIUS, ACTOR_HEIGHT);
             _human.SetMotion(HUMAN_ACTION.BREATHING_IDLE);
+            InitClothes(player, rig);
 
             // 종류는 당나귀 리소스가 없어도 만든다. (당나귀 모델은 세울 때 _donkeyRig 로 만든다)
             InitCharacterKinds();

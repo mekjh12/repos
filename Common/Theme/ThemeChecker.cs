@@ -80,6 +80,7 @@ namespace Common.Theme
                     Use(name, actor.FilePath);
                     if (string.IsNullOrEmpty(actor.Motions) || !Directory.Exists(actor.MotionFolder)) _problems.Add($"{name}: 모션 폴더가 없음 {actor.MotionFolder}");
                 }
+                foreach (ClothModel cloth in theme.Clothes) Use(name, cloth.FilePath);
             });
         }
 
@@ -103,6 +104,7 @@ namespace Common.Theme
                     }
                 });
                 Try(() => CheckKeys(name, ThemeProfile.ACTOR_FILE, ThemeProfile.ReadItems<ActorModel>(folder, ThemeProfile.ACTOR_FOLDER, ThemeProfile.ACTOR_FILE)));
+                Try(() => CheckKeys(name, ThemeProfile.CLOTH_FILE, ThemeProfile.ReadItems<ClothModel>(folder, ThemeProfile.ACTOR_FOLDER, ThemeProfile.CLOTH_FILE)));
 
                 string ground = Path.Combine(folder, ThemeProfile.GROUND_FOLDER);
                 if (!Directory.Exists(ground)) continue;
