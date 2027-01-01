@@ -65,6 +65,8 @@
     <Compile Include="Blueprint\BuildingPlacer.cs" />
     <Compile Include="Blueprint\Footprint.cs" />
     <Compile Include="Blueprint\StructureDoors.cs" />
+    <Compile Include="Collision\IPieceVolume.cs" />
+    <Compile Include="Collision\RoofVolume.cs" />
     <Compile Include="Collision\StructureSight.cs" />
     <Compile Include="Ground\IYardPainter.cs" />
     <Compile Include="Ground\StructureFarYards.cs" />
@@ -75,6 +77,7 @@
     <Compile Include="Zone\IStructureContent.cs" />
     <Compile Include="Piece\Piece.cs" />
     <Compile Include="Piece\PieceKind.cs" />
+    <Compile Include="Piece\PieceLook.cs" />
     <Compile Include="Mesh\PieceMeshBuilder.cs" />
     <Compile Include="Mesh\PieceMeshBuilder.Door.cs" />
     <Compile Include="Mesh\PieceMeshBuilder.Props.cs" />

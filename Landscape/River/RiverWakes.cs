@@ -21,8 +21,6 @@ namespace Landscape
         private const int FLOATS = 8;                       // 물살 하나의 float 수: 자리 3, 반지름, 흐름 2, 수면의 비탈, 난수
         private const float AWASH = 0.10f;                  // 수면 밑으로 이만큼 잠긴 바위까지 물살을 만든다 (m)
         private const float MIN_RADIUS = 0.12f;             // 가장 작은 반지름 (m)
-        private const float LEG_SPREAD = 0.36f;             // 섶다리의 가운데에서 통나무까지 (다리의 폭에 대한 비율)
-        private const float LEG_RADIUS = 0.13f;             // 통나무 둘레의 물살의 반지름 (m)
         private const float FALL_REACH = 4.0f;              // 수면의 비탈을 재는 거리 (m)
 
         private readonly StructureStore _store;             // 놓은 바위와 기둥
@@ -174,16 +172,16 @@ namespace Landscape
                 float speed = (float)Math.Sqrt(flow.x * flow.x + flow.y * flow.y), fall = 0.0f;
                 if (speed > 1.0e-3f && map.TrySample(x + flow.x / speed * FALL_REACH, y + flow.y / speed * FALL_REACH, _zoneSize, out float lower, out _, out _))
                     fall = (lower - level) / FALL_REACH;
-                if (piece.Kind != PieceKind.BridgeLeg)
+                if (piece.Kind.LegRadius <= 0.0f)
                 {
                     AddWake(x, y, level, GetRadius(piece, level), flow, fall);
                     continue;
                 }
 
                 // 섶다리의 다리는 통나무 두 개이다
-                float side = piece.Depth * LEG_SPREAD, sin = (float)Math.Sin(piece.Yaw), cos = (float)Math.Cos(piece.Yaw);
-                AddWake(x - sin * side, y + cos * side, level, LEG_RADIUS, flow, fall);
-                AddWake(x + sin * side, y - cos * side, level, LEG_RADIUS, flow, fall);
+                float side = piece.Depth * piece.Kind.LegSpread, sin = (float)Math.Sin(piece.Yaw), cos = (float)Math.Cos(piece.Yaw);
+                AddWake(x - sin * side, y + cos * side, level, piece.Kind.LegRadius, flow, fall);
+                AddWake(x + sin * side, y - cos * side, level, piece.Kind.LegRadius, flow, fall);
             }
         }
 

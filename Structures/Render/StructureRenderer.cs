@@ -44,7 +44,7 @@ namespace Structures
     /// |---|---|---|---|
     /// | 0 -> 1 | 수키와의 높이, 서까래 | 0.06 m | 약 52 m |
     /// | 1 -> 2 | 처마 밑, 주춧돌 | 0.18 m | 약 156 m |
-    /// | 1 -> 2 (벽, 창호문, 대문) | 벽의 나무 뼈대 | 0.4 m (`PieceMeshBuilder.GetLodDetail`) | 약 350 m |
+    /// | 1 -> 2 (벽, 창호문, 대문) | 벽의 나무 뼈대 | 0.4 m (`PieceLook.GetLodDetail`) | 약 350 m |
     /// | 2 -> 3 | 처마 두께, 용마루의 줄 | 1 m | 약 870 m |
     ///
     /// - 집이 아니라 부재마다 고른다. 낱개 조각과 건물이 같은 길로 간다
@@ -176,13 +176,13 @@ namespace Structures
                 models[k] = kind.Width * 0.5f;
                 models[k + 1] = kind.Depth * 0.5f;
                 models[k + 2] = kind.Thickness;
-                models[k + 3] = PieceMeshBuilder.GetFoundationLayer(kind);
+                models[k + 3] = kind.Look.FoundationLayer;
                 models[k + 4] = Math.Max(kind.Radius, builder.GetRadius(firstVertex));
-                models[k + 5] = PieceMeshBuilder.IsTextureWorldAligned(kind) ? 1.0f : 0.0f;
-                models[k + 6] = PieceMeshBuilder.GetLodDetail(kind, 2);
+                models[k + 5] = kind.Look.IsTextureWorldAligned ? 1.0f : 0.0f;
+                models[k + 6] = kind.Look.GetLodDetail(2);
                 models[k + 7] = kind.IsRock ? 1.0f : 0.0f;
-                models[k + 8] = PieceMeshBuilder.GetLodDetail(kind, 0);
-                models[k + 9] = PieceMeshBuilder.GetLodDetail(kind, 1);
+                models[k + 8] = kind.Look.GetLodDetail(0);
+                models[k + 9] = kind.Look.GetLodDetail(1);
                 models[k + 10] = PieceMeshBuilder.GetDepthOrder(kind, true);
                 models[k + 11] = PieceMeshBuilder.GetDepthOrder(kind, false);
                 builder.GetBounds(firstVertex, out Vertex3f min, out Vertex3f max);
@@ -193,7 +193,7 @@ namespace Structures
                 models[k + 16] = max.x;
                 models[k + 17] = max.y;
                 models[k + 18] = max.z;
-                models[k + 19] = PieceMeshBuilder.IsRound(kind) ? 1.0f : 0.0f;
+                models[k + 19] = kind.Look.IsRound ? 1.0f : 0.0f;
             }
             int firstCubeIndex = builder.IndexCount;
             builder.AppendUnitCube();
@@ -459,7 +459,7 @@ namespace Structures
             first += (uint)_instances.Count;
             _commands[(foundation + 1) * COMMAND_UINTS + 4] = first;     // 둥근 기초: 둥근 부재에만 있다
             for (int i = 0; i < _instances.Counts.Count; i++)
-                if (PieceMeshBuilder.IsRound(PieceModel.GetKind(i))) first += (uint)_instances.Counts[i];
+                if (PieceModel.GetKind(i).Look.IsRound) first += (uint)_instances.Counts[i];
 
             Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _visibleBuffer);
             Gl.BufferData(BufferTarget.ShaderStorageBuffer, Math.Max(1, first) * sizeof(uint), IntPtr.Zero, BufferUsage.DynamicCopy);
@@ -589,9 +589,9 @@ namespace Structures
             float bodyBottom = piece.TopZ - piece.Thickness;
             if (piece.BottomZ >= bodyBottom - PieceMeshBuilder.MIN_FOUNDATION) return;
 
-            Draw(PieceMeshBuilder.IsRound(piece.Kind) ? _cylinder : _cube, piece, 0.0f, 0.0f, (piece.BottomZ + bodyBottom) * 0.5f,
+            Draw(piece.Kind.Look.IsRound ? _cylinder : _cube, piece, 0.0f, 0.0f, (piece.BottomZ + bodyBottom) * 0.5f,
                 piece.Kind.Width * 0.5f, piece.Kind.Depth * 0.5f, (bodyBottom - piece.BottomZ) * 0.5f,
-                PieceMeshBuilder.GetFoundationLayer(piece.Kind));
+                piece.Kind.Look.FoundationLayer);
         }
 
         /// <summary>기둥 모양의 자리를 모서리 12개로 그린다.</summary>
@@ -712,7 +712,7 @@ namespace Structures
             model[3, 1] = piece.LocalY + offsetX * sin + offsetY * cos;
             model[3, 2] = z;
 
-            float textureHeight = PieceMeshBuilder.IsTextureWorldAligned(piece.Kind) ? z : z - piece.TopZ;
+            float textureHeight = piece.Kind.Look.IsTextureWorldAligned ? z : z - piece.TopZ;
 
             _shader.LoadModel(model);
             _shader.LoadTextureSpace(scaleX, scaleY, scaleZ, textureHeight);

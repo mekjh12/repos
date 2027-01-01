@@ -220,10 +220,10 @@ namespace Structures
             const float LOOK_OUT = 0.1f;        // 변에서 이만큼 밖에 있는 것을 맞닿은 것으로 본다 (m)
             float halfX = kind.Width * 0.5f + LOOK_OUT;
             float halfY = kind.Depth * 0.5f + LOOK_OUT;
-            float flight = kind.StepCount * PieceKind.STAIR_RISE;
+            float flight = kind.StepCount * kind.StairRise;
 
             float? back = _heightQuery((float)(worldX - Math.Sin(yaw) * halfY), (float)(worldY + Math.Cos(yaw) * halfY));
-            if (back.HasValue) topZ = back.Value + PieceKind.STAIR_RISE;
+            if (back.HasValue) topZ = back.Value + kind.StairRise;
 
             if (TryFindTop(worldX, worldY, yaw, 0.0f, halfY, PieceRole.Floor, referenceZ + STAIR_REACH, out float found)) topZ = found;
             else if (TryFindTop(worldX, worldY, yaw, 0.0f, halfY, PieceRole.Stair, referenceZ + STAIR_REACH + flight, out found)) topZ = found - flight;

@@ -26,15 +26,6 @@ namespace Structures
     {
         private const float THIN = 0.5f;                // 가로와 세로가 모두 이보다 작으면 가는 것으로 본다 (m)
         private const float EYE_GAP = 0.5f;             // 가는 것이 카메라 앞에서 이만큼 안에 있으면 막힌 것으로 본다 (m)
-        private const float WALL_LINTEL = 0.35f;        // 벽에 난 문 위 인방의 높이 (m)
-        private const float GATE_LINTEL = 0.9f;         // 대문 위 인방과 지붕의 높이 (m)
-        private const float EAVE = 0.9f;                // 지붕이 벽 중심선 밖으로 나온 길이 (m)
-        private const float EAVE_THICKNESS = 0.3f;      // 처마의 두께 (m)
-        private const float RIDGE = 0.3f;               // 용마루 폭의 절반 (m)
-        private const float GABLE_END = 0.35f;          // 팔작지붕의 합각이 서는 x (m). 여기까지는 박공지붕과 같다
-        private const float THATCH_HIP_START = -0.3f;   // 초가 끝지붕의 용마루가 끝나는 x (m)
-        private const float CORNER_REACH = 1.6f;        // 추녀가 들리기 시작하는, 처마 모퉁이까지의 거리 (m)
-        private const float CORNER_LIFT = 0.3f;         // 추녀 끝이 들리는 높이 (m)
         private const float STEP = 0.1f;                // 지붕과 바위 속을 나아가는 거리 (m)
         private const int REFINE_COUNT = 5;             // 막힌 자리를 좁히는 횟수. 한 번에 절반이 된다
 
@@ -79,7 +70,7 @@ namespace Structures
         private void Shorten(Vertex3f origin, Vertex3f direction, float margin, bool isEndOnly, Building owner, ref float limit)
         {
             float halfX = direction.x * limit * 0.5f, halfY = direction.y * limit * 0.5f;
-            float extentX = Math.Abs(halfX) + EAVE + margin, extentY = Math.Abs(halfY) + EAVE + margin;
+            float extentX = Math.Abs(halfX) + PieceKind.MaxOverhang + margin, extentY = Math.Abs(halfY) + PieceKind.MaxOverhang + margin;
 
             _store.CollectSolid(origin.x + halfX, origin.y + halfY, extentX, extentY, _near);
             for (int i = 0; i < _near.Count; i++) ShortenByPiece(_near[i], owner, origin, direction, margin, isEndOnly, ref limit);
@@ -107,10 +98,11 @@ namespace Structures
             Vertex3f forward = new Vertex3f(direction.x * cos + direction.y * sin, -direction.x * sin + direction.y * cos, direction.z);
 
             float halfX = piece.Width * 0.5f, halfY = piece.Depth * 0.5f;
-            if (kind.Role == PieceRole.Roof)
+            if (kind.Volume != null)
             {
-                if (TryClip(start, forward, -halfX - EAVE - margin, halfX + EAVE + margin, -halfY - EAVE - margin, halfY + EAVE + margin,
-                    piece.BottomZ - EAVE_THICKNESS - margin, piece.TopZ + margin, out float enter, out float exit))
+                float overhang = kind.Overhang;
+                if (TryClip(start, forward, -halfX - overhang - margin, halfX + overhang + margin, -halfY - overhang - margin, halfY + overhang + margin,
+                    piece.BottomZ - kind.Volume.Droop - margin, piece.TopZ + margin, out float enter, out float exit))
                     March(piece, start, forward, enter, exit, margin, isEndOnly, ref limit);
                 return;
             }
@@ -132,7 +124,7 @@ namespace Structures
             float jambCenter = (halfX + open) * 0.5f, jambHalf = (halfX - open) * 0.5f;
             ShortenByBox(start, forward, -jambCenter, jambHalf, halfY, piece.BottomZ, piece.TopZ, margin, isEndOnly, ref limit);
             ShortenByBox(start, forward, jambCenter, jambHalf, halfY, piece.BottomZ, piece.TopZ, margin, isEndOnly, ref limit);
-            float lintel = kind.IsCarrier ? WALL_LINTEL : kind == PieceKind.Gate ? GATE_LINTEL : 0.0f;
+            float lintel = kind.LintelHeight;
             if (lintel > 0.0f) ShortenByBox(start, forward, 0.0f, open, halfY, piece.TopZ - lintel, piece.TopZ, margin, isEndOnly, ref limit);
         }
 
@@ -197,45 +189,7 @@ namespace Structures
                 return rock != RockShape.EMPTY && z <= rock + margin;
             }
 
-            float run = GetRoofRun(piece.Kind, x, y);
-            if (run > PieceKind.KAN + EAVE) return false;
-
-            float top = run < RIDGE ? piece.TopZ : piece.TopZ - piece.Rise + PieceMeshBuilder.GetRoofHeight(piece.Kind, run);
-            float bottom = run <= PieceKind.KAN ? piece.BottomZ : top - EAVE_THICKNESS;      // 벽 안쪽은 천장까지 막힌 것으로 본다
-            if (!piece.Kind.IsThatched && IsNearCorner(piece.Kind, x, y)) top += CORNER_LIFT;
-            return z >= bottom - margin && z <= top + margin;
-        }
-
-        /// <summary>용마루에서 처마 쪽으로 흘러내린 수평 거리 (m). 지붕이 없는 자리이면 처마보다 먼 값을 준다</summary>
-        private static float GetRoofRun(PieceKind kind, float x, float y)
-        {
-            const float NONE = float.MaxValue;
-            float halfX = kind.Width * 0.5f;
-            float acrossX = Math.Abs(x), acrossY = Math.Abs(y);
-
-            if (kind == PieceKind.PavilionRoof) return Math.Max(acrossX, acrossY);
-            if (x < -halfX) return NONE;
-            if (kind == PieceKind.CornerRoof || kind == PieceKind.ThatchCorner)
-            {
-                // -x 쪽과 -y 쪽으로 뻗은 두 지붕 가운데 높은 것
-                return y < -halfX ? NONE : Math.Min(Math.Max(acrossY, x), Math.Max(acrossX, y));
-            }
-            if (kind == PieceKind.HipRoof) return x < GABLE_END ? acrossY : Math.Max(acrossY, x + PieceKind.KAN - halfX);
-            if (kind == PieceKind.ThatchEnd)
-            {
-                float length = PieceKind.KAN + EAVE;
-                return Math.Max(acrossY, (x - THATCH_HIP_START) * length / (halfX + EAVE - THATCH_HIP_START));
-            }
-            return x > halfX ? NONE : acrossY;
-        }
-
-        /// <summary>추녀가 들리는, 처마의 모퉁이 둘레인가</summary>
-        private static bool IsNearCorner(PieceKind kind, float x, float y)
-        {
-            if (kind == PieceKind.TileRoof) return false;
-            float edgeX = kind.Width * 0.5f + EAVE - CORNER_REACH, edgeY = kind.Depth * 0.5f + EAVE - CORNER_REACH;
-            if (kind == PieceKind.PavilionRoof) return Math.Abs(x) > edgeX && Math.Abs(y) > edgeY;
-            return x > edgeX && (kind == PieceKind.CornerRoof ? y : Math.Abs(y)) > edgeY;
+            return piece.Kind.Volume.IsInside(piece, x, y, z, margin);
         }
 
         /// <summary>조각을 감싸는 원이 위에서 본 광선에 닿는가. 닿지 않는 것이 대부분이므로 회전을 구하기 전에 거른다</summary>
@@ -248,7 +202,7 @@ namespace Structures
             dx -= direction.x * t;
             dy -= direction.y * t;
 
-            float reach = piece.Radius + margin + (piece.Kind.Role == PieceRole.Roof ? EAVE * 1.5f : 0.0f);
+            float reach = piece.Radius + margin + piece.Kind.Overhang * 1.5f;
             return dx * dx + dy * dy <= reach * reach;
         }
 

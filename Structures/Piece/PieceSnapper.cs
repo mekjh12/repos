@@ -203,7 +203,7 @@ namespace Structures
                 case PieceRole.Post:
                     if (isOnPlate) AddCorners(anchor, halfA, a.Depth * 0.5f, 0.0f);
                     else if (on == PieceRole.Wall) AddPair(anchor, halfA, 0.0f, 0.0f, 0.0f);
-                    else if (on == PieceRole.Post) AddCross(anchor, PieceKind.KAN, 0.0f);
+                    else if (on == PieceRole.Post) AddCross(anchor, _kind.PostSpan, 0.0f);
                     break;
 
                 case PieceRole.Stair:
@@ -298,9 +298,13 @@ namespace Structures
         /// <summary>지붕이 이어지는 쪽의 방향 (지붕의 +x 에서 잰 각도)</summary>
         private static float[] GetRoofArms(PieceKind kind)
         {
-            if (kind == PieceKind.TileRoof || kind == PieceKind.ThatchRoof) return BOTH_ARMS;
-            if (kind == PieceKind.HipRoof || kind == PieceKind.ThatchEnd) return HIP_ARMS;
-            return kind == PieceKind.CornerRoof || kind == PieceKind.ThatchCorner ? CORNER_ARMS : NO_ARMS;
+            switch (kind.RoofForm)
+            {
+                case RoofForm.Gable: return BOTH_ARMS;
+                case RoofForm.Hip: return HIP_ARMS;
+                case RoofForm.Corner: return CORNER_ARMS;
+                default: return NO_ARMS;
+            }
         }
 
         /// <summary>(x, y) 와 그 반대쪽, 후보 두 개를 넣는다.</summary>

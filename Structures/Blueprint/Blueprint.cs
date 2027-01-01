@@ -93,7 +93,7 @@ namespace Structures
             {
                 _models[i] = PieceModel.Of(pieces[i], pieces, SPACE_SIZE, out _isTurned[i]);
                 if (pieces[i].Kind.IsDoor) _doors.Add(i);
-                if (pieces[i].Kind == PieceKind.PaperDoor) _isTurned[i] = IsFacingIn(pieces[i]);
+                if (pieces[i].Kind.OpensOutward) _isTurned[i] = IsFacingIn(pieces[i]);
             }
             Collision = new StructureCollision(_store);
             Picker = new PiecePicker(_store, (x, y) => null);
@@ -150,7 +150,7 @@ namespace Structures
         }
 
         /// <summary>
-        /// 창호문의 앞(-y)이 집의 가운데를 보는가. 창호문은 앞뒤가 같아 놓은 방향으로는 바깥을 알 수 없으므로, 문짝이 집의 가운데에서 먼 쪽으로 열리게 돌려 그린다
+        /// 앞뒤가 같은 문(`PieceKind.OpensOutward`)의 앞(-y)이 집의 가운데를 보는가. 창호문은 앞뒤가 같아 놓은 방향으로는 바깥을 알 수 없으므로, 문짝이 집의 가운데에서 먼 쪽으로 열리게 돌려 그린다
         /// </summary>
         private static bool IsFacingIn(Piece piece)
         {

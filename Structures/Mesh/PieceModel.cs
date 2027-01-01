@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Structures
 {
@@ -26,7 +27,7 @@ namespace Structures
         private const float LEVEL_RANGE = 0.05f;    // 높이 차이가 이 안이면 이어진 지붕으로 본다 (m)
         private const float LOOK_OUT = 0.1f;        // 끝에서 이만큼 밖을 살펴 이웃 지붕을 찾는다 (m)
 
-        private static readonly PieceKind[] OPENABLE = { PieceKind.TileRoof, PieceKind.ThatchRoof };   // 끝이 열리는 종류
+        private static readonly PieceKind[] OPENABLE = PieceKind.All.Where(k => k.RoofForm == RoofForm.Gable).ToArray();   // 끝이 열리는 종류 (맞배)
         private static readonly Dictionary<PieceKind, int> KIND_MODELS = MakeKindModels();      // 종류 -> 모델 번호
 
         /// <summary>모델의 수</summary>

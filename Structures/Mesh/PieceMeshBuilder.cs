@@ -27,7 +27,7 @@ namespace Structures
     /// - 텍스처 좌표는 위치에서 구하므로 면마다 **텍스처의 위쪽** 만 정하면 된다. 나무는 위쪽이 결 방향이다
     ///
     /// ## LOD
-    /// 종류마다 네 벌을 만든다. 멀리서 1 ~ 2 픽셀이 안 되는 것을 뺀다 (빼는 것의 크기는 `GetLodDetail`, 바꾸는 거리는 `StructureRenderer`)
+    /// 종류마다 네 벌을 만든다. 멀리서 1 ~ 2 픽셀이 안 되는 것을 뺀다 (빼는 것의 크기는 `PieceLook.GetLodDetail`, 바꾸는 거리는 `StructureRenderer`)
     /// | LOD | 내용 |
     /// |---|---|
     /// | 0 | 모두 |
@@ -53,9 +53,9 @@ namespace Structures
         public const string ROCK_MATERIAL = "rock";    // 바위 재질의 이름. 그림은 `Res\Structure` 가 아니라 테마의 `Ground` 에 있다
 
         // 재질 번호. MATERIALS 의 순서와 같아야 한다
-        private const float LAYER_YARD_WALL = 0.0f;    // 토석담
+        internal const float LAYER_YARD_WALL = 0.0f;   // 토석담
         private const float LAYER_PAVING = 1.0f;       // 박석 바닥 (한 칸에 3 x 3)
-        private const float LAYER_STONE_BASE = 2.0f;   // 장대석 (한 줄 0.3 m)
+        internal const float LAYER_STONE_BASE = 2.0f;  // 장대석 (한 줄 0.3 m)
         private const float LAYER_PLASTER = 3.0f;      // 회벽
         internal const float LAYER_WOOD = 4.0f;        // 기둥, 보, 서까래
         private const float LAYER_DECK = 5.0f;         // 우물마루 (한 칸)
@@ -65,8 +65,8 @@ namespace Structures
         private const float LAYER_RIDGE_TILE = 9.0f;   // 용마루 적새
         internal const float LAYER_THATCH = 10.0f;     // 볏짚 이엉 (한 켜 0.4 m)
         private const float LAYER_MUD = 11.0f;         // 황토 흙벽
-        private const float LAYER_BRUSH = 12.0f;       // 싸리울 (윗면에서 0.3, 1.0 m 아래에 띠)
-        private const float LAYER_FIELD_STONE = 13.0f; // 막돌 (진흙 없이 쌓은 돌)
+        internal const float LAYER_BRUSH = 12.0f;      // 싸리울 (윗면에서 0.3, 1.0 m 아래에 띠)
+        internal const float LAYER_FIELD_STONE = 13.0f;// 막돌 (진흙 없이 쌓은 돌)
         private const float LAYER_LOG_END = 14.0f;     // 장작 마구리
         private const float LAYER_ONGGI = 15.0f;       // 옹기
         private const float LAYER_ROCK = 16.0f;        // 바위. 그림은 테마의 것을 쓴다. Structure.frag 와 같게
@@ -277,47 +277,6 @@ namespace Structures
                     max = isFirst ? new Vertex3f(x, y, z) : new Vertex3f(Math.Max(max.x, x), Math.Max(max.y, y), Math.Max(max.z, z));
                 }
             }
-        }
-
-        /// <summary>
-        /// 땅까지 내려가는 기초에 입힐 재질 번호. 담장과 싸리울은 몸통이 그대로 내려가고, 토방은 토석담, 살림은 막돌, 나머지는 장대석이다.
-        /// </summary>
-        public static float GetFoundationLayer(PieceKind kind)
-        {
-            if (kind == PieceKind.BrushFence || kind == PieceKind.BrushGate) return LAYER_BRUSH;
-            if (kind.Role == PieceRole.Prop) return LAYER_FIELD_STONE;
-            return kind == PieceKind.YardWall || kind == PieceKind.EarthPlatform ? LAYER_YARD_WALL : LAYER_STONE_BASE;
-        }
-
-        /// <summary>
-        /// 몸체가 둥근 부재인가. 기초도 둥글게 깔아 네모난 모서리가 밖으로 나오지 않게 한다.
-        /// </summary>
-        public static bool IsRound(PieceKind kind)
-        {
-            return kind == PieceKind.Haystack || kind == PieceKind.Well || kind == PieceKind.StoneTower;
-        }
-
-        /// <summary>
-        /// 텍스처의 세로 기준이 월드 높이인가. 비탈에서 한 단씩 어긋나도 무늬가 이어져야 하는 담장과 토방만 그렇다.
-        /// 나머지는 조각의 윗면이 기준이라 어느 높이에 놓아도 돌 줄과 창살의 자리가 맞는다.
-        /// </summary>
-        public static bool IsTextureWorldAligned(PieceKind kind)
-        {
-            return kind == PieceKind.YardWall || kind == PieceKind.EarthPlatform;
-        }
-
-        /// <summary>
-        /// lod 에서 다음 LOD 로 갈 때 없어지는 세부의 크기 (m). 이것이 화면에서 몇 픽셀 안 되는 거리에서 바꾼다.
-        /// - 밝은 회벽 위의 어두운 나무는 1 픽셀이 안 되어도 눈에 띈다. 벽과 문은 LOD1 도 가벼우므로 실제 크기(0.18)보다 크게 잡아 오래 남긴다
-        /// </summary>
-        /// <param name="kind">종류</param>
-        /// <param name="lod">지금 LOD (0 ~ 2)</param>
-        public static float GetLodDetail(PieceKind kind, int lod)
-        {
-            if (kind.IsRock) return lod == 0 ? 0.03f : lod == 1 ? 0.08f : 0.2f;                                      // 겉면의 굴곡. 바위의 크기를 곱해 쓴다
-            if (lod == 0) return 0.06f;                                                                             // 수키와의 높이, 인방이 튀어나온 깊이
-            if (lod == 2) return 1.0f;                                                                              // 처마 두께, 용마루의 줄. 900 m 쯤에서 바꾸려고 정한 값이다
-            return kind.Role == PieceRole.Wall && kind != PieceKind.YardWall && kind != PieceKind.BrushFence ? 0.4f : 0.18f;     // 벽의 뼈대, 나머지는 처마 두께와 주춧돌
         }
 
         /// <summary>

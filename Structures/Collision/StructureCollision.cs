@@ -204,10 +204,10 @@ namespace Structures
         private bool PushOutOfStairs(Piece piece, float maxTopZ, float radius, ref float worldX, ref float worldY)
         {
             int blocked = 0;        // 높은 쪽(+y)부터 센, 올라설 수 없는 단의 수
-            while (blocked < piece.Kind.StepCount && piece.TopZ - (blocked + 1) * PieceKind.STAIR_RISE > maxTopZ) blocked++;
+            while (blocked < piece.Kind.StepCount && piece.TopZ - (blocked + 1) * piece.Kind.StairRise > maxTopZ) blocked++;
             if (blocked == 0) return false;
 
-            float halfY = blocked * PieceKind.STAIR_RUN * 0.5f;
+            float halfY = blocked * piece.Kind.StairRun * 0.5f;
             return PushOutOfRect(piece, 0.0f, piece.Kind.Width * 0.5f, piece.Kind.Depth * 0.5f - halfY, halfY, radius, ref worldX, ref worldY);
         }
 
@@ -325,8 +325,8 @@ namespace Structures
         {
             if (piece.Kind.StepCount == 0) return piece.TopZ;
 
-            int step = (int)Math.Floor((piece.Kind.Depth * 0.5f - y) / PieceKind.STAIR_RUN);
-            return piece.TopZ - (Math.Max(0, Math.Min(piece.Kind.StepCount - 1, step)) + 1) * PieceKind.STAIR_RISE;
+            int step = (int)Math.Floor((piece.Kind.Depth * 0.5f - y) / piece.Kind.StairRun);
+            return piece.TopZ - (Math.Max(0, Math.Min(piece.Kind.StepCount - 1, step)) + 1) * piece.Kind.StairRise;
         }
     }
 }
