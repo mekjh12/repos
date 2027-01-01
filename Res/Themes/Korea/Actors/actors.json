@@ -3,5 +3,5 @@
 //   sonbi 의 몸과 얼굴은 MPFB(MakeHuman) 의 CC0 자료로 만들었다. 믹사모 뼈 52개와 눈 뼈 4개
 //   wears = 처음에 입고 있는 옷 (clothes.json 의 key)
 [
-  { "key": "sonbi", "title": "선비", "file": "sonbi/sonbi.dae", "hipBone": "mixamorig_Hips", "motions": "Human", "wears": [ "baji", "jeogori" ] }
+  { "key": "sonbi", "title": "선비", "file": "sonbi/sonbi.dae", "hipBone": "mixamorig_Hips", "motions": "Human", "wears": [ "baji", "jeogori", "suyeom", "manggeon", "gat" ] }
 ]

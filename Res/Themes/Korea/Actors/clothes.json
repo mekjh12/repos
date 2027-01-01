@@ -3,5 +3,8 @@
 //   hides = 이 옷을 입으면 그리지 않는 몸의 재질
 [
   { "key": "baji", "title": "바지", "file": "clothes/baji.dae", "slot": "bottom", "hides": [ "skin_lower" ] },
-  { "key": "jeogori", "title": "저고리", "file": "clothes/jeogori.dae", "slot": "top", "hides": [ "skin_upper" ] }
+  { "key": "jeogori", "title": "저고리", "file": "clothes/jeogori.dae", "slot": "top", "hides": [ "skin_upper" ] },
+  { "key": "suyeom", "title": "수염", "file": "clothes/suyeom.dae", "slot": "beard", "hides": [] },
+  { "key": "manggeon", "title": "망건", "file": "clothes/manggeon.dae", "slot": "band", "hides": [] },
+  { "key": "gat", "title": "갓", "file": "clothes/gat.dae", "slot": "hat", "hides": [] }
 ]

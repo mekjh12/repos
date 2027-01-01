@@ -10,7 +10,7 @@ namespace csgl3d
     // 옷 입고 벗기. 옷의 목록은 테마의 Actors/clothes.json, 처음 입는 옷은 actors.json 의 wears 에 적는다
     public partial class FormTerrain2
     {
-        private const int CLOTH_COLUMNS = 2; // 메뉴 한 줄에 놓는 옷의 수
+        private const int CLOTH_COLUMNS = 3; // 메뉴 한 줄에 놓는 옷의 수
 
         private readonly Dictionary<string, Garment> _garments = new Dictionary<string, Garment>(); // 불러온 옷 (이름마다)
         private readonly Dictionary<string, UiCheckBox> _uiChkClothes = new Dictionary<string, UiCheckBox>(); // 옷마다의 체크박스
@@ -41,14 +41,14 @@ namespace csgl3d
                 if (_garments.TryGetValue(key, out Garment garment)) _human.Outfit.Wear(garment);
         }
 
-        /// <summary>메뉴의 오른쪽 열에 옷마다 체크박스를 만든다. InitUi 에서 부른다.</summary>
+        /// <summary>메뉴의 첫째 열에 옷마다 체크박스를 만든다. InitUi 에서 부른다.</summary>
         private void AddClothMenu()
         {
             UiText2.Rect row = default(UiText2.Rect);
             for (int i = 0; i < _theme.Clothes.Count; i++)
             {
                 ClothModel cloth = _theme.Clothes[i];
-                if (i % CLOTH_COLUMNS == 0) row = NextRowRect(1);
+                if (i % CLOTH_COLUMNS == 0) row = NextRowRect(0);
 
                 string key = cloth.Key;
                 _uiChkClothes[key] = AddMenuCheck("chkCloth_" + key, cloth.Title, () => ToggleCloth(key), $"{cloth.Title}를 입거나 벗습니다",
