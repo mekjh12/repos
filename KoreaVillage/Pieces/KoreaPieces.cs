@@ -182,10 +182,10 @@ namespace KoreaVillage
         /// <summary>궁판문. 홍살을 얹은 중문. 붉은 널문 두 짝이 안(+y)으로 열린다</summary>
         public static readonly PieceKind PalaceGate = new PieceKind(53, "궁판문", PieceRole.Wall, KAN * 2.0f, 0.3f, 3.0f, 3.0f, openingWidth: KAN, isCarrier: true, isSingle: true, turnSymmetry: 1, isDoor: true, lintelHeight: PALACE_GATE_LINTEL);
 
-        /// <summary>궁의 부재인가</summary>
+        /// <summary>궁의 부재인가. 지붕(`PalaceRoofPieces`)과 마당(`PalaceTerracePieces`), 담과 회랑(`PalaceYardPieces`), 궁문의 돌(`PalaceFortPieces`)도 그렇다</summary>
         public static bool IsPalace(PieceKind kind)
         {
-            return kind.Id >= PalaceColumn.Id && kind.Id <= PalaceGate.Id;
+            return kind.Id >= PalaceColumn.Id && kind.Id <= PalaceFortPieces.Stairs.Id;
         }
 
         /// <summary>
@@ -194,7 +194,7 @@ namespace KoreaVillage
         public static void Register()
         {
             // 이 순서가 `PieceKind.All` 의 순서이다. 화면의 메뉴가 이 순서에 맞춰져 있으므로 뒤에만 덧붙인다
-            PieceKind.Register(new List<PieceKind>
+            List<PieceKind> kinds = new List<PieceKind>
             {
                 Platform, Column, PlasterWall, PaperDoor, WoodDeck, TileRoof, YardWall, Gate,
                 HipRoof, CornerRoof, PavilionRoof, Railing, RedGate, ThatchRoof, ThatchEnd, ThatchCorner,
@@ -203,7 +203,12 @@ namespace KoreaVillage
                 StoneStairs, RockKinds.RoundRock, RockKinds.EdgedRock, RockKinds.FlatRock, RockKinds.StandingRock, RockKinds.GreatRock, RockKinds.WideRock, RockKinds.Rubble,
                 SteppingStone, BridgeDeck, BridgeLeg,
                 PalaceColumn, PalaceColumnTop, BracketStrip, BracketHead, IkgongStrip, PalaceWall, PalaceLattice, PalaceDoor, PalaceTransom, PalaceGate
-            });
+            };
+            kinds.AddRange(PalaceRoofPieces.All);
+            kinds.AddRange(PalaceTerracePieces.All);
+            kinds.AddRange(PalaceYardPieces.All);
+            kinds.AddRange(PalaceFortPieces.All);
+            PieceKind.Register(kinds);
         }
     }
 }

@@ -105,6 +105,8 @@ namespace csgl3d
             _piecePicker = new PiecePicker(_structures, zoneHeight);
             _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
             _bridgePlanner = new BridgePlanner(_structures, zoneHeight);    // 다리 놓기 (FormTerrain2.Bridge.cs)
+            _palaceRoofPlanner = new PalaceRoofPlanner(_structures, _piecePlacer);   // 궁 지붕 얹기 (FormTerrain2.PalaceRoof.cs)
+            _palaceYardPlanner = new PalaceYardPlanner(_structures, _piecePlacer, _palaceRoofPlanner, zoneHeight);     // 회랑과 궁담 두르기 (FormTerrain2.PalaceYard.cs)
             _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
             _villageMaker = new VillageMaker(_structures, _buildingPlacer, _piecePlacer, new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded));
             _structureGroundCover = new StructureGroundCover(_structures, new StructureYardGround(_structures));
@@ -180,7 +182,7 @@ namespace csgl3d
         /// </summary>
         private bool HandleStructureWheel(int delta)
         {
-            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected()
+            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && !IsPalaceRoofSelected() && !GetSelectedYardForm().HasValue
                 && !GetSelectedCragKind().HasValue && GetSelectedTreeSpecies() < 0)) return false;
             if ((ModifierKeys & Keys.Control) == 0) return false;
 
@@ -208,6 +210,16 @@ namespace csgl3d
             if (GetSelectedCragKind().HasValue && (ModifierKeys & Keys.Shift) == 0)
             {
                 ChangeCragScale(notches);
+                return true;
+            }
+            if (IsPalaceRoofSelected())
+            {
+                ChangePalaceRoofForm(notches);
+                return true;
+            }
+            if (GetSelectedYardForm().HasValue)
+            {
+                ChangePalaceYardSize(notches, (ModifierKeys & Keys.Shift) != 0);
                 return true;
             }
             if (GetSelectedPieceKind()?.IsRock == true && (ModifierKeys & Keys.Shift) == 0)
@@ -272,6 +284,22 @@ namespace csgl3d
             {
                 if ((ModifierKeys & Keys.Shift) != 0) UpdateBridgeRemoving(camera, isPlaceRequested);   // FormTerrain2.Bridge.cs
                 else UpdateBridgePlacing(camera, bridge.Value, isPlaceRequested);
+                return;
+            }
+
+            if (IsPalaceRoofSelected())
+            {
+                if ((ModifierKeys & Keys.Shift) != 0) UpdatePalaceRoofRemoving(camera, isPlaceRequested);   // FormTerrain2.PalaceRoof.cs
+                else UpdatePalaceRoofPlacing(camera, isPlaceRequested);
+                return;
+            }
+
+            PalaceYardForm? yard = GetSelectedYardForm();
+            if (yard.HasValue)
+            {
+                bool isSizing = (ModifierKeys & Keys.Control) != 0;      // Ctrl + Shift + 휠로 앞뒤를 바꾸는 중에는 지우기로 보지 않는다
+                if ((ModifierKeys & Keys.Shift) != 0 && !isSizing) UpdatePalaceYardRemoving(camera, isPlaceRequested);   // FormTerrain2.PalaceYard.cs
+                else UpdatePalaceYardPlacing(camera, yard.Value, isPlaceRequested);
                 return;
             }
 
@@ -394,6 +422,7 @@ namespace csgl3d
                     _bridgePlanner.CollectBridge(_erasePiece, _bridgePieces);
                     AddBridgeLines(_bridgePieces, ERASE_COLOR);
                 }
+                if (_erasePiece?.Kind.RoofForm == RoofForm.Band) ShowPalaceRoof(_erasePiece, ERASE_COLOR);      // 궁 지붕도 통째로 지워진다
                 return true;
             }
 
@@ -422,6 +451,10 @@ namespace csgl3d
             else if (target.Kind.Role == PieceRole.Bridge)
             {
                 RemoveBridge(target);
+            }
+            else if (target.Kind.RoofForm == RoofForm.Band)
+            {
+                RemovePalaceRoof(target);
             }
             else
             {

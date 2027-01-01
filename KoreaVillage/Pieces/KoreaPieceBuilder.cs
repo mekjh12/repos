@@ -24,7 +24,7 @@ namespace KoreaVillage
     /// ---
     /// > 추녀가 있는 지붕(팔작, 모퉁이, 사모)은 `KoreaPieceBuilder.Roof.cs`, 난간과 홍살문은 `KoreaPieceBuilder.Wood.cs`,
     /// > 초가지붕은 `KoreaPieceBuilder.Thatch.cs`, 흙벽과 싸리울은 `KoreaPieceBuilder.Mud.cs`, 마당 살림과 마을 시설은 `KoreaPieceBuilder.Props.cs`,
-    /// > 궁의 기둥, 공포, 벽과 문은 `KoreaPieceBuilder.Palace.cs`, 문짝은 `KoreaPieceBuilder.Door.cs`, 다리는 `KoreaPieceBuilder.Bridge.cs` 에 있다
+    /// > 궁의 기둥, 공포, 벽과 문은 `KoreaPieceBuilder.Palace.cs`, 궁의 지붕은 `KoreaPieceBuilder.PalaceRoof.cs`, 월대와 마당은 `KoreaPieceBuilder.Terrace.cs`, 궁담은 `KoreaPieceBuilder.PalaceFence.cs`, 육축과 홍예는 `KoreaPieceBuilder.Fort.cs`, 문짝은 `KoreaPieceBuilder.Door.cs`, 다리는 `KoreaPieceBuilder.Bridge.cs` 에 있다
     /// > 바깥 크기는 `PieceKind` 의 값을 따른다. 처마, 주춧돌, 대문 지붕처럼 조금 튀어나온 것은 충돌에 넣지 않는다
     /// ! 창호, 마루, 박석 그림은 부재의 치수에 맞춰 그려져 있다. 치수를 바꾸면 그림도 바꿔야 한다
     /// </summary>
@@ -48,6 +48,9 @@ namespace KoreaVillage
         private const float LAYER_DANCHEONG = 18.0f;   // 단청한 창방, 평방, 도리
         private const float LAYER_BRACKET = 19.0f;     // 공포
         private const float LAYER_LATTICE = 20.0f;     // 빗살창
+        private const float LAYER_ROUGH_PAVING = 21.0f;   // 거친 박석
+        private const float LAYER_PALACE_WALL = 22.0f;    // 궁담의 사고석 (한 켜 0.2 m)
+        internal const float LAYER_FORT_STONE = 23.0f;    // 육축과 성벽의 성돌 (한 켜 0.4 m)
 
         private const float EAVE = 0.9f;               // 지붕 처마가 벽 중심선 밖으로 나온 길이 (m)
         private const float ROOF_RIDGE = 1.75f;        // 기둥 위에서 기와면 꼭대기까지의 높이 (m)
@@ -63,7 +66,7 @@ namespace KoreaVillage
         {
             "yardwall", "paving", "stonebase", "plaster", "wood", "deck", "gateplank", "changho", "rooftile", "ridgetile",
             "thatch", "mudwall", "brush", "fieldstone", "logend", "onggi", ROCK_MATERIAL,
-            "redwood", "dancheong", "bracket", "latticedoor"
+            "redwood", "dancheong", "bracket", "latticedoor", "roughpaving", "palacewall", "fortstone"
         };
 
         /// <summary>
@@ -76,7 +79,7 @@ namespace KoreaVillage
             { "wood", 1.0f }, { "deck", 0.45f }, { "gateplank", 0.5f }, { "changho", 0.8f },
             { "rooftile", 0.5f }, { "ridgetile", 0.8f }, { "thatch", 1.0f }, { "mudwall", 0.6f },
             { "brush", 0.5f }, { "fieldstone", 0.18f }, { "logend", 0.8f }, { "onggi", 0.4f },
-            { "redwood", 1.0f }, { "dancheong", 0.5f }, { "bracket", 0.5f }, { "latticedoor", 0.8f }
+            { "redwood", 1.0f }, { "dancheong", 0.5f }, { "bracket", 0.5f }, { "latticedoor", 0.8f }, { "roughpaving", 0.6f }, { "palacewall", 0.8f }, { "fortstone", 0.8f }
         };
         private static readonly Vertex3f WOOD = new Vertex3f(0.70f, 0.65f, 0.62f);         // 기둥, 보 (어두운 나무)
         private static readonly Vertex3f WOOD_LIGHT = new Vertex3f(0.95f, 0.92f, 0.88f);   // 머름, 서까래 (밝은 나무)

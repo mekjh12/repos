@@ -50,11 +50,11 @@ struct PieceModel           // 80 B
     vec4 boxMax;            // 쓰지 않는다
 };
 
-// turn.z 를 푼다: 모델 번호 6비트, 가로로 이은 수 - 1 이 9비트, 세로로 이은 수 - 1. (StructureInstanceBuffer.PackModel)
-int GetModel(float code)  { return int(code) & 63; }
+// turn.z 를 푼다: 모델 번호 7비트, 가로로 이은 수 - 1 이 9비트, 세로로 이은 수 - 1. (StructureInstanceBuffer.PackModel)
+int GetModel(float code)  { return int(code) & 127; }
 int GetSlot(float code)   { return int(code) & 4095; }       // turn.w 의 존 자리 번호 (StructureInstanceBuffer.PackSlot)
 int GetLook(float code)   { return int(code) >> 12; }        // turn.w 의 겉모습 번호 (Building.Look). 0 = 색을 바꾸지 않는다
-ivec2 GetCount(float code) { return ivec2((int(code) >> 6) & 511, int(code) >> 15) + 1; }
+ivec2 GetCount(float code) { return ivec2((int(code) >> 7) & 511, int(code) >> 16) + 1; }
 
 // 바위의 크기 (배). 바위는 겉모습 대신 크기(%)를 담는다. 나머지는 언제나 1 (StructureInstanceBuffer.PackSlot)
 float GetScale(PieceInstance piece, PieceModel model) { return model.bounds.w > 0.5 ? float(int(piece.turn.w) >> 12) * 0.01 : 1.0; }

@@ -111,7 +111,7 @@ namespace Structures
             for (int i = 0; i < near.Count; i++)
             {
                 Piece other = near[i];
-                if (other == self || other.Kind.Role != PieceRole.Roof || other.Kind.IsThatched != self.Kind.IsThatched) continue;
+                if (other == self || other.Kind.Role != PieceRole.Roof || other.Kind.RoofForm == RoofForm.Band || other.Kind.IsThatched != self.Kind.IsThatched) continue;
                 if (Math.Abs(other.TopZ - self.TopZ) > LEVEL_RANGE) continue;
 
                 double dx = worldX - other.ZoneX * (double)zoneSize - other.LocalX;

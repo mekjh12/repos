@@ -32,7 +32,18 @@ namespace KoreaVillage
             else if (kind == KoreaPieces.PalaceDoor) BuildPalaceDoor(kind);
             else if (kind == KoreaPieces.PalaceTransom) BuildPalaceTransom(kind);
             else if (kind == KoreaPieces.PalaceGate) BuildPalaceGate(kind);
-            else throw new ArgumentException("메시가 없는 궁의 부재입니다: " + kind.Name, nameof(kind));
+            else if (kind == PalaceTerracePieces.Terrace) BuildTerrace(kind);
+            else if (kind == PalaceTerracePieces.RoughPaving) BuildRoughPaving(kind);
+            else if (kind == PalaceTerracePieces.StoneRail) BuildStoneRail(kind);
+            else if (kind == PalaceTerracePieces.RoyalStairs) BuildRoyalStairs(kind);
+            else if (kind == PalaceTerracePieces.RankStone) BuildRankStone(kind);
+            else if (kind == PalaceYardPieces.Fence) BuildPalaceFence(kind);
+            else if (kind == PalaceYardPieces.FencePost) BuildPalaceFencePost(kind);
+            else if (kind == PalaceFortPieces.Base) BuildFortBase(kind);
+            else if (kind == PalaceFortPieces.Arch || kind == PalaceFortPieces.GreatArch) BuildFortArch(kind);
+            else if (kind == PalaceFortPieces.Parapet) BuildParapet(kind);
+            else if (kind == PalaceFortPieces.Stairs) BuildFortStairs(kind);
+            else if (!TryBuildPalaceRoof(kind)) throw new ArgumentException("메시가 없는 궁의 부재입니다: " + kind.Name, nameof(kind));
         }
 
         /// <summary>궁기둥 밑토막: 네모 받침과 둥근 주춧돌 위에 위가 조금 가는 붉은 기둥</summary>

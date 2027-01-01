@@ -152,6 +152,7 @@ namespace Structures
             Piece floor = null;
             for (int i = 0; i < _found.Count; i++)
             {
+                if (_found[i].Kind.RoofForm == RoofForm.Band && _found[i].Kind.TurnSymmetry == 1) continue;     // 네 방향을 보는 띠 말고 용마루를 따른다
                 if (_found[i].Kind.Role == PieceRole.Roof) return _found[i];
                 if (floor == null && _found[i].Kind.Role == PieceRole.Floor) floor = _found[i];
             }

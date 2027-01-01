@@ -160,6 +160,7 @@ namespace Structures
 
             // 메시: 모델마다 LOD 순서로, 마지막에 기초로 쓰는 상자와 원기둥
             int modelCount = PieceModel.Count;
+            if (modelCount > StructureInstanceBuffer.MAX_MODELS) throw new InvalidOperationException($"모델이 너무 많습니다 ({modelCount} / {StructureInstanceBuffer.MAX_MODELS})");
             float[] models = new float[modelCount * MODEL_FLOATS];
             _meshes = new MeshRange[modelCount];
             _commands = new uint[(modelCount * PieceMesher.LOD_COUNT + FOUNDATION_COMMANDS) * COMMAND_UINTS];

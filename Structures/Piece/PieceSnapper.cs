@@ -160,7 +160,9 @@ namespace Structures
             {
                 case PieceRole.Floor:
                 case PieceRole.Deck:
-                    if (on == _kind.Role) AddCross(anchor, halfA + halfK, 0.0f);
+                    if (on == PieceRole.Floor && _kind.Role == PieceRole.Floor && a.Width - _kind.Width > 0.01f) AddSmallerFloor(anchor, halfA, halfK);
+                    else if (on == _kind.Role && (a.Width != a.Depth || _kind.Width != _kind.Depth)) AddPair(anchor, halfA + halfK, 0.0f, 0.0f, 0.0f);      // 앞뒤로 긴 것(육축)은 옆으로만 잇는다
+                    else if (on == _kind.Role) AddCross(anchor, halfA + halfK, 0.0f);
                     else if (_kind.Role == PieceRole.Deck && on == PieceRole.Floor) AddCandidate(anchor, 0.0f, 0.0f, 0.0f, 0.0f);
                     else if (_kind.Role == PieceRole.Floor && on == PieceRole.Wall) AddPair(anchor, 0.0f, halfDepth, 0.0f, CEILING_PENALTY);
                     break;
@@ -185,7 +187,13 @@ namespace Structures
                     break;
 
                 case PieceRole.Rail:
-                    if (isOnPlate)
+                    if (isOnPlate && a.Width - _kind.Width > 0.01f)
+                    {
+                        // 긴 변에는 여러 칸이 나란히 온다
+                        for (float x = halfA - halfK; x > -halfA; x -= _kind.Width) AddPair(anchor, x, a.Depth * 0.5f, 0.0f, 0.0f);
+                        for (float y = a.Depth * 0.5f - halfK; y > -a.Depth * 0.5f; y -= _kind.Width) AddPair(anchor, halfA, y, HALF_PI, 0.0f);
+                    }
+                    else if (isOnPlate)
                     {
                         AddPair(anchor, 0.0f, a.Depth * 0.5f, 0.0f, 0.0f);
                         AddPair(anchor, halfA, 0.0f, HALF_PI, 0.0f);
@@ -220,6 +228,12 @@ namespace Structures
                         AddCandidate(anchor, 0.0f, a.Depth * 0.5f + halfDepth, PI, 0.0f);
                         AddCandidate(anchor, halfA + halfDepth, 0.0f, HALF_PI, 0.0f);
                         AddCandidate(anchor, -halfA - halfDepth, 0.0f, -HALF_PI, 0.0f);
+                        for (float x = halfA - halfK; x > -halfA && a.Width - _kind.Width > 0.01f; x -= _kind.Width)
+                        {
+                            // 계단보다 넓은 변에는 끝에서부터 나란히 댈 수 있다
+                            AddCandidate(anchor, x, -a.Depth * 0.5f - halfDepth, 0.0f, 0.0f);
+                            AddCandidate(anchor, x, a.Depth * 0.5f + halfDepth, PI, 0.0f);
+                        }
                     }
                     else if (on == PieceRole.Stair)
                     {
@@ -319,6 +333,15 @@ namespace Structures
         {
             if (slack > 0.01f) AddPair(anchor, slack, 0.0f, 0.0f, 0.0f);
             else AddCandidate(anchor, 0.0f, 0.0f, 0.0f, 0.0f);
+        }
+
+        /// <summary>더 넓은 바닥(월대)의 안쪽 네 칸과 바깥 네 변의 후보를 넣는다</summary>
+        private void AddSmallerFloor(Piece anchor, float halfA, float halfK)
+        {
+            float slack = halfA - halfK;
+            AddCorners(anchor, slack, slack, 0.0f);
+            AddCorners(anchor, halfA + halfK, slack, 0.0f);
+            AddCorners(anchor, slack, halfA + halfK, 0.0f);
         }
 
         /// <summary>(x, y) 와 그 반대쪽, 후보 두 개를 넣는다.</summary>

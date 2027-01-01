@@ -59,7 +59,31 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Palace\PalaceRoofPatch.cs" />
+    <Compile Include="Palace\PalaceRoofPieces.cs" />
+    <Compile Include="Palace\PalaceFortPieces.cs" />
+    <Compile Include="Palace\PalaceTerracePieces.cs" />
+    <Compile Include="Palace\PalaceYardPieces.cs" />
+    <Compile Include="Palace\PalaceYardPlan.cs" />
+    <Compile Include="Palace\PalaceYardPlanner.cs" />
+    <Compile Include="Palace\PalaceYardPlanner.Gate.cs">
+      <DependentUpon>PalaceYardPlanner.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Palace\PalaceRoofPlan.cs" />
+    <Compile Include="Palace\PalaceRoofPlanner.cs" />
     <Compile Include="Pieces\KoreaPieceBuilder.cs" />
+    <Compile Include="Pieces\KoreaPieceBuilder.PalaceFence.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Pieces\KoreaPieceBuilder.Fort.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Pieces\KoreaPieceBuilder.Terrace.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Pieces\KoreaPieceBuilder.PalaceRoof.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
     <Compile Include="Pieces\KoreaPieceBuilder.Bridge.cs">
       <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
     </Compile>

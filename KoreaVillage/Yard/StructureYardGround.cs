@@ -281,7 +281,7 @@ namespace KoreaVillage
         /// <summary>마당을 두르는 것인가. 홍살문은 길에 홀로 서 있으므로 뺀다</summary>
         private static bool IsWall(PieceKind kind)
         {
-            return kind.IsFence && kind != KoreaPieces.RedGate;
+            return kind.IsFence && kind.Role != PieceRole.Floor && kind != KoreaPieces.RedGate;   // 박석 마당은 담이 아니다
         }
     }
 }

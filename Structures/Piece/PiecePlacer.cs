@@ -34,6 +34,7 @@ namespace Structures
     /// - 벽과 기둥은 마루를 못 본 체한다. 마루를 먼저 깔아도 기둥 높이가 달라지지 않게 하려는 것이다. 난간은 마루 위에 선다
     /// - 지붕은 받치는 것이 없으면 놓을 수 없다
     /// - 기준은 놓는 사람의 발과 그 자리 땅 중 높은 쪽이다. 살피는 높이보다 높은 조각은 없는 것으로 본다
+    /// - 두께가 다른 바닥(기단, 월대, 박석)은 옆에 있어도 높이를 맞추지 않고, 겹쳐 놓으면 그 위에 올린다
     /// - 옆 기단에 이을 때는 비탈에 조금 묻히더라도 높이를 맞춘다. 가장 높은 땅이 옆 기단의 윗면까지 올라오면 땅을 따른다
     /// - 땅에 닿은 기단이 여러 높이로 겹치면(쌓아 둔 곳의 옆) 기준에 가장 가까운 높이에 잇는다
     /// - 쌓기(`isStacking`)이면 바닥에 잇지 않고 겹친 바닥 가운데 가장 높은 것 위에 두께만큼 올린다. 맞닿기만 한 바닥에는 쌓지 않는다
@@ -224,15 +225,16 @@ namespace Structures
             float halfX = kind.Width * 0.5f + LOOK_OUT;
             float halfY = kind.Depth * 0.5f + LOOK_OUT;
             float flight = kind.StepCount * kind.StairRise;
+            float reach = Math.Max(STAIR_REACH, kind.Rise + STAIR_REACH * 0.5f);      // 높은 육축에 대는 긴 계단
 
             float? back = _heightQuery((float)(worldX - Math.Sin(yaw) * halfY), (float)(worldY + Math.Cos(yaw) * halfY));
             if (back.HasValue) topZ = back.Value + kind.StairRise;
 
-            if (TryFindTop(worldX, worldY, yaw, 0.0f, halfY, PieceRole.Floor, referenceZ + STAIR_REACH, out float found)) topZ = found;
-            else if (TryFindTop(worldX, worldY, yaw, 0.0f, halfY, PieceRole.Stair, referenceZ + STAIR_REACH + flight, out found)) topZ = found - flight;
-            else if (TryFindTop(worldX, worldY, yaw, halfX, 0.0f, PieceRole.Stair, referenceZ + STAIR_REACH, out found)) topZ = found;
-            else if (TryFindTop(worldX, worldY, yaw, -halfX, 0.0f, PieceRole.Stair, referenceZ + STAIR_REACH, out found)) topZ = found;
-            else if (TryFindTop(worldX, worldY, yaw, 0.0f, -halfY, PieceRole.Stair, referenceZ + STAIR_REACH, out found)) topZ = found + flight;
+            if (TryFindTop(worldX, worldY, yaw, 0.0f, halfY, PieceRole.Floor, referenceZ + reach, out float found)) topZ = found;
+            else if (TryFindTop(worldX, worldY, yaw, 0.0f, halfY, PieceRole.Stair, referenceZ + reach + flight, out found)) topZ = found - flight;
+            else if (TryFindTop(worldX, worldY, yaw, halfX, 0.0f, PieceRole.Stair, referenceZ + reach, out found)) topZ = found;
+            else if (TryFindTop(worldX, worldY, yaw, -halfX, 0.0f, PieceRole.Stair, referenceZ + reach, out found)) topZ = found;
+            else if (TryFindTop(worldX, worldY, yaw, 0.0f, -halfY, PieceRole.Stair, referenceZ + reach, out found)) topZ = found + flight;
         }
 
         /// <summary>놓을 자리에서 (x, y) 만큼 떨어진 점을 덮는, 이 역할의 조각 가운데 가장 높은 윗면. 없으면 false.</summary>
@@ -340,6 +342,7 @@ namespace Structures
             float joinedTopZ = float.MinValue;                  // 잇거나 쌓을 땅바닥에 맞춘 윗면 (MinValue = 없음)
             float raise = isStacking ? kind.Thickness : 0.0f;   // 겹친 바닥의 윗면에 더하는 높이
             float floorOverlap = isStacking ? MIN_OVERLAP : -FLOOR_JOIN_GAP;
+            float coveredTopZ = float.MinValue;                 // 두께가 다른 바닥(월대 위의 기단)에 올린 윗면
 
             for (int i = 0; i < _near.Count; i++)
             {
@@ -348,8 +351,17 @@ namespace Structures
                 bool isGroundFloor = isFloor && other.IsGrounded;
                 if (!isFloor && !other.Kind.IsCarrier) continue;   // 마루, 담장, 지붕 위에는 얹지 않는다
 
-                if (other.TopZ > referenceZ + (isGroundFloor && !isStacking ? ON_FLOOR_REACH : UPPER_REACH)) continue;
-                if (!IsOverlapping(kind, worldX, worldY, yaw, other, isFloor ? floorOverlap : MIN_OVERLAP)) continue;
+                // 두께가 다른 바닥은 옆에 잇지 않는다. 겹쳐 놓으면 그 위에 올린다
+                bool isOtherStep = isFloor && other.Kind.Thickness != kind.Thickness;
+                float joinReach = kind.Rise > UPPER_REACH ? kind.Rise + ON_FLOOR_REACH : ON_FLOOR_REACH;    // 키보다 높은 육축은 발밑에서도 옆의 것과 높이를 맞춘다
+                if (other.TopZ > referenceZ + (isGroundFloor && !isStacking && !isOtherStep ? joinReach : UPPER_REACH)) continue;
+                if (!IsOverlapping(kind, worldX, worldY, yaw, other, isOtherStep ? MIN_OVERLAP : isFloor ? floorOverlap : MIN_OVERLAP)) continue;
+
+                if (isOtherStep && isGroundFloor)
+                {
+                    coveredTopZ = Math.Max(coveredTopZ, other.TopZ + kind.Thickness);
+                    continue;
+                }
 
                 float candidate = other.TopZ + (isFloor ? raise : kind.Thickness);
                 if (!isGroundFloor)
@@ -363,6 +375,7 @@ namespace Structures
             }
             // 땅이 뚫고 나오지 않는 한 옆 기단에 맞춘다 (조금 묻혀도 된다). 땅이 더 높으면 땅을 따른다
             if (joinedTopZ >= topZ - kind.Rise + JOIN_CLEARANCE) topZ = joinedTopZ;
+            if (coveredTopZ > topZ) topZ = coveredTopZ;
 
             float nearest = float.MaxValue;
             for (int i = 0; i < _upperTops.Count; i++)

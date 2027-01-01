@@ -35,6 +35,7 @@ namespace Structures
         private const int SPARE = 16;                   // 새 구간에 더 잡아 두는 여유 (조각 수)
         private const int MIN_CAPACITY = 1024;          // 버퍼의 최소 크기 (조각 수)
         private const float LOW_FOUNDATION = 1.0f;      // 거친 땅에 앉힐 때 기초를 더 내리는 깊이. 땅의 높낮이에 더한다 (m)
+        internal const int MAX_MODELS = 128;            // 모델의 최대 수 (`PackModel` 의 7비트). 이은 수 9비트와 8비트까지 24비트라 float 에 꼭 맞는다
         private const int MAX_SLOTS = 4096;             // 존 자리의 최대 수 (`PackSlot` 의 12비트)
         private const float EMPTY = -1.0f;              // 빈 자리의 모델 번호
 
@@ -204,7 +205,7 @@ namespace Structures
         /// </summary>
         private static float PackModel(int model, int countX, int countY)
         {
-            return model + (Math.Min(countX, 512) - 1) * 64 + (Math.Min(countY, 256) - 1) * 32768;
+            return model + (Math.Min(countX, 512) - 1) * MAX_MODELS + (Math.Min(countY, 256) - 1) * (MAX_MODELS * 512);
         }
 
         /// <summary>존 자리 번호(12비트)와 건물의 겉모습(`Building.Look`, 12비트)을 float 하나에 담는다. 바위는 겉모습 대신 크기(%)를 담는다.</summary>

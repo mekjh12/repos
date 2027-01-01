@@ -29,7 +29,8 @@ namespace Structures
         Gable,      // 맞배. 양쪽으로 이어지고, 이어지지 않은 끝은 박공이다
         Hip,        // 팔작, 초가 끝. -x 쪽으로만 이어진다
         Corner,     // 모퉁이. -x 와 -y 쪽으로 이어진다
-        Pavilion    // 사모. 이어지지 않는다
+        Pavilion,   // 사모. 이어지지 않는다
+        Band        // 여럿이 모여 지붕 하나가 되는 조각. 낱개로 잇지 않고 도구가 한 번에 놓는다 (`PalaceRoofPlanner`)
     }
 
     /// <summary>

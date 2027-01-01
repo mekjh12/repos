@@ -26,7 +26,7 @@ namespace csgl3d
     /// 단축키(FormTerrain2.Keys.cs)와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
     /// 버튼·체크박스에는 툴팁이 있고, 지우는 버튼은 확인 대화상자(모달)를 거친다.
-    /// 화면 하단 핫바(SlotBar): 1 도구, 2 바닥과 다리, 3 기둥과 벽, 4 문, 5 지붕, 6 바위, 7 담장과 대문, 8 마당과 마을, 9 나무, 0 도면 (HOTBAR_GROUPS).
+    /// 화면 하단 핫바(SlotBar): 1 도구, 2 바닥과 다리, 3 기둥, 벽, 문, 4 궁궐, 5 지붕, 6 바위, 7 담장과 대문, 8 마당과 마을, 9 나무, 0 도면 (HOTBAR_GROUPS).
     /// 처음에는 고른 칸이 없다. 고른 뒤 Esc 를 누르면 다시 고른 것이 없게 된다 (HandleEscape). 왼쪽 클릭이 하는 일은 FormTerrain2.Interact.cs 에 있다.
     /// 숫자 키로 칸을 고르면 그 위에 세부 칸이 펼쳐지고, 다시 숫자를 누르면 그 아이템이 칸에 들어간다. 세부 칸 수보다 큰 숫자는 다른 칸을 고른다.
     /// 세부 칸은 고르거나, 왼쪽 클릭으로 사용하거나, 잠시(SUBBAR_CLOSE_MS) 지나면 닫힌다. 닫혀도 칸에 든 아이템은 그대로 쓸 수 있다.
@@ -75,7 +75,9 @@ namespace csgl3d
         private const int ITEM_FIELD = 103;         // 아이템 번호: 밭 놓기
         private const int ITEM_CRAG = 104;          // 아이템 번호: 첫 절벽. CragKind 의 순서대로 이어진다 (FormTerrain2.Cliff.cs)
         private const int ITEM_BRIDGE = 107;        // 아이템 번호: 첫 다리. BridgeKind 의 순서대로 이어진다 (FormTerrain2.Bridge.cs)
+        private const int ITEM_PALACE_ROOF = 109;   // 아이템 번호: 궁 지붕 얹기 (FormTerrain2.PalaceRoof.cs)
         private const int ITEM_THROW = 110;         // 아이템 번호: 첫 던지는 물체. THROW_KEYS 의 순서대로 이어진다
+        private const int ITEM_PALACE_YARD = 114;   // 아이템 번호: 첫 두르기. PalaceYardForm 의 순서대로 이어진다 (FormTerrain2.PalaceYard.cs)
         private const int ITEM_TREE = 120;          // 아이템 번호: 첫 나무. ITEM_TREE + 데이터 수종 번호
         private const string TREE_GROUP = "나무";   // 나무를 묶은 핫바 칸의 이름
         private static readonly Vertex4f TREE_COLOR = new Vertex4f(0.24f, 0.42f, 0.20f, 1f);            // 나무의 아이콘 색
@@ -90,14 +92,20 @@ namespace csgl3d
         private static readonly Vertex4f CRAG_COLOR = new Vertex4f(0.40f, 0.42f, 0.44f, 1f);            // 절벽의 아이콘 색
         private static readonly string[] BRIDGE_LABELS = { "징", "섶" };                                // BridgeKind 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f BRIDGE_COLOR = new Vertex4f(0.40f, 0.50f, 0.56f, 1f);          // 다리의 아이콘 색
+        private static readonly string[] YARD_LABELS = { "랑", "둘", "궐", "궁" };      // PalaceYardForm 의 순서 → 아이콘 대용 글자
+        private static readonly Vertex4f PALACE_ROOF_COLOR = new Vertex4f(0.16f, 0.24f, 0.34f, 1f);     // 궁 지붕의 아이콘 색
         private static readonly Vertex4f THROW_COLOR = new Vertex4f(0.36f, 0.42f, 0.30f, 1f);           // 던지는 물체의 아이콘 색
         private static readonly Vertex4f BLUEPRINT_COLOR = new Vertex4f(0.25f, 0.45f, 0.62f, 1f);       // 도면의 아이콘 색
         private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문", "팔", "모", "사", "난", "홍", "초", "끝", "꺾", "흙", "봉", "방", "널", "토", "싸", "립",
             "독", "우", "평", "장", "짚", "굴", "승", "솟", "탑", "계",
             "둥", "각", "넓", "선", "큰", "럭", "돌",
             "딤", "상", "각",
-            "궁", "위", "포", "귀", "익", "전", "살", "합", "교", "판" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
-        private static readonly Vertex4f[] STRUCTURE_COLORS =   // PieceKind.All 의 순서 → 아이콘 색
+            "궁", "위", "포", "귀", "익", "전", "살", "합", "교", "판",
+            "처", "처", "처", "귀", "속", "속", "속", "귀", "귀", "귀", "용", "취", "절", "합", "합", "합", "합", "합", "합", "박", "박", "박", "박", "안",
+            "월", "석", "석", "어", "품",
+            "담", "귀", "회", "회", "회",
+            "육", "홍", "큰", "여", "등" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
+        private static readonly Vertex4f[] STRUCTURE_COLORS = new[]   // PieceKind.All 의 순서 → 아이콘 색
         {
             new Vertex4f(0.62f, 0.61f, 0.58f, 1f),   // 기단
             new Vertex4f(0.45f, 0.27f, 0.17f, 1f),   // 기둥
@@ -152,7 +160,22 @@ namespace csgl3d
             new Vertex4f(0.56f, 0.22f, 0.14f, 1f),   // 사분합문
             new Vertex4f(0.70f, 0.52f, 0.34f, 1f),   // 교창
             new Vertex4f(0.50f, 0.12f, 0.10f, 1f),   // 궁판문
-        };
+        }.Concat(Enumerable.Repeat(PALACE_ROOF_COLOR, 24)).Concat(new[]
+        {
+            new Vertex4f(0.66f, 0.65f, 0.61f, 1f),   // 월대
+            new Vertex4f(0.54f, 0.52f, 0.46f, 1f),   // 박석 마당
+            new Vertex4f(0.72f, 0.71f, 0.66f, 1f),   // 돌난간
+            new Vertex4f(0.60f, 0.56f, 0.50f, 1f),   // 어계
+            new Vertex4f(0.50f, 0.52f, 0.50f, 1f),   // 품계석
+            new Vertex4f(0.64f, 0.54f, 0.44f, 1f),   // 궁담
+            new Vertex4f(0.56f, 0.48f, 0.42f, 1f),   // 궁담 기둥
+            PALACE_ROOF_COLOR, PALACE_ROOF_COLOR, PALACE_ROOF_COLOR,   // 회첨 (낱개로 놓지 않는다. 회랑은 ITEM_PALACE_YARD)
+            new Vertex4f(0.52f, 0.50f, 0.46f, 1f),   // 육축
+            new Vertex4f(0.58f, 0.54f, 0.48f, 1f),   // 홍예
+            new Vertex4f(0.64f, 0.58f, 0.50f, 1f),   // 큰 홍예
+            new Vertex4f(0.48f, 0.48f, 0.47f, 1f),   // 여장
+            new Vertex4f(0.56f, 0.56f, 0.54f, 1f),   // 등성계단
+        }).ToArray();   // 궁 지붕의 조각과 안기둥 (낱개로 놓지 않는다. 지붕은 ITEM_PALACE_ROOF)
         private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다. 쓸 때는 _hotbarGroups 를 읽는다
         {
             new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3, ITEM_PADDY, ITEM_FIELD),
@@ -160,9 +183,15 @@ namespace csgl3d
                 GetPieceItem(KoreaPieces.StoneStairs), ITEM_BRIDGE, ITEM_BRIDGE + 1),
             new HotbarGroup("기둥, 벽, 문", KoreaPieces.Column, KoreaPieces.PlasterWall, KoreaPieces.MudWall, KoreaPieces.MudWindow,
                 KoreaPieces.PaperDoor, KoreaPieces.MudDoor, KoreaPieces.PlankDoor),
-            new HotbarGroup("궁궐", KoreaPieces.PalaceColumn, KoreaPieces.PalaceColumnTop, KoreaPieces.BracketStrip, KoreaPieces.BracketHead, KoreaPieces.IkgongStrip,
-                KoreaPieces.PalaceWall, KoreaPieces.PalaceLattice, KoreaPieces.PalaceDoor, KoreaPieces.PalaceTransom, KoreaPieces.PalaceGate),
-            new HotbarGroup("지붕", KoreaPieces.TileRoof, KoreaPieces.HipRoof, KoreaPieces.CornerRoof, KoreaPieces.PavilionRoof, KoreaPieces.ThatchRoof, KoreaPieces.ThatchEnd, KoreaPieces.ThatchCorner),
+            new HotbarGroup("궁궐", GetPieceItem(KoreaPieces.PalaceColumn), GetPieceItem(KoreaPieces.PalaceColumnTop), GetPieceItem(KoreaPieces.BracketStrip), GetPieceItem(KoreaPieces.BracketHead),
+                GetPieceItem(KoreaPieces.IkgongStrip), GetPieceItem(KoreaPieces.PalaceWall), GetPieceItem(KoreaPieces.PalaceLattice), GetPieceItem(KoreaPieces.PalaceDoor),
+                GetPieceItem(KoreaPieces.PalaceTransom), GetPieceItem(KoreaPieces.PalaceGate), GetPieceItem(PalaceTerracePieces.Terrace), GetPieceItem(PalaceTerracePieces.RoyalStairs),
+                GetPieceItem(PalaceTerracePieces.StoneRail), GetPieceItem(PalaceTerracePieces.RoughPaving), GetPieceItem(PalaceTerracePieces.RankStone),
+                ITEM_PALACE_YARD, ITEM_PALACE_YARD + 1, ITEM_PALACE_YARD + 2, ITEM_PALACE_YARD + 3,
+                GetPieceItem(PalaceYardPieces.Fence), GetPieceItem(PalaceYardPieces.FencePost),
+                GetPieceItem(PalaceFortPieces.Base), GetPieceItem(PalaceFortPieces.Arch), GetPieceItem(PalaceFortPieces.GreatArch), GetPieceItem(PalaceFortPieces.Parapet), GetPieceItem(PalaceFortPieces.Stairs)),
+            new HotbarGroup("지붕", GetPieceItem(KoreaPieces.TileRoof), GetPieceItem(KoreaPieces.HipRoof), GetPieceItem(KoreaPieces.CornerRoof), GetPieceItem(KoreaPieces.PavilionRoof),
+                GetPieceItem(KoreaPieces.ThatchRoof), GetPieceItem(KoreaPieces.ThatchEnd), GetPieceItem(KoreaPieces.ThatchCorner), ITEM_PALACE_ROOF),
             new HotbarGroup("바위와 절벽", GetPieceItem(RockKinds.RoundRock), GetPieceItem(RockKinds.EdgedRock), GetPieceItem(RockKinds.FlatRock), GetPieceItem(RockKinds.WideRock),
                 GetPieceItem(RockKinds.StandingRock), GetPieceItem(RockKinds.GreatRock), GetPieceItem(RockKinds.Rubble), ITEM_CRAG, ITEM_CRAG + 1, ITEM_CRAG + 2),
             new HotbarGroup("담장과 대문", KoreaPieces.YardWall, KoreaPieces.Gate, KoreaPieces.BrushFence, KoreaPieces.BrushGate, KoreaPieces.RedGate),
@@ -630,6 +659,16 @@ namespace csgl3d
                 content.IconLabel = BRIDGE_LABELS[itemId - ITEM_BRIDGE];
                 content.IconColor = BRIDGE_COLOR;
             }
+            else if (itemId == ITEM_PALACE_ROOF)
+            {
+                content.IconLabel = "궁";
+                content.IconColor = PALACE_ROOF_COLOR;
+            }
+            else if (itemId >= ITEM_PALACE_YARD && itemId < ITEM_PALACE_YARD + YARD_LABELS.Length)
+            {
+                content.IconLabel = YARD_LABELS[itemId - ITEM_PALACE_YARD];
+                content.IconColor = PALACE_ROOF_COLOR;
+            }
             else if (itemId >= ITEM_TREE)
             {
                 content.IconLabel = _theme.GetTree(itemId - ITEM_TREE).Label;
@@ -656,6 +695,8 @@ namespace csgl3d
             if (itemId == ITEM_PADDY || itemId == ITEM_FIELD) return itemId == ITEM_PADDY ? "논 놓기" : "밭 놓기";
             if (itemId >= ITEM_CRAG && itemId < ITEM_CRAG + CRAG_LABELS.Length) return Crag.GetName((CragKind)(itemId - ITEM_CRAG + 1)) + " 세우기";
             if (itemId >= ITEM_BRIDGE && itemId < ITEM_BRIDGE + BRIDGE_LABELS.Length) return BridgePlan.GetName((BridgeKind)(itemId - ITEM_BRIDGE)) + " 놓기";
+            if (itemId == ITEM_PALACE_ROOF) return "궁 지붕 (Ctrl + 휠 = 모양)";
+            if (itemId >= ITEM_PALACE_YARD && itemId < ITEM_PALACE_YARD + YARD_LABELS.Length) return GetYardName((PalaceYardForm)(itemId - ITEM_PALACE_YARD)) + " 세우기";
             if (itemId >= ITEM_TREE) return GetTreeName(itemId - ITEM_TREE);
             if (itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_NAMES.Length) return THROW_NAMES[itemId - ITEM_THROW];
             return itemId == ITEM_PICKAXE ? "곡괭이" : GetPieceKind(itemId)?.Name ?? "";
