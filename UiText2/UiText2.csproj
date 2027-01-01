@@ -57,6 +57,7 @@
   <ItemGroup>
     <Compile Include="Button.cs" />
     <Compile Include="CheckBox.cs" />
+    <Compile Include="CompassBar.cs" />
     <Compile Include="Core\Character.cs" />
     <Compile Include="Core\FontFamily.cs" />
     <Compile Include="Core\FontFamilySet.cs" />

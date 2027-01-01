@@ -97,7 +97,7 @@ namespace csgl3d
 
                 Title("태양"),
                 Note("방향키 위, 아래", "태양의 고도 (0도보다 낮으면 밤)"),
-                Note("방향키 왼쪽, 오른쪽", "태양의 방향"),
+                Note("방향키 왼쪽, 오른쪽", "태양의 방향 (옮기면 시간이 멈춤)"),
                 HeldKey(Keys.Up, () => MoveSun(0f, SUN_KEY_ELEVATION)),
                 HeldKey(Keys.Down, () => MoveSun(0f, -SUN_KEY_ELEVATION)),
                 HeldKey(Keys.Left, () => MoveSun(SUN_KEY_AZIMUTH, 0f)),

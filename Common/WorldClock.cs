@@ -13,18 +13,20 @@ namespace Common
     ///
     /// - 한 해를 절기 24개로 나눈다. 계절 하나가 절기 여섯 개이다
     /// - 절기는 해의 높이로 정한 것이라, 계절과 시각만으로 해의 자리를 바로 구한다 (`GetSun`)
-    /// > 저절로 흐르지 않는다. 하루의 흐름은 나중에 여기에 더한다
+    /// - 시간은 `Advance` 를 부를 때만 흐른다. 자정을 넘겨도 절기는 그대로이다
     /// </summary>
     public sealed class WorldClock
     {
         public const int TERM_COUNT = 24;           // 한 해의 절기 수
         public const int DEFAULT_TERM = 17;         // 처음의 절기 (상강). 은행나무가 노랗고 억새가 은빛인 지금의 풍경에 맞춘다
         public const float DEFAULT_HOUR = 15.0f;    // 처음의 시각
+        public const int DAY_MINUTES = 24 * 60;     // 하루의 분
         private const int TERMS_PER_SEASON = 6;     // 계절 하나의 절기 수
         private const int EQUINOX_TERM = 3;         // 춘분의 번호. 해가 적도 위에 있다
         private const double AXIAL_TILT = 23.44;    // 지구 자전축의 기울기 (도)
         private const double TO_RADIAN = Math.PI / 180.0;   // 도 -> 라디안
         private static readonly string[] SEASON_NAMES = { "봄", "여름", "가을", "겨울" };     // 계절의 이름
+        private static readonly string[] OLD_HOUR_NAMES = { "자시", "축시", "인시", "묘시", "진시", "사시", "오시", "미시", "신시", "유시", "술시", "해시" };     // 옛 시각의 이름. 자시는 밤 11시부터 두 시간이다
         private static readonly string[] TERM_NAMES =       // 절기의 이름 (입춘부터)
         {
             "입춘", "우수", "경칩", "춘분", "청명", "곡우",
@@ -34,7 +36,7 @@ namespace Common
         };
 
         private float _year = (float)DEFAULT_TERM / TERM_COUNT;     // 한 해의 어디쯤인가 (0 ~ 1)
-        private float _hour = DEFAULT_HOUR;                         // 시각 (0 ~ 24)
+        private double _hour = DEFAULT_HOUR;                        // 시각 (0 ~ 24). 한 프레임에 흐르는 시간이 아주 짧아 double 로 둔다
 
         /// <summary>한 해의 어디쯤인가 (0 이상 1 미만, 0 = 입춘). 넘치면 다음 해로 돌아간다.</summary>
         public float Year
@@ -46,7 +48,7 @@ namespace Common
         /// <summary>시각 (0 이상 24 미만). 넘치면 다음 날로 돌아간다. 절기는 바뀌지 않는다.</summary>
         public float Hour
         {
-            get => _hour;
+            get => Wrap((float)_hour, 24.0f);
             set => _hour = Wrap(value, 24.0f);
         }
 
@@ -69,16 +71,30 @@ namespace Common
         /// <summary>계절의 이름</summary>
         public string SeasonName => SEASON_NAMES[Term / TERMS_PER_SEASON];
 
+        /// <summary>자정부터 센 분 (0 이상 1440 미만). 시각을 적은 글자를 바꿀 때인지 이것으로 안다</summary>
+        public int Minute => (int)Math.Round(_hour * 60.0) % DAY_MINUTES;
+
+        /// <summary>옛 시각의 이름 ("신시" = 오후 3시 ~ 5시)</summary>
+        public string OldHourName => OLD_HOUR_NAMES[(Minute + 60) / 120 % OLD_HOUR_NAMES.Length];
+
         /// <summary>시각의 이름 ("오후 3:30")</summary>
         public string HourName
         {
             get
             {
-                int minutes = (int)Math.Round(_hour * 60.0f) % (24 * 60);
+                int minutes = Minute;
                 int hour = minutes / 60;
                 int shown = hour % 12 == 0 ? 12 : hour % 12;
                 return $"{(hour < 12 ? "오전" : "오후")} {shown}:{minutes % 60:00}";
             }
+        }
+
+        /// <summary>시간을 흘린다. 자정을 넘으면 0시로 돌아간다.</summary>
+        /// <param name="seconds">실제로 지난 시간 (초)</param>
+        /// <param name="dayMinutes">게임의 하루가 실제로 몇 분인가</param>
+        public void Advance(double seconds, double dayMinutes)
+        {
+            _hour = (_hour + seconds * 24.0 / (dayMinutes * 60.0)) % 24.0;
         }
 
         /// <summary>

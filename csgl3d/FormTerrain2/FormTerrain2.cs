@@ -105,7 +105,7 @@ namespace csgl3d
         // ── 숲 (GPU-driven 나무, 스트리밍 슬롯) ──────────────────────
         // 수종은 테마가 정한다 (Res\Themes)
         private readonly Wind _wind = new Wind();   // 풀과 나무가 함께 읽는 바람
-        private readonly WorldClock _clock = new WorldClock();   // 절기와 시각. 메뉴에서 바꾸면 해가 그때의 자리로 간다 (FormTerrain2.Ui.cs)
+        private readonly WorldClock _clock = new WorldClock();   // 절기와 시각. 저절로 흐르고 (FormTerrain2.Day.cs), 메뉴에서 바꾸면 해가 그때의 자리로 간다 (FormTerrain2.Ui.cs)
         private ForestRenderPass _forestPass;   // 숲 불러오기·갱신·렌더·HUD·통계를 맡는 패스 (null = 숲 없음)
 
         // 카메라 이동 속도 순환 (= 키, 숫자 0 의 오른쪽 두 번째. Space 는 점프)
@@ -162,9 +162,10 @@ namespace csgl3d
             // 태양은 Init2d / Init3d 가 모두 쓰므로 가장 먼저 만든다
             float azimuth = IniFile.GetPrivateProfileFloat("sunlight", "Azimuth", 0f);
             float elevation = IniFile.GetPrivateProfileFloat("sunlight", "elevation", 30f);
-            _sunLight = new SunLight(azimuth, elevation);   // 방향키로도 옮기므로 시계에서 구하지 않고 저장한 자리를 쓴다
+            _sunLight = new SunLight(azimuth, elevation);   // 방향키로도 옮기므로 저장한 자리를 쓴다. 시간이 흐르면 InitDay 가 시계의 자리로 옮긴다
             _clock.Term = (int)IniFile.GetPrivateProfileFloat("time", "Term", WorldClock.DEFAULT_TERM);
             _clock.Hour = IniFile.GetPrivateProfileFloat("time", "Hour", WorldClock.DEFAULT_HOUR);
+            InitDay();   // 하루의 흐름 (FormTerrain2.Day.cs)
 
             ShaderManager.Instance.AddShader(new ColorShader(StrRes.PROJECT_PATH));
             ShaderManager.Instance.AddShader(new DeferredShadingShader(StrRes.PROJECT_PATH));
@@ -198,7 +199,8 @@ namespace csgl3d
             _hudGroup = new UiText2.Panel("root");
             _hudGroup.Bounds = Rect.Full;
 
-            _hudGroup.AddText("fps", x: 0.5f, y: 0.02f);
+            _hudGroup.AddText("fps", x: 0.92f, y: 0.02f);
+            InitDayHud();   // 위 가운데의 방위와 시각 (FormTerrain2.Day.cs)
             _hudGroup.AddText("title", x: 0.01f, y: 0.02f, initialText: "GPU Driven");
             _hudGroup.AddText("culled",
                 initialText: $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도",
@@ -371,6 +373,7 @@ namespace csgl3d
             float worldY = camera.PivotPosition.y;
 
             _wind.Update(duration);
+            UpdateDay(duration);   // 시간과 해 (FormTerrain2.Day.cs). 조명을 올리기 전에 한다
             _lightingManager.Update();
             using (new Probe("Update_Streamer"))
             {
@@ -463,6 +466,7 @@ namespace csgl3d
             // 구간별 성능 HUD (텍스트 + 그래프): 문자열 할당이 있으므로 내부에서 0.5초 주기로만 갱신한다
             _perfHud?.Update(duration);
 
+            UpdateDayHud(camera);   // 방위와 시각 (FormTerrain2.Day.cs)
             UpdateUi();   // 새 UI 테스트 메뉴 표시 여부 (FormTerrain2.Ui.cs)
         }
 
@@ -881,6 +885,7 @@ namespace csgl3d
                 IniFile.WritePrivateProfileString("sunlight", "Elevation", _sunLight.Elevation);
                 IniFile.WritePrivateProfileString("time", "Term", _clock.Term);
                 IniFile.WritePrivateProfileString("time", "Hour", _clock.Hour);
+                SaveDaySettings();
             }
             if (_lightingManager != null)
             {

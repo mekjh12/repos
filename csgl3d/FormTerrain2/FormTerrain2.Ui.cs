@@ -199,13 +199,15 @@ namespace csgl3d
         private UiCheckBox _uiChkCameraBlock;        // 벽에 막히는 카메라 체크박스
         private UiCheckBox _uiChkCameraTurn;         // 뒤따라 도는 카메라 체크박스
         private UiCheckBox _uiChkThickFog;           // 온통 안개 체크박스
+        private UiCheckBox _uiChkTimeFlow;           // 시간 흐름 체크박스
+        private UiButton _uiBtnDayLength;            // 하루의 길이를 바꾸는 단추
         private RadioGroup _uiMoveGroup;             // 이동 속도 라디오 그룹 (번호 = MOVE_SPEEDS 번호)
         private TextControl _uiTermCaption;          // 절기의 이름을 적는 줄
         private Slider _uiTermSlider;                // 절기 슬라이더
         private TextControl _uiHourCaption;          // 시각을 적는 줄
         private Slider _uiHourSlider;                // 시각 슬라이더
         private int _shownTerm = -1;                 // 설명 글자에 적은 절기 (-1 = 아직 적지 않음)
-        private float _shownHour = -1f;              // 설명 글자에 적은 시각 (-1 = 아직 적지 않음)
+        private int _shownCaptionMinute = -1;        // 설명 글자에 적은 분 (-1 = 아직 적지 않음)
         private Slider _uiSunSlider;                 // 태양 고도 슬라이더
         private Slider _uiSunAzimuthSlider;          // 태양 방향 슬라이더
         private Slider _uiShadeSlider;               // 그늘 밝기 슬라이더
@@ -249,9 +251,10 @@ namespace csgl3d
             Rect worldRow = NextRowRect(0);
             AddMenuButton("btnTerrain", "지형 바꾸기", CycleWorld, "누를 때마다 다음 지형을 고릅니다. 프로그램을 다시 켜면 바뀝니다", SplitRow(worldRow, 0, 2));
             AddMenuButton("btnTheme", "테마 검사", CheckThemes, "모든 월드와 테마의 파일과 번호를 살핍니다. 자세한 것은 콘솔에 나옵니다", SplitRow(worldRow, 1, 2));
-            AddMenuButton("btnVillage", "마을 만들기", RequestVillage, "둘레에 마을 하나를 만듭니다. 만드는 중에 누르면 멈춥니다");
+            Rect villageRow = NextRowRect(0);
+            AddMenuButton("btnVillage", "마을 만들기", RequestVillage, "둘레에 마을 하나를 만듭니다. 만드는 중에 누르면 멈춥니다", SplitRow(villageRow, 0, 2));
+            AddMenuButton("btnVillageClear", "마을 지우기", () => Confirm("둘레에 자동으로 놓은 마을을 지울까요?", RemoveVillages), "둘레에 자동으로 놓은 집과 나무를 지웁니다. 손으로 지은 것은 남습니다", SplitRow(villageRow, 1, 2));
             AddMenuButton("btnVillageKind", "마을의 성격", CycleVillageCharacter, "만들 마을을 바꿉니다 (땅을 보고 정함, 반촌, 농촌, 주막거리, 산골)");
-            AddMenuButton("btnVillageClear", "마을 지우기", () => Confirm("둘레에 자동으로 놓은 마을을 지울까요?", RemoveVillages), "둘레에 자동으로 놓은 집과 나무를 지웁니다. 손으로 지은 것은 남습니다");
             Rect worldVillageRow = NextRowRect(0);
             AddMenuButton("btnWorld", "월드 마을", RequestWorldVillages, "월드 곳곳에 마을을 놓습니다. 놓는 중에 누르면 멈춥니다", SplitRow(worldVillageRow, 0, 2));
             AddMenuButton("btnWorldClear", "월드 지우기", () => Confirm("월드에 자동으로 놓은 마을을 모두 지울까요?", StartWorldVillageRemoval), "월드에 자동으로 놓은 마을을 모두 지웁니다", SplitRow(worldVillageRow, 1, 2));
@@ -291,6 +294,9 @@ namespace csgl3d
             _uiChkPerf = AddMenuCheck("chkPerf", "성능 표시", TogglePerfHud, "구간마다 걸린 시간을 보여 줍니다", SplitRow(devRow, 0, 2));
             _uiChkDevKeys = AddMenuCheck("chkDevKeys", "개발자 키", ToggleDevKeys, "확인과 측정에 쓰는 단축키를 켭니다 (F12). 도움말에 목록이 나옵니다", SplitRow(devRow, 1, 2));
 
+            Rect timeRow = NextRowRect(0);
+            _uiChkTimeFlow = AddMenuCheck("chkTimeFlow", "시간 흐름", ToggleTimeFlow, "시간이 저절로 흐르고 해가 움직입니다. 방향키나 태양 슬라이더로 해를 직접 옮기면 멈춥니다", SplitRow(timeRow, 0, 2));
+            _uiBtnDayLength = AddMenuButton("btnDayLength", DayLengthName, CycleDayLength, "게임의 하루가 실제로 몇 분인지 바꿉니다", SplitRow(timeRow, 1, 2));
             _uiChkThickFog = AddMenuCheck("chkThickFog", "온통 안개", ToggleThickFog, "흐린 날처럼 어디나 안개가 낍니다. 100 ~ 200 m 앞까지만 보입니다. 시각과 상관없습니다");
             _uiChkCameraBlock = AddMenuCheck("chkCameraBlock", "벽에 막히는 카메라", ToggleCameraBlock, "캐릭터를 가리는 벽과 지붕, 땅 앞으로 카메라가 다가옵니다. 끄면 그대로 뚫고 지나갑니다");
             _uiChkCameraTurn = AddMenuCheck("chkCameraTurn", "뒤따라 도는 카메라", ToggleCameraTurn, "걸을 때 카메라가 가는 쪽의 뒤로 천천히 돕니다. 마우스로 돌리면 잠깐 기다립니다");
@@ -402,6 +408,7 @@ namespace csgl3d
             _uiChkRiver.IsChecked = _river != null && _river.IsEnabled;
             _uiChkCameraBlock.IsChecked = _isCameraBlocked;
             _uiChkCameraTurn.IsChecked = _isCameraTurning;
+            _uiChkTimeFlow.IsChecked = _isTimeFlowing;
             _uiChkThickFog.IsChecked = _fog != null && _fog.Weather.IsThick;
             _uiChkReflection.IsChecked = _river != null && _river.IsReflected;
 
@@ -435,9 +442,9 @@ namespace csgl3d
                 _shownTerm = _clock.Term;
                 _uiTermCaption.SetText($"절기: {_clock.TermName} ({_clock.SeasonName})");
             }
-            if (_shownHour != _clock.Hour)
+            if (_shownCaptionMinute != _clock.Minute)
             {
-                _shownHour = _clock.Hour;
+                _shownCaptionMinute = _clock.Minute;
                 _uiHourCaption.SetText($"시각: {_clock.HourName}");
             }
         }
@@ -796,6 +803,7 @@ namespace csgl3d
             float delta = target - (float)_sunLight.Elevation;
             if (Math.Abs(delta) < 0.001f) return;
 
+            _isTimeFlowing = false;     // 시간이 흐르면 해가 시계의 자리로 돌아가 버린다
             _sunLight.SetDeltaElevation(delta);
             ApplySunToLighting();
             ShowSunAngles();
@@ -806,6 +814,7 @@ namespace csgl3d
         {
             if (Math.Abs(target - _sunLight.Azimuth) < 0.001f) return;
 
+            _isTimeFlowing = false;
             _sunLight.SetAzimuth(Math.Min(target, SUN_AZIMUTH_MAX - 0.01f));   // 360 은 0 으로 돌아가 슬라이더가 반대쪽 끝으로 튄다
             ApplySunToLighting();
             ShowSunAngles();
@@ -832,19 +841,19 @@ namespace csgl3d
         /// <summary>해를 시계가 가리키는 자리로 옮긴다. 방향키와 태양 슬라이더로 옮긴 것은 지워진다.</summary>
         private void MoveSunToClock()
         {
-            _clock.GetSun(out float azimuth, out float elevation);
-            _sunLight.SetSolarAngles(new SunLight.SolarAngles(azimuth, Math.Max(elevation, SUN_ELEVATION_NIGHT)));
+            _sunLight.SetSolarAngles(GetClockSun());
             ApplySunToLighting();
             _hudGroup.SetText("culled", $"{_clock.SeasonName} ({_clock.TermName}) {_clock.HourName}, 고도각 {_sunLight.Elevation:F1}도");
         }
 
-        /// <summary>태양을 옮긴다 (방향키). 시계는 그대로 둔다.</summary>
+        /// <summary>태양을 옮긴다 (방향키). 시계는 그대로 두고 시간을 멈춘다.</summary>
         /// <param name="azimuth">방향에 더하는 각도 (도). 양수 = 해를 보고 섰을 때 왼쪽</param>
         /// <param name="elevation">고도에 더하는 각도 (도)</param>
         private void MoveSun(float azimuth, float elevation)
         {
             if (_lightingManager == null) return;
 
+            _isTimeFlowing = false;
             _sunLight.SetDeltaAzimuth(azimuth);
             _sunLight.SetDeltaElevation(elevation);
             ApplySunToLighting();
@@ -854,7 +863,7 @@ namespace csgl3d
         /// <summary>태양의 방향과 고도를 HUD 에 표시.</summary>
         private void ShowSunAngles()
         {
-            _hudGroup.SetText("culled", $"태양각: 방위각 {_sunLight.Azimuth:F0}도, 고도각 {_sunLight.Elevation:F1}도");
+            _hudGroup.SetText("culled", $"태양각: 방위각 {_sunLight.Azimuth:F0}도, 고도각 {_sunLight.Elevation:F1}도 (시간 멈춤)");
         }
 
         /// <summary>그늘 밝기를 percent(%)로 맞춘다. 창을 닫을 때 저장하고 다음에 켤 때 다시 쓴다.</summary>

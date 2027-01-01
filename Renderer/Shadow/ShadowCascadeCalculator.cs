@@ -23,6 +23,11 @@ namespace Renderer
     //  - 상자는 월드에 고정된 것이라 카메라가 움직여도 그려 둔 그림자가 그대로 맞는다.
     //  - 모든 캐스케이드가 같은 광원 축을 써야 하므로(8.83), 해가 SunHoldDegrees 넘게 움직이면 모두 다시 맞춘다.
     //
+    // 해가 움직일 때의 텍셀 격자 (하루의 흐름)
+    //  - 4번의 격자를 월드 원점에 맞추면, 광원 축이 조금만 돌아도 몇천 m 떨어진 카메라 둘레의 격자는 몇 m 씩 밀린다.
+    //    해가 움직일 때마다 그림자의 둘레가 텍셀의 다른 자리에서 잘려 한꺼번에 깜빡인다.
+    //  - 그래서 축이 돈 만큼 격자도 카메라를 중심으로 돌린다 (_gridX, _gridY). 카메라 둘레의 격자는 거의 그대로 남는다.
+    //
     // 내부 계산은 모두 double 이고 결과만 float 로 내린다.
     // 결과 객체를 재사용하므로 매 프레임 할당이 없고, 스레드 안전하지 않다.
     public sealed class ShadowCascadeCalculator
@@ -44,6 +49,10 @@ namespace Renderer
         private readonly double[] _vz = new double[8];
 
         private Vertex3f _light;            // 지금 쓰는 빛의 방향. 해가 조금 움직이는 동안은 그대로 둔다
+        private readonly double[] _gridAxes = new double[6];    // 격자를 마지막으로 옮길 때의 광원 축 X, Y
+        private double _gridX;              // 텍셀 격자를 광원 공간에서 옆으로 민 거리 X (m)
+        private double _gridY;              // 텍셀 격자를 광원 공간에서 옆으로 민 거리 Y (m)
+        private bool _hasGrid;              // _gridAxes 를 채웠는가
         private bool _isValid;              // 맞춰 둔 상자를 다시 써도 되는가. 껐다 켜거나 처음이면 아니다
 
         public ShadowCascadeSet Result => _result;
@@ -213,6 +222,8 @@ namespace Renderer
             double upx = camera.Up.x, upy = camera.Up.y, upz = camera.Up.z;
             double fx = camera.Forward.x, fy = camera.Forward.y, fz = camera.Forward.z;
 
+            TurnGrid(xx, xy, xz, yx, yy, yz, cx, cy, cz);
+
             // 거리 1 에서 절반 너비 = s / g,  절반 높이 = 1 / g   (s = Aspect, g = FocalLength)
             double halfW = camera.Aspect / camera.FocalLength;
             double halfH = 1.0 / camera.FocalLength;
@@ -276,11 +287,13 @@ namespace Renderer
                 }
 
                 // 4) 텍셀 격자에 스냅 (8.73). z 는 스냅하지 않는다.
-                //    sx = floor((xmax + xmin) / (2 Tₖ)) * Tₖ,  sy 도 같은 식
+                //    sx = floor(((xmax + xmin) / 2 - g) / Tₖ) * Tₖ + g,  sy 도 같은 식.  g = 격자를 민 거리 (_gridX, _gridY)
+                //    g 도 1 / n m 의 배수로 맞춘다. 그래야 sx 가 float 로 정확하다.
                 //    sz = zmin - CasterExtension  (절두체 밖 캐스터를 위해 태양 쪽으로 늘림)
                 //    ZRange = max(zmax - sz, 1e-3)
-                double sx = Math.Floor((xmax + xmin) / (2.0 * texel)) * texel;
-                double sy = Math.Floor((ymax + ymin) / (2.0 * texel)) * texel;
+                double gridX = Math.Round(_gridX * n) / n, gridY = Math.Round(_gridY * n) / n;
+                double sx = Math.Floor(((xmax + xmin) * 0.5 - gridX) / texel) * texel + gridX;
+                double sy = Math.Floor(((ymax + ymin) * 0.5 - gridY) / texel) * texel + gridY;
                 double spare = diag * margin * 0.5;     // 깊이 쪽의 여유. 옆으로 넓힌 만큼이다
                 double sz = zmin - spare - _settings.CasterExtension;
                 double zRange = Math.Max(zmax + spare - sz, 1e-3);
@@ -338,6 +351,20 @@ namespace Renderer
                 double dx = _vx[i] - _vx[j], dy = _vy[i] - _vy[j], dz = _vz[i] - _vz[j];
                 return Math.Sqrt(dx * dx + dy * dy + dz * dz);
             }
+        }
+
+        /// <summary>광원 축이 돌았으면 텍셀 격자도 카메라(cx, cy, cz)를 중심으로 함께 돌린다. 축이 그대로이면 바뀌는 것이 없다.</summary>
+        private void TurnGrid(double xx, double xy, double xz, double yx, double yy, double yz, double cx, double cy, double cz)
+        {
+            double[] old = _gridAxes;
+            if (_hasGrid)
+            {
+                _gridX += (xx - old[0]) * cx + (xy - old[1]) * cy + (xz - old[2]) * cz;
+                _gridY += (yx - old[3]) * cx + (yy - old[4]) * cy + (yz - old[5]) * cz;
+            }
+            _hasGrid = true;
+            old[0] = xx; old[1] = xy; old[2] = xz;
+            old[3] = yx; old[4] = yy; old[5] = yz;
         }
 
         /// <summary>광원 공간의 범위가 맞춰 둔 상자 안에 드는가. border = 가장자리에 남길 여유 (m)</summary>
