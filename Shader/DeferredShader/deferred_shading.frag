@@ -19,6 +19,10 @@ uniform int uShadowDebug = 0;
 uniform sampler2D uAoMap;
 uniform float uAoStrength = 0.0;
 
+// 점광원과 스폿광 (Light.LocalLightRenderer): 이 픽셀에 들어오는 빛 (선형 HDR). 햇빛과 함께 알베도에 곱한다
+uniform sampler2D uLocalLight;
+uniform int uHasLocalLight = 0;
+
 const float AO_FADE_START = 60.0;      // 이 거리에서부터 (m) 서서히 없앤다
 const float AO_FADE_END   = 80.0;
 
@@ -291,6 +295,7 @@ void main()
     ambient *= GetAmbientOpen(GBufDecodeDepth(depth));     // 하늘빛만 가린다. 햇빛은 그대로이다
 
     vec3 light = ambient + combinedShadow * diffuseTerm * sunRadiance;
+    if (uHasLocalLight != 0) light += texture(uLocalLight, TexCoord).rgb;
 
     vec3 result = light * albedo.rgb;
 

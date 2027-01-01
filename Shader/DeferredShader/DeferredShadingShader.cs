@@ -20,6 +20,8 @@ namespace Shader
         private int loc_uFoliageShadowCascades;
         private int loc_uAoMap;
         private int loc_uAoStrength;
+        private int loc_uLocalLight;
+        private int loc_uHasLocalLight;
         private int loc_uSunDirection;
         private int loc_uSunColor;
         private int loc_uSunIntensity;
@@ -40,9 +42,10 @@ namespace Shader
         private int loc_uCloudHeight;
 
         // ── 텍스처 유닛 ──────────────────────────────────────
-        // 0 albedo, 1 normal, 2 depth, 3 구석의 그늘, 4 캐스케이드 섀도맵, 6 스카이 LUT, 7~8 구름 지도, 9 공기의 색 표
+        // 0 albedo, 1 normal, 2 depth, 3 구석의 그늘, 4 캐스케이드 섀도맵, 5 점광원의 빛, 6 스카이 LUT, 7~8 구름 지도, 9 공기의 색 표
         private const int UNIT_AMBIENT_SHADE = 3;
         private const int UNIT_CASCADE_SHADOW = 4;
+        private const int UNIT_LOCAL_LIGHT = 5;
         private const int UNIT_SKY_LUT = 6;
         private const int UNIT_CLOUD_PREV = 7;
         private const int UNIT_CLOUD_CUR = 8;
@@ -103,6 +106,8 @@ namespace Shader
             loc_uFoliageShadowCascades = GetUniformLocation("uFoliageShadowCascades");
             loc_uAoMap = GetUniformLocation("uAoMap");
             loc_uAoStrength = GetUniformLocation("uAoStrength");
+            loc_uLocalLight = GetUniformLocation("uLocalLight");
+            loc_uHasLocalLight = GetUniformLocation("uHasLocalLight");
             loc_uSunDirection = GetUniformLocation("uSunDirection");
             loc_uSunColor = GetUniformLocation("uSunColor");
             loc_uSunIntensity = GetUniformLocation("uSunIntensity");
@@ -152,6 +157,19 @@ namespace Shader
             LoadUniform1i(loc_uAoMap, UNIT_AMBIENT_SHADE);
             LoadUniform1f(loc_uAoStrength, map == 0 ? 0.0f : strength);
             Gl.ActiveTexture(TextureUnit.Texture3);
+            Gl.BindTexture(TextureTarget.Texture2d, map);
+            Gl.ActiveTexture(TextureUnit.Texture0);
+        }
+
+        /// <summary>
+        /// 점광원과 스폿광의 빛을 텍스처 유닛 5 에 바인딩한다. `Bind` 된 상태에서 호출한다.
+        /// </summary>
+        /// <param name="map">`LocalLightRenderer.Texture`. 0 이면 더하지 않는다</param>
+        public void LoadLocalLight(uint map)
+        {
+            LoadUniform1i(loc_uLocalLight, UNIT_LOCAL_LIGHT);
+            LoadUniform1i(loc_uHasLocalLight, map == 0 ? 0 : 1);
+            Gl.ActiveTexture(TextureUnit.Texture5);
             Gl.BindTexture(TextureTarget.Texture2d, map);
             Gl.ActiveTexture(TextureUnit.Texture0);
         }

@@ -29,6 +29,9 @@ namespace GlWindow
         public uint NormalTextureId { get; private set; }     // 팔면체 법선 + 모델 (RGB10A2)
         public uint DepthTextureId { get; private set; }      // Linear Depth
 
+        /// <summary>깊이 검사용 렌더버퍼. 뒤 패스가 G-버퍼의 깊이로 가릴 때 붙인다 (`LocalLightRenderer`)</summary>
+        public uint DepthRenderbufferId => _depthRenderbuffer;
+
         private uint _depthRenderbuffer;  // 깊이 테스트 전용
 
         private int _width;

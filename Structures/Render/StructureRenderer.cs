@@ -112,6 +112,9 @@ namespace Structures
         /// <summary>화면에 그려지는 땅. null 이면 언제나 실제 높이에 그린다</summary>
         public StructureGround Ground { get; set; }
 
+        /// <summary>그리는 조각이 바뀔 때마다(스트리밍, 문) 늘어나는 값. 그려 둔 그림자를 다시 그릴지 정한다</summary>
+        public int ContentVersion { get; private set; }
+
         /// <summary>화면의 세로 픽셀 수. LOD 를 바꾸는 거리를 정하는 데 쓴다. 기본 1080.</summary>
         public int ViewHeight { get; set; } = 1080;
 
@@ -361,6 +364,7 @@ namespace Structures
             if (index < 0) return;
 
             _instances.SetDoorOpen(door.Building == null ? index : index + door.Building.Blueprint.Doors[door.Index], open);
+            ContentVersion++;
         }
 
         /// <summary>재질 텍스처를 유닛 0, 1 에 붙인다. 바위의 재질을 함께 쓰는 절벽(`CliffRenderer`)이 부른다.</summary>
@@ -408,7 +412,10 @@ namespace Structures
         {
             _farZones.Clear();
             Streamer?.CollectFarZones(_farZones);
-            if (_instances.Sync(store, _farZones, Ground)) UpdateCommands();
+            if (!_instances.Sync(store, _farZones, Ground)) return;
+
+            ContentVersion++;
+            UpdateCommands();
         }
 
         private void SetCommandMesh(int command, MeshRange mesh)

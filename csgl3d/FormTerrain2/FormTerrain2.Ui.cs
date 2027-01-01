@@ -42,7 +42,7 @@ namespace csgl3d
         private const float UI_MENU_PAD = 0.03f;     // 패널 안쪽 여백 (패널 대비 비율)
         private const float UI_MENU_GAP = 0.015f;    // 줄 사이 간격 (패널 대비 비율)
         private const float UI_MENU_COL_GAP = 0.04f; // 두 열 사이 간격 (패널 대비 비율)
-        private const int UI_MENU_ROWS = 21;         // 한 열의 줄 수
+        private const int UI_MENU_ROWS = 23;         // 한 열의 줄 수
         private const float UI_CAPTION_FONT = 20f;   // 설명 글자 FontSize (= 0.6 / LINE_HEIGHT(0.03), 줄 높이의 60%)
         private const float SUN_ELEVATION_MIN = -20f;    // 태양 고도 슬라이더 최소(도). 0 보다 낮으면 밤
         private const float SUN_ELEVATION_NIGHT = -29f;  // 시계로 옮길 때 가장 낮은 태양 고도(도). 방향키의 한계와 같다. 더 낮아도 똑같은 밤이다
@@ -200,6 +200,9 @@ namespace csgl3d
         private UiCheckBox _uiChkCameraTurn;         // 뒤따라 도는 카메라 체크박스
         private UiCheckBox _uiChkThickFog;           // 온통 안개 체크박스
         private UiCheckBox _uiChkTimeFlow;           // 시간 흐름 체크박스
+        private UiCheckBox _uiChkLantern;            // 초롱 들기 체크박스
+        private UiCheckBox _uiChkTestLights;         // 시험 광원 체크박스
+        private UiCheckBox _uiChkLightShadow;        // 광원 그림자 체크박스
         private UiButton _uiBtnDayLength;            // 하루의 길이를 바꾸는 단추
         private RadioGroup _uiMoveGroup;             // 이동 속도 라디오 그룹 (번호 = MOVE_SPEEDS 번호)
         private TextControl _uiTermCaption;          // 절기의 이름을 적는 줄
@@ -297,6 +300,10 @@ namespace csgl3d
             Rect timeRow = NextRowRect(0);
             _uiChkTimeFlow = AddMenuCheck("chkTimeFlow", "시간 흐름", ToggleTimeFlow, "시간이 저절로 흐르고 해가 움직입니다. 방향키나 태양 슬라이더로 해를 직접 옮기면 멈춥니다", SplitRow(timeRow, 0, 2));
             _uiBtnDayLength = AddMenuButton("btnDayLength", DayLengthName, CycleDayLength, "게임의 하루가 실제로 몇 분인지 바꿉니다", SplitRow(timeRow, 1, 2));
+            Rect lightRow = NextRowRect(0);
+            _uiChkLantern = AddMenuCheck("chkLantern", "초롱 들기", ToggleLantern, "캐릭터가 초롱을 듭니다. 해가 진 뒤에 잘 보입니다", SplitRow(lightRow, 0, 2));
+            _uiChkTestLights = AddMenuCheck("chkTestLights", "시험 광원", ToggleTestLights, "둘레에 점광원 60개와 스폿광 4개를 놓습니다. 광원의 모양과 속도를 확인합니다", SplitRow(lightRow, 1, 2));
+            _uiChkLightShadow = AddMenuCheck("chkLightShadow", "광원 그림자", ToggleLocalShadow, "가까운 광원 8개에 그림자가 생깁니다. 끄면 빛이 벽 너머에도 닿습니다");
             _uiChkThickFog = AddMenuCheck("chkThickFog", "온통 안개", ToggleThickFog, "흐린 날처럼 어디나 안개가 낍니다. 100 ~ 200 m 앞까지만 보입니다. 시각과 상관없습니다");
             _uiChkCameraBlock = AddMenuCheck("chkCameraBlock", "벽에 막히는 카메라", ToggleCameraBlock, "캐릭터를 가리는 벽과 지붕, 땅 앞으로 카메라가 다가옵니다. 끄면 그대로 뚫고 지나갑니다");
             _uiChkCameraTurn = AddMenuCheck("chkCameraTurn", "뒤따라 도는 카메라", ToggleCameraTurn, "걸을 때 카메라가 가는 쪽의 뒤로 천천히 돕니다. 마우스로 돌리면 잠깐 기다립니다");
@@ -409,6 +416,9 @@ namespace csgl3d
             _uiChkCameraBlock.IsChecked = _isCameraBlocked;
             _uiChkCameraTurn.IsChecked = _isCameraTurning;
             _uiChkTimeFlow.IsChecked = _isTimeFlowing;
+            _uiChkLantern.IsChecked = _isLanternOn;
+            _uiChkTestLights.IsChecked = _testLights.Count > 0;
+            _uiChkLightShadow.IsChecked = _localLights != null && _localLights.IsShadowEnabled;
             _uiChkThickFog.IsChecked = _fog != null && _fog.Weather.IsThick;
             _uiChkReflection.IsChecked = _river != null && _river.IsReflected;
 

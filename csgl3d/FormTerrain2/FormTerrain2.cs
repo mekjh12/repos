@@ -294,6 +294,7 @@ namespace csgl3d
             _shadow = new ShadowManager();   // 캐스터는 Start() 에서 등록한다
             _antiAliasing = new AntiAliasing(StrRes.PROJECT_PATH);
             InitAmbientShade();   // 구석의 그늘 (FormTerrain2.AmbientShade.cs)
+            InitLocalLights();    // 점광원과 스폿광 (FormTerrain2.Light.cs)
 
             GlErrorLog.Check("셰이더와 섀도맵");
 
@@ -466,6 +467,7 @@ namespace csgl3d
             // 구간별 성능 HUD (텍스트 + 그래프): 문자열 할당이 있으므로 내부에서 0.5초 주기로만 갱신한다
             _perfHud?.Update(duration);
 
+            UpdateLantern(camera);   // 캐릭터가 든 초롱 (FormTerrain2.Light.cs)
             UpdateDayHud(camera);   // 방위와 시각 (FormTerrain2.Day.cs)
             UpdateUi();   // 새 UI 테스트 메뉴 표시 여부 (FormTerrain2.Ui.cs)
         }
@@ -665,6 +667,9 @@ namespace csgl3d
                 {
                     RenderAmbientShade(w, h);
                 }
+
+                // 점광원과 스폿광 (FormTerrain2.Light.cs): 디퍼드가 읽는다
+                RenderLocalLights(camera, w, h);
 
                 _antiAliasing.Begin(w, h);   // 켜져 있으면 여기부터 End 까지 텍스처에 그린다
 
@@ -902,6 +907,7 @@ namespace csgl3d
             DisposeStructures();
             DisposeSunShade();
             DisposeAmbientShade();
+            DisposeLocalLights();
             _antiAliasing?.Dispose();
             _cloudRenderer?.Dispose();
             _cloudNoise?.Dispose();

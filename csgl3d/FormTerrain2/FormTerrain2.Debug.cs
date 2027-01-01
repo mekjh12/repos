@@ -80,6 +80,7 @@ namespace csgl3d
         private void PrintMeasurements()
         {
             GpuTimerManager.PrintAll();
+            PrintLightStatistics();
             PrintMemory();
             FrameTimeline.RequestPrint();
             _isScreenCheckRequested = true;

@@ -130,6 +130,9 @@
     <Compile Include="FormTerrain2\FormTerrain2.Day.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormTerrain2\FormTerrain2.Light.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="FormTerrain2\FormTerrain2.Debug.cs">
       <SubType>Form</SubType>
     </Compile>

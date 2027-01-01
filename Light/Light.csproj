@@ -59,6 +59,13 @@
     <Compile Include="AtmosphereLighting.cs" />
     <Compile Include="LightingManager.cs" />
     <Compile Include="LightingUBO.cs" />
+    <Compile Include="Local\LightExtent.cs" />
+    <Compile Include="Local\ILocalShadowCaster.cs" />
+    <Compile Include="Local\LocalLightRenderer.cs" />
+    <Compile Include="Local\LocalLightShader.cs" />
+    <Compile Include="Local\LocalShadowMaps.cs" />
+    <Compile Include="Local\PointLight.cs" />
+    <Compile Include="Local\SpotLight.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="SceneLighting.cs" />
     <Compile Include="SunLight.cs" />
@@ -79,6 +86,9 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
+    <None Include="Local\inc_local_light.glsl" />
+    <None Include="Local\LocalLight.frag" />
+    <None Include="Local\LocalLight.vert" />
     <None Include="packages.config" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
