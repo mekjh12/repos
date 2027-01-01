@@ -24,6 +24,9 @@ namespace ZetaExt
             { "Water_Far", "Blit_Water 안에 포함 (먼 물)" },
             { "Water_Near", "Blit_Water 안에 포함 (가까운 강의 수면)" },
             { "Water_Wake", "Blit_Water 안에 포함 (바위와 캐릭터 둘레의 물살, 물방울)" },
+            { "Fog_Trace", "Blit_Fog 안에 포함 (안개를 지나고 남는 빛. 1/4 해상도)" },
+            { "Fog_Color", "Blit_Fog 안에 포함 (안개의 색. 1/8 해상도)" },
+            { "Fog_Blend", "Blit_Fog 안에 포함 (화면에 덮기)" },
             { "Frame_All", "프레임 전체: 다음 프레임 시작까지 (GlControl3 작업 + SwapBuffers + 대기 포함)" },
             { "Frame_Code", "UpdateFrame 시작 ~ BlitToScreen 끝" },
         };

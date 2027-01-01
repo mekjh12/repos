@@ -7,7 +7,7 @@ namespace Landscape
 {
     /// <summary>
     /// # 안개를 재는 셰이더 (FogTraceShader)
-    /// `Fog.vert`, `FogTrace.frag`. 픽셀마다 안개를 지나고 남는 빛을 절반 해상도로 구한다
+    /// `Fog.vert`, `FogTrace.frag`. 픽셀마다 안개를 지나고 남는 빛을 1/4 해상도로 구한다
     ///
     /// - 카메라와 조명은 디퍼드가 올린 UBO 를, 안개의 값은 `FogRenderer` 가 올린 UBO 를 읽는다
     /// - 꼭짓점 버퍼가 없다. 빈 VAO 를 붙이고 꼭짓점 셋을 그린다

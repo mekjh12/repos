@@ -84,6 +84,7 @@
     <Compile Include="Shader\CliffShader.cs" />
     <Compile Include="Shader\FarWaterShader.cs" />
     <Compile Include="Shader\FogBlendShader.cs" />
+    <Compile Include="Shader\FogColorShader.cs" />
     <Compile Include="Shader\FogTraceShader.cs" />
     <Compile Include="Shader\RiverShader.cs" />
     <Compile Include="Shader\RiverSplashShader.cs" />
@@ -128,6 +129,9 @@
       <Project>{21d594fb-f58e-49d5-803a-3e18f7fe3d3b}</Project>
       <Name>ZetaExt</Name>
     </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Shader\FogColor.frag" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

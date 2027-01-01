@@ -21,6 +21,12 @@ uniform int uFoliageShadowCascades = 2;
 // 판으로 그린 나무가 제 그림자에 얼룩지지 않게, 식생은 햇빛 쪽으로 이만큼(m) 안에 있는 것의 그림자를 받지 않는다. 수관의 반지름쯤이다
 const float FOLIAGE_SHADOW_SKIP = 4.0;
 
+// 나뭇잎은 이 거리에서부터 (m) 잎마다의 그림자를 수관의 그늘(알베도의 A)로 서서히 바꾼다.
+// 잎이 한 픽셀만큼 가늘어지면 그늘진 잎과 볕 든 잎이 번갈아 보여, 움직일 때 잎 둘레가 깜빡인다
+const float LEAF_SOFT_START = 20.0;
+const float LEAF_SOFT_END   = 70.0;
+const float LEAF_LIGHT_MAX  = 0.9;      // 알베도의 A 가 이보다 작은 식생이 나뭇잎이다 (나뭇잎은 0.68 이하, 풀은 1)
+
 in  vec2 TexCoord;
 out vec4 fragColor;
 
@@ -152,6 +158,13 @@ float GetFoliageShadowLoss(vec3 p)
     return clamp(dot(shadowU.cblend[k].xyz, p) + shadowU.cblend[k].w, 0.0, 1.0);
 }
 
+/// 나뭇잎이 잎마다의 그림자 대신 수관의 그늘을 쓰는 비율 (0 = 잎마다, 1 = 수관).
+///   loss : GetFoliageShadowLoss 의 값
+float GetLeafSoftness(float loss, float viewZ)
+{
+    return shadowU.sparams0.x < 0.5 ? 0.0 : max(loss, smoothstep(LEAF_SOFT_START, LEAF_SOFT_END, viewZ));
+}
+
 // ════════════════════════════════════════════════════════════
 //  하늘과 구름
 // ════════════════════════════════════════════════════════════
@@ -212,11 +225,20 @@ void main()
     if ((isFoliage || nDotL > -0.2) && reach > 0.002)
     {
         // 식생 법선은 믿을 수 없으므로 태양 쪽으로 민다
-        float loss = isFoliage ? GetFoliageShadowLoss(relPos) : 0.0;
-        shadow = ComputeShadow(relPos + lightDir * (FOLIAGE_SHADOW_SKIP * loss), isFoliage ? lightDir : normal, GBufDecodeDepth(depth), cascade);
-
-        // 먼 나무는 섀도맵에 판으로만 있으므로 자기 잎에 가려지는 만큼을 따로 곱한다
-        shadow *= mix(1.0, albedo.a, loss);
+        float viewZ = GBufDecodeDepth(depth);
+        float loss  = isFoliage ? GetFoliageShadowLoss(relPos) : 0.0;
+        if (isFoliage && albedo.a < LEAF_LIGHT_MAX)
+        {
+            // 나뭇잎: 가까우면 잎마다의 그림자, 멀면 다른 것이 드리운 그림자에 수관의 그늘을 곱한 것. 그 사이에서만 두 번 읽는다
+            float soft = GetLeafSoftness(loss, viewZ);
+            shadow = 0.0;
+            if (soft < 1.0) shadow += (1.0 - soft) * ComputeShadow(relPos, lightDir, viewZ, cascade);
+            if (soft > 0.0) shadow += soft * albedo.a * ComputeShadow(relPos + lightDir * FOLIAGE_SHADOW_SKIP, lightDir, viewZ, cascade);
+        }
+        else
+        {
+            shadow = ComputeShadow(relPos + lightDir * (FOLIAGE_SHADOW_SKIP * loss), isFoliage ? lightDir : normal, viewZ, cascade);
+        }
     }
 
     // 명암 경계 근처부터만 그림자를 적용한다 (식생은 하프 램버트라 태양 반대편에도 빛이 닿으므로 항상 적용)

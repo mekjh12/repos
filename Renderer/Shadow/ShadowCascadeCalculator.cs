@@ -81,13 +81,14 @@ namespace Renderer
         {
             Vertex3f ax = set.AxisX, ay = set.AxisY, az = set.AxisZ;
 
-            // sₖ(world) = AxisX * LightX + AxisY * LightY + AxisZ * LightZMin  (double 로 합친 뒤 내린다)
-            double ex = ax.x * c.LightX + ay.x * c.LightY + az.x * c.LightZMin;
-            double ey = ax.y * c.LightX + ay.y * c.LightY + az.y * c.LightZMin;
-            double ez = ax.z * c.LightX + ay.z * c.LightY + az.z * c.LightZMin;
-            var eye = new Vertex3f((float)ex, (float)ey, (float)ez);
-
-            c.LightView = Matrix4x4f.LookAt(eye, eye + az, -ay);
+            // view 의 세 행 = AxisX, -AxisY, -AxisZ.  섀도맵 카메라가 sₖ 에 있으므로 이동은 (-LightX, LightY, LightZMin) 이다.
+            // LookAt(eye, eye + az) 로 만들지 않는다. 좌표가 몇천 m 이면 eye + az 가 float 로 반올림되어 방향이 틀어지고,
+            // 카메라가 1 km 뒤에 있어서 그림자가 최대 약 30 cm 옆으로 어긋난다.
+            c.LightView = new Matrix4x4f(
+                ax.x, -ay.x, -az.x, 0f,
+                ax.y, -ay.y, -az.y, 0f,
+                ax.z, -ay.z, -az.z, 0f,
+                (float)-c.LightX, (float)c.LightY, (float)c.LightZMin, 1f);
 
             float h = c.Diameter * 0.5f;
             c.LightProj = Matrix4x4f.Ortho(-h, h, h, -h, 0f, c.ZRange);

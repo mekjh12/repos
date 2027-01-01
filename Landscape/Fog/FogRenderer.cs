@@ -4,6 +4,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Terrain.Streamer;
+using ZetaExt;
 using Structures;
 
 namespace Landscape
@@ -13,8 +14,9 @@ namespace Landscape
     /// 디퍼드와 강을 그린 화면 위에 안개를 덮는다. 안개가 없는 때에는 아무것도 그리지 않는다
     ///
     /// ## 그리기
-    /// 1. 절반 해상도로 픽셀마다 안개를 지나고 남는 빛을 구한다 (`FogTrace.frag`, `inc_fog.glsl`)
-    /// 2. 깊이가 비슷한 이웃끼리 섞어 화면 크기로 키우고, 안개의 색으로 덮는다 (`FogBlend.frag`)
+    /// 1. 1/4 해상도로 안개를 지나고 남는 빛을 구한다 (`FogTrace.frag`, `inc_fog.glsl`)
+    /// 2. 1/8 해상도로 안개의 색을 구한다 (`FogColor.frag`)
+    /// 3. 남는 빛을 깊이가 비슷한 이웃끼리 섞어 화면 크기로 키우고, 색으로 덮는다 (`FogBlend.frag`)
     ///
     /// ## 바닥 지도 (`FogMap`)
     /// 안개는 그 자리의 낮은 땅과 수면에서 잰 높이로 옅어진다. 캐릭터가 멀리 가거나 강의 지도가 생기면 백그라운드에서 다시 만든다
@@ -27,6 +29,8 @@ namespace Landscape
     /// </summary>
     public sealed class FogRenderer : IDisposable
     {
+        private const int TRACE_SCALE = 4;              // 남는 빛의 그림이 화면보다 작은 비율. 셰이더의 값과 같아야 한다
+        private const int COLOR_SCALE = 8;              // 색의 그림이 화면보다 작은 비율. 셰이더의 값과 같아야 한다
         private const float LOW_DENSITY = 0.055f;       // 깔린 안개의 가장 짙은 곳 (1/m). 바닥에서 약 55 m 앞에 5% 가 남는다
         private const float LOW_TOP = 6.5f;             // 깔린 안개의 높이 (m). 무늬에 따라 3분의 1에서 두 배까지 달라진다
         private const float HAZE_DENSITY = 0.0016f;     // 깔린 안개와 함께 끼는 옅은 안개의 짙기 (1/m)
@@ -50,8 +54,35 @@ namespace Landscape
             public Vertex4f Drift;          // 무늬가 흘러간 거리
         }
 
+        /// <summary>작은 그림 하나와 그 프레임버퍼</summary>
+        private struct Target
+        {
+            public uint Framebuffer;    // 0 = 없음
+            public uint Texture;        // 0 = 없음
+            public int Width;           // 너비 (픽셀)
+            public int Height;          // 높이 (픽셀)
+
+            /// <summary>그릴 수 있으면 true</summary>
+            public bool IsReady => Framebuffer != 0;
+
+            public void Bind()
+            {
+                Gl.BindFramebuffer(FramebufferTarget.Framebuffer, Framebuffer);
+                Gl.Viewport(0, 0, Width, Height);
+            }
+
+            public void Release()
+            {
+                if (Framebuffer != 0) Gl.DeleteFramebuffers(Framebuffer);
+                if (Texture != 0) Gl.DeleteTextures(Texture);
+                Framebuffer = 0;
+                Texture = 0;
+            }
+        }
+
         private readonly TilePackReader _elevation;     // 32 m 간격의 고도 (null = 파일 없음)
         private readonly FogTraceShader _traceShader;   // 안개를 재는 셰이더
+        private readonly FogColorShader _colorShader;   // 안개의 색을 구하는 셰이더
         private readonly FogBlendShader _blendShader;   // 안개를 덮는 셰이더
         private readonly uint _vao;                     // 화면을 덮는 삼각형을 그릴 빈 VAO
         private readonly uint _block;                   // FogBlock 의 UBO
@@ -65,10 +96,10 @@ namespace Landscape
         private int _mapY = int.MinValue;               // 지도의 가운데 타일 Y
         private double _driftX;                         // 큰 무늬가 흘러간 거리 X (m)
         private double _driftY;                         // 큰 무늬가 흘러간 거리 Y (m)
-        private uint _framebuffer;                      // 절반 해상도의 프레임버퍼 (0 = 없음)
-        private uint _half;                             // 절반 해상도의 결과 (RG32F)
-        private int _width;                             // 절반 해상도의 너비 (픽셀)
-        private int _height;                            // 절반 해상도의 높이 (픽셀)
+        private Target _trace;                          // 남는 빛과 깊이 (RG16F)
+        private Target _color;                          // 안개의 색 (RGBA16F)
+        private int _width;                             // 그림을 만든 때의 화면 너비 (픽셀)
+        private int _height;                            // 그림을 만든 때의 화면 높이 (픽셀)
 
         /// <summary>안개의 때와 양</summary>
         public FogWeather Weather { get; } = new FogWeather();
@@ -99,6 +130,7 @@ namespace Landscape
             if (elevation == null) Console.WriteLine("[Fog] mid_elev_low.pack 이 없어 안개를 그리지 않는다");
 
             _traceShader = new FogTraceShader(projectPath);
+            _colorShader = new FogColorShader(projectPath);
             _blendShader = new FogBlendShader(projectPath);
             _vao = Gl.GenVertexArray();
             _noise = UploadNoise(FogNoise.Make());
@@ -141,34 +173,45 @@ namespace Landscape
         {
             if (!IsVisible)
             {
-                ReleaseTarget();
+                ReleaseTargets();
                 return;
             }
-            if (width <= 0 || height <= 0) return;
+            if (width <= 1 || height <= 1) return;
 
-            Resize((width + 1) / 2, (height + 1) / 2);
-            if (_framebuffer == 0) return;
+            Resize(width, height);
+            if (!_trace.IsReady || !_color.IsReady) return;
 
             Gl.Disable(EnableCap.DepthTest);
             Gl.Disable(EnableCap.CullFace);
             Gl.Disable(EnableCap.Blend);
             Gl.BindVertexArray(_vao);
 
-            Gl.BindFramebuffer(FramebufferTarget.Framebuffer, _framebuffer);
-            Gl.Viewport(0, 0, _width, _height);
+            GpuTimerManager.Begin("Fog_Trace");
+            _trace.Bind();
             _traceShader.Bind();
             _traceShader.LoadFrame(depth, _mapTexture, _noise, width, height);
             Gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
             _traceShader.Unbind();
+            GpuTimerManager.End("Fog_Trace");
 
+            GpuTimerManager.Begin("Fog_Color");
+            _color.Bind();
+            _colorShader.Bind();
+            _colorShader.LoadFrame(depth, airLut, width, height);
+            Gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
+            _colorShader.Unbind();
+            GpuTimerManager.End("Fog_Color");
+
+            GpuTimerManager.Begin("Fog_Blend");
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, target);
             Gl.Viewport(0, 0, width, height);
             Gl.Enable(EnableCap.Blend);
             Gl.BlendFuncSeparate(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha, BlendingFactor.Zero, BlendingFactor.One);
             _blendShader.Bind();
-            _blendShader.LoadFrame(depth, _half, airLut, width, height);
+            _blendShader.LoadFrame(depth, _trace.Texture, _color.Texture);
             Gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
             _blendShader.Unbind();
+            GpuTimerManager.End("Fog_Blend");
 
             Gl.BindVertexArray(0);
             Gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
@@ -178,8 +221,9 @@ namespace Landscape
         /// <summary>GL 자원을 해제한다. 만들던 지도는 버린다.</summary>
         public void Dispose()
         {
-            ReleaseTarget();
+            ReleaseTargets();
             _traceShader.Dispose();
+            _colorShader.Dispose();
             _blendShader.Dispose();
             Gl.DeleteVertexArrays(_vao);
             Gl.DeleteBuffers(_block);
@@ -262,44 +306,53 @@ namespace Landscape
             _window = new Vertex4f(map.OriginX - FogMap.CELL * 0.5f, map.OriginY - FogMap.CELL * 0.5f, 1.0f / SIZE, 0.0f);
         }
 
-        /// <summary>크기가 바뀌었으면 절반 해상도의 텍스처를 다시 만든다.</summary>
+        /// <summary>화면의 크기가 바뀌었으면 작은 그림 둘을 다시 만든다.</summary>
         private void Resize(int width, int height)
         {
             if (width == _width && height == _height) return;
 
-            ReleaseTarget();
+            ReleaseTargets();
             _width = width;
             _height = height;
-            _half = Gl.GenTexture();
+            _trace = CreateTarget((width + TRACE_SCALE - 1) / TRACE_SCALE, (height + TRACE_SCALE - 1) / TRACE_SCALE,
+                InternalFormat.Rg16f, PixelFormat.Rg, TextureMinFilter.Nearest, TextureMagFilter.Nearest);
+            _color = CreateTarget((width + COLOR_SCALE - 1) / COLOR_SCALE, (height + COLOR_SCALE - 1) / COLOR_SCALE,
+                InternalFormat.Rgba16f, PixelFormat.Rgba, TextureMinFilter.Linear, TextureMagFilter.Linear);
+        }
+
+        private void ReleaseTargets()
+        {
+            _trace.Release();
+            _color.Release();
+            _width = 0;
+            _height = 0;
+        }
+
+        /// <summary>그림 하나와 그 프레임버퍼를 만든다. 못 만들면 `IsReady` 가 false 이다</summary>
+        private static Target CreateTarget(int width, int height, InternalFormat format, PixelFormat pixel,
+            TextureMinFilter min, TextureMagFilter mag)
+        {
+            Target target = new Target { Width = width, Height = height, Texture = Gl.GenTexture() };
             Gl.ActiveTexture(TextureUnit.Texture0);
-            Gl.BindTexture(TextureTarget.Texture2d, _half);
-            Gl.TexImage2D(TextureTarget.Texture2d, 0, InternalFormat.Rg32f, width, height, 0, PixelFormat.Rg, PixelType.Float, IntPtr.Zero);
-            SetSampling(TextureMinFilter.Nearest, TextureMagFilter.Nearest, TextureWrapMode.ClampToEdge);
+            Gl.BindTexture(TextureTarget.Texture2d, target.Texture);
+            Gl.TexImage2D(TextureTarget.Texture2d, 0, format, width, height, 0, pixel, PixelType.Float, IntPtr.Zero);
+            SetSampling(min, mag, TextureWrapMode.ClampToEdge);
             Gl.BindTexture(TextureTarget.Texture2d, 0);
 
             uint framebuffer = Gl.GenFramebuffer();
             Gl.BindFramebuffer(FramebufferTarget.Framebuffer, framebuffer);
-            Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2d, _half, 0);
+            Gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2d, target.Texture, 0);
             FramebufferStatus status = Gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer);
             if (status == FramebufferStatus.FramebufferComplete)
             {
-                _framebuffer = framebuffer;
-                return;
+                target.Framebuffer = framebuffer;
+                return target;
             }
 
             // 크기를 남겨 두어 프레임마다 다시 만들지 않는다
             Console.WriteLine($"[Fog] 프레임버퍼를 만들지 못해 안개를 그리지 않는다: {status}");
             Gl.DeleteFramebuffers(framebuffer);
-        }
-
-        private void ReleaseTarget()
-        {
-            if (_framebuffer != 0) Gl.DeleteFramebuffers(_framebuffer);
-            if (_half != 0) Gl.DeleteTextures(_half);
-            _framebuffer = 0;
-            _half = 0;
-            _width = 0;
-            _height = 0;
+            return target;
         }
 
         private static uint UploadNoise(ushort[] pixels)
