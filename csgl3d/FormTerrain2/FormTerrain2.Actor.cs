@@ -298,6 +298,7 @@ namespace csgl3d
                     HoldHalter(duration, player);   // 고삐를 잡고 있으면 줄보다 멀리 가지 못한다 (FormTerrain2.Halter.cs)
                 }
 
+                _human.ViewerPosition = camera.Position;   // 가까우면 눈을 움직이고 앞에서 보면 쳐다본다
                 _characters.Update(duration);
             }
 

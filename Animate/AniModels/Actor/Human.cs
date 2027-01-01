@@ -21,6 +21,8 @@ namespace Animate
 
         ThreeBoneLookAtIK _threeBoneLookAtIK;
 
+        EyeGaze _eyeGaze;                   // 눈동자와 눈 깜빡임
+
         Vertex3f _testPoint;
 
 
@@ -126,6 +128,18 @@ namespace Animate
             set => _footIK.GroundHeightQuery = value;
         }
 
+        /// <summary>
+        /// 눈동자와 눈 깜빡임
+        /// </summary>
+        public EyeGaze Eyes => _eyeGaze;
+
+        /// <summary>
+        /// 이 사람을 보는 눈(카메라)의 월드 위치
+        /// - 가까우면 눈을 움직이고, 앞에 있으면 쳐다본다
+        /// - null 이면 눈을 움직이지 않는다
+        /// </summary>
+        public Vertex3f? ViewerPosition { get; set; }
+
         public Human(string name, AnimRig aniRig) : base(name, aniRig, HUMAN_ACTION.A_T_POSE)
         {
             _colorShader = ShaderManager.Instance.GetShader<ColorShader>();
@@ -133,6 +147,7 @@ namespace Animate
             SetupFootIK();
             SetupArmIK();
             SetupHeadIK();
+            _eyeGaze = new EyeGaze(_aniRig.Armature, name.GetHashCode());
 
             _hip = _aniRig.Armature[MIxAMORIG_BONENAME.mixamorig_Hips];
             _neck = _aniRig.Armature[MIxAMORIG_BONENAME.mixamorig_Neck];
@@ -493,6 +508,7 @@ namespace Animate
         /// 1. 애니메이터 포즈, `updateAfter`
         /// 2. 발 배치 IK (`IsFootIKEnabled`)
         /// 3. 주요 본 월드 위치
+        /// 4. 눈동자와 깜빡임 (`ViewerPosition` 이 가까울 때)
         /// ! 위치는 갱신 시점에 한 번만 구해 둔다. 팔 IK 로 포즈를 바꾼 뒤에는 값이 낡을 수 있다
         /// </summary>
         /// <param name="duration">지난 시간 (초)</param>
@@ -518,6 +534,9 @@ namespace Animate
             // 손의 월드좌표 계산
             _leftHandWorldPosition = (ModelMatrix * _animator.RootTransforms[_leftHand.Index]).Position;
             _rightHandWorldPosition = (ModelMatrix * _animator.RootTransforms[_rightHand.Index]).Position;
+
+            // 눈: 머리 자세가 정해진 뒤에 눈 뼈를 돌린다
+            _eyeGaze.Update(duration, ModelMatrix, _animator, ViewerPosition);
         }
     }
 
