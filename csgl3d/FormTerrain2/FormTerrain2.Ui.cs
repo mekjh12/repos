@@ -196,6 +196,7 @@ namespace csgl3d
         private UiCheckBox _uiChkRiver;              // 강 체크박스
         private UiCheckBox _uiChkReflection;         // 풍경 비침 체크박스
         private UiCheckBox _uiChkCameraBlock;        // 벽에 막히는 카메라 체크박스
+        private UiCheckBox _uiChkCameraTurn;         // 뒤따라 도는 카메라 체크박스
         private UiCheckBox _uiChkThickFog;           // 온통 안개 체크박스
         private RadioGroup _uiMoveGroup;             // 이동 속도 라디오 그룹 (번호 = MOVE_SPEEDS 번호)
         private TextControl _uiTermCaption;          // 절기의 이름을 적는 줄
@@ -289,6 +290,7 @@ namespace csgl3d
 
             _uiChkThickFog = AddMenuCheck("chkThickFog", "온통 안개", ToggleThickFog, "흐린 날처럼 어디나 안개가 낍니다. 100 ~ 200 m 앞까지만 보입니다. 시각과 상관없습니다");
             _uiChkCameraBlock = AddMenuCheck("chkCameraBlock", "벽에 막히는 카메라", ToggleCameraBlock, "캐릭터를 가리는 벽과 지붕, 땅 앞으로 카메라가 다가옵니다. 끄면 그대로 뚫고 지나갑니다");
+            _uiChkCameraTurn = AddMenuCheck("chkCameraTurn", "뒤따라 도는 카메라", ToggleCameraTurn, "걸을 때 카메라가 가는 쪽의 뒤로 천천히 돕니다. 마우스로 돌리면 잠깐 기다립니다");
 
             // ── 왼쪽 열: 끝내기 ──
             AddMenuButton("btnExit", "끝내기", () => _glControl3.RequestExit(), "프로그램을 종료합니다 (Esc)");
@@ -395,6 +397,7 @@ namespace csgl3d
             _uiChkLivestock.IsChecked = _isLivestockVisible;
             _uiChkRiver.IsChecked = _river != null && _river.IsEnabled;
             _uiChkCameraBlock.IsChecked = _isCameraBlocked;
+            _uiChkCameraTurn.IsChecked = _isCameraTurning;
             _uiChkThickFog.IsChecked = _fog != null && _fog.Weather.IsThick;
             _uiChkReflection.IsChecked = _river != null && _river.IsReflected;
 

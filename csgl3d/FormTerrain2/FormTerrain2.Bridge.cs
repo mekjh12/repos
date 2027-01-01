@@ -103,7 +103,7 @@ namespace csgl3d
         /// <summary>놓일 다리를 보여 주고 놓기 요청을 처리한다.</summary>
         private void UpdateBridgePlacing(Camera camera, BridgeKind kind, bool isRequested)
         {
-            Vertex3f pivot = camera.PivotPosition;
+            Vertex3f pivot = GetAimOrigin(camera);
             GetHorizontalForward(camera, out float dirX, out float dirY);
             _bridgePlanner.Map = _river?.Map;
             bool isReady = _bridgePlanner.TryPlan(kind, pivot.x, pivot.y, dirX, dirY, out BridgePlan plan, out string problem);
@@ -129,7 +129,7 @@ namespace csgl3d
         /// <summary>Shift 를 누르고 있을 때: 지울 다리를 보여 주고 지우기 요청을 처리한다.</summary>
         private void UpdateBridgeRemoving(Camera camera, bool isRequested)
         {
-            Piece target = _piecePicker.Pick(camera.PivotPosition, camera.Forward, ERASE_DISTANCE, out _);
+            Piece target = _piecePicker.Pick(GetAimOrigin(camera), camera.Forward, ERASE_DISTANCE, out _);
             _bridgePlanner.CollectBridge(target, _bridgePieces);
             if (!isRequested)
             {

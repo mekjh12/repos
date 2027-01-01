@@ -292,7 +292,7 @@ namespace csgl3d
             }
 
             float length = GetHorizontalForward(camera, out float dirX, out float dirY);
-            Vertex3f pivot = camera.PivotPosition;   // 발에서 ACTOR_CAMERA_HEIGHT 위에 있다
+            Vertex3f pivot = GetAimOrigin(camera);   // 발에서 ACTOR_CAMERA_HEIGHT 위에 있다
             float distance = kind.Role == PieceRole.Roof ? ROOF_PLACE_DISTANCE : STRUCTURE_PLACE_DISTANCE;
             float x = pivot.x + dirX * distance;
             float y = pivot.y + dirY * distance;
@@ -342,7 +342,7 @@ namespace csgl3d
         {
             GetHorizontalForward(camera, out float dirX, out float dirY);
             float distance = kind.Radius * _rockScalePercent * 0.01f + ROCK_PLACE_GAP;
-            float x = camera.PivotPosition.x + dirX * distance, y = camera.PivotPosition.y + dirY * distance;
+            float x = GetAimOrigin(camera).x + dirX * distance, y = GetAimOrigin(camera).y + dirY * distance;
             string problem = null;
             if (!_piecePlacer.TryCreateRock(kind, x, y, _structureYawDegree * (float)Math.PI / 180.0f, _rockScalePercent, out Piece rock)) problem = "땅이 너무 가파름";
             else if (!_structureStreamer.IsLoaded(rock.ZoneX, rock.ZoneY)) problem = "아직 불러오는 중";
@@ -373,8 +373,8 @@ namespace csgl3d
             if (_glControl3.IsUi2dMode || !_glControl3.ContainsFocus) _isErasing = false;   // 이때는 키를 떼도 알 수 없으므로 그만둔다
             if (!_isErasing) return false;
 
-            // 눈이 아니라 캐릭터 머리(피봇)에서 시작한다. 카메라와 캐릭터 사이의 조각이 잡히지 않는다
-            Piece target = _piecePicker.Pick(camera.PivotPosition, camera.Forward, ERASE_DISTANCE, out Building building);
+            // 눈이 아니라 캐릭터 머리(피봇)의 곁에서 시작한다. 카메라와 캐릭터 사이의 조각이 잡히지 않는다
+            Piece target = _piecePicker.Pick(GetAimOrigin(camera), camera.Forward, ERASE_DISTANCE, out Building building);
 
             // 나무가 구조물보다 가까우면 나무를 벤다. 풀기(Shift)는 건물에만 쓴다
             TreePick tree = new TreePick();

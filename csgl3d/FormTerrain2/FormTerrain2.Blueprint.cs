@@ -105,7 +105,7 @@ namespace csgl3d
             if (!_blueprintSaveRequested) return;
             _blueprintSaveRequested = false;
 
-            Piece target = _piecePicker.Pick(camera.PivotPosition, camera.Forward, BLUEPRINT_PICK_DISTANCE, out Building building);
+            Piece target = _piecePicker.Pick(GetAimOrigin(camera), camera.Forward, BLUEPRINT_PICK_DISTANCE, out Building building);
             if (target == null)
             {
                 _hudGroup.SetText("culled", building == null ? "도면으로 저장할 집이 없음. 집을 화면 가운데로 겨눠야 한다"
@@ -141,7 +141,7 @@ namespace csgl3d
             // 건물이 어느 방향이든 캐릭터에 닿지 않게, 감싸는 원의 반지름만큼 더 앞에 둔다
             Blueprint blueprint = _blueprints.All[_blueprintIndex];
             GetHorizontalForward(camera, out float dirX, out float dirY);
-            Vertex3f pivot = camera.PivotPosition;
+            Vertex3f pivot = GetAimOrigin(camera);
             float distance = BUILDING_PLACE_GAP + blueprint.Radius;
             float yaw = _structureYawDegree * (float)Math.PI / 180.0f;
 

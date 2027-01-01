@@ -55,7 +55,7 @@ namespace csgl3d
         private void UpdateCragPlacing(Camera camera, CragKind kind, bool isRequested)
         {
             // 어느 방향이든 캐릭터가 바위에 파묻히지 않게 앞으로 띄운다
-            Vertex3f pivot = camera.PivotPosition;
+            Vertex3f pivot = GetAimOrigin(camera);
             GetHorizontalForward(camera, out float dirX, out float dirY);
             Crag size = new Crag(kind, 0.0f, 0.0f, 0.0f, _structureYawDegree, _cragScalePercent);
             float yaw = _structureYawDegree * (float)Math.PI / 180.0f, cos = (float)Math.Cos(yaw), sin = (float)Math.Sin(yaw);
@@ -109,7 +109,7 @@ namespace csgl3d
         private Crag PickCrag(Camera camera)
         {
             const float STEP = 0.5f;        // 시선을 따라 살피는 간격 (m)
-            Vertex3f from = camera.PivotPosition, forward = camera.Forward;
+            Vertex3f from = GetAimOrigin(camera), forward = camera.Forward;
             for (float t = 0.0f; t < CRAG_REMOVE_REACH; t += STEP)
             {
                 float x = from.x + forward.x * t, y = from.y + forward.y * t, z = from.z + forward.z * t;

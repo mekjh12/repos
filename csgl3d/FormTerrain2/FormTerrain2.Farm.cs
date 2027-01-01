@@ -166,7 +166,7 @@ namespace csgl3d
         /// <summary>놓일 배미를 보여 주고 놓기 요청을 처리한다. 핫바에서 논이나 밭을 골랐을 때만 부른다.</summary>
         private void UpdateFarmPlacing(Camera camera, bool isRequested)
         {
-            Vertex3f pivot = camera.PivotPosition;
+            Vertex3f pivot = GetAimOrigin(camera);
             GetHorizontalForward(camera, out float dirX, out float dirY);
             FarmAim aim = new FarmAim
             {
@@ -231,7 +231,7 @@ namespace csgl3d
         private FarmPlot PickFarmPlot(Camera camera)
         {
             const float STEP = 0.5f;        // 시선을 따라 살피는 간격 (m)
-            Vertex3f from = camera.PivotPosition, forward = camera.Forward;
+            Vertex3f from = GetAimOrigin(camera), forward = camera.Forward;
             for (float t = 0.0f; t < FARM_REMOVE_REACH; t += STEP)
             {
                 float x = from.x + forward.x * t, y = from.y + forward.y * t;

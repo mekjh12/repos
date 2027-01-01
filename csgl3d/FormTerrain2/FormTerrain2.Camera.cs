@@ -32,6 +32,7 @@ namespace csgl3d
         private Structures.StructureSight _structureSight;      // 카메라가 구조물에 막히는 거리
         private CameraClearQuery _cameraClearQuery;             // `GetCameraClearDistance` (프레임마다 새로 만들지 않는다)
         private bool _isCameraBlocked = true;                   // 벽과 땅에 카메라가 막히는가 (메뉴)
+        private bool _isCameraTurning;                          // 걸을 때 카메라가 뒤로 도는가 (메뉴)
 
         /// <summary>플레이어의 몸을 그리지 않을 만큼 카메라가 가까운가. 그림자는 그대로 그린다</summary>
         private bool IsPlayerHidden => _glControl3.Camera.ViewDistance < CAMERA_BODY_DISTANCE;
@@ -43,6 +44,7 @@ namespace csgl3d
             _glControl3.IsCursorHeld = true;
             _glControl3.MouseSensitivity = MOUSE_DEGREE * IniFile.GetPrivateProfileFloat("control", "Mouse", 1f);
             _isCameraBlocked = IniFile.GetPrivateProfileString("control", "CameraBlock", "True") == "True";
+            _isCameraTurning = IniFile.GetPrivateProfileString("control", "CameraTurn", "False") == "True";
             if (_glControl3.Camera is OrbitCamera orbit) orbit.MinDistance = CAMERA_MIN_DISTANCE;
         }
 
@@ -51,6 +53,7 @@ namespace csgl3d
         {
             IniFile.WritePrivateProfileString("control", "Mouse", _glControl3.MouseSensitivity / MOUSE_DEGREE);
             IniFile.WritePrivateProfileString("control", "CameraBlock", _isCameraBlocked.ToString());
+            IniFile.WritePrivateProfileString("control", "CameraTurn", _isCameraTurning.ToString());
         }
 
         /// <summary>눈의 자리를 정한다. 피봇이 정해진 뒤, 카메라 행렬을 쓰기 전에 매 프레임 부른다.</summary>
@@ -58,9 +61,21 @@ namespace csgl3d
         {
             if (!(camera is OrbitCamera orbit)) return;
 
+            if (_isCameraTurning)
+            {
+                Characters.Character player = _characters?.Player;
+                bool isBusy = _glControl3.IsUi2dMode || _isActorDigging || player == null;
+                _cameraFollow.TurnBehind(orbit, duration, isBusy ? Vertex3f.Zero : player.Motion.Velocity);
+            }
+            _cameraFollow.IsLeading = _ledAnimal != null;
             KeepCameraAboveWater(orbit);
             _cameraFollow.Update(orbit, duration, _isCameraBlocked ? _cameraClearQuery : null);
         }
+
+        /// <summary>
+        /// 화면 가운데로 겨눌 때 쏘기 시작하는 곳. 피봇을 어깨 너머 카메라가 옮긴 만큼 옮긴 자리이다
+        /// </summary>
+        private Vertex3f GetAimOrigin(Camera camera) => camera.PivotPosition + _cameraFollow.ShoulderShift;
 
         /// <summary>바라보는 점에서 카메라 쪽으로 막히지 않고 갈 수 있는 거리 (m)</summary>
         private float GetCameraClearDistance(Vertex3f from, Vertex3f direction, float distance)
@@ -174,6 +189,13 @@ namespace csgl3d
         {
             _glControl3.MouseSensitivity = MOUSE_DEGREE * percent / 100f;
             _hudGroup.SetText("culled", $"마우스 감도 {percent:F0}%");
+        }
+
+        /// <summary>걸을 때 카메라가 뒤로 도는 것을 켜고 끈다.</summary>
+        private void ToggleCameraTurn()
+        {
+            _isCameraTurning = !_isCameraTurning;
+            _hudGroup.SetText("culled", $"뒤따라 도는 카메라 {(_isCameraTurning ? "ON" : "OFF")}");
         }
 
         /// <summary>벽과 땅에 카메라가 막히는 것을 켜고 끈다.</summary>

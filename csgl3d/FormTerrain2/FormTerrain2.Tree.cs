@@ -82,7 +82,7 @@ namespace csgl3d
             if (trees == null) return;
 
             GetHorizontalForward(camera, out float dirX, out float dirY);
-            float x = camera.PivotPosition.x + dirX * TREE_PLACE_DISTANCE, y = camera.PivotPosition.y + dirY * TREE_PLACE_DISTANCE;
+            float x = GetAimOrigin(camera).x + dirX * TREE_PLACE_DISTANCE, y = GetAimOrigin(camera).y + dirY * TREE_PLACE_DISTANCE;
             float? ground = _terrainStreamer.SampleZoneHeight(x, y);
             string missing = GetMissingTreeFile(species);
             string problem = missing != null ? $"{missing} 파일이 없음" : ground.HasValue ? GetTreeProblem(trees, x, y) : "지형 높이가 없음";
@@ -133,9 +133,9 @@ namespace csgl3d
         {
             pick = new TreePick();
             TreeStreamer trees = _terrainStreamer.NearTreeStreamer;
-            if (trees == null || !trees.TryPick(camera.PivotPosition, camera.Forward, maxDistance, out pick)) return false;
+            if (trees == null || !trees.TryPick(GetAimOrigin(camera), camera.Forward, maxDistance, out pick)) return false;
 
-            Piece piece = _piecePicker.Pick(camera.PivotPosition, camera.Forward, Math.Max(pick.Distance, 0.01f), out Building building);
+            Piece piece = _piecePicker.Pick(GetAimOrigin(camera), camera.Forward, Math.Max(pick.Distance, 0.01f), out Building building);
             return piece == null && building == null;
         }
 
