@@ -70,20 +70,38 @@
     <Compile Include="Collision\StructureSight.cs" />
     <Compile Include="Ground\IYardPainter.cs" />
     <Compile Include="Ground\StructureFarYards.cs" />
-    <Compile Include="Mesh\PieceMeshBuilder.Bridge.cs" />
-    <Compile Include="Mesh\PieceMeshBuilder.Rock.cs" />
+    <Compile Include="Mesh\KoreaPieceBuilder.cs" />
+    <Compile Include="Mesh\KoreaPieceBuilder.Bridge.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Mesh\KoreaPieceBuilder.Door.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Mesh\KoreaPieceBuilder.Mud.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Mesh\KoreaPieceBuilder.Props.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Mesh\KoreaPieceBuilder.Roof.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Mesh\KoreaPieceBuilder.Thatch.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Mesh\KoreaPieceBuilder.Wood.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Mesh\PieceMesher.cs" />
+    <Compile Include="Mesh\PieceMesher.Rock.cs">
+      <DependentUpon>PieceMesher.cs</DependentUpon>
+    </Compile>
     <Compile Include="Rock\RockPlanner.cs" />
     <Compile Include="Rock\RockShape.cs" />
     <Compile Include="Zone\IStructureContent.cs" />
     <Compile Include="Piece\Piece.cs" />
     <Compile Include="Piece\PieceKind.cs" />
     <Compile Include="Piece\PieceLook.cs" />
-    <Compile Include="Mesh\PieceMeshBuilder.cs" />
-    <Compile Include="Mesh\PieceMeshBuilder.Door.cs" />
-    <Compile Include="Mesh\PieceMeshBuilder.Props.cs" />
-    <Compile Include="Mesh\PieceMeshBuilder.Roof.cs" />
-    <Compile Include="Mesh\PieceMeshBuilder.Thatch.cs" />
-    <Compile Include="Mesh\PieceMeshBuilder.Wood.cs" />
     <Compile Include="Mesh\PieceModel.cs" />
     <Compile Include="Piece\PiecePicker.cs" />
     <Compile Include="Piece\PiecePlacer.cs" />
@@ -116,7 +134,6 @@
   <ItemGroup>
     <None Include="app.config" />
     <None Include="packages.config" />
-    <Compile Include="Mesh\PieceMeshBuilder.Mud.cs" />
     <None Include="Shader\inc_structure.glsl" />
     <None Include="Shader\inc_structure_door.glsl" />
     <None Include="Shader\inc_structure_ground.glsl" />

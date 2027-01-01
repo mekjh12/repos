@@ -38,7 +38,7 @@ namespace KoreaVillage
         private static readonly Vertex3f STAKE_COLOR = new Vertex3f(0.36f, 0.27f, 0.19f);      // 말뚝 옆면의 색
         private static readonly Vertex3f STAKE_TOP_COLOR = new Vertex3f(0.55f, 0.43f, 0.30f);  // 말뚝 윗면의 색 (나뭇결)
 
-        private static readonly Vertex3f NO_TEXTURE = new Vertex3f(0.0f, 0.0f, PieceMeshBuilder.NO_LAYER);     // 그림이 없는 면
+        private static readonly Vertex3f NO_TEXTURE = new Vertex3f(0.0f, 0.0f, PieceMesher.NO_LAYER);     // 그림이 없는 면
 
         // 말 등의 짐 하나
         private struct Load

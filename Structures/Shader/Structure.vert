@@ -8,7 +8,7 @@
 #include "inc_structure.glsl"
 #include "inc_structure_door.glsl"
 
-// ── per-vertex (PieceMeshBuilder 레이아웃, stride 18 float) ─────
+// ── per-vertex (PieceMesher 레이아웃, stride 18 float) ─────
 layout(location = 0) in vec3 aPosition;     // 메시 좌표. 윗면이 z = 0
 layout(location = 1) in vec3 aColor;        // 텍스처에 곱하는 색
 layout(location = 2) in vec3 aNormal;       // 바깥쪽

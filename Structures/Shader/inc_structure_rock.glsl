@@ -11,7 +11,7 @@
 #ifndef INC_STRUCTURE_ROCK_GLSL
 #define INC_STRUCTURE_ROCK_GLSL
 
-const float LAYER_ROCK       = 16.0;    // PieceMeshBuilder.LAYER_ROCK 과 같게
+const float LAYER_ROCK       = 16.0;    // PieceMesher.LAYER_ROCK 과 같게
 const float ROCK_TILE        = 4.0;     // 그림 한 장의 길이 (m)
 const float ROCK_WIDE_TILE   = 32.0;    // 크게 한 번 더 비추는 그림의 길이 (m)
 const float ROCK_WIDE_TONE   = 0.85;    // 크게 비춘 그림이 밝기를 바꾸는 정도

@@ -31,7 +31,7 @@ namespace KoreaVillage
         private const float REFRESH_TIME = 0.5f;        // 굴뚝의 목록을 새로 모으는 간격 (초)
         private const float MAX_DISTANCE = 2900.0f;     // 그리는 거리 (m). ChimneySmoke.vert 의 uFade.y 와 같다
         private const float SMOKE_REACH = 60.0f;        // 연기가 굴뚝에서 벗어나는 최대 거리 (m). 카메라 뒤의 굴뚝을 뺄 때 쓴다
-        private const float MOUTH_DEPTH = 0.42f;        // 굴뚝의 윗면에서 연기 구멍까지 (m). PieceMeshBuilder.BuildChimney 의 구멍 가운데이다
+        private const float MOUTH_DEPTH = 0.42f;        // 굴뚝의 윗면에서 연기 구멍까지 (m). KoreaPieceBuilder.BuildChimney 의 구멍 가운데이다
         private const float DRIFT_SHARE = 0.3f;         // 바람의 빠르기 가운데 연기가 따라가는 비율. 집 사이의 바람은 들판보다 약하다
         private const int NOISE_SIZE = 128;             // 무늬 한 변 (픽셀)
         private const int NOISE_CELLS = 8;              // 가장 큰 얼룩의 수 (무늬 한 변에)

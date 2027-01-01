@@ -64,7 +64,7 @@ namespace KoreaVillage
 
         private readonly List<TetherVertex> _vertices = new List<TetherVertex>();       // 삼각형의 꼭짓점
         private readonly Random _random;                                                // 밝기와 자리를 흩는 난수
-        private float _layer = PieceMeshBuilder.NO_LAYER;       // 다음 면의 재질 번호
+        private float _layer = PieceMesher.NO_LAYER;       // 다음 면의 재질 번호
         private float _sizeU;                                   // 다음 면의 그림의 가로 길이
         private float _shiftU;                                  // 다음 면의 그림의 가로 시작
         private float _v0;                                      // 다음 면의 결의 시작
@@ -101,7 +101,7 @@ namespace KoreaVillage
             float[] v = { 0.29f, 0.22f, 0.145f, 0.08f, 0.02f, 0.08f, 0.145f, 0.22f, 0.29f };      // 등마루에서 양쪽으로 내려오는 짚
             for (int i = 0; i + 1 < y.Length; i++)
             {
-                SetTexture(PieceMeshBuilder.LAYER_THATCH, HALF_LENGTH * 2.0f / TEXTURE_SIZE, v[i], v[i + 1]);
+                SetTexture(KoreaPieceBuilder.LAYER_THATCH, HALF_LENGTH * 2.0f / TEXTURE_SIZE, v[i], v[i + 1]);
                 Vertex3f a = new Vertex3f(HALF_LENGTH, y[i], z[i]), b = new Vertex3f(HALF_LENGTH, y[i + 1], z[i + 1]);
                 Vertex3f c = new Vertex3f(-HALF_LENGTH, y[i + 1], z[i + 1]), d = new Vertex3f(-HALF_LENGTH, y[i], z[i]);
                 Vertex3f normal = new Vertex3f(0.0f, z[i + 1] - z[i], y[i] - y[i + 1]).Normalized;
@@ -109,7 +109,7 @@ namespace KoreaVillage
                 AddQuad(a, d, c, b, normal, normal, normal, normal, color);
             }
 
-            SetTexture(PieceMeshBuilder.LAYER_WOOD, BEAM * 2.0f / TEXTURE_SIZE, 0.1f, 0.3f);
+            SetTexture(PieceMesher.LAYER_WOOD, BEAM * 2.0f / TEXTURE_SIZE, 0.1f, 0.3f);
             for (int end = -1; end <= 1; end += 2)
                 for (int side = -1; side <= 1; side += 2)
                     AddBeam(new Vertex3f(end * ARCH_X, -side * 0.05f, 0.17f), new Vertex3f(end * ARCH_X, side * 0.33f, -0.22f), BEAM, SADDLE_COLOR);
@@ -148,9 +148,9 @@ namespace KoreaVillage
                 float x0 = -HALF + i * step, x1 = x0 + step * 0.5f, x2 = x0 + step;
                 float start = i == 0 ? WAIST * 0.72f : WAIST, stop = i == BANDS - 1 ? WAIST * 0.72f : WAIST;
                 float v = GetCourse() + COURSE_LENGTH * 0.2f, half = COURSE_LENGTH * 0.3f;
-                SetTexture(PieceMeshBuilder.LAYER_THATCH, BULGE * TWO_PI / TEXTURE_SIZE, v, v + half);
+                SetTexture(KoreaPieceBuilder.LAYER_THATCH, BULGE * TWO_PI / TEXTURE_SIZE, v, v + half);
                 AddTube(y, z, x0, x1, start, BULGE, SIDES, SACK_COLOR, STRAW_GRAIN);
-                SetTexture(PieceMeshBuilder.LAYER_THATCH, BULGE * TWO_PI / TEXTURE_SIZE, v + half, v + half * 2.0f, _shiftU);
+                SetTexture(KoreaPieceBuilder.LAYER_THATCH, BULGE * TWO_PI / TEXTURE_SIZE, v + half, v + half * 2.0f, _shiftU);
                 AddTube(y, z, x1, x2, BULGE, stop, SIDES, SACK_COLOR, STRAW_GRAIN);
                 if (i > 0) AddBand(y, z, x0, WAIST + 0.008f, 12);
             }
@@ -168,10 +168,10 @@ namespace KoreaVillage
             float[] x = { -0.44f, -0.28f, 0.0f, 0.20f, 0.36f };
             float[] radius = { 0.195f, 0.175f, 0.135f, 0.17f, 0.18f };
             float v = GetCourse(), length = x[x.Length - 1] - x[0];
-            SetTexture(PieceMeshBuilder.LAYER_THATCH, 0.0f, 0.0f, 0.0f);
+            SetTexture(KoreaPieceBuilder.LAYER_THATCH, 0.0f, 0.0f, 0.0f);
             for (int i = 0; i + 1 < x.Length; i++)
             {
-                SetTexture(PieceMeshBuilder.LAYER_THATCH, 0.17f * TWO_PI / TEXTURE_SIZE,
+                SetTexture(KoreaPieceBuilder.LAYER_THATCH, 0.17f * TWO_PI / TEXTURE_SIZE,
                     v + COURSE_LENGTH * (x[i] - x[0]) / length, v + COURSE_LENGTH * (x[i + 1] - x[0]) / length, _shiftU);
                 AddTube(y, z, x[i], x[i + 1], radius[i], radius[i + 1], SIDES, STRAW_COLOR, 0.0f);      // 이어진 줄기라서 조각마다 밝기를 달리하지 않는다
             }
@@ -191,7 +191,7 @@ namespace KoreaVillage
         {
             const int BLADES = 36;
             float v = GetCourse(), step = radius * TWO_PI / TEXTURE_SIZE / BLADES;
-            SetTexture(PieceMeshBuilder.LAYER_THATCH, 0.0f, 0.0f, 0.0f);
+            SetTexture(KoreaPieceBuilder.LAYER_THATCH, 0.0f, 0.0f, 0.0f);
             Vertex3f center = new Vertex3f(x, y, z);
             for (int i = 0; i < BLADES; i++)
             {
@@ -217,7 +217,7 @@ namespace KoreaVillage
                 float logZ = i == 6 ? z : z + (float)Math.Sin(angle) * SPREAD;
                 float radius = 0.056f + Next(0.012f), shift = Next(0.05f), half = 0.40f + Next(0.03f);
                 Vertex3f bark = Shade(BARK_COLOR, 0.35f), end = Shade(LOG_END_COLOR, 0.25f);
-                SetTexture(PieceMeshBuilder.LAYER_WOOD, radius * TWO_PI / TEXTURE_SIZE, 0.0f, half * 2.0f / TEXTURE_SIZE);
+                SetTexture(PieceMesher.LAYER_WOOD, radius * TWO_PI / TEXTURE_SIZE, 0.0f, half * 2.0f / TEXTURE_SIZE);
                 AddTube(logY, logZ, shift - half, shift + half, radius, radius * 0.92f, SIDES, bark, 0.15f);
                 ClearTexture();
                 AddCap(logY, logZ, shift - half, radius, SIDES, -1.0f, end);
@@ -236,7 +236,7 @@ namespace KoreaVillage
         /// <summary>짚의 잘린 면. 볏짚 그림을 작게 읽어 촘촘해 보이게 한다</summary>
         private void AddStrawCap(float y, float z, float x, float radius, int sides, float direction, Vertex3f color)
         {
-            SetTexture(PieceMeshBuilder.LAYER_THATCH, 0.0f, GetCourse() + COURSE_LENGTH * 0.5f, 0.0f);
+            SetTexture(KoreaPieceBuilder.LAYER_THATCH, 0.0f, GetCourse() + COURSE_LENGTH * 0.5f, 0.0f);
             AddCap(y, z, x, radius, sides, direction, color);
         }
 
@@ -335,7 +335,7 @@ namespace KoreaVillage
 
         private void ClearTexture()
         {
-            SetTexture(PieceMeshBuilder.NO_LAYER, 0.0f, 0.0f, 0.0f, 0.0f);
+            SetTexture(PieceMesher.NO_LAYER, 0.0f, 0.0f, 0.0f, 0.0f);
         }
 
         /// <summary>볏짚 그림에서 아무 켜나 골라, 읽기 시작할 세로 자리를 돌려준다.</summary>

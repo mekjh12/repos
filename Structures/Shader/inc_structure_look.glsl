@@ -10,7 +10,7 @@
 #ifndef INC_STRUCTURE_LOOK_GLSL
 #define INC_STRUCTURE_LOOK_GLSL
 
-// layer = 재질 번호 (PieceMeshBuilder.MATERIALS 의 순서), look = 겉모습 번호. 0 이면 바꾸지 않는다
+// layer = 재질 번호 (KoreaPieceBuilder.MATERIALS 의 순서), look = 겉모습 번호. 0 이면 바꾸지 않는다
 // > switch 와 비트 연산(&, >>)을 쓰지 않는다. 편집기는 #version 이 없는 include 파일을 옛 GLSL 로 검사하므로 오류로 보인다
 vec3 GetLookTint(float layer, int look)
 {

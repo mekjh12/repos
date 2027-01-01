@@ -127,7 +127,7 @@ namespace Structures
         /// <summary>모든 조각을 이 LOD 로 그린다 (확인용). -1 이면 거리로 고른다</summary>
         public int ForcedLod { get; set; } = -1;
 
-        /// <summary>가까운 면에 시차를 쓰는 세기. 0 이면 끈다. 기본 2 (1 = `PieceMeshBuilder.PARALLAX_MATERIALS` 의 깊이)</summary>
+        /// <summary>가까운 면에 시차를 쓰는 세기. 0 이면 끈다. 기본 2 (1 = `KoreaPieceBuilder.PARALLAX_MATERIALS` 의 깊이)</summary>
         public float Parallax { get; set; } = 2.0f;
 
         /// <summary>기둥 모양으로 보여 줄 자리. 없으면 null</summary>
@@ -148,27 +148,27 @@ namespace Structures
             _cullShader = new StructureCullShader(projectPath);
             _depthShader = new StructureDepthShader(projectPath, false);
             _shadowShader = new StructureDepthShader(projectPath, true);
-            _textures = new StructureTextureArray(Path.Combine(projectPath, TEXTURE_FOLDER), PieceMeshBuilder.MATERIALS, PieceMeshBuilder.PARALLAX_MATERIALS,
-                new Dictionary<string, string> { { PieceMeshBuilder.ROCK_MATERIAL, rockTexture } });
+            _textures = new StructureTextureArray(Path.Combine(projectPath, TEXTURE_FOLDER), KoreaPieceBuilder.MATERIALS, KoreaPieceBuilder.PARALLAX_MATERIALS,
+                new Dictionary<string, string> { { PieceMesher.ROCK_MATERIAL, rockTexture } });
             _instances = new StructureInstanceBuffer();
 
             // 메시: 모델마다 LOD 순서로, 마지막에 기초로 쓰는 상자와 원기둥
-            PieceMeshBuilder builder = new PieceMeshBuilder();
+            PieceMesher builder = new KoreaPieceBuilder();
             int modelCount = PieceModel.Count;
             float[] models = new float[modelCount * MODEL_FLOATS];
             _meshes = new MeshRange[modelCount];
-            _commands = new uint[(modelCount * PieceMeshBuilder.LOD_COUNT + FOUNDATION_COMMANDS) * COMMAND_UINTS];
+            _commands = new uint[(modelCount * PieceMesher.LOD_COUNT + FOUNDATION_COMMANDS) * COMMAND_UINTS];
 
             for (int i = 0; i < modelCount; i++)
             {
                 PieceKind kind = PieceModel.GetKind(i);
                 int firstVertex = builder.VertexCount;
-                for (int lod = 0; lod < PieceMeshBuilder.LOD_COUNT; lod++)
+                for (int lod = 0; lod < PieceMesher.LOD_COUNT; lod++)
                 {
                     int firstIndex = builder.IndexCount;
                     builder.Append(kind, lod, PieceModel.GetOpenEnds(i));
                     MeshRange mesh = new MeshRange { First = firstIndex, Count = builder.IndexCount - firstIndex };
-                    SetCommandMesh(i * PieceMeshBuilder.LOD_COUNT + lod, mesh);
+                    SetCommandMesh(i * PieceMesher.LOD_COUNT + lod, mesh);
                     if (lod == 0) _meshes[i] = mesh;
                 }
 
@@ -183,8 +183,8 @@ namespace Structures
                 models[k + 7] = kind.IsRock ? 1.0f : 0.0f;
                 models[k + 8] = kind.Look.GetLodDetail(0);
                 models[k + 9] = kind.Look.GetLodDetail(1);
-                models[k + 10] = PieceMeshBuilder.GetDepthOrder(kind, true);
-                models[k + 11] = PieceMeshBuilder.GetDepthOrder(kind, false);
+                models[k + 10] = PieceMesher.GetDepthOrder(kind, true);
+                models[k + 11] = PieceMesher.GetDepthOrder(kind, false);
                 builder.GetBounds(firstVertex, out Vertex3f min, out Vertex3f max);
                 models[k + 12] = min.x;
                 models[k + 13] = min.y;
@@ -198,11 +198,11 @@ namespace Structures
             int firstCubeIndex = builder.IndexCount;
             builder.AppendUnitCube();
             _cube = new MeshRange { First = firstCubeIndex, Count = builder.IndexCount - firstCubeIndex };
-            SetCommandMesh(modelCount * PieceMeshBuilder.LOD_COUNT, _cube);
+            SetCommandMesh(modelCount * PieceMesher.LOD_COUNT, _cube);
             int firstCylinderIndex = builder.IndexCount;
             builder.AppendUnitCylinder();
             _cylinder = new MeshRange { First = firstCylinderIndex, Count = builder.IndexCount - firstCylinderIndex };
-            SetCommandMesh(modelCount * PieceMeshBuilder.LOD_COUNT + 1, _cylinder);
+            SetCommandMesh(modelCount * PieceMesher.LOD_COUNT + 1, _cylinder);
 
             _visibleBuffer = Gl.GenBuffer();
             _commandBuffer = Gl.GenBuffer();
@@ -418,7 +418,7 @@ namespace Structures
         /// <summary>꼭짓점, 인덱스, 그릴 조각 번호를 VAO 하나에 묶는다.</summary>
         private void CreateVertexArray(float[] vertices, uint[] indices)
         {
-            int stride = PieceMeshBuilder.FLOATS_PER_VERTEX * sizeof(float);
+            int stride = PieceMesher.FLOATS_PER_VERTEX * sizeof(float);
             int[] sizes = { 3, 3, 3, 3, 3, 3 };   // 위치, 색, 법선, 접선, 재질, 돌쩌귀
 
             Gl.BindVertexArray(_vao);
@@ -449,11 +449,11 @@ namespace Structures
         private void UpdateCommands()
         {
             uint first = 0;
-            int foundation = _instances.Counts.Count * PieceMeshBuilder.LOD_COUNT;
+            int foundation = _instances.Counts.Count * PieceMesher.LOD_COUNT;
             for (int i = 0; i < foundation; i++)
             {
                 _commands[i * COMMAND_UINTS + 4] = first;
-                first += (uint)_instances.Counts[i / PieceMeshBuilder.LOD_COUNT];
+                first += (uint)_instances.Counts[i / PieceMesher.LOD_COUNT];
             }
             _commands[foundation * COMMAND_UINTS + 4] = first;     // 기초: 모든 조각에 하나씩 있을 수 있다
             first += (uint)_instances.Count;
@@ -525,7 +525,7 @@ namespace Structures
 
             _cullShader.Bind();
             _cullShader.LoadInstanceCount(_instances.End);
-            _cullShader.LoadFoundationCommand(_instances.Counts.Count * PieceMeshBuilder.LOD_COUNT);
+            _cullShader.LoadFoundationCommand(_instances.Counts.Count * PieceMesher.LOD_COUNT);
             _cullShader.LoadRenderDistance(distance);
             _cullShader.LoadGround(Ground, eye);
             _cullShader.LoadLod(pixelsPerMeter / LodPixels, ForcedLod, lodBias);
@@ -584,10 +584,10 @@ namespace Structures
             _shader.LoadTint(tint, PREVIEW_TINT);
             _shader.LoadDoorOpen(piece.Kind.IsDoor && piece.IsDoorOpen ? 1.0f : 0.0f);
             float turn = isTurned ? -1.0f : 1.0f;     // 가로와 세로를 함께 뒤집으면 180도 돌린 것과 같다
-            Draw(_meshes[model], piece, 0.0f, 0.0f, piece.TopZ, turn * piece.Scale, turn * piece.Scale, piece.Scale, PieceMeshBuilder.NO_LAYER);
+            Draw(_meshes[model], piece, 0.0f, 0.0f, piece.TopZ, turn * piece.Scale, turn * piece.Scale, piece.Scale, PieceMesher.NO_LAYER);
 
             float bodyBottom = piece.TopZ - piece.Thickness;
-            if (piece.BottomZ >= bodyBottom - PieceMeshBuilder.MIN_FOUNDATION) return;
+            if (piece.BottomZ >= bodyBottom - PieceMesher.MIN_FOUNDATION) return;
 
             Draw(piece.Kind.Look.IsRound ? _cylinder : _cube, piece, 0.0f, 0.0f, (piece.BottomZ + bodyBottom) * 0.5f,
                 piece.Kind.Width * 0.5f, piece.Kind.Depth * 0.5f, (bodyBottom - piece.BottomZ) * 0.5f,
@@ -658,7 +658,7 @@ namespace Structures
         {
             _shader.LoadModel(model);
             _shader.LoadTextureSpace(1.0f, 1.0f, 1.0f, 0.0f);
-            _shader.LoadLayerOverride(PieceMeshBuilder.NO_LAYER);
+            _shader.LoadLayerOverride(PieceMesher.NO_LAYER);
             Gl.DrawElements(PrimitiveType.Triangles, _cube.Count, DrawElementsType.UnsignedInt, (IntPtr)(_cube.First * sizeof(uint)));
         }
 
@@ -677,9 +677,9 @@ namespace Structures
                 float a = (i & 1) == 0 ? -1.0f : 1.0f;
                 float b = (i & 2) == 0 ? -1.0f : 1.0f;
 
-                Draw(_cube, piece, 0.0f, a * halfY, centerZ + b * halfZ, halfX + R, R, R, PieceMeshBuilder.NO_LAYER);
-                Draw(_cube, piece, a * halfX, 0.0f, centerZ + b * halfZ, R, halfY + R, R, PieceMeshBuilder.NO_LAYER);
-                Draw(_cube, piece, a * halfX, b * halfY, centerZ, R, R, halfZ + R, PieceMeshBuilder.NO_LAYER);
+                Draw(_cube, piece, 0.0f, a * halfY, centerZ + b * halfZ, halfX + R, R, R, PieceMesher.NO_LAYER);
+                Draw(_cube, piece, a * halfX, 0.0f, centerZ + b * halfZ, R, halfY + R, R, PieceMesher.NO_LAYER);
+                Draw(_cube, piece, a * halfX, b * halfY, centerZ, R, R, halfZ + R, PieceMesher.NO_LAYER);
             }
         }
 

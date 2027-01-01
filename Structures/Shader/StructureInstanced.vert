@@ -13,7 +13,7 @@
 #include "inc_structure_look.glsl"
 #include "inc_structure_door.glsl"
 
-// ── per-vertex (PieceMeshBuilder 레이아웃, stride 18 float) ─────
+// ── per-vertex (PieceMesher 레이아웃, stride 18 float) ─────
 layout(location = 0) in vec3 aPosition;     // 메시 좌표. 몸체는 윗면이 z = 0, 기초 상자는 -1 ~ 1
 layout(location = 1) in vec3 aColor;        // 텍스처에 곱하는 색
 layout(location = 2) in vec3 aNormal;       // 바깥쪽
@@ -86,7 +86,7 @@ flat out vec4 vTint;
 // 멀리서는 깊이의 눈금이 얇은 부재의 간격보다 굵어진다 (NEAR 0.1 m 이면 300 m 에서 약 5 cm).
 // 겹쳐 붙은 면끼리 다투지 않게 눈금 몇 칸만큼 순서를 준다. 가까이에서는 1 mm 도 안 되므로 모양이 바뀌지 않는다
 const float DEPTH_STEP       = 5.0e-7;      // 순서 하나의 크기 (NDC). 깊이 눈금(2^-24)의 네 배쯤
-const float LAYER_WOOD       = 4.0;         // PieceMeshBuilder.MATERIALS 의 순서
+const float LAYER_WOOD       = 4.0;         // KoreaPieceBuilder.MATERIALS 의 순서
 const float LAYER_GATE_PLANK = 6.0;
 const float LAYER_ROOF_TILE  = 8.0;         // 여기부터 볏짚까지 지붕의 겉면
 const float LAYER_THATCH     = 10.0;

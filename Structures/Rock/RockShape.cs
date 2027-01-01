@@ -24,7 +24,7 @@ namespace Structures
     /// </summary>
     internal sealed class RockShape
     {
-        public const int LOD_COUNT = PieceMeshBuilder.LOD_COUNT;    // 만드는 메시의 수
+        public const int LOD_COUNT = PieceMesher.LOD_COUNT;    // 만드는 메시의 수
         public const float EMPTY = float.MinValue;                  // 바위가 없는 자리의 높이
 
         private const int GRID = 72;                                // 윗면 높이를 담는 칸의 한 변의 수

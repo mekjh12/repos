@@ -38,7 +38,7 @@ namespace Structures
             float run = GetRun(piece.Kind, x, y);
             if (run > PieceKind.KAN + EAVE) return false;
 
-            float top = run < RIDGE ? piece.TopZ : piece.TopZ - piece.Rise + PieceMeshBuilder.GetRoofHeight(piece.Kind, run);
+            float top = run < RIDGE ? piece.TopZ : piece.TopZ - piece.Rise + KoreaPieceBuilder.GetRoofHeight(piece.Kind, run);
             float bottom = run <= PieceKind.KAN ? piece.BottomZ : top - EAVE_THICKNESS;      // 벽 안쪽은 천장까지 막힌 것으로 본다
             if (!piece.Kind.IsThatched && IsNearCorner(piece.Kind, x, y)) top += CORNER_LIFT;
             return z >= bottom - margin && z <= top + margin;

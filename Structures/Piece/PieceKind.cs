@@ -56,7 +56,7 @@ namespace Structures
     /// ! 한 번 쓴 번호는 바꾸지 않고, 부재를 없애도 다시 쓰지 않는다. 저장된 구조물의 부재가 바뀐다
     ///
     /// ---
-    /// > 겉모양은 `PieceMeshBuilder` 가 만든다
+    /// > 겉모양은 `KoreaPieceBuilder` 가 만든다
     /// </summary>
     public sealed class PieceKind
     {

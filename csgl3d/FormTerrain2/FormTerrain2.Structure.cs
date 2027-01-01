@@ -630,7 +630,7 @@ namespace csgl3d
         private string CycleStructureForcedLod()
         {
             int next = _structureRenderer.ForcedLod + 1;
-            _structureRenderer.ForcedLod = next >= PieceMeshBuilder.LOD_COUNT ? -1 : next;
+            _structureRenderer.ForcedLod = next >= PieceMesher.LOD_COUNT ? -1 : next;
             return $"구조물 LOD {(_structureRenderer.ForcedLod < 0 ? "자동" : _structureRenderer.ForcedLod.ToString())}";
         }
 

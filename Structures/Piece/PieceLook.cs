@@ -16,23 +16,23 @@
         private readonly float _detail2;            // LOD2 -> 3 크기 (m)
 
         /// <summary>기와를 얹은 담장과 토방</summary>
-        public static readonly PieceLook YardWall = new PieceLook(PieceMeshBuilder.LAYER_YARD_WALL, DETAIL, EDGE_DETAIL, FAR_DETAIL, isTextureWorldAligned: true);
+        public static readonly PieceLook YardWall = new PieceLook(KoreaPieceBuilder.LAYER_YARD_WALL, DETAIL, EDGE_DETAIL, FAR_DETAIL, isTextureWorldAligned: true);
 
         /// <summary>싸리울</summary>
-        public static readonly PieceLook BrushFence = new PieceLook(PieceMeshBuilder.LAYER_BRUSH, DETAIL, EDGE_DETAIL, FAR_DETAIL);
+        public static readonly PieceLook BrushFence = new PieceLook(KoreaPieceBuilder.LAYER_BRUSH, DETAIL, EDGE_DETAIL, FAR_DETAIL);
 
         /// <summary>사립문</summary>
-        public static readonly PieceLook BrushGate = new PieceLook(PieceMeshBuilder.LAYER_BRUSH, DETAIL, FRAME_DETAIL, FAR_DETAIL);
+        public static readonly PieceLook BrushGate = new PieceLook(KoreaPieceBuilder.LAYER_BRUSH, DETAIL, FRAME_DETAIL, FAR_DETAIL);
 
         /// <summary>몸체가 둥근 살림 (우물, 짚가리, 돌탑)</summary>
-        public static readonly PieceLook RoundProp = new PieceLook(PieceMeshBuilder.LAYER_FIELD_STONE, DETAIL, EDGE_DETAIL, FAR_DETAIL, isRound: true);
+        public static readonly PieceLook RoundProp = new PieceLook(KoreaPieceBuilder.LAYER_FIELD_STONE, DETAIL, EDGE_DETAIL, FAR_DETAIL, isRound: true);
 
-        private static readonly PieceLook WALL = new PieceLook(PieceMeshBuilder.LAYER_STONE_BASE, DETAIL, FRAME_DETAIL, FAR_DETAIL);     // 벽
-        private static readonly PieceLook PROP = new PieceLook(PieceMeshBuilder.LAYER_FIELD_STONE, DETAIL, EDGE_DETAIL, FAR_DETAIL);     // 살림
-        private static readonly PieceLook ROCK = new PieceLook(PieceMeshBuilder.LAYER_STONE_BASE, 0.03f, 0.08f, 0.2f);                   // 바위. 겉면의 굴곡
-        private static readonly PieceLook PLAIN = new PieceLook(PieceMeshBuilder.LAYER_STONE_BASE, DETAIL, EDGE_DETAIL, FAR_DETAIL);     // 나머지
+        private static readonly PieceLook WALL = new PieceLook(KoreaPieceBuilder.LAYER_STONE_BASE, DETAIL, FRAME_DETAIL, FAR_DETAIL);     // 벽
+        private static readonly PieceLook PROP = new PieceLook(KoreaPieceBuilder.LAYER_FIELD_STONE, DETAIL, EDGE_DETAIL, FAR_DETAIL);     // 살림
+        private static readonly PieceLook ROCK = new PieceLook(KoreaPieceBuilder.LAYER_STONE_BASE, 0.03f, 0.08f, 0.2f);                   // 바위. 겉면의 굴곡
+        private static readonly PieceLook PLAIN = new PieceLook(KoreaPieceBuilder.LAYER_STONE_BASE, DETAIL, EDGE_DETAIL, FAR_DETAIL);     // 나머지
 
-        /// <summary>땅까지 내려가는 기초에 입힐 재질 번호 (`PieceMeshBuilder.MATERIALS`)</summary>
+        /// <summary>땅까지 내려가는 기초에 입힐 재질 번호 (`KoreaPieceBuilder.MATERIALS`)</summary>
         public float FoundationLayer { get; }
 
         /// <summary>몸체가 둥근가. 기초도 둥글게 깔아 네모난 모서리가 밖으로 나오지 않게 한다</summary>
