@@ -38,7 +38,7 @@ namespace csgl3d
 
                 try
                 {
-                    garments[cloth.Key] = Garment.Load(cloth.Key, cloth.Slot, cloth.Hides, cloth.FilePath, actor.HipBone, rig);
+                    garments[cloth.Key] = Garment.Load(cloth.Key, cloth.Slot, cloth.Hides, cloth.FilePath, actor.HipBone, rig, cloth.DyeBase);
                 }
                 catch (InvalidDataException e)
                 {
@@ -49,9 +49,10 @@ namespace csgl3d
         }
 
         /// <summary>처음 옷차림을 입힌다.</summary>
-        private static void Dress(Human human, ActorModel actor, PrimateRig rig, Dictionary<string, Garment> garments)
+        private static void Dress(Human human, ActorModel actor, PrimateRig rig, Dictionary<string, Garment> garments,
+            List<Model3d.TexturedModel> farBody = null)
         {
-            human.Outfit = new Outfit(rig.TexturedModels);
+            human.Outfit = new Outfit(rig.TexturedModels, farBody);
             foreach (string key in actor.Wears)
                 if (garments.TryGetValue(key, out Garment garment)) human.Outfit.Wear(garment);
         }

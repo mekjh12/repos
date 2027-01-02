@@ -178,6 +178,7 @@
     <Compile Include="Farm\FarmStore.cs" />
     <Compile Include="Farm\FarmSoilTexture.cs" />
     <Compile Include="People\Villager.cs" />
+    <Compile Include="People\VillagerDye.cs" />
     <Compile Include="People\VillagerHome.cs" />
     <Compile Include="People\VillagerKind.cs" />
     <Compile Include="People\VillagerMind.cs" />

@@ -1,4 +1,5 @@
 ﻿using Model3d;
+using OpenGL;
 using System.Collections.Generic;
 
 namespace Animate
@@ -10,12 +11,28 @@ namespace Animate
     /// </summary>
     public sealed class Outfit
     {
+        private static readonly Vertex4f NO_DYE = new Vertex4f(1.0f, 1.0f, 1.0f, 0.0f);   // 물들이지 않음
+
         private readonly IReadOnlyList<TexturedModel> _body;                    // 몸의 모델
         private readonly List<Garment> _worn = new List<Garment>();             // 입은 옷
         private readonly List<TexturedModel> _models = new List<TexturedModel>(); // 그릴 모델
+        private readonly IReadOnlyList<TexturedModel> _farBody;                 // 몸의 가벼운 모델
+        private readonly List<TexturedModel> _farModels = new List<TexturedModel>(); // 멀리서 그릴 모델
+        private readonly List<Vertex4f> _dyes = new List<Vertex4f>();           // 그릴 모델마다의 물감
+        private readonly List<Vertex4f> _farDyes = new List<Vertex4f>();        // 멀리서 그릴 모델마다의 물감
+        private readonly Dictionary<string, Vertex3f> _colors = new Dictionary<string, Vertex3f>(); // 자리마다 물들일 색
 
         /// <summary>그릴 모델. 가려지지 않은 몸과 옷이다</summary>
         public List<TexturedModel> Models => _models;
+
+        /// <summary>멀리서 그릴 가벼운 모델</summary>
+        public List<TexturedModel> FarModels => _farModels;
+
+        /// <summary>`Models` 와 같은 차례의 물감</summary>
+        public List<Vertex4f> Dyes => _dyes;
+
+        /// <summary>`FarModels` 와 같은 차례의 물감</summary>
+        public List<Vertex4f> FarDyes => _farDyes;
 
         /// <summary>흔들리는 자락이 있는 옷을 입었는가</summary>
         public bool HasHem { get; private set; }
@@ -25,9 +42,11 @@ namespace Animate
 
         /// <summary>아무것도 입지 않은 옷차림을 만든다</summary>
         /// <param name="body">몸의 모델</param>
-        public Outfit(IReadOnlyList<TexturedModel> body)
+        /// <param name="farBody">몸의 가벼운 모델. null 이면 멀리서도 `body` 를 그린다</param>
+        public Outfit(IReadOnlyList<TexturedModel> body, IReadOnlyList<TexturedModel> farBody = null)
         {
             _body = body;
+            _farBody = farBody ?? body;
             Rebuild();
         }
 
@@ -48,23 +67,57 @@ namespace Animate
             if (_worn.RemoveAll(garment => garment.Key == key) > 0) Rebuild();
         }
 
+        /// <summary>그 자리의 옷을 물들인다. 끈과 고름은 그대로 둔다</summary>
+        /// <param name="slot">자리</param>
+        /// <param name="color">물들일 색 (0 ~ 1)</param>
+        public void SetDye(string slot, Vertex3f color)
+        {
+            _colors[slot] = color;
+            Rebuild();
+        }
+
         private void Rebuild()
         {
             HashSet<string> hidden = new HashSet<string>();
             foreach (Garment garment in _worn) hidden.UnionWith(garment.HiddenMaterials);
 
             _models.Clear();
-            AddVisible(_body, hidden);
-            foreach (Garment garment in _worn) AddVisible(garment.Models, hidden);
+            _farModels.Clear();
+            _dyes.Clear();
+            _farDyes.Clear();
+            AddVisible(_body, hidden, _models, _dyes, NO_DYE);
+            AddVisible(_farBody, hidden, _farModels, _farDyes, NO_DYE);
+            foreach (Garment garment in _worn)
+            {
+                Vertex4f dye = GetDye(garment);
+                AddVisible(garment.Models, hidden, _models, _dyes, dye);
+                AddVisible(garment.FarModels, hidden, _farModels, _farDyes, dye);
+            }
 
             HasHem = _worn.Exists(garment => garment.HasHem);
             HasTrail = _worn.Exists(garment => garment.HasTrail);
         }
 
-        private void AddVisible(IReadOnlyList<TexturedModel> models, HashSet<string> hidden)
+        private Vertex4f GetDye(Garment garment)
         {
-            foreach (TexturedModel model in models)
-                if (model.MaterialName == null || !hidden.Contains(model.MaterialName)) _models.Add(model);
+            if (!_colors.TryGetValue(garment.Slot, out Vertex3f color)) return NO_DYE;
+
+            float scale = 1.0f / (garment.DyeBase > 0.05f ? garment.DyeBase : 1.0f);
+            return new Vertex4f(color.x * scale, color.y * scale, color.z * scale, 1.0f);
+        }
+
+        private static void AddVisible(IReadOnlyList<TexturedModel> source, HashSet<string> hidden,
+            List<TexturedModel> models, List<Vertex4f> dyes, Vertex4f dye)
+        {
+            foreach (TexturedModel model in source)
+            {
+                string name = model.MaterialName;
+                if (name != null && hidden.Contains(name)) continue;
+
+                bool isCord = name != null && (name.Contains("goreum") || name.Contains("sejodae"));    // 띠와 고름
+                models.Add(model);
+                dyes.Add(isCord ? NO_DYE : dye);
+            }
         }
     }
 }

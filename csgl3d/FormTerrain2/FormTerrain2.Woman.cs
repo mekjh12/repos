@@ -32,6 +32,7 @@ namespace csgl3d
         private ActorModel _womanActor;                         // 여인의 몸 (null = 아직 읽지 않음)
         private PrimateRig _womanRig;                           // 여인의 리그. 모두가 함께 쓴다
         private Dictionary<string, Garment> _womanGarments;     // 여인의 옷. 모두가 함께 쓴다
+        private List<Model3d.TexturedModel> _womanFarBody;      // 여인의 가벼운 몸
         private CharacterKind _womanKind;                       // 여인의 종류
         private WomanRequest _womanRequest;                     // 메뉴에서 누른 것
 
@@ -124,6 +125,7 @@ namespace csgl3d
             _womanActor = actor;
             _womanRig = rig;
             _womanGarments = LoadGarments(actor, rig);
+            _womanFarBody = Garment.LoadFarModels(actor.FilePath, actor.HipBone);
             _womanKind = new CharacterKind
             {
                 Name = actor.Key,
@@ -143,7 +145,7 @@ namespace csgl3d
         private Human CreateWoman(string name)
         {
             Human woman = new Human(name, _womanRig);
-            Dress(woman, _womanActor, _womanRig, _womanGarments);
+            Dress(woman, _womanActor, _womanRig, _womanGarments, _womanFarBody);
             return woman;
         }
     }

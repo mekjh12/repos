@@ -19,11 +19,14 @@ namespace csgl3d
         private const float VILLAGER_TURN_RATE = 6.0f;                  // 가는 쪽으로 도는 빠르기
         private const float VILLAGER_YIELD_SPEED = 0.8f;                // 사람이 밀 때 비켜서는 빠르기 (m/s)
         private const float VILLAGER_WOMAN_HEIGHT = 1.65f;              // 여인의 키 (m)
+        private const float VILLAGER_FAR_DISTANCE = 12.0f;              // 이보다 먼 사람은 가벼운 모양으로 그린다 (m)
+        private const float VILLAGER_FAR_MARGIN = 1.0f;                 // 경계에서 왔다 갔다 하지 않게 두는 여유 (m)
 
         private VillagerSystem _villagers;                  // 마을 사람 (null = 아직 만들지 않음)
         private bool _isVillagerVisible = true;             // 마을 사람을 보이는가
         private string _villagerWalk;                       // 남자의 걷기 모션 (null = 아직 준비하지 않음)
         private bool _isVillagerWomanFailed;                // 여인의 몸을 읽지 못했는가 (매번 다시 읽지 않게)
+        private List<Model3d.TexturedModel> _villagerManFarBody;   // 남자의 가벼운 몸
         private readonly Dictionary<VillagerKind, CharacterKind> _villagerKinds = new Dictionary<VillagerKind, CharacterKind>();     // 종류마다의 캐릭터 종류
 
         /// <summary>마을 사람을 움직인다. UpdateActors 가 캐릭터 갱신보다 먼저 부른다.</summary>
@@ -34,8 +37,11 @@ namespace csgl3d
             if (_animals != null && !_isAnimalWayReady) return;     // 길을 읽는 중에는 기다린다
 
             if (_villagers == null)
+            {
                 _villagers = new VillagerSystem(_characters, new VillagerHomeList(_structures), new VillagerMind(), GetAnimalGround,
                     (x, y) => _terrainStreamer.SampleHeight(x, y), GetVillagerKind);
+                _villagers.Spawned = DyeVillager;
+            }
 
             int before = _villagers.Villagers.Count;
             _villagers.Update(duration, player.FootWorld, _clock.Hour, IsVillagerInView);
@@ -49,6 +55,33 @@ namespace csgl3d
                 human.ViewerPosition = camera.Position;
                 human.Wind = wind;
             }
+        }
+
+        /// <summary>
+        /// 멀리 있는 사람은 가벼운 모양으로 그리게 한다. 주인공은 언제나 원래 모양이다
+        /// ! `PrepareRender` 가 그릴 캐릭터를 추린 뒤에 부른다
+        /// </summary>
+        private void UpdateActorDetail(Vertex3f eye)
+        {
+            for (int i = 0; i < _characters.VisibleCount; i++)
+            {
+                Character character = _characters.GetVisible(i);
+                if (character.IsPlayer || !(character.Model is Human human)) continue;
+
+                Vertex3f foot = character.FootWorld;
+                float dx = foot.x - eye.x, dy = foot.y - eye.y, dz = foot.z - eye.z;
+                float limit = VILLAGER_FAR_DISTANCE + (human.IsFar ? -VILLAGER_FAR_MARGIN : VILLAGER_FAR_MARGIN);
+                human.IsFar = dx * dx + dy * dy + dz * dz > limit * limit;
+            }
+        }
+
+        // 새로 나타난 사람의 옷을 물들인다. 같은 집의 사람은 언제나 같은 색이다.
+        private void DyeVillager(Villager villager)
+        {
+            if (!(villager.Character.Model is Human human) || human.Outfit == null) return;
+
+            foreach (KeyValuePair<string, Vertex3f> dye in VillagerDye.Pick(villager.Home))
+                human.Outfit.SetDye(dye.Key, dye.Value);
         }
 
         private bool IsVillagerInView(Vertex3f foot)
@@ -83,10 +116,12 @@ namespace csgl3d
 
             if (_villagerWalk == null) _villagerWalk = PrepareVillagerWalk(rig, actor);
 
+            if (_villagerManFarBody == null) _villagerManFarBody = Garment.LoadFarModels(actor.FilePath, actor.HipBone);
+
             CharacterKind kind = CreateVillagerBodyKind(villager, ACTOR_HEIGHT, _villagerWalk);
             kind.ModelFactory = name =>
             {
-                Human human = new Human(name, rig) { Outfit = new Outfit(rig.TexturedModels) };
+                Human human = new Human(name, rig) { Outfit = new Outfit(rig.TexturedModels, _villagerManFarBody) };
                 foreach (string key in villager.Wears)
                     if (_garments.TryGetValue(key, out Garment garment)) human.Outfit.Wear(garment);
                 return human;

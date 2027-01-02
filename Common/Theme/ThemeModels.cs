@@ -69,6 +69,9 @@ namespace Common.Theme
         /// <summary>이 옷을 입으면 그리지 않는 재질 이름 (몸과 다른 옷)</summary>
         [JsonProperty("hides")] public string[] Hides { get; private set; } = new string[0];
 
+        /// <summary>물들일 때 쓰는 천의 밝기 (그림의 평균 밝기, 0 ~ 1). 물들이지 않는 옷은 적지 않는다</summary>
+        [JsonProperty("dyeBase")] public float DyeBase { get; private set; } = 1.0f;
+
         /// <summary>그 캐릭터의 몸에 맞는 옷인가</summary>
         public bool Fits(ActorModel actor) => string.IsNullOrEmpty(Body) || Body == actor.Key;
     }

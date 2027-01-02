@@ -19,6 +19,7 @@ namespace Animate
         private int _locPModel; // mat4 pmodel (강체 아이템의 본 변환)
         private int _locIsSkinningEnabled; // bool isSkinningEnabled
         private int _locDiffuseMap; // sampler2D diffuseMap
+        private int _locDye; // vec4 dye
 
         public AnimateShader(string projectPath) : base()
         {
@@ -43,6 +44,10 @@ namespace Animate
         /// <summary>true: 본 가중치 스키닝, false: pmodel 강체 변환.</summary>
         public void LoadIsSkinningEnabled(bool isEnabled)
             => LoadUniformBool(_locIsSkinningEnabled, isEnabled);
+
+        /// <summary>옷의 물감. rgb = 물들일 색 / 천의 밝기, w = 물드는 정도 (0 이면 그림 그대로).</summary>
+        public void LoadDye(Vertex4f dye)
+            => LoadUniform4f(_locDye, dye);
 
         /// <summary>본 행렬 배열을 UBO로 업로드한다.</summary>
         public void LoadAllBoneMatrices(Matrix4x4f[] matrices)
@@ -69,6 +74,7 @@ namespace Animate
             _locPModel = GetUniformLocation("pmodel");
             _locIsSkinningEnabled = GetUniformLocation("isSkinningEnabled");
             _locDiffuseMap = GetUniformLocation("diffuseMap");
+            _locDye = GetUniformLocation("dye");
 
             // 링크(또는 바이너리 로드) 직후마다 호출되므로 UBO를 여기서 연결한다.
             _boneUBO.Initialize();

@@ -383,6 +383,7 @@ namespace csgl3d
             _characters.RenderDistance = ACTOR_RENDER_DISTANCE;
             _characters.ReducedStride = ACTOR_REDUCED_STRIDE;
             _characters.PrepareRender(duration, camera.Position, (center, radius) => IsSphereInView(_vp, center, radius));
+            UpdateActorDetail(camera.Position);   // 먼 사람은 가벼운 모양 (FormTerrain2.Villager.cs)
             TramplePlants(duration);
             TouchWater(duration);
             UpdateHalterHand(duration);   // 고삐를 잡은 팔 (FormTerrain2.Halter.cs)

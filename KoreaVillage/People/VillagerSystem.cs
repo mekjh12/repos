@@ -20,7 +20,7 @@ namespace KoreaVillage
     /// </summary>
     public sealed class VillagerSystem
     {
-        private const int MAX_COUNT = 12;                   // 한 번에 두는 사람의 최대 수
+        private const int MAX_COUNT = 24;                   // 한 번에 두는 사람의 최대 수
         private const float ENTER_DISTANCE = 120.0f;        // 이 거리(m) 안의 집의 사람이 나타난다
         private const float LEAVE_DISTANCE = 150.0f;        // 이 거리(m) 밖이면 사라진다
         private const float HIDDEN_DISTANCE = 40.0f;        // 보이는 자리면 이 안에는 세우지 않는다 (m)
@@ -48,6 +48,9 @@ namespace KoreaVillage
 
         /// <summary>지금 있는 사람</summary>
         public IReadOnlyList<Villager> Villagers => _villagers;
+
+        /// <summary>사람을 세울 때마다 부른다. 옷을 물들이는 것처럼 모습을 정한다</summary>
+        public Action<Villager> Spawned { get; set; }
 
         /// <summary>
         /// 생성자
@@ -195,7 +198,9 @@ namespace KoreaVillage
 
             character.ModelScale = next.Scale;
             character.SetForward(new Vertex3f((float)Math.Cos(angle), (float)Math.Sin(angle), 0.0f));
-            _villagers.Add(new Villager(character, next, _mind, _ground));
+            Villager villager = new Villager(character, next, _mind, _ground);
+            _villagers.Add(villager);
+            Spawned?.Invoke(villager);
             _present.Add(next.Key);
             _tries.Remove(next.Key);
         }

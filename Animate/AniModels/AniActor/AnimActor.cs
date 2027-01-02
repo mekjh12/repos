@@ -33,6 +33,9 @@ namespace Animate
         /// <summary>이 액터의 옷차림. null 이면 리그의 모델을 그대로 그린다</summary>
         public Outfit Outfit { get => _outfit; set => _outfit = value; }
 
+        /// <summary>멀리 있어 가벼운 모양으로 그리는가. 옷차림이 있을 때만 쓴다</summary>
+        public bool IsFar { get; set; }
+
         public Transform Transform => _transform;
         public float MotionTime => _animator.MotionTime;
         public Motionable CurrentMotion => _animator.CurrentMotion;
@@ -165,8 +168,14 @@ namespace Animate
 
             if (_renderingMode == RenderingMode.Animation)
             {
-                List<TexturedModel> models = _outfit != null ? _outfit.Models : _aniRig.TexturedModels;
-                Renderer3d.RenderSkinning(ashader, finalModelMatrix, vp, models, _animator.AnimatedTransforms);
+                List<TexturedModel> models = _aniRig.TexturedModels;
+                List<Vertex4f> dyes = null;
+                if (_outfit != null)
+                {
+                    models = IsFar ? _outfit.FarModels : _outfit.Models;
+                    dyes = IsFar ? _outfit.FarDyes : _outfit.Dyes;
+                }
+                Renderer3d.RenderSkinning(ashader, finalModelMatrix, vp, models, _animator.AnimatedTransforms, dyes);
                 //Renderer3d.RenderRigidBody(ashader, ModelMatrix, vp, _items.Values.ToList(),  _animator.RootTransforms);
             }
             else if (_renderingMode == RenderingMode.BoneWeight)

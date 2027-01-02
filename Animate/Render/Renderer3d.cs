@@ -191,7 +191,7 @@ namespace Animate
             shader.Unbind();
         }
 
-        public static void RenderSkinning(AnimateShader shader, Matrix4x4f model, Matrix4x4f vp, List<TexturedModel> texturedModels, Matrix4x4f[] finalAnimatedBoneMatrices)
+        public static void RenderSkinning(AnimateShader shader, Matrix4x4f model, Matrix4x4f vp, List<TexturedModel> texturedModels, Matrix4x4f[] finalAnimatedBoneMatrices, List<Vertex4f> dyes = null)
         {
             shader.Bind();
             shader.LoadVPMatrix(vp);
@@ -208,6 +208,7 @@ namespace Animate
                 Gl.EnableVertexAttribArray(2);
                 Gl.EnableVertexAttribArray(4);
                 Gl.EnableVertexAttribArray(5);
+                shader.LoadDye(dyes != null ? dyes[i] : new Vertex4f(1.0f, 1.0f, 1.0f, 0.0f));
 
                 // 텍스처 바인딩을 드로우 직전으로 이동
                 if (texturedModel.Texture != null)

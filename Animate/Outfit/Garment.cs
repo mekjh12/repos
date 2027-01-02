@@ -17,6 +17,13 @@ namespace Animate
 
         private readonly string[] _hiddenMaterials;         // 이 옷을 입으면 그리지 않는 재질 (몸과 다른 옷)
         private readonly List<TexturedModel> _models;       // 옷의 모델
+        private readonly List<TexturedModel> _farModels;    // 멀리서 그리는 가벼운 모델 (파일이 없으면 _models)
+
+        /// <summary>물들일 때 쓰는 천의 밝기 (0 ~ 1). 그림의 평균 밝기이다</summary>
+        public float DyeBase { get; private set; } = 1.0f;
+
+        /// <summary>멀리서 그리는 가벼운 모델. `_lod` 파일이 없으면 `Models` 와 같다</summary>
+        public IReadOnlyList<TexturedModel> FarModels => _farModels;
 
         /// <summary>옷의 이름</summary>
         public string Key { get; private set; }
@@ -36,8 +43,9 @@ namespace Animate
         /// <summary>옷의 모델</summary>
         public IReadOnlyList<TexturedModel> Models => _models;
 
-        private Garment(string key, string slot, string[] hiddenMaterials, List<TexturedModel> models, bool hasHem, bool hasTrail)
+        private Garment(string key, string slot, string[] hiddenMaterials, List<TexturedModel> models, List<TexturedModel> farModels, bool hasHem, bool hasTrail)
         {
+            _farModels = farModels ?? models;
             Key = key;
             Slot = slot;
             _hiddenMaterials = hiddenMaterials ?? new string[0];
@@ -56,7 +64,8 @@ namespace Animate
         /// <param name="file">옷 모델 파일 (.dae)</param>
         /// <param name="hipBoneName">엉덩이 뼈의 이름</param>
         /// <param name="body">입을 몸의 리그</param>
-        public static Garment Load(string key, string slot, string[] hiddenMaterials, string file, string hipBoneName, AnimRig body)
+        /// <param name="dyeBase">물들일 때 쓰는 천의 밝기 (0 ~ 1)</param>
+        public static Garment Load(string key, string slot, string[] hiddenMaterials, string file, string hipBoneName, AnimRig body, float dyeBase = 1.0f)
         {
             AniRigLoader.LoadFile(file, hipBoneName, out Armature armature, out _, out List<TexturedModel> models, out _, out _);
 
@@ -66,7 +75,24 @@ namespace Animate
                 if (body.Armature.GetBoneIndex(bones[i]) != i)
                     throw new InvalidDataException($"{file}: 옷의 뼈대가 몸과 다름 ({i}번 뼈 {bones[i]}, 몸에서는 {body.Armature.GetBoneIndex(bones[i])}번)");
 
-            return new Garment(key, slot, hiddenMaterials, models, armature.IsExistBoneIndex(HEM_BONE), armature.IsExistBoneIndex(TRAIL_BONE));
+            return new Garment(key, slot, hiddenMaterials, models, LoadFarModels(file, hipBoneName),
+                armature.IsExistBoneIndex(HEM_BONE), armature.IsExistBoneIndex(TRAIL_BONE)) { DyeBase = dyeBase };
+        }
+
+        /// <summary>
+        /// 모델 파일 곁의 가벼운 모양(`이름_lod.dae`)을 읽는다 (GL 컨텍스트 필요)
+        /// > 뼈의 차례는 원래 파일과 같아야 한다. 원래 파일에서 구워 만들기 때문에 같다
+        /// </summary>
+        /// <param name="file">원래 모델 파일 (.dae)</param>
+        /// <param name="hipBoneName">엉덩이 뼈의 이름</param>
+        /// <returns>파일이 없으면 null</returns>
+        public static List<TexturedModel> LoadFarModels(string file, string hipBoneName)
+        {
+            string far = Path.Combine(Path.GetDirectoryName(file), Path.GetFileNameWithoutExtension(file) + "_lod.dae");
+            if (!File.Exists(far)) return null;
+
+            AniRigLoader.LoadFile(far, hipBoneName, out _, out _, out List<TexturedModel> models, out _, out _);
+            return models;
         }
     }
 }
