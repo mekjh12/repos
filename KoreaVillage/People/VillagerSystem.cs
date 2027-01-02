@@ -1,0 +1,209 @@
+﻿using System;
+using System.Collections.Generic;
+using Characters;
+using OpenGL;
+
+namespace KoreaVillage
+{
+    /// <summary>
+    /// # 마을 사람 (VillagerSystem)
+    /// 집에 사는 사람(`VillagerHome`)을 가까이 가면 세우고 멀어지면 치운다
+    ///
+    /// - 한 번에 `MAX_COUNT` 명까지, 가까운 집부터 세운다
+    /// - 눈앞에서 솟아나지 않게, 보이는 자리면 `HIDDEN_DISTANCE` 안에는 세우지 않는다
+    /// - 밤에는 셋 가운데 하나만 밖에 있다. 보이지 않을 때 들어간다
+    /// - 한 프레임에 땅을 살피는 일은 한 번만 한다 (세울 자리 또는 갈 곳)
+    ///
+    /// ---
+    /// > 저장하지 않는다. 같은 집의 사람은 언제나 같은 사람이다
+    /// ! 메인 스레드 전용이다
+    /// </summary>
+    public sealed class VillagerSystem
+    {
+        private const int MAX_COUNT = 12;                   // 한 번에 두는 사람의 최대 수
+        private const float ENTER_DISTANCE = 120.0f;        // 이 거리(m) 안의 집의 사람이 나타난다
+        private const float LEAVE_DISTANCE = 150.0f;        // 이 거리(m) 밖이면 사라진다
+        private const float HIDDEN_DISTANCE = 40.0f;        // 보이는 자리면 이 안에는 세우지 않는다 (m)
+        private const float REFRESH_TIME = 0.5f;            // 사라질 사람을 살피는 간격 (초)
+        private const float SPAWN_GAP = 2.0f;               // 집의 둘레에서 이만큼 밖부터 세울 자리를 찾는다 (m)
+        private const float SPAWN_RANGE = 7.0f;             // 거기서 이만큼 안에서 찾는다 (m)
+        private const int SPAWN_TRIES = 24;                 // 한 집에서 세울 자리를 찾는 횟수
+        private const float BODY_RADIUS = 0.35f;            // 세울 자리를 살필 때의 몸 반지름 (m)
+        private const float NIGHT_BEGIN = 20.0f;            // 밤이 시작하는 시각
+        private const float NIGHT_END = 5.5f;               // 밤이 끝나는 시각
+
+        private readonly CharacterManager _characters;                  // 캐릭터 관리자
+        private readonly VillagerHomeList _homes;                       // 사는 사람
+        private readonly VillagerMind _mind;                            // 행동을 고르는 곳
+        private readonly AnimalGroundQuery _ground;                     // 땅의 종류
+        private readonly Func<float, float, float?> _sampleHeight;      // 땅의 높이
+        private readonly Func<VillagerKind, CharacterKind> _body;       // 종류의 몸 (읽을 수 없으면 null)
+        private readonly List<Villager> _villagers = new List<Villager>();              // 지금 있는 사람
+        private readonly Dictionary<long, int> _tries = new Dictionary<long, int>();   // 사람마다 세울 자리를 찾은 횟수
+        private readonly HashSet<long> _present = new HashSet<long>();                 // 지금 있는 사람의 번호
+        private readonly HashSet<long> _wanted = new HashSet<long>();                  // 있어도 되는 번호 (재사용)
+        private readonly HashSet<long> _later = new HashSet<long>();                   // 지금은 세울 수 없어 다음 차례에 다시 볼 사람
+        private float _timer;                                           // 다시 살피기까지 남은 시간 (초)
+        private int _first;                                             // 이번 프레임에 먼저 차례를 받는 사람
+
+        /// <summary>지금 있는 사람</summary>
+        public IReadOnlyList<Villager> Villagers => _villagers;
+
+        /// <summary>
+        /// 생성자
+        /// </summary>
+        /// <param name="characters">캐릭터 관리자</param>
+        /// <param name="homes">사는 사람의 목록</param>
+        /// <param name="mind">행동을 고르는 곳</param>
+        /// <param name="ground">땅의 종류를 돌려주는 함수</param>
+        /// <param name="sampleHeight">월드 x, y 의 땅 높이. 아직 모르면 null</param>
+        /// <param name="body">종류의 몸을 돌려주는 함수. 읽을 수 없으면 null</param>
+        public VillagerSystem(CharacterManager characters, VillagerHomeList homes, VillagerMind mind, AnimalGroundQuery ground,
+            Func<float, float, float?> sampleHeight, Func<VillagerKind, CharacterKind> body)
+        {
+            _characters = characters ?? throw new ArgumentNullException(nameof(characters));
+            _homes = homes ?? throw new ArgumentNullException(nameof(homes));
+            _mind = mind ?? throw new ArgumentNullException(nameof(mind));
+            _ground = ground ?? throw new ArgumentNullException(nameof(ground));
+            _sampleHeight = sampleHeight ?? throw new ArgumentNullException(nameof(sampleHeight));
+            _body = body ?? throw new ArgumentNullException(nameof(body));
+        }
+
+        /// <summary>
+        /// 사람을 세우고 치우고, 할 일을 이어 간다. `CharacterManager.Update` 보다 먼저 부른다.
+        /// </summary>
+        /// <param name="duration">지난 시간 (초)</param>
+        /// <param name="center">주인공의 발 자리 (월드)</param>
+        /// <param name="hour">시각 (0 ~ 24)</param>
+        /// <param name="isVisible">그 발 자리에 선 사람이 화면에 보이는가</param>
+        public void Update(float duration, Vertex3f center, float hour, Func<Vertex3f, bool> isVisible)
+        {
+            bool isNight = hour >= NIGHT_BEGIN || hour < NIGHT_END;
+
+            _timer -= duration;
+            if (_timer <= 0.0f)
+            {
+                _timer = REFRESH_TIME;
+                if (_homes.Refresh()) _tries.Clear();
+                _later.Clear();
+                RemoveGone(center, isNight, isVisible);
+            }
+
+            bool canProbe = true;
+            if (_villagers.Count < MAX_COUNT) TrySpawn(center, isNight, isVisible, ref canProbe);
+
+            int count = _villagers.Count;
+            if (count == 0) return;
+
+            _first = (_first + 1) % count;
+            for (int i = 0; i < count; i++)
+            {
+                Villager villager = _villagers[(_first + i) % count];
+                if (villager.Character.IsAlive) villager.Update(duration, center, hour, ref canProbe);
+            }
+        }
+
+        /// <summary>
+        /// 모두 치운다.
+        /// </summary>
+        public void Clear()
+        {
+            foreach (Villager villager in _villagers) _characters.Remove(villager.Character);
+            _villagers.Clear();
+            _present.Clear();
+            _tries.Clear();
+            _later.Clear();
+            _timer = 0.0f;
+        }
+
+        private void RemoveGone(Vertex3f center, bool isNight, Func<Vertex3f, bool> isVisible)
+        {
+            _wanted.Clear();
+            for (int i = 0; i < _homes.Homes.Count; i++) _wanted.Add(_homes.Homes[i].Key);
+
+            for (int i = _villagers.Count - 1; i >= 0; i--)
+            {
+                Villager villager = _villagers[i];
+                Vertex3f foot = villager.Character.FootWorld;
+                bool isGone = !villager.Character.IsAlive
+                    || !_wanted.Contains(villager.Home.Key)
+                    || GetDistance(foot, center) > LEAVE_DISTANCE
+                    || (((isNight && !villager.Home.IsNightOwl) || villager.IsTrapped) && !isVisible(foot));
+                if (!isGone) continue;
+
+                _characters.Remove(villager.Character);
+                _present.Remove(villager.Home.Key);
+                _villagers.RemoveAt(i);
+            }
+        }
+
+        // 가장 가까운 집의 사람 하나를 세워 본다.
+        private void TrySpawn(Vertex3f center, bool isNight, Func<Vertex3f, bool> isVisible, ref bool canProbe)
+        {
+            float nearest = ENTER_DISTANCE;
+            int found = -1;
+            for (int i = 0; i < _homes.Homes.Count; i++)
+            {
+                VillagerHome home = _homes.Homes[i];
+                if (isNight && !home.IsNightOwl) continue;
+                if (_present.Contains(home.Key) || _later.Contains(home.Key)) continue;
+
+                float dx = home.X - center.x, dy = home.Y - center.y;
+                float distance = (float)Math.Sqrt(dx * dx + dy * dy);
+                if (distance >= nearest) continue;
+                if (_tries.TryGetValue(home.Key, out int used) && used >= SPAWN_TRIES) continue;
+
+                nearest = distance;
+                found = i;
+            }
+            if (found < 0) return;
+
+            VillagerHome next = _homes.Homes[found];
+            _tries.TryGetValue(next.Key, out int tries);
+
+            // 집마다 다른 쪽부터 돌아가며 살핀다
+            double angle = (next.Key & 0xFF) / 256.0 * Math.PI * 2.0 + tries * 2.4;
+            float gap = next.Radius + SPAWN_GAP + (tries * 0.618f % 1.0f) * SPAWN_RANGE;
+            float x = next.X + (float)Math.Cos(angle) * gap;
+            float y = next.Y + (float)Math.Sin(angle) * gap;
+
+            float? height = _sampleHeight(x, y);
+            if (!height.HasValue)
+            {
+                _later.Add(next.Key);       // 땅을 아직 모른다. 횟수를 세지 않고 다른 집부터 본다
+                return;
+            }
+
+            canProbe = false;
+            _tries[next.Key] = tries + 1;
+            AnimalGround ground = _ground(x, y, BODY_RADIUS);
+            if (ground != AnimalGround.Open && ground != AnimalGround.Bare) return;
+
+            Vertex3f foot = new Vertex3f(x, y, height.Value);
+            if (GetDistance(foot, center) < HIDDEN_DISTANCE && isVisible(foot))
+            {
+                _tries[next.Key] = tries;       // 자리는 좋다. 보지 않을 때 다시 본다
+                _later.Add(next.Key);
+                return;
+            }
+
+            CharacterKind kind = _body(next.Kind);
+            if (kind == null) return;
+
+            Character character = _characters.CreateNpc(kind, next.Kind.Key + (next.Key & 0xFFFF), foot);
+            if (character == null) return;
+
+            character.ModelScale = next.Scale;
+            character.SetForward(new Vertex3f((float)Math.Cos(angle), (float)Math.Sin(angle), 0.0f));
+            _villagers.Add(new Villager(character, next, _mind, _ground));
+            _present.Add(next.Key);
+            _tries.Remove(next.Key);
+        }
+
+        private static float GetDistance(Vertex3f a, Vertex3f b)
+        {
+            float dx = a.x - b.x, dy = a.y - b.y;
+            return (float)Math.Sqrt(dx * dx + dy * dy);
+        }
+    }
+}

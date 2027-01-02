@@ -21,7 +21,7 @@ namespace csgl3d
 {
     /// <summary>
     /// FormTerrain2 의 새 UI(UiText2) 테스트 메뉴. Tab(UI 모드)에서만 보인다.
-    /// 첫째 열: 도움말, 지형 바꾸기, 테마 검사, 마을의 성격, 마을 가축, 옷 체크박스, 끝내기 버튼(Esc 와 같은 종료 확인 창). 만들기와 지우기는 핫바의 자동 칸에 있다.
+    /// 첫째 열: 도움말, 지형 바꾸기, 테마 검사, 마을의 성격, 마을 가축, 마을 사람, 옷 체크박스, 끝내기 버튼(Esc 와 같은 종료 확인 창). 만들기와 지우기는 핫바의 자동 칸에 있다.
     /// 둘째 열: 그림자, 그리드, 나무, 들풀, 구름, 강, 성능, 개발자 키, 시간 흐름, 광원, 카메라 같은 체크박스.
     /// 셋째 열: 이동 속도 라디오 4개(한 줄에 둘) + 절기, 시각, 태양 고도, 태양 방향, 그늘 밝기, 공기의 흐림, 풀 밀도 슬라이더.
     /// 단축키(FormTerrain2.Keys.cs)와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
@@ -80,7 +80,8 @@ namespace csgl3d
         private const int ITEM_THROW = 210;         // 아이템 번호: 첫 던지는 물체. THROW_KEYS 의 순서대로 이어진다
         private const int ITEM_PALACE_YARD = 214;   // 아이템 번호: 첫 두르기. PalaceYardForm 의 순서대로 이어진다 (FormTerrain2.PalaceYard.cs)
         private const int ITEM_PALACE = 218;        // 아이템 번호: 궁 한 번에 짓기 (FormTerrain2.Palace.cs)
-        private const int ITEM_RAMPART = 219;       // 아이템 번호: 성벽 쌓기 (FormTerrain2.Rampart.cs)
+        private const int ITEM_RAMPART = 219;       // 아이템 번호: 도성 성벽 쌓기 (FormTerrain2.Rampart.cs)
+        private const int ITEM_PALISADE = 190;      // 아이템 번호: 목책 두르기 (FormTerrain2.Rampart.cs)
         private const int ITEM_PALACE_INTERIOR = 220;    // 아이템 번호: 전각 안 꾸미기 (FormTerrain2.PalaceInterior.cs)
         private const int ITEM_BOAT = 221;          // 아이템 번호: 나룻배 놓기 (FormTerrain2.Boat.cs)
         private const int ITEM_LANDING = 222;       // 아이템 번호: 나루터 놓기 (FormTerrain2.Bridge.cs)
@@ -239,7 +240,7 @@ namespace csgl3d
                 GetPieceItem(PalaceTerracePieces.RoughPaving), GetPieceItem(PalaceTerracePieces.RankStone),
                 ITEM_PALACE_YARD, ITEM_PALACE_YARD + 1, ITEM_PALACE_YARD + 2, ITEM_PALACE_YARD + 3,
                 GetPieceItem(PalaceYardPieces.Fence), GetPieceItem(PalaceYardPieces.FencePost)),
-            new HotbarGroup("성곽", ITEM_RAMPART, GetPieceItem(PalaceFortPieces.Base), GetPieceItem(PalaceFortPieces.Arch), GetPieceItem(PalaceFortPieces.GreatArch),
+            new HotbarGroup("성곽", ITEM_PALISADE, ITEM_RAMPART, GetPieceItem(PalaceFortPieces.Base), GetPieceItem(PalaceFortPieces.Arch), GetPieceItem(PalaceFortPieces.GreatArch),
                 GetPieceItem(PalaceFortPieces.Parapet), GetPieceItem(PalaceFortPieces.Stairs), GetPieceItem(KoreaPieces.PalaceGate)),
             new HotbarGroup("도면", ITEM_BLUEPRINT),    // 세부 칸은 저장한 도면으로 채운다
             new HotbarGroup("자동 만들기", Enumerable.Range(ITEM_AUTO, AUTO_MAKE_COUNT).ToArray()),    // FormTerrain2.Auto.cs
@@ -282,6 +283,7 @@ namespace csgl3d
         private UiCheckBox _uiChkCloud;              // 구름 체크박스
         private UiCheckBox _uiChkSmoke;              // 연기 체크박스
         private UiCheckBox _uiChkLivestock;          // 마을 가축 체크박스
+        private UiCheckBox _uiChkVillagers;          // 마을 사람 체크박스
         private UiCheckBox _uiChkRiver;              // 강 체크박스
         private UiCheckBox _uiChkReflection;         // 풍경 비침 체크박스
         private UiCheckBox _uiChkOldRoads;           // 원래 길을 옛길로 체크박스
@@ -342,8 +344,9 @@ namespace csgl3d
             AddMenuButton("btnTerrain", "지형 바꾸기", CycleWorld, "누를 때마다 다음 지형을 고릅니다. 프로그램을 다시 켜면 바뀝니다", SplitRow(worldRow, 0, 2));
             AddMenuButton("btnTheme", "테마 검사", CheckThemes, "모든 월드와 테마의 파일과 번호를 살핍니다. 자세한 것은 콘솔에 나옵니다", SplitRow(worldRow, 1, 2));
             Rect villageKindRow = NextRowRect(0);
-            AddMenuButton("btnVillageKind", "마을의 성격", CycleVillageCharacter, "만들 마을을 바꿉니다 (땅을 보고 정함, 반촌, 농촌, 주막거리, 산골)", SplitRow(villageKindRow, 0, 2));
-            _uiChkLivestock = AddMenuCheck("chkLivestock", "마을 가축", ToggleLivestock, "마을의 집 곁에 매어 둔 말을 보이거나 숨깁니다", SplitRow(villageKindRow, 1, 2));
+            AddMenuButton("btnVillageKind", "마을의 성격", CycleVillageCharacter, "만들 마을을 바꿉니다 (땅을 보고 정함, 반촌, 농촌, 주막거리, 산골)", SplitRow(villageKindRow, 0, 3));
+            _uiChkLivestock = AddMenuCheck("chkLivestock", "마을 가축", ToggleLivestock, "마을의 집 곁에 매어 둔 말을 보이거나 숨깁니다", SplitRow(villageKindRow, 1, 3));
+            _uiChkVillagers = AddMenuCheck("chkVillagers", "마을 사람", ToggleVillagers, "마을에 사는 사람들을 보이거나 숨깁니다", SplitRow(villageKindRow, 2, 3));
 
             // ── 둘째 열: 체크박스 ──
             Rect shadowRow = NextRowRect(1);
@@ -490,6 +493,7 @@ namespace csgl3d
             _uiChkCloud.IsChecked = _cloudRenderer != null && _cloudRenderer.IsEnabled;
             _uiChkSmoke.IsChecked = _chimneySmoke != null && _chimneySmoke.IsEnabled;
             _uiChkLivestock.IsChecked = _isLivestockVisible;
+            _uiChkVillagers.IsChecked = _isVillagerVisible;
             _uiChkRiver.IsChecked = _river != null && _river.IsEnabled;
             _uiChkCameraBlock.IsChecked = _isCameraBlocked;
             _uiChkCameraTurn.IsChecked = _isCameraTurning;
@@ -747,9 +751,9 @@ namespace csgl3d
                 content.IconLabel = "배";
                 content.IconColor = BOAT_COLOR;
             }
-            else if (itemId == ITEM_RAMPART)
+            else if (itemId == ITEM_RAMPART || itemId == ITEM_PALISADE)
             {
-                content.IconLabel = "성";
+                content.IconLabel = itemId == ITEM_PALISADE ? "목" : "성";
                 content.IconColor = RAMPART_COLOR;
             }
             else if (itemId >= ITEM_PALACE_YARD && itemId < ITEM_PALACE_YARD + YARD_LABELS.Length)
@@ -801,6 +805,7 @@ namespace csgl3d
             if (itemId == ITEM_PALACE) return "palace";
             if (itemId == ITEM_PALACE_INTERIOR) return "interior";
             if (itemId == ITEM_RAMPART) return "rampart";
+            if (itemId == ITEM_PALISADE) return "palisade";
             if (itemId == ITEM_BOAT) return "boat";
             if (itemId == ITEM_LANDING) return "landing";
             if (itemId == ITEM_ROAD_ERASE) return "road_erase";
@@ -831,7 +836,8 @@ namespace csgl3d
             if (itemId == ITEM_ROAD_CHANGE) return "길 바꾸기 (Ctrl + 휠 = 종류)";
             if (itemId == ITEM_ROAD_LINK) return "길 잇기 (두 곳을 클릭, Ctrl + 휠 = 종류)";
             if (GetRoadKind(itemId).HasValue) return ROAD_NAMES[(int)GetRoadKind(itemId).Value] + " (Ctrl + 휠 = 폭)";
-            if (itemId == ITEM_RAMPART) return "성벽 쌓기 (점을 이어 긋기)";
+            if (itemId == ITEM_RAMPART) return "도성 성벽 쌓기 (점을 이어 긋기)";
+            if (itemId == ITEM_PALISADE) return "목책 두르기 (점을 이어 긋기)";
             if (itemId >= ITEM_PALACE_YARD && itemId < ITEM_PALACE_YARD + YARD_LABELS.Length) return GetYardName((PalaceYardForm)(itemId - ITEM_PALACE_YARD)) + " 세우기";
             if (itemId >= ITEM_TREE) return GetTreeName(itemId - ITEM_TREE);
             if (itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_NAMES.Length) return THROW_NAMES[itemId - ITEM_THROW];

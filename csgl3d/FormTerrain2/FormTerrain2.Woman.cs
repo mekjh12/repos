@@ -12,7 +12,7 @@ namespace csgl3d
 {
     // 여인 세우기. 몸과 옷은 테마의 woman 이 정한다 (theme.json, Actors/actors.json)
     // 모델은 처음 세울 때 한 번만 읽고 모두가 함께 쓴다. 포즈와 치마의 흔들림은 사람마다 따로이다
-    // 아직 제자리에 서 있기만 한다. 살림하고 돌아다니는 것은 마을 사람을 만들 때 넣는다
+    // 여기서 세우는 여인은 제자리에 서 있기만 한다. 돌아다니는 사람은 마을 사람이다 (FormTerrain2.Villager.cs)
     public partial class FormTerrain2
     {
         private const int WOMAN_MAX = 12;                       // 세울 수 있는 가장 많은 수
@@ -112,13 +112,14 @@ namespace csgl3d
 
             PrimateRig rig = new PrimateRig(actor.FilePath, actor.HipBone, isLoadAnimation: false);
             MixamoRotMotionStorage storage = new MixamoRotMotionStorage();
-            foreach (string name in new[] { idle, walk })
+            foreach (string name in new[] { idle, walk, VILLAGER_WALK_MOTION, "Idle", "Standing Idle" })     // 뒤의 셋은 마을 사람이 쓴다
             {
                 string file = Path.Combine(actor.MotionFolder, name + ".dae");
                 if (File.Exists(file)) storage.AddMotion(MotionLoader.LoadMixamoMotion(rig, file));
                 else Console.WriteLine($"[경고] 여인의 모션 누락: {file}");
             }
             storage.TransferRetargetMotions(targetAniRig: rig, sourceAniRig: rig);
+            PrepareVillagerWalk(rig, actor);
 
             _womanActor = actor;
             _womanRig = rig;

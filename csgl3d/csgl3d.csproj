@@ -287,6 +287,9 @@
     <Compile Include="FormTerrain2\FormTerrain2.Actor.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormTerrain2\FormTerrain2.Villager.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="FormTerrain2\FormTerrain2.Woman.cs">
       <SubType>Form</SubType>
     </Compile>

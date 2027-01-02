@@ -120,6 +120,9 @@ namespace Characters
         /// <summary>그릴 때의 단계. `CharacterManager.PrepareRender` 가 정한다.</summary>
         public CharacterLod Lod { get; internal set; } = CharacterLod.Hidden;
 
+        /// <summary>모델의 크기 배율. 사람마다 키를 조금씩 다르게 할 때 쓴다 (충돌은 바뀌지 않는다)</summary>
+        public float ModelScale { get; set; } = 1.0f;
+
         /// <summary>
         /// 생성자
         /// </summary>
@@ -308,7 +311,13 @@ namespace Characters
             if (!_motion.Shape.IsLong)
             {
                 _model.Transform.SetPosition(_motion.FootWorld + forward * _kind.ModelOffset);
-                _model.Transform.SetForward(forward);
+                if (ModelScale == 1.0f) _model.Transform.SetForward(forward);
+                else
+                {
+                    // 위쪽을 새로 정해야 지난번 배율이 겹쳐 쌓이지 않는다
+                    _model.Transform.SetForward(forward, new Vertex3f(0.0f, 0.0f, 1.0f));
+                    _model.Transform.Scale(ModelScale);
+                }
                 return;
             }
 

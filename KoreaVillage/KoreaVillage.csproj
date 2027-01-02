@@ -81,8 +81,15 @@
     <Compile Include="Rampart\RampartField.cs" />
     <Compile Include="Rampart\RampartLeg.cs" />
     <Compile Include="Rampart\RampartMesher.cs" />
+    <Compile Include="Rampart\RampartMesher.Gate.cs">
+      <DependentUpon>RampartMesher.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Rampart\RampartMesher.Palisade.cs">
+      <DependentUpon>RampartMesher.cs</DependentUpon>
+    </Compile>
     <Compile Include="Rampart\RampartPlanner.cs" />
     <Compile Include="Rampart\RampartPoint.cs" />
+    <Compile Include="Rampart\RampartProfile.cs" />
     <Compile Include="Rampart\RampartRenderer.cs" />
     <Compile Include="Rampart\RampartRun.cs" />
     <Compile Include="Rampart\RampartShape.cs" />
@@ -170,6 +177,11 @@
     <Compile Include="Farm\FarmPlotMaker.cs" />
     <Compile Include="Farm\FarmStore.cs" />
     <Compile Include="Farm\FarmSoilTexture.cs" />
+    <Compile Include="People\Villager.cs" />
+    <Compile Include="People\VillagerHome.cs" />
+    <Compile Include="People\VillagerKind.cs" />
+    <Compile Include="People\VillagerMind.cs" />
+    <Compile Include="People\VillagerSystem.cs" />
     <Compile Include="Livestock\Animal.cs" />
     <Compile Include="Livestock\AnimalGround.cs" />
     <Compile Include="Livestock\AnimalKind.cs" />

@@ -116,6 +116,17 @@ namespace Animate
             SetForward(forward);
         }
 
+        /// <summary>
+        /// 세 축의 길이를 곱한다. 위치는 그대로이다
+        /// ! 쌓이므로, 다시 부르기 전에 `SetForward(forward, up)` 으로 축을 새로 정한다
+        /// </summary>
+        /// <param name="factor">배율</param>
+        public void Scale(float factor)
+        {
+            for (uint column = 0; column < 3; column++)
+                for (uint row = 0; row < 3; row++) _transform[column, row] *= factor;
+        }
+
         public void SetPosition(float x, float y, float z)
         {
             _transform[3, 0] = x;

@@ -292,6 +292,7 @@ namespace csgl3d
 
                 UpdateAnimals(duration);
                 UpdateWomen(camera);   // 여인 세우기와 보내기 (FormTerrain2.Woman.cs)
+                UpdateVillagers(duration, camera);   // 마을 사람 (FormTerrain2.Villager.cs)
 
                 if (player != null)
                 {

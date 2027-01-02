@@ -304,6 +304,7 @@ namespace csgl3d
             _characters = null;
             _animals = null;
             _livestock = null;
+            _villagers = null;
             _physicsRenderer?.Dispose();
             _physicsRenderer = null;
         }
