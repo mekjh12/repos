@@ -13,7 +13,8 @@ namespace KoreaVillage
     /// </summary>
     public sealed class Rampart
     {
-        public const float GATE_HALF = PalaceYardPlanner.GREAT_GATE_COUNT * KoreaPieces.KAN * 0.5f;     // 성문의 가로의 절반 (m)
+        public const float GATE_HALF = PalaceYardPlanner.GREAT_GATE_COUNT * KoreaPieces.KAN * 0.5f;     // 세 홍예 성문의 가로의 절반 (m)
+        public const float WOOD_GATE_HALF = 3.6f;                                                       // 나무 문의 가로의 절반 (m)
 
         private List<RampartPoint> _points = new List<RampartPoint>();      // 점
         private List<RampartLeg> _legs = new List<RampartLeg>();            // 구간
@@ -33,18 +34,24 @@ namespace KoreaVillage
         /// <summary>바뀔 때마다 늘어나는 값</summary>
         public int Version { get; private set; }
 
+        /// <summary>단계의 단면표</summary>
+        public RampartProfile Profile { get; }
+
         /// <summary>
         /// 생성자. 점 하나로 시작한다
         /// </summary>
-        public Rampart(RampartPoint first, bool isOuterLeft)
+        /// <param name="profile">단계. null 이면 도성</param>
+        public Rampart(RampartPoint first, bool isOuterLeft, RampartProfile profile = null)
         {
             _points.Add(first ?? throw new ArgumentNullException(nameof(first)));
             IsOuterLeft = isOuterLeft;
+            Profile = profile ?? RampartProfile.Capital;
         }
 
-        private Rampart(bool isOuterLeft)
+        private Rampart(bool isOuterLeft, RampartProfile profile)
         {
             IsOuterLeft = isOuterLeft;
+            Profile = profile;
         }
 
         /// <summary>index 번째 점. 닫힌 성벽에서는 점의 수를 넘으면 처음으로 돌아온다</summary>
@@ -69,7 +76,7 @@ namespace KoreaVillage
         /// <summary>같은 점과 구간을 가진 다른 성벽. 놓기 전에 이어 보는 데 쓴다</summary>
         public Rampart Clone()
         {
-            return new Rampart(IsOuterLeft) { _points = new List<RampartPoint>(_points), _legs = new List<RampartLeg>(_legs), IsClosed = IsClosed };
+            return new Rampart(IsOuterLeft, Profile) { _points = new List<RampartPoint>(_points), _legs = new List<RampartLeg>(_legs), IsClosed = IsClosed };
         }
 
         /// <summary>끝에 구간과 점을 잇는다.</summary>
@@ -105,7 +112,7 @@ namespace KoreaVillage
             if (IsClosed)
             {
                 // 뺀 구간의 다음 점에서 시작하는 열린 성벽
-                Rampart opened = new Rampart(IsOuterLeft);
+                Rampart opened = new Rampart(IsOuterLeft, Profile);
                 for (int i = 0; i < _points.Count; i++) opened._points.Add(_points[(removed + 1 + i) % _points.Count]);
                 for (int i = 1; i < _legs.Count; i++) opened._legs.Add(_legs[(removed + i) % _legs.Count]);
                 output.Add(opened);
@@ -117,21 +124,21 @@ namespace KoreaVillage
 
         private Rampart Cut(int start, int legCount)
         {
-            return new Rampart(IsOuterLeft) { _points = _points.GetRange(start, legCount + 1), _legs = _legs.GetRange(start, legCount) };
+            return new Rampart(IsOuterLeft, Profile) { _points = _points.GetRange(start, legCount + 1), _legs = _legs.GetRange(start, legCount) };
         }
 
         /// <summary>점에서 떠나는 자리. 성문이면 육축의 나가는 쪽 옆면이다</summary>
         public static void GetLeave(RampartPoint point, out double x, out double y)
         {
-            x = point.X + point.GateX * GATE_HALF;
-            y = point.Y + point.GateY * GATE_HALF;
+            x = point.X + point.GateX * point.GateHalf;
+            y = point.Y + point.GateY * point.GateHalf;
         }
 
         /// <summary>점에 닿는 자리. 성문이면 육축의 들어오는 쪽 옆면이다</summary>
         public static void GetArrive(RampartPoint point, out double x, out double y)
         {
-            x = point.X - point.GateX * GATE_HALF;
-            y = point.Y - point.GateY * GATE_HALF;
+            x = point.X - point.GateX * point.GateHalf;
+            y = point.Y - point.GateY * point.GateHalf;
         }
     }
 }

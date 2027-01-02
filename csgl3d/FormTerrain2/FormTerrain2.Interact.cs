@@ -128,7 +128,7 @@ namespace csgl3d
         {
             int itemId = GetSelectedItem();
             if (GetAutoIndex(itemId) >= 0) return LeftClickAction.Auto;
-            if (GetPieceKind(itemId) != null || itemId == ITEM_BLUEPRINT || itemId == ITEM_PAD || itemId == ITEM_PALACE_ROOF || GetSelectedYardForm().HasValue || itemId == ITEM_PALACE || itemId == ITEM_RAMPART || itemId == ITEM_BOAT || itemId == ITEM_PALACE_INTERIOR || GetSelectedRoadKind().HasValue || IsRoadEditSelected() || IsRoadLinkSelected() || IsFarmSelected()
+            if (GetPieceKind(itemId) != null || itemId == ITEM_BLUEPRINT || itemId == ITEM_PAD || itemId == ITEM_PALACE_ROOF || GetSelectedYardForm().HasValue || itemId == ITEM_PALACE || itemId == ITEM_RAMPART || itemId == ITEM_PALISADE || itemId == ITEM_BOAT || itemId == ITEM_PALACE_INTERIOR || GetSelectedRoadKind().HasValue || IsRoadEditSelected() || IsRoadLinkSelected() || IsFarmSelected()
                 || GetSelectedCragKind().HasValue || GetSelectedBridgeKind().HasValue || GetSelectedTreeSpecies() >= 0) return LeftClickAction.Place;
             if (_rowedBoat != null) return LeftClickAction.Boat;
             if (_nearDoor.IsFound) return LeftClickAction.Door;

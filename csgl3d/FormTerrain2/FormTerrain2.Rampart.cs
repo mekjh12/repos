@@ -11,7 +11,8 @@ using Terrain.Edit;
 namespace csgl3d
 {
     // 성벽 쌓기의 폼 쪽 연결. 높이 정하기와 모양, 충돌은 KoreaVillage/Rampart 가 한다
-    // 핫바 4 궁궐의 셋째 쪽에서 성벽 쌓기를 고른다
+    // 핫바 ] 성곽에서 목책이나 도성 성벽을 고른다. 단계마다 아이템이 따로 있다 (RampartProfile)
+    //   끊긴 끝에서 이어 그으면 고른 것과 상관없이 그 성벽의 단계를 따른다
     //   땅을 겨누고 클릭하면 점이 놓이고, 다음 점을 클릭할 때마다 그 사이에 성벽이 선다
     //   Ctrl + 휠 = 다음 점에 세울 것 (모퉁이, 치성, 계단, 성문), Ctrl + Shift + 휠 = 밖의 방향 뒤집기 (첫 구간을 놓기 전에만)
     //   첫 점을 클릭하면 닫히고, 마지막 점을 클릭하면 그만 긋는다. 끊긴 끝을 클릭하면 거기서 이어 긋는다
@@ -36,6 +37,7 @@ namespace csgl3d
         private RampartPointKind _rampartKind = RampartPointKind.Corner;    // 다음 점에 세울 것
         private bool _isRampartOuterLeft;                                   // 나아가는 방향의 왼쪽이 밖인가 (첫 구간을 놓기 전)
         private Rampart _rampartCurrent;                                    // 잇고 있는 성벽 (null = 없음)
+        private int _rampartItem;                                           // 긋기 시작할 때 고른 아이템. 바꾸면 그만 긋는다
         private RampartPoint _rampartFirst;                                 // 첫 구간을 기다리는 첫 점 (null = 없음)
         private RampartDraft _rampartDraft;                                 // 이어 본 것 (null = 아직 재지 않음)
         private PalaceYardPlan _rampartGate;                                // 이어 본 것의 성문 (null = 성문이 아님)
@@ -59,7 +61,14 @@ namespace csgl3d
 
         private bool IsRampartSelected()
         {
-            return GetSelectedItem() == ITEM_RAMPART;
+            int item = GetSelectedItem();
+            return item == ITEM_RAMPART || item == ITEM_PALISADE;
+        }
+
+        /// <summary>긋는 성벽의 단계. 잇는 성벽이 있으면 그것을 따른다</summary>
+        private RampartProfile GetRampartProfile()
+        {
+            return _rampartCurrent?.Profile ?? (GetSelectedItem() == ITEM_PALISADE ? RampartProfile.Palisade : RampartProfile.Capital);
         }
 
         /// <summary>그 자리에 성벽을 놓을 수 없는 까닭. 놓을 수 있으면 null</summary>
@@ -72,7 +81,7 @@ namespace csgl3d
         /// <summary>그 자리가 성벽에서 떨어져 있는가. 집과 논밭을 놓을 때 본다</summary>
         private bool IsAwayFromRampart(double worldX, double worldY)
         {
-            return _ramparts == null || !_ramparts.IsNear(worldX, worldY, RAMPART_KEEP, null, -1, -1);
+            return _ramparts == null || !_ramparts.IsNearKeep(worldX, worldY, RAMPART_KEEP);
         }
 
         /// <summary>다음 점에 세울 것이나 밖의 방향을 바꾼다.</summary>
@@ -81,6 +90,12 @@ namespace csgl3d
             _rampartDraft = null;
             if (!isSide)
             {
+                if (!GetRampartProfile().HasBastion)
+                {
+                    // 치성과 계단이 없는 단계는 모퉁이와 성문만 오간다
+                    if (notches % 2 != 0) _rampartKind = _rampartKind == RampartPointKind.Gate ? RampartPointKind.Corner : RampartPointKind.Gate;
+                    return;
+                }
                 _rampartKind = (RampartPointKind)((((int)_rampartKind + notches) % 4 + 4) % 4);
                 return;
             }
@@ -90,7 +105,7 @@ namespace csgl3d
         /// <summary>성벽 도구를 내려놓았으면 긋던 것을 끝낸다. 매 프레임 부른다.</summary>
         private void ReleaseRampartTool()
         {
-            if (!IsRampartSelected()) EndRampart();
+            if (!IsRampartSelected() || ((_rampartCurrent != null || _rampartFirst != null) && GetSelectedItem() != _rampartItem)) EndRampart();
         }
 
         /// <summary>그만 긋는다. 놓은 성벽은 남는다</summary>
@@ -129,21 +144,25 @@ namespace csgl3d
             {
                 RampartPoint end = open.GetPoint(point);
                 AddRampartPost(end.X, end.Y, end.Top, PREVIEW_COLOR_SNAP);
-                _hudGroup.SetText("culled", "성벽: 클릭 = 이 끝에서 이어 긋기");
+                _hudGroup.SetText("culled", $"성벽: 클릭 = 이 {open.Profile.Name}의 끝에서 이어 긋기");
                 if (!isRequested) return;
                 if (point == 0) open.Reverse();
                 _rampartCurrent = open;
+                _rampartItem = GetSelectedItem();
                 _ramparts.Refresh();
                 return;
             }
 
+            RampartProfile profile = GetRampartProfile();
+            if (!profile.HasBastion && _rampartKind != RampartPointKind.Gate) _rampartKind = RampartPointKind.Corner;
             bool isGate = _rampartKind == RampartPointKind.Gate;
-            AddRampartPost(aim.x, aim.y, aim.z + RampartShape.HEIGHT, isGate ? ERASE_COLOR : PREVIEW_COLOR_SNAP);
+            AddRampartPost(aim.x, aim.y, aim.z + profile.Height, isGate ? ERASE_COLOR : PREVIEW_COLOR_SNAP);
             _hudGroup.SetText("culled", isGate ? "성벽: 성문은 첫 점에 둘 수 없음. Ctrl + 휠 = 세울 것 바꾸기"
-                : $"성벽: 첫 점 ({RampartPoint.GetName(_rampartKind)}). 클릭 = 놓기, Ctrl + 휠 = 세울 것");
+                : $"성벽: {profile.Name}의 첫 점 ({RampartPoint.GetName(_rampartKind)}). 클릭 = 놓기, Ctrl + 휠 = 세울 것");
             if (!isRequested || isGate) return;
             _rampartFirst = new RampartPoint(aim.x, aim.y, float.NaN, 0.0f, _rampartKind);
             _rampartKind = RampartPointKind.Corner;
+            _rampartItem = GetSelectedItem();
         }
 
         /// <summary>마지막 점에서 겨눈 자리까지 이어 보고, 요청이 있으면 놓는다.</summary>
@@ -152,7 +171,7 @@ namespace csgl3d
             RampartPoint last = _rampartCurrent != null ? _rampartCurrent.GetPoint(_rampartCurrent.PointCount - 1) : _rampartFirst;
             if (IsNearRampartPoint(last, aim))
             {
-                AddRampartPost(last.X, last.Y, aim.z + RampartShape.HEIGHT, PAD_COLOR_RESTORE);
+                AddRampartPost(last.X, last.Y, aim.z + GetRampartProfile().Height, PAD_COLOR_RESTORE);
                 _hudGroup.SetText("culled", "성벽: 클릭 = 그만 긋기");
                 if (isRequested) EndRampart();
                 return;
@@ -165,8 +184,9 @@ namespace csgl3d
             RampartDraft draft = _rampartDraft;
             Vertex3f color = draft.Problem == null ? PREVIEW_COLOR_SNAP : ERASE_COLOR;
             if (draft.Run != null) AddRampartLines(draft.Shape, draft.Shape.Runs.Length - 1, color);
-            else AddRampartPost(aim.x, aim.y, aim.z + RampartShape.HEIGHT, color);
+            else AddRampartPost(aim.x, aim.y, aim.z + GetRampartProfile().Height, color);
             if (_rampartGate != null) AddPalaceYardLines(_rampartGate, color);
+            if (draft.Result != null) AddWoodGateLines(draft.Result, color);
 
             string name = isClosing ? "닫기" : RampartPoint.GetName(_rampartKind);
             if (!isRequested)
@@ -187,7 +207,8 @@ namespace csgl3d
             _rampartGate = null;
             bool isOuterLeft = _rampartCurrent?.IsOuterLeft ?? _isRampartOuterLeft;
             string problem = null;
-            if (_rampartKind == RampartPointKind.Gate && !isClosing)
+            RampartProfile profile = GetRampartProfile();
+            if (_rampartKind == RampartPointKind.Gate && !isClosing && profile.GateForm == RampartGateForm.Triple)
             {
                 Rampart.GetLeave(last, out double x, out double y);
                 float dx = (float)(aim.x - x), dy = (float)(aim.y - y), length = (float)Math.Sqrt(dx * dx + dy * dy);
@@ -197,7 +218,8 @@ namespace csgl3d
                     problem = MeasureGatePad(_rampartGate, out _rampartPad);
                 }
             }
-            _rampartDraft = _rampartPlanner.Plan(_rampartCurrent, _rampartFirst, isOuterLeft, aim.x, aim.y, _rampartKind, isClosing, _rampartPad.Height);
+            // 나무 문은 터를 고르지 않는다. 겨눈 땅에 선다
+            _rampartDraft = _rampartPlanner.Plan(_rampartCurrent, _rampartFirst, isOuterLeft, aim.x, aim.y, _rampartKind, isClosing, _rampartGate != null ? _rampartPad.Height : aim.z, profile);
             if (problem != null) _rampartDraft.Block(problem);
         }
 
@@ -226,7 +248,7 @@ namespace csgl3d
                 {
                     // 고른 땅에 맞춰 다시 잰다 (성벽의 밑과 성문의 기초)
                     TerrainPad pad = _rampartPad;
-                    _rampartDraft = _rampartPlanner.Plan(_rampartCurrent, _rampartFirst, _isRampartOuterLeft, aim.x, aim.y, _rampartKind, isClosing, pad.Height);
+                    _rampartDraft = _rampartPlanner.Plan(_rampartCurrent, _rampartFirst, _isRampartOuterLeft, aim.x, aim.y, _rampartKind, isClosing, pad.Height, GetRampartProfile());
                     problem = _rampartDraft.Problem ?? _palaceYardPlanner.Build(_rampartGate, pad.Height, _rampartPieces);
                 }
                 if (problem != null)
@@ -331,14 +353,15 @@ namespace csgl3d
             if (shape == null) return;
 
             RampartRun run = shape.Runs[leg];
+            RampartProfile profile = shape.Rampart.Profile;
             Action<double, double, float, double, double, float> line = (x0, y0, z0, x1, y1, z1) =>
                 _padLines.Add(new MarkerLine { From = new Vertex3f((float)x0, (float)y0, z0), To = new Vertex3f((float)x1, (float)y1, z1), Color = color });
             for (int i = 0; i < run.Stations.Length; i++)
             {
                 RampartRun.Station at = run.Stations[i];
-                run.At(i, RampartShape.OUTER, out double outerX, out double outerY);
-                run.At(i, RampartShape.INNER, out double innerX, out double innerY);
-                float rail = at.Top + RampartShape.PARAPET_HEIGHT;
+                run.At(i, profile.Outer, out double outerX, out double outerY);
+                run.At(i, profile.Inner, out double innerX, out double innerY);
+                float rail = at.Top + profile.ParapetHeight;
                 if (i % 3 == 0 || i == run.Stations.Length - 1)
                 {
                     line(outerX, outerY, at.OuterBottom, outerX, outerY, rail);
@@ -346,9 +369,9 @@ namespace csgl3d
                 }
                 if (i == 0) continue;
                 RampartRun.Station before = run.Stations[i - 1];
-                run.At(i - 1, RampartShape.OUTER, out double x, out double y);
-                line(x, y, before.Top + RampartShape.PARAPET_HEIGHT, outerX, outerY, rail);
-                run.At(i - 1, RampartShape.INNER, out x, out y);
+                run.At(i - 1, profile.Outer, out double x, out double y);
+                line(x, y, before.Top + profile.ParapetHeight, outerX, outerY, rail);
+                run.At(i - 1, profile.Inner, out x, out y);
                 line(x, y, before.Top, innerX, innerY, at.Top);
             }
             foreach (RampartBastion bastion in shape.Bastions)
@@ -377,12 +400,27 @@ namespace csgl3d
             }
         }
 
+        /// <summary>새 점이 나무 문이면 두 기둥과 인방을 줄로 보인다.</summary>
+        private void AddWoodGateLines(Rampart result, Vertex3f color)
+        {
+            RampartPoint gate = result.GetPoint(result.LegCount);
+            if (!RampartShape.IsWoodGate(gate)) return;
+
+            float ground = gate.Top - result.Profile.Height, top = ground + result.Profile.Height + RampartShape.WOOD_GATE_POST;
+            float away = RampartShape.WOOD_GATE_OPENING;
+            Vertex3f left = new Vertex3f((float)(gate.X - gate.GateX * away), (float)(gate.Y - gate.GateY * away), top);
+            Vertex3f right = new Vertex3f((float)(gate.X + gate.GateX * away), (float)(gate.Y + gate.GateY * away), top);
+            _padLines.Add(new MarkerLine { From = new Vertex3f(left.x, left.y, ground), To = left, Color = color });
+            _padLines.Add(new MarkerLine { From = new Vertex3f(right.x, right.y, ground), To = right, Color = color });
+            _padLines.Add(new MarkerLine { From = left, To = right, Color = color });
+        }
+
         /// <summary>점의 자리에 말뚝을 세워 보인다.</summary>
         private void AddRampartPost(double x, double y, float top, Vertex3f color)
         {
             const float ARM = 1.5f;      // 꼭대기의 십자의 절반 (m)
             Vertex3f head = new Vertex3f((float)x, (float)y, top);
-            float ground = _terrainStreamer.SampleZoneHeight(head.x, head.y) ?? top - RampartShape.HEIGHT;
+            float ground = _terrainStreamer.SampleZoneHeight(head.x, head.y) ?? top - GetRampartProfile().Height;
             _padLines.Add(new MarkerLine { From = new Vertex3f(head.x, head.y, ground), To = head, Color = color });
             _padLines.Add(new MarkerLine { From = new Vertex3f(head.x - ARM, head.y, top), To = new Vertex3f(head.x + ARM, head.y, top), Color = color });
             _padLines.Add(new MarkerLine { From = new Vertex3f(head.x, head.y - ARM, top), To = new Vertex3f(head.x, head.y + ARM, top), Color = color });

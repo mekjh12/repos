@@ -33,6 +33,8 @@ namespace KoreaVillage
         public const float STAIRS_LANDING = 1.6f;       // 계단 위의 참 (m)
         public const float STAIRS_RISE = 0.2f;          // 한 단의 높이 (m)
         public const float STAIRS_RUN = 0.32f;          // 한 단의 깊이 (m)
+        public const float WOOD_GATE_OPENING = 2.1f;    // 나무 문의 트인 곳의 절반 (m)
+        public const float WOOD_GATE_POST = 0.9f;       // 나무 문의 기둥이 목책 위로 솟은 길이 (m)
         private const float BASE_DEPTH = 1.0f;          // 충돌에서 밑동의 나온 길이를 재는 높이 (땅에서, m)
 
         private readonly List<RampartBastion> _bastions = new List<RampartBastion>();       // 치성
@@ -70,6 +72,7 @@ namespace KoreaVillage
                 int before = rampart.GetLegBefore(i), after = rampart.GetLegAfter(i);
                 if (before < 0 && after < 0) continue;
 
+                if (IsWoodGate(point)) AddWoodGate(point, before >= 0 ? before : after);
                 if (point.Kind == RampartPointKind.Bastion) AddBastion(point, before, after);
                 if (point.Kind == RampartPointKind.Stairs)
                 {
@@ -80,18 +83,25 @@ namespace KoreaVillage
             }
         }
 
+        /// <summary>메시가 그리는 나무 문의 점인가</summary>
+        public static bool IsWoodGate(RampartPoint point)
+        {
+            return point.Kind == RampartPointKind.Gate && point.GateForm == RampartGateForm.Wood;
+        }
+
         /// <summary>몸체와 여장의 덩어리</summary>
         private void AddBody(int leg)
         {
             RampartRun run = Runs[leg];
+            RampartProfile profile = Rampart.Profile;
             int last = run.Stations.Length - 1;
             for (int i = 0; i < last; i++)
             {
                 RampartRun.Station a = run.Stations[i], b = run.Stations[i + 1];
-                float foot = OUTER + OUTER_BATTER * Math.Max(0.0f, Math.Min(a.Top - a.OuterBottom, b.Top - b.OuterBottom) - BASE_DEPTH * 2.0f);
+                float foot = profile.Outer + profile.OuterBatter * Math.Max(0.0f, Math.Min(a.Top - a.OuterBottom, b.Top - b.OuterBottom) - BASE_DEPTH * 2.0f);
                 bool isStart = i == 0 && run.IsStartOpen, isEnd = i == last - 1 && run.IsEndOpen;
-                AddStrip(leg, run, i, INNER, foot, a.Top, b.Top, true, isEnd, true, isStart);
-                if (a.HasParapet) AddStrip(leg, run, i, PARAPET_IN, OUTER, a.Top + PARAPET_HEIGHT, b.Top + PARAPET_HEIGHT, true, isEnd, false, isStart);
+                AddStrip(leg, run, i, profile.Inner, foot, a.Top, b.Top, true, isEnd, true, isStart);
+                if (a.HasParapet && profile.ParapetHeight > 0.0f) AddStrip(leg, run, i, profile.ParapetIn, profile.Outer, a.Top + profile.ParapetHeight, b.Top + profile.ParapetHeight, true, isEnd, false, isStart);
             }
         }
 
@@ -104,6 +114,26 @@ namespace KoreaVillage
             run.At(i + 1, to, out x[2], out y[2]);
             run.At(i, to, out x[3], out y[3]);
             _solids.Add(new RampartSolid(Rampart, leg, x, y, topA, topB, new[] { isInner, isEnd, isOuter, isStart }));
+        }
+
+        /// <summary>나무 문의 두 옆. 가운데의 트인 곳은 비운다</summary>
+        private void AddWoodGate(RampartPoint point, int leg)
+        {
+            RampartRun.GetOut(point.GateX, point.GateY, Rampart.IsOuterLeft, out float outX, out float outY);
+            float top = point.Top + WOOD_GATE_POST;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float from = side < 0 ? -KoreaVillage.Rampart.WOOD_GATE_HALF : WOOD_GATE_OPENING, to = side < 0 ? -WOOD_GATE_OPENING : KoreaVillage.Rampart.WOOD_GATE_HALF;
+                double[] x = new double[4], y = new double[4];
+                for (int i = 0; i < 4; i++)
+                {
+                    float along = i == 1 || i == 2 ? to : from, offset = i >= 2 ? Rampart.Profile.Outer : Rampart.Profile.Inner;
+                    x[i] = point.X + (double)point.GateX * along + (double)outX * offset;
+                    y[i] = point.Y + (double)point.GateY * along + (double)outY * offset;
+                }
+                // 성벽에 붙은 변으로는 밀어내지 않는다
+                _solids.Add(new RampartSolid(Rampart, leg, x, y, top, top, new[] { true, side < 0, true, side > 0 }));
+            }
         }
 
         private void AddBastion(RampartPoint point, int before, int after)

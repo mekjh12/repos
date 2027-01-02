@@ -55,7 +55,7 @@ namespace KoreaVillage
             List<CityArea> cities = new List<CityArea>();
             foreach (Rampart rampart in ramparts.Ramparts)
             {
-                if (rampart.IsClosed) cities.Add(CityArea.Of(rampart));
+                if (rampart.IsClosed && rampart.Profile.Grade == RampartProfile.CAPITAL_GRADE) cities.Add(CityArea.Of(rampart));
                 for (int i = 0; i < rampart.PointCount; i++)
                 {
                     RampartPoint point = rampart.GetPoint(i);

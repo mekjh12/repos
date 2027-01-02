@@ -176,17 +176,47 @@ namespace KoreaVillage
             return false;
         }
 
+        /// <summary>집과 논밭을 놓을 자리에서 distance 안에 성벽이 있는가. 낮은 성벽은 나중에 도성까지 올릴 수 있게 그 폭만큼 본다</summary>
+        public bool IsNearKeep(double worldX, double worldY, float distance)
+        {
+            const float STEP_MOST = CELL;       // 칸을 건너뛰지 않는 가장 큰 간격 (m)
+            float most = distance + RampartProfile.Palisade.KeepWiden, step = Math.Min(STEP_MOST, most);
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    List<RampartSolid> solids = FindCell(worldX + dx * step, worldY + dy * step);
+                    if (solids == null) continue;
+                    foreach (RampartSolid solid in solids)
+                        if (solid.GetNearest(worldX, worldY, out _, out _) < distance + solid.Owner.Profile.KeepWiden) return true;
+                }
+            }
+            return false;
+        }
+
         /// <summary>성벽과 치성, 계단이 차지한 자리를 모은다.</summary>
         /// <param name="output">더할 목록. 비우지 않는다</param>
-        internal void CollectAreas(List<Footprint> output)
+        /// <param name="isReserved">낮은 성벽도 도성의 폭으로 잡는가 (집과 논밭을 놓을 때)</param>
+        internal void CollectAreas(List<Footprint> output, bool isReserved = false)
         {
-            const float FOOT = RampartShape.OUTER + 1.2f;      // 바깥면의 밑이 나온 곳까지 (m)
             foreach (RampartShape shape in _shapes)
             {
+                RampartProfile profile = isReserved ? RampartProfile.Capital : shape.Rampart.Profile;
+                float foot = profile.AreaOuter, inner = profile.AreaInner;
+                for (int i = 0; i < shape.Rampart.PointCount; i++)
+                {
+                    // 나무 문의 두 옆
+                    RampartPoint point = shape.Rampart.GetPoint(i);
+                    if (!RampartShape.IsWoodGate(point)) continue;
+                    float half = (KoreaVillage.Rampart.WOOD_GATE_HALF - RampartShape.WOOD_GATE_OPENING) * 0.5f, away = RampartShape.WOOD_GATE_OPENING + half;
+                    for (int side = -1; side <= 1; side += 2)
+                        output.Add(new Footprint(point.X + (double)point.GateX * away * side, point.Y + (double)point.GateY * away * side,
+                            half * 2.0f, shape.Rampart.Profile.Outer - shape.Rampart.Profile.Inner, (float)Math.Atan2(point.GateY, point.GateX)));
+                }
                 foreach (RampartRun run in shape.Runs)
                 {
-                    run.AtStraight(run.Length * 0.5f, (FOOT + RampartShape.STAIRS_INNER) * 0.5f, out double x, out double y);
-                    output.Add(new Footprint(x, y, run.Length, FOOT - RampartShape.STAIRS_INNER, (float)Math.Atan2(run.DirY, run.DirX)));
+                    run.AtStraight(run.Length * 0.5f, (foot + inner) * 0.5f, out double x, out double y);
+                    output.Add(new Footprint(x, y, run.Length, foot - inner, (float)Math.Atan2(run.DirY, run.DirX)));
                 }
                 foreach (RampartBastion bastion in shape.Bastions)
                 {

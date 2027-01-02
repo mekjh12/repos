@@ -38,10 +38,16 @@ namespace KoreaVillage
         /// <summary>성문을 지나는 방향 Y. 성문이 아니면 0</summary>
         public float GateY { get; }
 
+        /// <summary>성문의 꼴. 성문이 아니면 쓰지 않는다</summary>
+        public RampartGateForm GateForm { get; }
+
+        /// <summary>성문의 가로의 절반 (m)</summary>
+        public float GateHalf => GetGateHalf(GateForm);
+
         /// <summary>
         /// 생성자
         /// </summary>
-        public RampartPoint(double x, double y, float top, float low, RampartPointKind kind, float gateX = 0.0f, float gateY = 0.0f)
+        public RampartPoint(double x, double y, float top, float low, RampartPointKind kind, float gateX = 0.0f, float gateY = 0.0f, RampartGateForm gateForm = RampartGateForm.Triple)
         {
             X = x;
             Y = y;
@@ -50,12 +56,19 @@ namespace KoreaVillage
             Kind = kind;
             GateX = gateX;
             GateY = gateY;
+            GateForm = gateForm;
         }
 
         /// <summary>선을 거꾸로 셀 때의 같은 점</summary>
         public RampartPoint Reversed()
         {
-            return Kind == RampartPointKind.Gate ? new RampartPoint(X, Y, Top, Low, Kind, -GateX, -GateY) : this;
+            return Kind == RampartPointKind.Gate ? new RampartPoint(X, Y, Top, Low, Kind, -GateX, -GateY, GateForm) : this;
+        }
+
+        /// <summary>그 꼴의 성문의 가로의 절반 (m)</summary>
+        public static float GetGateHalf(RampartGateForm form)
+        {
+            return form == RampartGateForm.Wood ? Rampart.WOOD_GATE_HALF : Rampart.GATE_HALF;
         }
 
         /// <summary>세우는 것의 이름</summary>

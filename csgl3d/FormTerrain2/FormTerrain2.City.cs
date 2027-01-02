@@ -352,7 +352,7 @@ namespace csgl3d
             float nearest = CITY_REMOVE_REACH;
             foreach (Rampart rampart in _ramparts.Store.Ramparts)
             {
-                if (!rampart.IsClosed) continue;
+                if (!rampart.IsClosed || rampart.Profile.Grade != RampartProfile.CAPITAL_GRADE) continue;     // 마을의 성벽은 도성이 아니다
                 CityArea candidate = CityArea.Of(rampart);
                 float distance = candidate.Contains(pivot.x, pivot.y) ? -1.0f : candidate.GetWallDistance(pivot.x, pivot.y);
                 if (distance >= nearest) continue;

@@ -50,7 +50,7 @@ namespace KoreaVillage
         public void CopyWalls(RampartField ramparts)
         {
             _walls.Clear();
-            ramparts?.CollectAreas(_walls);
+            ramparts?.CollectAreas(_walls, true);
         }
 
         /// <summary>성벽의 둘레가 아닌가</summary>

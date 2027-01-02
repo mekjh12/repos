@@ -14,8 +14,8 @@ namespace KoreaVillage
     /// 글이다. 성벽마다 아래의 줄이 이어진다
     /// | 줄 | 뜻 |
     /// |---|---|
-    /// | `Rampart Right Open` | 성벽의 시작. 밖이 어느 쪽인가 (`Right`, `Left`), 닫혔는가 (`Open`, `Closed`) |
-    /// | `Point X Y 윗길 낮은땅 종류 방향X 방향Y` | 점. 방향은 성문만 쓴다 |
+    /// | `Rampart Right Open 1` | 성벽의 시작. 밖이 어느 쪽인가 (`Right`, `Left`), 닫혔는가 (`Open`, `Closed`), 단계. 단계가 없으면 5 (도성) |
+    /// | `Point X Y 윗길 낮은땅 종류 방향X 방향Y 문` | 점. 방향과 문의 꼴은 성문만 쓴다. 문이 없으면 세 홍예 |
     /// | `Leg 윗길 땅 바깥밑 안쪽밑 ...` | 구간. 네 값이 잰 자리마다 되풀이된다 |
     ///
     /// > 수가 많지 않으므로 존으로 나누지 않고 한꺼번에 읽는다. 1 km 가 15 KB 쯤이다
@@ -123,7 +123,8 @@ namespace KoreaVillage
                 bool isClosed = header[2] == "Closed";
                 if (legs.Count == 0 || points.Count != legs.Count + (isClosed ? 0 : 1)) return null;
 
-                Rampart rampart = new Rampart(points[0], header[1] == "Left");
+                RampartProfile profile = RampartProfile.Find(header.Length > 3 ? int.Parse(header[3], CultureInfo.InvariantCulture) : RampartProfile.CAPITAL_GRADE);
+                Rampart rampart = new Rampart(points[0], header[1] == "Left", profile);
                 for (int i = 0; i < legs.Count; i++)
                 {
                     if (i + 1 < points.Count) rampart.Append(legs[i], points[i + 1]);
@@ -140,7 +141,8 @@ namespace KoreaVillage
         private static RampartPoint ParsePoint(string[] words)
         {
             return new RampartPoint(double.Parse(words[1], CultureInfo.InvariantCulture), double.Parse(words[2], CultureInfo.InvariantCulture), ToFloat(words[3]), ToFloat(words[4]),
-                (RampartPointKind)Enum.Parse(typeof(RampartPointKind), words[5]), ToFloat(words[6]), ToFloat(words[7]));
+                (RampartPointKind)Enum.Parse(typeof(RampartPointKind), words[5]), ToFloat(words[6]), ToFloat(words[7]),
+                words.Length > 8 ? (RampartGateForm)Enum.Parse(typeof(RampartGateForm), words[8]) : RampartGateForm.Triple);
         }
 
         private static RampartLeg ParseLeg(string[] words)
@@ -153,11 +155,14 @@ namespace KoreaVillage
 
         private static void Write(Rampart rampart, List<string> lines)
         {
-            lines.Add($"{HEADER} {(rampart.IsOuterLeft ? "Left" : "Right")} {(rampart.IsClosed ? "Closed" : "Open")}");
+            // 도성과 세 홍예는 적지 않는다. 앞서 저장한 파일과 같게 남는다
+            string grade = rampart.Profile.Grade == RampartProfile.CAPITAL_GRADE ? "" : " " + rampart.Profile.Grade.ToString(CultureInfo.InvariantCulture);
+            lines.Add($"{HEADER} {(rampart.IsOuterLeft ? "Left" : "Right")} {(rampart.IsClosed ? "Closed" : "Open")}{grade}");
             for (int i = 0; i < rampart.PointCount; i++)
             {
                 RampartPoint point = rampart.GetPoint(i);
-                lines.Add(string.Format(CultureInfo.InvariantCulture, "{0} {1:F3} {2:F3} {3:F2} {4:F2} {5} {6:R} {7:R}", POINT, point.X, point.Y, point.Top, point.Low, point.Kind, point.GateX, point.GateY));
+                lines.Add(string.Format(CultureInfo.InvariantCulture, "{0} {1:F3} {2:F3} {3:F2} {4:F2} {5} {6:R} {7:R}", POINT, point.X, point.Y, point.Top, point.Low, point.Kind, point.GateX, point.GateY)
+                    + (point.GateForm == RampartGateForm.Triple ? "" : " " + point.GateForm));
             }
             StringBuilder text = new StringBuilder();
             for (int i = 0; i < rampart.LegCount; i++)

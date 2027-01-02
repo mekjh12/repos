@@ -42,6 +42,8 @@ namespace KoreaVillage
     /// 마지막 점에서 겨눈 자리까지 땅을 재어 윗길의 높이를 정하고, 놓을 수 있는지 본다
     ///
     /// ## 윗길
+    /// > 높이와 한계는 단계마다 다르다 (`RampartProfile`). 목책은 2 ~ 4 를 하지 않고 땅을 따른다
+    ///
     /// 1. 땅에서 `RampartShape.HEIGHT` 만큼 높인다
     /// 2. 작은 굴곡을 고르게 한다
     /// 3. 치성과 계단이 있는 점의 둘레는 평평하게 한다
@@ -54,10 +56,8 @@ namespace KoreaVillage
         public const float MIN_LENGTH = 9.0f;               // 구간의 가장 짧은 길이 (m)
         public const float MAX_LENGTH = 160.0f;             // 구간의 가장 긴 길이 (m)
         private const float SPACING = 2.4f;                 // 높이를 재는 간격 (m)
-        private const float MAX_SLOPE = 0.75f;              // 윗길의 가장 가파른 기울기
         private const int SMOOTH_COUNT = 5;                 // 고르게 하기를 되풀이하는 횟수
-        private const float MIN_CLEAR = 2.0f;               // 윗길이 땅보다 높아야 하는 높이 (m)
-        private const float MAX_WALL = 18.0f;               // 벽의 가장 높은 높이 (m). 넘으면 골짜기이다
+        private const float MAX_GATE_TILT = 1.0f;           // 나무 문의 양옆의 땅의 높이 차 (m)
         private const float BASTION_FLAT = 7.7f;            // 치성의 점에서 평평하게 할 거리 (m)
         private const float STAIRS_FLAT = 5.2f;             // 계단의 점에서 평평하게 할 거리 (m)
         private const float OTHER_GAP = 4.0f;               // 다른 성벽과 떨어져 있을 거리 (m)
@@ -90,13 +90,17 @@ namespace KoreaVillage
         /// <param name="kind">겨눈 자리에 세울 것</param>
         /// <param name="isClosing">첫 점으로 돌아가 닫는가</param>
         /// <param name="gateGround">성문을 세울 땅의 높이 (월드). 성문일 때만 쓴다</param>
-        public RampartDraft Plan(Rampart current, RampartPoint first, bool isOuterLeft, double aimX, double aimY, RampartPointKind kind, bool isClosing, float gateGround)
+        /// <param name="profile">단계. 첫 구간에서만 쓴다. null 이면 도성</param>
+        public RampartDraft Plan(Rampart current, RampartPoint first, bool isOuterLeft, double aimX, double aimY, RampartPointKind kind, bool isClosing, float gateGround, RampartProfile profile = null)
         {
             RampartDraft draft = new RampartDraft();
             RampartPoint from = current != null ? current.GetPoint(current.PointCount - 1) : first;
             if (current != null) isOuterLeft = current.IsOuterLeft;
             RampartPoint to = isClosing ? current.GetPoint(0) : null;
             if (isClosing) kind = to.Kind;
+            profile = current?.Profile ?? profile ?? RampartProfile.Capital;
+            if (!profile.HasBastion && (kind == RampartPointKind.Bastion || kind == RampartPointKind.Stairs)) kind = RampartPointKind.Corner;
+            float gateHalf = RampartPoint.GetGateHalf(profile.GateForm);
 
             // 1. 방향과 길이
             Rampart.GetLeave(from, out double x0, out double y0);
@@ -107,21 +111,21 @@ namespace KoreaVillage
             float dirX = (float)((x1 - x0) / length), dirY = (float)((y1 - y0) / length);
             if (kind == RampartPointKind.Gate && !isClosing)
             {
-                length -= Rampart.GATE_HALF;
+                length -= gateHalf;
                 x1 = x0 + dirX * length;
                 y1 = y0 + dirY * length;
             }
             draft.Length = (float)Math.Max(0.0, length);
-            if (length < MIN_LENGTH) return Fail(draft, kind == RampartPointKind.Gate ? $"성문까지 너무 가까움 (점에서 {Rampart.GATE_HALF + MIN_LENGTH:F0} m 이상)" : $"너무 가까움 ({MIN_LENGTH:F0} m 이상)");
+            if (length < MIN_LENGTH) return Fail(draft, kind == RampartPointKind.Gate ? $"성문까지 너무 가까움 (점에서 {gateHalf + MIN_LENGTH:F0} m 이상)" : $"너무 가까움 ({MIN_LENGTH:F0} m 이상)");
             if (length > MAX_LENGTH) return Fail(draft, $"너무 멂 ({MAX_LENGTH:F0} m 까지)");
             float flatStart = GetFlat(from.Kind), flatEnd = GetFlat(kind);
             if (length < flatStart + flatEnd + 2.0f) return Fail(draft, $"{RampartPoint.GetName(kind)}까지 너무 가까움 ({flatStart + flatEnd + 2.0f:F0} m 이상)");
 
             // 2. 윗길의 높이
-            float fixedEnd = isClosing ? to.Top : kind == RampartPointKind.Gate ? gateGround + RampartShape.HEIGHT : float.NaN;
+            float fixedEnd = isClosing ? to.Top : kind == RampartPointKind.Gate ? gateGround + profile.Height : float.NaN;
             float fixedStart = current != null ? from.Top : float.NaN;
             RampartRun.GetOut(dirX, dirY, isOuterLeft, out float outX, out float outY);
-            string problem = Survey(x0, y0, dirX, dirY, outX, outY, (float)length, fixedStart, fixedEnd, flatStart, flatEnd, out RampartLeg leg, out float slope);
+            string problem = Survey(profile, x0, y0, dirX, dirY, outX, outY, (float)length, fixedStart, fixedEnd, flatStart, flatEnd, out RampartLeg leg, out float slope);
             if (leg == null) return Fail(draft, problem);
             draft.Slope = slope;
 
@@ -130,14 +134,14 @@ namespace KoreaVillage
             else
             {
                 leg.Get(0, out float top, out _, out _, out _);
-                draft.Result = new Rampart(new RampartPoint(from.X, from.Y, top, GetLow(from.X, from.Y, dirX, dirY, outX, outY, from.Kind), from.Kind), isOuterLeft);
+                draft.Result = new Rampart(new RampartPoint(from.X, from.Y, top, GetLow(from.X, from.Y, dirX, dirY, outX, outY, from.Kind), from.Kind), isOuterLeft, profile);
             }
             if (isClosing) draft.Result.Close(leg);
             else
             {
                 leg.Get(leg.Count - 1, out float top, out _, out _, out _);
                 bool isGate = kind == RampartPointKind.Gate;
-                draft.Result.Append(leg, new RampartPoint(aimX, aimY, top, GetLow(aimX, aimY, dirX, dirY, outX, outY, kind), kind, isGate ? dirX : 0.0f, isGate ? dirY : 0.0f));
+                draft.Result.Append(leg, new RampartPoint(aimX, aimY, top, GetLow(aimX, aimY, dirX, dirY, outX, outY, kind), kind, isGate ? dirX : 0.0f, isGate ? dirY : 0.0f, isGate ? profile.GateForm : RampartGateForm.Triple));
             }
             draft.Shape = new RampartShape(draft.Result);
             draft.Problem = problem ?? FindProblem(draft, current, isClosing);
@@ -149,12 +153,16 @@ namespace KoreaVillage
         {
             output.Clear();
             RampartRun run = draft.Run;
-            run.AtStraight(run.Length * 0.5f, (RampartShape.OUTER + RampartShape.STAIRS_INNER) * 0.5f, out double x, out double y);
+            RampartProfile profile = draft.Result.Profile;
+            run.AtStraight(run.Length * 0.5f, (profile.Outer + profile.AreaInner) * 0.5f, out double x, out double y);
             output.Add(new GroundRect
             {
                 X = (float)x, Y = (float)y, Cos = run.DirX, Sin = run.DirY,
-                HalfX = run.Length * 0.5f + FELL_GAP, HalfY = (RampartShape.OUTER - RampartShape.STAIRS_INNER) * 0.5f + FELL_GAP
+                HalfX = run.Length * 0.5f + FELL_GAP, HalfY = (profile.Outer - profile.AreaInner) * 0.5f + FELL_GAP
             });
+            RampartPoint end = draft.Result.GetPoint(draft.Result.LegCount);
+            if (RampartShape.IsWoodGate(end))
+                output.Add(new GroundRect { X = (float)end.X, Y = (float)end.Y, Cos = end.GateX, Sin = end.GateY, HalfX = end.GateHalf + FELL_GAP, HalfY = FELL_GAP });
             foreach (RampartBastion bastion in draft.Shape.Bastions)
             {
                 if (bastion.Before != run && bastion.After != run) continue;
@@ -192,7 +200,7 @@ namespace KoreaVillage
         /// <summary>땅을 재어 구간의 높이를 정한다. 지형이 없으면 leg 가 null 이다</summary>
         /// <param name="start">시작의 높이. NaN 이면 땅에서 정한다</param>
         /// <param name="end">끝의 높이. NaN 이면 땅에서 정한다</param>
-        private string Survey(double x0, double y0, float dirX, float dirY, float outX, float outY, float length, float start, float end, float flatStart, float flatEnd, out RampartLeg leg, out float slope)
+        private string Survey(RampartProfile profile, double x0, double y0, float dirX, float dirY, float outX, float outY, float length, float start, float end, float flatStart, float flatEnd, out RampartLeg leg, out float slope)
         {
             int last = (int)Math.Ceiling(length / SPACING);
             float step = length / last;
@@ -207,7 +215,7 @@ namespace KoreaVillage
                 for (int k = 0; k < 7; k++)
                 {
                     // 안쪽 밑 셋, 가운데, 바깥쪽 밑 셋
-                    float offset = k == 0 ? -4.3f : k == 1 ? -2.9f : k == 2 ? RampartShape.INNER : k == 3 ? 0.2f : k == 4 ? RampartShape.OUTER : k == 5 ? 3.0f : 3.8f;
+                    float offset = profile.SurveyOffsets[k];
                     float? ground = _height((float)(x + outX * offset), (float)(y + outY * offset));
                     if (!ground.HasValue) return "지형을 읽는 중";
                     if (k >= 2 && k <= 4)
@@ -222,8 +230,18 @@ namespace KoreaVillage
                 highs[i] = high;
                 outers[i] = outer;
                 inners[i] = inner;
-                tops[i] = Math.Max(grounds[i] + RampartShape.HEIGHT, high + RampartShape.HEIGHT * 0.5f);
+                tops[i] = Math.Max(grounds[i] + profile.Height, high + profile.Height * 0.5f);
                 problem = problem ?? _block(x, y);
+            }
+
+            if (!profile.IsSmoothed)
+            {
+                // 땅을 그대로 따른다. 이어지는 끝의 높이만 맞춘다
+                if (!float.IsNaN(start)) tops[0] = start;
+                if (!float.IsNaN(end)) tops[last] = end;
+                problem = problem ?? FindHeightProblem(profile, tops, highs, outers, inners, step, out slope);
+                leg = new RampartLeg(tops, grounds, outers, inners);
+                return problem;
             }
 
             Smooth(tops);
@@ -233,7 +251,7 @@ namespace KoreaVillage
             if (flat0 >= flat1) return "너무 가까움";
 
             // 한쪽 끝의 높이를 마음대로 정할 수 있으면 오를 수 있는 높이로 맞춘다
-            float rise = MAX_SLOPE * step, room = rise * (flat1 - flat0);
+            float rise = profile.MaxSlope * step, room = rise * (flat1 - flat0);
             if (float.IsNaN(end)) final = Math.Max(first - room, Math.Min(first + room, final));
             else if (float.IsNaN(start)) first = Math.Max(final - room, Math.Min(final + room, first));
             else if (Math.Abs(first - final) > room) problem = problem ?? $"너무 가파름 (높이 차 {Math.Abs(first - final):F1} m)";
@@ -253,14 +271,27 @@ namespace KoreaVillage
             for (int i = 0; i <= flat0; i++) tops[i] = first;
             for (int i = flat1; i <= last; i++) tops[i] = final;
 
-            for (int i = 0; i <= last; i++)
-            {
-                if (i > 0) slope = Math.Max(slope, Math.Abs(tops[i] - tops[i - 1]) / step);
-                if (tops[i] < highs[i] + MIN_CLEAR) problem = problem ?? "땅이 가팔라 윗길이 묻힘";
-                if (tops[i] - Math.Min(outers[i], inners[i]) > MAX_WALL) problem = problem ?? $"골짜기가 깊음 (벽 {tops[i] - Math.Min(outers[i], inners[i]):F0} m)";
-            }
-            slope = (float)(Math.Atan(slope) * 180.0 / Math.PI);
+            string height = FindHeightProblem(profile, tops, highs, outers, inners, step, out slope);
+            problem = problem ?? height;
             leg = new RampartLeg(tops, grounds, outers, inners);
+            return problem;
+        }
+
+        /// <summary>잰 윗면이 단계의 한계를 넘는 까닭. 넘지 않으면 null</summary>
+        /// <param name="slope">가장 가파른 곳 (도)</param>
+        private static string FindHeightProblem(RampartProfile profile, float[] tops, float[] highs, float[] outers, float[] inners, float step, out float slope)
+        {
+            string problem = null;
+            float steepest = 0.0f;
+            for (int i = 0; i < tops.Length; i++)
+            {
+                if (i > 0) steepest = Math.Max(steepest, Math.Abs(tops[i] - tops[i - 1]) / step);
+                if (tops[i] < highs[i] + profile.MinClear) problem = problem ?? "땅이 가팔라 윗길이 묻힘";
+                if (tops[i] - Math.Min(outers[i], inners[i]) > profile.MaxWall) problem = problem ?? $"골짜기가 깊음 (벽 {tops[i] - Math.Min(outers[i], inners[i]):F0} m)";
+            }
+            // 땅을 따르는 것은 윗면의 기울기가 곧 땅의 기울기이다. 고르게 한 것은 기울기를 이미 맞췄다
+            if (!profile.IsSmoothed && steepest > profile.MaxSlope) problem = problem ?? "땅이 너무 가파름";
+            slope = (float)(Math.Atan(steepest) * 180.0 / Math.PI);
             return problem;
         }
 
@@ -305,11 +336,11 @@ namespace KoreaVillage
             foreach (RampartBastion bastion in draft.Shape.Bastions)
             {
                 if (bastion.Before != run && bastion.After != run) continue;
-                if (bastion.Point.Top - bastion.Point.Low > MAX_WALL) return "치성 앞의 골짜기가 깊음";
+                if (bastion.Point.Top - bastion.Point.Low > result.Profile.MaxWall) return "치성 앞의 골짜기가 깊음";
                 for (int i = 0; i < 9; i++)
                 {
                     bastion.At((i % 3 - 1) * RampartShape.BASTION_HALF, RampartShape.BASTION_FRONT - i / 3 * 2.0f, out double x, out double y);
-                    if ((_height((float)x, (float)y) ?? bastion.Point.Low) > bastion.Point.Top - MIN_CLEAR) return "치성이 땅에 묻힘";
+                    if ((_height((float)x, (float)y) ?? bastion.Point.Low) > bastion.Point.Top - result.Profile.MinClear) return "치성이 땅에 묻힘";
                     string block = _block(x, y);
                     if (block != null) return block;
                 }
@@ -320,10 +351,18 @@ namespace KoreaVillage
             }
 
             // 구조물. 성문의 육축에 닿는 끝은 조금 들인다
-            const float TRIM = 3.2f;
-            run.AtStraight(run.Length * 0.5f, 0.3f, out double middleX, out double middleY);
-            string structure = FindStructure(new Footprint(middleX, middleY, run.Length - TRIM * 2.0f, RampartShape.OUTER - RampartShape.INNER + 0.6f, (float)Math.Atan2(run.DirY, run.DirX)));
+            RampartProfile profile = result.Profile;
+            run.AtStraight(run.Length * 0.5f, profile.StructureCenter, out double middleX, out double middleY);
+            string structure = FindStructure(new Footprint(middleX, middleY, run.Length - profile.EndTrim * 2.0f, profile.Outer - profile.Inner + 0.6f, (float)Math.Atan2(run.DirY, run.DirX)));
             if (structure != null) return structure;
+
+            // 나무 문의 자리
+            RampartPoint end = result.GetPoint(index + 1);
+            if (!isClosing && RampartShape.IsWoodGate(end))
+            {
+                structure = FindWoodGateProblem(end);
+                if (structure != null) return structure;
+            }
 
             // 다른 성벽. 이어진 구간은 보지 않는다
             int before = index - 1, next = isClosing ? 0 : -1;
@@ -333,6 +372,22 @@ namespace KoreaVillage
                 if (_field.IsNear(x, y, OTHER_GAP, current, before, next)) return "다른 성벽과 겹침";
             }
             return null;
+        }
+
+        /// <summary>나무 문을 세울 수 없는 까닭. 세울 수 있으면 null</summary>
+        private string FindWoodGateProblem(RampartPoint gate)
+        {
+            float away = gate.GateHalf;
+            float? left = _height((float)(gate.X - gate.GateX * away), (float)(gate.Y - gate.GateY * away));
+            float? right = _height((float)(gate.X + gate.GateX * away), (float)(gate.Y + gate.GateY * away));
+            if (!left.HasValue || !right.HasValue) return "지형을 읽는 중";
+            if (Math.Abs(left.Value - right.Value) > MAX_GATE_TILT) return "문 자리가 너무 비탈짐";
+            for (int i = -1; i <= 1; i++)
+            {
+                string block = _block(gate.X + gate.GateX * away * i, gate.Y + gate.GateY * away * i);
+                if (block != null) return block;
+            }
+            return FindStructure(new Footprint(gate.X, gate.Y, away * 2.0f, 1.2f, (float)Math.Atan2(gate.GateY, gate.GateX)));
         }
 
         /// <summary>그 점에서 너무 꺾였으면 그 까닭</summary>

@@ -18,7 +18,7 @@ namespace KoreaVillage
     /// 재질은 구조물과 같은 텍스처 배열을 쓴다. 성돌의 줄은 월드 높이에 맞으므로 육축과 이어진다
     /// > GL 을 쓰지 않는다. 버퍼는 다음 토막에 다시 쓴다
     /// </summary>
-    public sealed class RampartMesher
+    public sealed partial class RampartMesher
     {
         public const int LOD_COUNT = 3;                 // LOD 의 수
         public const int CHUNK_BAYS = 12;               // 토막 하나의 마디의 수
@@ -68,6 +68,9 @@ namespace KoreaVillage
             public int From, To;                // 첫 마디와 끝 마디 다음
             public RampartBastion Bastion;      // 치성 (아니면 null)
             public RampartStairs Stairs;        // 계단 (아니면 null)
+            public RampartPoint Gate;           // 나무 문 (아니면 null)
+            public RampartProfile Profile;      // 단계
+            public bool IsOuterLeft;            // 나아가는 방향의 왼쪽이 밖인가
             public double X, Y;                 // 원점 (월드)
             public float Radius;                // 원점에서 가장 먼 곳까지의 수평 거리 (m)
             public float MinZ, MaxZ;            // 높이의 범위 (월드)
@@ -78,6 +81,7 @@ namespace KoreaVillage
         {
             public float X, Y, Z;       // 토막의 원점 기준 자리
             public float Lift;          // 거친 땅까지 옮기는 거리 (m)
+            public float Base;          // 선 면의 텍스처 세로가 시작하는 높이 (월드). 0 이면 월드 높이에 맞춘다
         }
 
         private Vertex[] _vertices = new Vertex[4096];      // 꼭짓점
@@ -106,13 +110,13 @@ namespace KoreaVillage
                 int bays = run.Stations.Length - 1, count = Math.Max(1, (int)Math.Round(bays / (float)CHUNK_BAYS));
                 for (int i = 0; i < count; i++)
                 {
-                    Chunk chunk = new Chunk { Run = run, From = bays * i / count, To = bays * (i + 1) / count, MinZ = float.MaxValue, MaxZ = float.MinValue };
+                    Chunk chunk = new Chunk { Profile = shape.Rampart.Profile, Run = run, From = bays * i / count, To = bays * (i + 1) / count, MinZ = float.MaxValue, MaxZ = float.MinValue };
                     run.AtStraight((run.Stations[chunk.From].S + run.Stations[chunk.To].S) * 0.5f, 0.0f, out chunk.X, out chunk.Y);
                     chunk.Radius = (run.Stations[chunk.To].S - run.Stations[chunk.From].S) * 0.5f + 6.0f;
                     for (int k = chunk.From; k <= chunk.To; k++)
                     {
                         chunk.MinZ = Math.Min(chunk.MinZ, Math.Min(run.Stations[k].OuterBottom, run.Stations[k].InnerBottom));
-                        chunk.MaxZ = Math.Max(chunk.MaxZ, run.Stations[k].Top + RampartShape.PARAPET_HEIGHT * 2.0f);
+                        chunk.MaxZ = Math.Max(chunk.MaxZ, run.Stations[k].Top + shape.Rampart.Profile.ParapetHeight * 2.0f);
                     }
                     output.Add(chunk);
                 }
@@ -127,6 +131,7 @@ namespace KoreaVillage
                 stairs.At(length * 0.5f, RampartShape.STAIRS_INNER, out chunk.X, out chunk.Y);
                 output.Add(chunk);
             }
+            SplitGates(shape, output);
         }
 
         /// <summary>토막의 메시를 만든다.</summary>
@@ -137,8 +142,10 @@ namespace KoreaVillage
             _chunk = chunk;
             _lod = lod;
             _lift = lift;
-            if (chunk.Bastion != null) BuildBastion(chunk.Bastion);
+            if (chunk.Gate != null) BuildWoodGate(chunk);
+            else if (chunk.Bastion != null) BuildBastion(chunk.Bastion);
             else if (chunk.Stairs != null) BuildStairs(chunk.Stairs);
+            else if (chunk.Profile.Grade == RampartProfile.PALISADE_GRADE) for (int i = chunk.From; i < chunk.To; i++) BuildPalisadeBay(chunk.Run, i);
             else for (int i = chunk.From; i < chunk.To; i++) BuildBay(chunk.Run, i);
             _chunk = null;
             _lift = null;
@@ -511,7 +518,7 @@ namespace KoreaVillage
 
         private static Spot Mix(Spot a, Spot b, float t)
         {
-            return new Spot { X = a.X + (b.X - a.X) * t, Y = a.Y + (b.Y - a.Y) * t, Z = a.Z + (b.Z - a.Z) * t, Lift = a.Lift + (b.Lift - a.Lift) * t };
+            return new Spot { X = a.X + (b.X - a.X) * t, Y = a.Y + (b.Y - a.Y) * t, Z = a.Z + (b.Z - a.Z) * t, Lift = a.Lift + (b.Lift - a.Lift) * t, Base = a.Base + (b.Base - a.Base) * t };
         }
 
         /// <summary>수평 방향 (x, y) 를 위로 slope 만큼 기울인 법선</summary>
@@ -564,7 +571,7 @@ namespace KoreaVillage
         private void AddVertex(Spot spot, Vertex3f normal, Vertex3f tangent, float layer, Vertex3f color, bool isFlat)
         {
             // 월드에서의 자리로 구한다. 토막이 바뀌어도 무늬가 이어진다
-            float across = spot.X * tangent.x + spot.Y * tangent.y + (float)((_chunk.X * tangent.x + _chunk.Y * tangent.y) % TEXTURE), down = -spot.Z;
+            float across = spot.X * tangent.x + spot.Y * tangent.y + (float)((_chunk.X * tangent.x + _chunk.Y * tangent.y) % TEXTURE), down = spot.Base - spot.Z;
             if (isFlat)
             {
                 float upX = -tangent.y * normal.z, upY = tangent.x * normal.z;
