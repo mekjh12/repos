@@ -14,6 +14,8 @@ namespace KoreaVillage
     /// | 남자 | 저고리, 바지 | 흰색, 미색, 옥색, 회색, 갈색 |
     /// | 여인 | 치마 | 다홍, 남색, 초록, 자주, 옥색 |
     /// | 여인 | 저고리 | 노랑, 연두, 분홍, 흰색, 옥색 |
+    /// | 할머니 | 치마 | 회색, 남색, 옥색, 갈색 |
+    /// | 할머니 | 저고리 | 미색, 옥색, 회색 |
     ///
     /// ---
     /// > 흰색이 나오면 그 자리는 물들이지 않는다 (그림 그대로)
@@ -38,6 +40,8 @@ namespace KoreaVillage
         private static readonly Vertex3f[] MAN = { WHITE, WHITE, CREAM, JADE, GRAY, BROWN };       // 남자의 저고리와 바지
         private static readonly Vertex3f[] SKIRT = { RED, NAVY, GREEN, PURPLE, JADE };             // 치마
         private static readonly Vertex3f[] JEOGORI = { YELLOW, LIME, PINK, WHITE, JADE };          // 여인의 저고리
+        private static readonly Vertex3f[] OLD_SKIRT = { GRAY, NAVY, JADE, BROWN };                // 할머니의 치마
+        private static readonly Vertex3f[] OLD_JEOGORI = { CREAM, JADE, GRAY };                    // 할머니의 저고리
 
         /// <summary>
         /// 그 사람의 옷 색을 정한다.
@@ -51,8 +55,9 @@ namespace KoreaVillage
 
             if (isWoman)
             {
-                yield return Of("skirt", SKIRT, key >> 8);
-                Vertex3f top = JEOGORI[(int)((key >> 24) % (ulong)JEOGORI.Length)];
+                bool isOld = who.Age == VillagerAge.Old;
+                yield return Of("skirt", isOld ? OLD_SKIRT : SKIRT, key >> 8);
+                Vertex3f top = Of("top", isOld ? OLD_JEOGORI : JEOGORI, key >> 24).Value;
                 if (!top.Equals(WHITE)) yield return new KeyValuePair<string, Vertex3f>("top", top);
                 yield break;
             }

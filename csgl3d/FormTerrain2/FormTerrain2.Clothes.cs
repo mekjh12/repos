@@ -12,6 +12,7 @@ namespace csgl3d
     public partial class FormTerrain2
     {
         private const int CLOTH_COLUMNS = 3; // 메뉴 한 줄에 놓는 옷의 수
+        private const string FACE_SLOT = "face"; // 얼굴의 자리 (clothes.json 의 slot)
 
         private Dictionary<string, Garment> _garments = new Dictionary<string, Garment>(); // 불러온 주인공의 옷 (이름마다)
         private readonly Dictionary<string, UiCheckBox> _uiChkClothes = new Dictionary<string, UiCheckBox>(); // 옷마다의 체크박스
@@ -73,7 +74,8 @@ namespace csgl3d
                 if (column == 0) row = NextRowRect(0);
 
                 string key = cloth.Key;
-                _uiChkClothes[key] = AddMenuCheck("chkCloth_" + key, cloth.Title, () => ToggleCloth(key), $"{cloth.Title}를 입거나 벗습니다",
+                string tooltip = cloth.Slot == FACE_SLOT ? "얼굴을 바꿉니다. 끄면 본래 얼굴로 돌아갑니다" : $"{cloth.Title}를 입거나 벗습니다";
+                _uiChkClothes[key] = AddMenuCheck("chkCloth_" + key, cloth.Title, () => ToggleCloth(key), tooltip,
                     SplitRow(row, column, CLOTH_COLUMNS));
             }
         }

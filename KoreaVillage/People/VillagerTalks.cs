@@ -17,7 +17,7 @@ namespace KoreaVillage
     /// - 지나가다 만나면 `Greet` 부터 시작한다
     ///
     /// ---
-    /// > 낮은 신분이 더 깊이 숙인다 (`VillagerKind.Rank`)
+    /// > 신분이 낮은 쪽이, 신분이 같으면 젊은 쪽이 더 깊이 숙인다 (`VillagerHome.Standing`)
     /// > 한 번 만난 둘은 `MEET_REST` 동안 다시 만나지 않는다
     /// ! 메인 스레드 전용이다
     /// </summary>
@@ -244,10 +244,10 @@ namespace KoreaVillage
             meeting.Second.Gesture(meeting.IsFirstSpeaking ? VillagerGesture.Listen : VillagerGesture.Talk);
         }
 
-        // 서로 인사한다. 신분이 낮은 쪽이 더 숙인다.
+        // 서로 인사한다. 신분이 낮거나 젊은 쪽이 더 숙인다.
         private static void Bow(Villager a, Villager b, float share)
         {
-            float gap = (b.Home.Kind.Rank - a.Home.Kind.Rank) * BOW_RANK;
+            float gap = (b.Home.Standing - a.Home.Standing) * BOW_RANK;
             a.Gesture(VillagerGesture.Bow, Math.Max(BOW_LEAST, Math.Min(BOW_MOST, BOW_EQUAL + gap)) * share);
             b.Gesture(VillagerGesture.Bow, Math.Max(BOW_LEAST, Math.Min(BOW_MOST, BOW_EQUAL - gap)) * share);
         }

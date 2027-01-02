@@ -44,7 +44,7 @@ namespace csgl3d
             {
                 _villagers = new VillagerSystem(_characters, new VillagerHomeList(_structures), new VillagerMind(), GetAnimalGround,
                     (x, y) => _terrainStreamer.SampleHeight(x, y), GetVillagerKind);
-                _villagers.Spawned = DyeVillager;
+                _villagers.Spawned = DressVillager;
                 _villagers.Gestured = GestureVillager;
             }
 
@@ -109,10 +109,14 @@ namespace csgl3d
             }
         }
 
-        // 새로 나타난 사람의 옷을 물들인다. 같은 집의 사람은 언제나 같은 색이다.
-        private void DyeVillager(Villager villager)
+        // 새로 나타난 사람의 얼굴을 갈고 옷을 물들인다. 같은 집의 사람은 언제나 같은 모습이다.
+        private void DressVillager(Villager villager)
         {
             if (!(villager.Character.Model is Human human) || human.Outfit == null) return;
+
+            string face = VillagerFace.Pick(villager.Home);
+            Dictionary<string, Garment> garments = villager.Home.Kind.Body == VillagerBody.Woman ? _womanGarments : _garments;
+            if (face != null && garments.TryGetValue(face, out Garment garment)) human.Outfit.Wear(garment);
 
             foreach (KeyValuePair<string, Vertex3f> dye in VillagerDye.Pick(villager.Home))
                 human.Outfit.SetDye(dye.Key, dye.Value);

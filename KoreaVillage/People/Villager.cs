@@ -47,7 +47,7 @@ namespace KoreaVillage
         private const float BOW_FACING = 0.9f;          // 주인공을 이만큼 마주 보면 인사한다 (코사인)
         private const float BOW_REST = 90.0f;           // 주인공에게 다시 인사하기까지의 시간 (초)
         private const float BOW_ANGLE = 22.0f;          // 주인공에게 숙이는 각도 (도)
-        private const float BOW_RANK = 6.0f;            // 신분이 높을수록 덜 숙이는 각도 (도)
+        private const float BOW_RANK = 6.0f;            // 신분이 높고 나이가 많을수록 덜 숙이는 각도 (도)
 
         private enum State { Stand, Search, Walk, Look, Door, Meet }
 
@@ -440,7 +440,7 @@ namespace KoreaVillage
             if ((forward.x * (playerFoot.x - foot.x) + forward.y * (playerFoot.y - foot.y)) / distance < BOW_FACING) return;
 
             _bowRest = BOW_REST;
-            Gesture(VillagerGesture.Bow, BOW_ANGLE + BOW_RANK * (2 - _home.Kind.Rank));
+            Gesture(VillagerGesture.Bow, BOW_ANGLE + BOW_RANK * (2.0f - _home.Standing));
         }
 
         private void Stop()

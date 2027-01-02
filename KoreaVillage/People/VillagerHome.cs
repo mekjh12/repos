@@ -9,11 +9,16 @@ namespace KoreaVillage
     /// </summary>
     public struct VillagerHome
     {
+        private const float AGE_STANDING = 0.45f;       // 나이 한 단계가 높이는 정도 (신분 한 단계가 1)
+
         /// <summary>사람의 번호. 사람마다 다르고, 같은 집의 같은 차례면 언제나 같다</summary>
         public long Key;
 
         /// <summary>종류</summary>
         public VillagerKind Kind;
+
+        /// <summary>나이. 얼굴, 옷 색, 걷는 빠르기가 달라진다</summary>
+        public VillagerAge Age;
 
         /// <summary>집의 가운데 X (월드)</summary>
         public float X;
@@ -38,6 +43,9 @@ namespace KoreaVillage
 
         /// <summary>집에서 나오는 시각 (0 ~ 24)</summary>
         public float WakeHour;
+
+        /// <summary>인사할 때의 높낮이. 신분이 먼저이고, 신분이 같으면 나이가 많은 쪽이 높다</summary>
+        public float Standing => Kind.Rank + (int)Age * AGE_STANDING;
 
         /// <summary>그 시각에 집에 있어야 하는가</summary>
         public bool IsHomeTime(float hour) => hour >= BedHour || hour < WakeHour;
@@ -66,8 +74,11 @@ namespace KoreaVillage
         private const float SCALE_RANGE = 0.04f;            // 키가 보통과 다른 정도 (±)
         private const float MIN_SPEED = 0.8f;               // 가장 느리게 걷는 빠르기 (m/s)
         private const float MAX_SPEED = 1.3f;               // 가장 빠르게 걷는 빠르기 (m/s)
+        private const float MIDDLE_SPEED = 0.92f;           // 장년이 걷는 빠르기의 배율
+        private const float OLD_SPEED = 0.70f;              // 노인이 걷는 빠르기의 배율
+        private const float OLD_SCALE = 0.97f;              // 노인의 키의 배율
         private const float BED_HOUR = 18.8f;               // 가장 먼저 집에 들어가는 시각
-        private const float LATE_BED_HOUR = 20.6f;          // 늦게까지 밖에 있는 사람이 들어가기 시작하는 시각. 셋에 하나다
+        private const float LATE_BED_HOUR = 20.6f;          // 늦게까지 밖에 있는 사람이 들어가기 시작하는 시각. 노인을 뺀 셋에 하나다
         private const float WAKE_HOUR = 4.8f;               // 가장 먼저 집에서 나오는 시각
         private const float HOUR_RANGE = 1.4f;              // 들어가고 나오는 시각이 사람마다 다른 폭 (시간)
         private const ulong SALT = 0x5851F42D4C957F2DUL;    // 가축을 고르는 값과 겹치지 않게 섞는 값
@@ -148,17 +159,20 @@ namespace KoreaVillage
                     VillagerKind kind = VillagerKind.Pick(role, GetPart(hash, 16));
                     if (kind == null) break;
 
+                    VillagerAge age = kind.PickAge(GetPart(hash, 40));
+                    bool isOld = age == VillagerAge.Old;
                     result.Homes.Add(new VillagerHome
                     {
                         Key = (long)hash,
                         Kind = kind,
+                        Age = age,
                         X = zone.ZoneX * (float)_store.ZoneSize + building.LocalX,
                         Y = zone.ZoneY * (float)_store.ZoneSize + building.LocalY,
                         Range = HOME_RANGE,
                         Radius = building.Blueprint.Radius,
-                        Scale = 1.0f + (GetPart(hash, 32) * 2.0f - 1.0f) * SCALE_RANGE,
-                        WalkSpeed = MIN_SPEED + GetPart(hash, 48) * (MAX_SPEED - MIN_SPEED),
-                        BedHour = (hash % 3UL == 0UL ? LATE_BED_HOUR : BED_HOUR) + GetPart(hash, 8) * HOUR_RANGE,
+                        Scale = (1.0f + (GetPart(hash, 32) * 2.0f - 1.0f) * SCALE_RANGE) * (isOld ? OLD_SCALE : 1.0f),
+                        WalkSpeed = (MIN_SPEED + GetPart(hash, 48) * (MAX_SPEED - MIN_SPEED)) * (isOld ? OLD_SPEED : age == VillagerAge.Middle ? MIDDLE_SPEED : 1.0f),
+                        BedHour = (hash % 3UL == 0UL && !isOld ? LATE_BED_HOUR : BED_HOUR) + GetPart(hash, 8) * HOUR_RANGE,
                         WakeHour = WAKE_HOUR + GetPart(hash, 24) * HOUR_RANGE
                     });
                 }
