@@ -121,6 +121,9 @@
     <Compile Include="FormTerrain2\FormTerrain2.Palace.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormTerrain2\FormTerrain2.Rampart.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="FormTerrain2\BlueprintNameDialog.cs">
       <SubType>Form</SubType>
     </Compile>

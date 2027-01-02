@@ -32,7 +32,7 @@ namespace KoreaVillage
     {
         // 재질 번호. MATERIALS 의 순서와 같아야 한다 (장대석 2, 나무 4, 막돌 13, 바위 16 은 PieceMesher 에 있다)
         internal const float LAYER_YARD_WALL = 0.0f;   // 토석담
-        private const float LAYER_PAVING = 1.0f;       // 박석 바닥 (한 칸에 3 x 3)
+        internal const float LAYER_PAVING = 1.0f;      // 박석 바닥 (한 칸에 3 x 3)
         private const float LAYER_PLASTER = 3.0f;      // 회벽
         private const float LAYER_DECK = 5.0f;         // 우물마루 (한 칸)
         private const float LAYER_GATE_PLANK = 6.0f;   // 대문 널

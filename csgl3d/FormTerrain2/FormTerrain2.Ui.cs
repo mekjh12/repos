@@ -79,6 +79,7 @@ namespace csgl3d
         private const int ITEM_THROW = 110;         // 아이템 번호: 첫 던지는 물체. THROW_KEYS 의 순서대로 이어진다
         private const int ITEM_PALACE_YARD = 114;   // 아이템 번호: 첫 두르기. PalaceYardForm 의 순서대로 이어진다 (FormTerrain2.PalaceYard.cs)
         private const int ITEM_PALACE = 118;        // 아이템 번호: 궁 한 번에 짓기 (FormTerrain2.Palace.cs)
+        private const int ITEM_RAMPART = 119;       // 아이템 번호: 성벽 쌓기 (FormTerrain2.Rampart.cs)
         private const int ITEM_TREE = 120;          // 아이템 번호: 첫 나무. ITEM_TREE + 데이터 수종 번호
         private const string TREE_GROUP = "나무";   // 나무를 묶은 핫바 칸의 이름
         private static readonly Vertex4f TREE_COLOR = new Vertex4f(0.24f, 0.42f, 0.20f, 1f);            // 나무의 아이콘 색
@@ -95,6 +96,7 @@ namespace csgl3d
         private static readonly Vertex4f BRIDGE_COLOR = new Vertex4f(0.40f, 0.50f, 0.56f, 1f);          // 다리의 아이콘 색
         private static readonly string[] YARD_LABELS = { "랑", "둘", "궐", "궁" };      // PalaceYardForm 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f PALACE_ROOF_COLOR = new Vertex4f(0.16f, 0.24f, 0.34f, 1f);     // 궁 지붕의 아이콘 색
+        private static readonly Vertex4f RAMPART_COLOR = new Vertex4f(0.50f, 0.47f, 0.43f, 1f);         // 성벽의 아이콘 색
         private static readonly Vertex4f THROW_COLOR = new Vertex4f(0.36f, 0.42f, 0.30f, 1f);           // 던지는 물체의 아이콘 색
         private static readonly Vertex4f BLUEPRINT_COLOR = new Vertex4f(0.25f, 0.45f, 0.62f, 1f);       // 도면의 아이콘 색
         private static readonly string[] STRUCTURE_LABELS = { "단", "둥", "벽", "창", "마", "와", "담", "문", "팔", "모", "사", "난", "홍", "초", "끝", "꺾", "흙", "봉", "방", "널", "토", "싸", "립",
@@ -189,7 +191,7 @@ namespace csgl3d
                 GetPieceItem(KoreaPieces.IkgongStrip), GetPieceItem(KoreaPieces.PalaceWall), GetPieceItem(KoreaPieces.PalaceLattice), GetPieceItem(KoreaPieces.PalaceDoor),
                 GetPieceItem(KoreaPieces.PalaceTransom), GetPieceItem(KoreaPieces.PalaceGate), GetPieceItem(PalaceTerracePieces.Terrace), GetPieceItem(PalaceTerracePieces.RoyalStairs),
                 GetPieceItem(PalaceTerracePieces.StoneRail), GetPieceItem(PalaceTerracePieces.RoughPaving), GetPieceItem(PalaceTerracePieces.RankStone),
-                ITEM_PALACE_YARD, ITEM_PALACE_YARD + 1, ITEM_PALACE_YARD + 2, ITEM_PALACE_YARD + 3, ITEM_PALACE,
+                ITEM_PALACE_YARD, ITEM_PALACE_YARD + 1, ITEM_PALACE_YARD + 2, ITEM_PALACE_YARD + 3, ITEM_PALACE, ITEM_RAMPART,
                 GetPieceItem(PalaceYardPieces.Fence), GetPieceItem(PalaceYardPieces.FencePost),
                 GetPieceItem(PalaceFortPieces.Base), GetPieceItem(PalaceFortPieces.Arch), GetPieceItem(PalaceFortPieces.GreatArch), GetPieceItem(PalaceFortPieces.Parapet), GetPieceItem(PalaceFortPieces.Stairs)),
             new HotbarGroup("지붕", GetPieceItem(KoreaPieces.TileRoof), GetPieceItem(KoreaPieces.HipRoof), GetPieceItem(KoreaPieces.CornerRoof), GetPieceItem(KoreaPieces.PavilionRoof),
@@ -671,6 +673,11 @@ namespace csgl3d
                 content.IconLabel = "전";
                 content.IconColor = PALACE_ROOF_COLOR;
             }
+            else if (itemId == ITEM_RAMPART)
+            {
+                content.IconLabel = "성";
+                content.IconColor = RAMPART_COLOR;
+            }
             else if (itemId >= ITEM_PALACE_YARD && itemId < ITEM_PALACE_YARD + YARD_LABELS.Length)
             {
                 content.IconLabel = YARD_LABELS[itemId - ITEM_PALACE_YARD];
@@ -704,6 +711,7 @@ namespace csgl3d
             if (itemId >= ITEM_BRIDGE && itemId < ITEM_BRIDGE + BRIDGE_LABELS.Length) return BridgePlan.GetName((BridgeKind)(itemId - ITEM_BRIDGE)) + " 놓기";
             if (itemId == ITEM_PALACE_ROOF) return "궁 지붕 (Ctrl + 휠 = 모양)";
             if (itemId == ITEM_PALACE) return "궁 세우기 (궁 전체)";
+            if (itemId == ITEM_RAMPART) return "성벽 쌓기 (점을 이어 긋기)";
             if (itemId >= ITEM_PALACE_YARD && itemId < ITEM_PALACE_YARD + YARD_LABELS.Length) return GetYardName((PalaceYardForm)(itemId - ITEM_PALACE_YARD)) + " 세우기";
             if (itemId >= ITEM_TREE) return GetTreeName(itemId - ITEM_TREE);
             if (itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_NAMES.Length) return THROW_NAMES[itemId - ITEM_THROW];

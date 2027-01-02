@@ -737,12 +737,14 @@ namespace Structures
             matrix[column, 2] = value.z;
         }
 
-        /// <summary>존 원점 기준 좌표를 쓰도록 투영 x 뷰 행렬에 존 원점 이동을 곱하고, 깊이를 지형과 같은 식으로 맞춘다.</summary>
-        private static Matrix4x4f GetZoneMatrix(Matrix4x4f viewProj, Vertex2f clipDepth, float originX, float originY)
+        /// <summary>존 원점 기준 좌표를 쓰도록 투영 x 뷰 행렬에 존 원점 이동을 곱하고, 깊이를 지형과 같은 식으로 맞춘다. 성벽(`RampartRenderer`)도 쓴다</summary>
+        /// <param name="clipDepth">`Camera.ClipDepth`. 0 이면 행렬의 깊이를 그대로 쓴다 (광원, HiZ)</param>
+        internal static Matrix4x4f GetZoneMatrix(Matrix4x4f viewProj, Vertex2f clipDepth, float originX, float originY)
         {
             Matrix4x4f zoneToWorld = Matrix4x4f.Identity;
             zoneToWorld.Translate(originX, originY, 0.0f);
             Matrix4x4f matrix = viewProj * zoneToWorld;
+            if (clipDepth.y == 0.0f) return matrix;
             for (uint column = 0; column < 4; column++) matrix[column, 2] = clipDepth.x * matrix[column, 3] + (column == 3 ? clipDepth.y : 0.0f);
             return matrix;
         }

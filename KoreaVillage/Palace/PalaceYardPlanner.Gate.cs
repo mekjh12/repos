@@ -60,6 +60,7 @@ namespace KoreaVillage
             }
             for (int i = 0; i < 4; i++)
             {
+                if (_plan.IsOnRampart && (i == 1 || i == 2)) continue;      // 성벽의 윗길이 들어온다
                 AddSide(PalaceFortPieces.Parapet, 0, along + PARAPET_INSET, i - 1.5f, parapet + 0.012f, 1);
                 AddSide(PalaceFortPieces.Parapet, 0, along + GREAT_GATE_COUNT - PARAPET_INSET, i - 1.5f, parapet + 0.012f, 1);
             }

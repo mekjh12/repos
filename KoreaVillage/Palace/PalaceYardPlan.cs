@@ -70,10 +70,13 @@ namespace KoreaVillage
         /// <summary>가운데에 둔 전각이 선 땅의 높이 (월드). 전각이 없으면 null</summary>
         public float? HallGroundZ { get; }
 
+        /// <summary>성벽 사이에 세우는 성문인가. 윗길이 이어지게 양옆의 여장을 가운데만 비운다</summary>
+        public bool IsOnRampart { get; }
+
         /// <summary>
         /// 생성자
         /// </summary>
-        public PalaceYardPlan(PalaceYardForm form, double x, double y, float yaw, int countX, int countY, float? hallGroundZ)
+        public PalaceYardPlan(PalaceYardForm form, double x, double y, float yaw, int countX, int countY, float? hallGroundZ, bool isOnRampart = false)
         {
             Form = form;
             X = x;
@@ -82,6 +85,7 @@ namespace KoreaVillage
             CountX = countX;
             CountY = countY;
             HallGroundZ = hallGroundZ;
+            IsOnRampart = isOnRampart;
             _cos = Math.Cos(yaw);
             _sin = Math.Sin(yaw);
         }

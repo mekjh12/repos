@@ -133,6 +133,7 @@ namespace csgl3d
             float x = from.x + direction.x * distance, y = from.y + direction.y * distance, z = from.z + direction.z * distance;
             float? ground = _terrainStreamer.SampleHeight(x, y);
             if (ground.HasValue && z < ground.Value + CAMERA_MARGIN) return true;
+            if (_ramparts != null && _ramparts.IsInside(x, y, z, CAMERA_MARGIN)) return true;
             return _cliffs != null && _cliffs.IsInside(x, y, z, CAMERA_MARGIN);
         }
 

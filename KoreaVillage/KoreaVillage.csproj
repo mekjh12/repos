@@ -59,6 +59,17 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Rampart\Rampart.cs" />
+    <Compile Include="Rampart\RampartField.cs" />
+    <Compile Include="Rampart\RampartLeg.cs" />
+    <Compile Include="Rampart\RampartMesher.cs" />
+    <Compile Include="Rampart\RampartPlanner.cs" />
+    <Compile Include="Rampart\RampartPoint.cs" />
+    <Compile Include="Rampart\RampartRenderer.cs" />
+    <Compile Include="Rampart\RampartRun.cs" />
+    <Compile Include="Rampart\RampartShape.cs" />
+    <Compile Include="Rampart\RampartSolid.cs" />
+    <Compile Include="Rampart\RampartStore.cs" />
     <Compile Include="Palace\PalaceRoofPatch.cs" />
     <Compile Include="Palace\PalaceRoofPieces.cs" />
     <Compile Include="Palace\PalaceFortPieces.cs" />
@@ -138,6 +149,7 @@
     <Compile Include="Livestock\TetherRenderer.cs" />
     <Compile Include="Shader\ChimneySmokeShader.cs" />
     <Compile Include="Shader\TetherShader.cs" />
+    <Compile Include="Shader\RampartShader.cs" />
     <Compile Include="Smoke\ChimneySmoke.cs" />
     <Compile Include="Village\HouseholdBuilder.cs" />
     <Compile Include="Village\HouseholdPlan.cs" />
@@ -164,6 +176,7 @@
     <None Include="app.config" />
     <None Include="Shader\ChimneySmoke.frag" />
     <None Include="Shader\ChimneySmoke.vert" />
+    <None Include="Shader\Rampart.vert" />
     <None Include="Shader\Tether.frag" />
     <None Include="Shader\Tether.vert" />
   </ItemGroup>

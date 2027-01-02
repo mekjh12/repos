@@ -71,7 +71,7 @@ namespace csgl3d
         /// <summary>궁 도구를 내려놓았으면 읽어 둔 것을 버린다. 매 프레임 부른다.</summary>
         private void ReleasePalaceTool()
         {
-            if (!_isPalaceToolUsed || IsPalaceSelected()) return;
+            if (!_isPalaceToolUsed || IsPalaceSelected() || IsRampartSelected()) return;
 
             _isPalaceToolUsed = false;
             _isPalaceSiteFound = false;

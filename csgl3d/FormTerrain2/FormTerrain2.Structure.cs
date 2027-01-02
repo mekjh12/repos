@@ -129,6 +129,7 @@ namespace csgl3d
                 new CragStore(Path.Combine(GetSaveFolder(CRAG_SAVE_FOLDER), CRAG_SAVE_FILE)),
                 Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"), Path.Combine(ProjectFolder.CliffCache, _world.Name))
             { Strength = _theme.Ground.CragStrength, Steepness = (float)Math.Tan(_theme.Ground.CragSlope * Math.PI / 180.0) };
+            InitRamparts(zoneHeight);   // 성벽 (FormTerrain2.Rampart.cs)
             _chimneySmoke = new ChimneySmoke(StrRes.PROJECT_PATH, _structures, _structureStreamer, _structureGround) { Wind = _wind };
             _river = new RiverRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, riverBed, _structures, Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"),
                 Path.Combine(ProjectFolder.RiverCache, _world.Name + ".river"), Constants.TERRAIN_ZONE_SIZE)
@@ -183,7 +184,7 @@ namespace csgl3d
         /// </summary>
         private bool HandleStructureWheel(int delta)
         {
-            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && !IsPalaceRoofSelected() && !GetSelectedYardForm().HasValue && !IsPalaceSelected()
+            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && !IsPalaceRoofSelected() && !GetSelectedYardForm().HasValue && !IsPalaceSelected() && !IsRampartSelected()
                 && !GetSelectedCragKind().HasValue && GetSelectedTreeSpecies() < 0)) return false;
             if ((ModifierKeys & Keys.Control) == 0) return false;
 
@@ -223,6 +224,11 @@ namespace csgl3d
                 TurnPalace(notches);
                 return true;
             }
+            if (IsRampartSelected())
+            {
+                ChangeRampart(notches, (ModifierKeys & Keys.Shift) != 0);
+                return true;
+            }
             if (GetSelectedYardForm().HasValue)
             {
                 ChangePalaceYardSize(notches, (ModifierKeys & Keys.Shift) != 0);
@@ -255,6 +261,7 @@ namespace csgl3d
             UpdateWorldVillages(camera);
             UpdateFarms(camera);
             ReleasePalaceTool();
+            ReleaseRampartTool();                // FormTerrain2.Rampart.cs
             UpdateWorldBridges(camera);          // FormTerrain2.Bridge.cs
             UpdateCragPending();                 // FormTerrain2.Cliff.cs
             if (UpdateErasing(camera)) return;   // 지우는 동안에는 놓지 않는다
@@ -308,10 +315,17 @@ namespace csgl3d
                 return;
             }
 
+            bool isSizing = (ModifierKeys & Keys.Control) != 0;      // Ctrl + Shift + 휠을 쓰는 중에는 지우기로 보지 않는다
+            if (IsRampartSelected())
+            {
+                if ((ModifierKeys & Keys.Shift) != 0 && !isSizing) UpdateRampartRemoving(camera, isPlaceRequested);   // FormTerrain2.Rampart.cs
+                else UpdateRampartPlacing(camera, isPlaceRequested);
+                return;
+            }
+
             PalaceYardForm? yard = GetSelectedYardForm();
             if (yard.HasValue)
             {
-                bool isSizing = (ModifierKeys & Keys.Control) != 0;      // Ctrl + Shift + 휠로 앞뒤를 바꾸는 중에는 지우기로 보지 않는다
                 if ((ModifierKeys & Keys.Shift) != 0 && !isSizing) UpdatePalaceYardRemoving(camera, isPlaceRequested);   // FormTerrain2.PalaceYard.cs
                 else UpdatePalaceYardPlacing(camera, yard.Value, isPlaceRequested);
                 return;
@@ -492,6 +506,8 @@ namespace csgl3d
             float? support = _structureCollision.GetSupportHeight(x, y, Math.Max(footZ, terrain.Value) + CHARACTER_STEP_HEIGHT);
             float? ledge = _cliffs?.GetSupportHeight(x, y, Math.Max(footZ, terrain.Value) + CHARACTER_STEP_HEIGHT);     // 절벽에서 튀어나온 턱
             if (ledge.HasValue && (!support.HasValue || ledge.Value > support.Value)) support = ledge;
+            float? walk = _ramparts?.GetSupportHeight(x, y, Math.Max(footZ, terrain.Value) + CHARACTER_STEP_HEIGHT);    // 성벽의 윗길과 계단
+            if (walk.HasValue && (!support.HasValue || walk.Value > support.Value)) support = walk;
             return support.HasValue && support.Value > terrain.Value ? support : terrain;
         }
 
@@ -503,6 +519,7 @@ namespace csgl3d
             if (_structureCollision == null) return false;
 
             bool isHit = _structureCollision.ResolveCircle(x, y, footZ, height, radius, CHARACTER_STEP_HEIGHT, out resolvedX, out resolvedY);
+            if (_ramparts != null) isHit |= _ramparts.ResolveCircle(resolvedX, resolvedY, footZ, radius, CHARACTER_STEP_HEIGHT, out resolvedX, out resolvedY);
             if (_cliffs == null) return isHit;
             return _cliffs.ResolveCircle(resolvedX, resolvedY, footZ, height, radius, CHARACTER_STEP_HEIGHT, out resolvedX, out resolvedY) || isHit;
         }
@@ -511,7 +528,7 @@ namespace csgl3d
         private void RenderStructures(Camera camera)
         {
             if (_structures == null) return;
-            if (_structures.Count == 0 && _rocks.Count == 0 && _theme.Ground.CragStrength <= 0.0f && _structures.BuildingCount == 0 && _structureStreamer.FarZoneCount == 0
+            if (_structures.Count == 0 && _rocks.Count == 0 && _theme.Ground.CragStrength <= 0.0f && _structures.BuildingCount == 0 && _structureStreamer.FarZoneCount == 0 && _ramparts.Shapes.Count == 0
                 && _piecePreview == null && _buildingPreview == null && _treeMarker == null && _padLines.Count == 0) return;
 
             Gl.Enable(EnableCap.DepthTest);
@@ -543,6 +560,10 @@ namespace csgl3d
             using (new Probe("Cliff_Draw"))      // Render_Structure 안에 들어 있으므로 합계에 두 번 더해지지 않게 접두사를 달리한다
             {
                 _cliffs.Render(vp, clipDepth, camera.Position);
+            }
+            using (new Probe("Rampart_Draw"))
+            {
+                _rampartRenderer.Render(vp, farVp, clipDepth, farClipDepth, camera.Position);
             }
             _structureRenderer.Marker = _treeMarker;
             _structureRenderer.Lines = _padLines;
@@ -596,6 +617,7 @@ namespace csgl3d
                 using (new Probe(STRUCTURE_SHADOW_PROBE[cascadeIndex]))
                 {
                     _cliffs?.RenderShadow(lightProj * lightView, cam.Position, _shadow.Cascades.Cascades[cascadeIndex].Far + STRUCTURE_SHADOW_REACH, STRUCTURE_SHADOW_LOD_BIAS);
+                    _rampartRenderer?.RenderShadow(lightProj * lightView, cam.Position, _shadow.Cascades.Cascades[cascadeIndex].Far + STRUCTURE_SHADOW_REACH, STRUCTURE_SHADOW_LOD_BIAS);
                     _structureRenderer.RenderShadow(_structures, lightProj * lightView, cam.VPMatrix, cam.Position,
                         _shadow.Cascades.Cascades[cascadeIndex].Far + STRUCTURE_SHADOW_REACH, STRUCTURE_SHADOW_LOD_BIAS);
                 }
@@ -693,6 +715,9 @@ namespace csgl3d
             _rocks = null;
             _cliffs?.Dispose();
             _cliffs = null;
+            _rampartRenderer?.Dispose();
+            _rampartRenderer = null;
+            _ramparts = null;
             _terrainStreamer?.NearTreeStreamer?.SaveEdits();
             _structureStreamer?.Dispose();
             _structureStreamer = null;

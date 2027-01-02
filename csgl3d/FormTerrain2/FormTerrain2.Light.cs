@@ -175,7 +175,7 @@ namespace csgl3d
             private readonly FormTerrain2 _form;        // 그릴 것을 가진 창
 
             public int Version
-                => _form._structureRenderer == null || !_form._isStructureShadowed ? -1 : _form._structureRenderer.ContentVersion;
+                => _form._structureRenderer == null || !_form._isStructureShadowed ? -1 : unchecked(_form._structureRenderer.ContentVersion + _form._ramparts.Version * 1009);
 
             public LocalShadowCaster(FormTerrain2 form) => _form = form;
 
@@ -190,6 +190,7 @@ namespace csgl3d
                 float distance = (float)Math.Sqrt(dx * dx + dy * dy) + radius + SHADOW_PIECE_MARGIN;
 
                 _form._cliffs?.RenderShadow(lightViewProj, eye, distance, STRUCTURE_SHADOW_LOD_BIAS);
+                _form._rampartRenderer?.RenderShadow(lightViewProj, eye, distance, STRUCTURE_SHADOW_LOD_BIAS);
                 _form._structureRenderer.RenderShadow(_form._structures, lightViewProj, camera.VPMatrix, eye, distance, STRUCTURE_SHADOW_LOD_BIAS);
             }
 
