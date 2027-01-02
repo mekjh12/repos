@@ -48,6 +48,7 @@ namespace Animate
         Bone _rightForeArm;
         Bone _rightHand;
 
+        bool _isCrowd;                      // 여럿이 모이는 사람인가
         bool _isFootIKEnabled = false;      // 발 배치 IK 를 쓰는가 (지면 조회 함수도 있어야 동작한다)
 
         // 팔 IK 정보 추가
@@ -154,6 +155,33 @@ namespace Animate
                 _trailSway.Wind = value;
             }
         }
+
+        /// <summary>
+        /// 여럿이 모이는 사람(마을 사람)인가
+        /// - IK 를 쓰지 않으면 여러 스레드에서 함께 갱신한다
+        /// - 자락과 소매를 한 프레임에 한 번만 푼다
+        /// </summary>
+        public bool IsCrowd
+        {
+            get => _isCrowd;
+            set
+            {
+                _isCrowd = value;
+                _hemSway.IsCoarse = value;
+                _trailSway.IsCoarse = value;
+            }
+        }
+
+        /// <summary>
+        /// 그림자를 가벼운 모양으로 그리는가. 옷차림이 있을 때만 쓴다
+        /// </summary>
+        public bool IsShadowFar { get; set; }
+
+        /// <summary>
+        /// 여러 스레드에서 함께 갱신해도 되는가. 발 IK 와 콜백(손 쥐기 등)은 함께 쓰는 뼈대를 고치므로 안 된다
+        /// </summary>
+        public override bool CanUpdateInParallel => _isCrowd && !_isFootIKEnabled
+            && _updateBefore == null && _updateAfter == null && _animator.CanUpdateInParallel;
 
         public Human(string name, AnimRig aniRig) : base(name, aniRig, HUMAN_ACTION.A_T_POSE)
         {
@@ -505,6 +533,15 @@ namespace Animate
             }
         }
 
+        /// <summary>그림자 지도에 그린다. `IsShadowFar` 이면 가벼운 모양을 쓴다.</summary>
+        public void RenderShadow(Camera camera, Matrix4x4f vp, AnimateShader ashader)
+        {
+            bool isFar = IsFar;
+            IsFar |= IsShadowFar;
+            Render(camera, vp, ashader);
+            IsFar = isFar;
+        }
+
         public override void Render(Camera camera, Matrix4x4f vp, AnimateShader ashader)
         {
             base.Render(camera, vp, ashader);
@@ -542,6 +579,9 @@ namespace Animate
         /// <param name="duration">지난 시간 (초)</param>
         public override void UpdateSeconds(float duration)
         {
+            // 함께 갱신하는 동안에는 모두가 쓰는 뼈대에 적지 않는다
+            _animator.WritesBones = !CanUpdateInParallel;
+
             // 기본 업데이트 수행(최종 애니메이션 행렬 갱신 등)
             base.UpdateSeconds(duration);
 

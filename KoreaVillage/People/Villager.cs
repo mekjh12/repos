@@ -22,7 +22,6 @@ namespace KoreaVillage
         private const int CANDIDATES = 6;               // 견주는 자리의 수
         private const float MIN_WALK = 3.0f;            // 가장 짧게 걷는 거리 (m)
         private const float MAX_WALK = 15.0f;           // 가장 멀리 걷는 거리 (m)
-        private const float HOME_RANGE = 40.0f;         // 집에서 벗어나지 않는 거리 (m)
         private const float PATH_STEP = 0.6f;           // 가는 길을 살피는 간격 (m)
         private const float BODY_RADIUS = 0.35f;        // 땅을 살필 때의 몸 반지름 (m)
         private const float ARRIVE_DISTANCE = 0.35f;    // 이 안이면 다 왔다 (m)
@@ -41,7 +40,7 @@ namespace KoreaVillage
         private enum State { Stand, Search, Walk, Look }
 
         private readonly Character _character;          // 몸
-        private readonly VillagerHome _home;            // 누구인가
+        private VillagerHome _home;                     // 누구인가
         private readonly VillagerMind _mind;            // 행동을 고르는 곳
         private readonly AnimalGroundQuery _ground;     // 땅의 종류
         private readonly Random _random;                // 난수
@@ -86,6 +85,14 @@ namespace KoreaVillage
             _ground = ground ?? throw new ArgumentNullException(nameof(ground));
             _random = new Random(unchecked((int)home.Key));
             _timer = (float)_random.NextDouble() * 4.0f;       // 한꺼번에 움직이지 않게
+        }
+
+        /// <summary>머무는 곳을 옮긴다. 벗어나 있으면 다음에 움직일 때 돌아간다.</summary>
+        public void MoveHome(float x, float y, float range)
+        {
+            _home.X = x;
+            _home.Y = y;
+            _home.Range = range;
         }
 
         /// <summary>
@@ -187,7 +194,7 @@ namespace KoreaVillage
 
             double heading;
             double spread;
-            if (_last == VillagerActKind.GoHome || homeDistance > HOME_RANGE)
+            if (_last == VillagerActKind.GoHome || homeDistance > _home.Range)
             {
                 heading = Math.Atan2(_home.Y - foot.y, _home.X - foot.x);
                 spread = _tries < CANDIDATES / 2 ? 0.7 : 1.8;
@@ -203,7 +210,7 @@ namespace KoreaVillage
             Vertex3f goal = new Vertex3f(foot.x + (float)Math.Cos(angle) * length, foot.y + (float)Math.Sin(angle) * length, foot.z);
 
             float goalHome = GetHomeDistance(goal);
-            if ((goalHome <= HOME_RANGE || goalHome < homeDistance) && TryRate(foot, goal, out float score) && score > _bestScore)
+            if ((goalHome <= _home.Range || goalHome < homeDistance) && TryRate(foot, goal, out float score) && score > _bestScore)
             {
                 _hasBest = true;
                 _best = goal;

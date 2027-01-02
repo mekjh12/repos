@@ -1,5 +1,6 @@
 ﻿using OpenGL;
 using System;
+using System.Runtime.CompilerServices;
 using ZetaExt;
 using static Animate.SwayMath;
 
@@ -114,6 +115,11 @@ namespace Animate
         public Vertex3f Wind { get; set; }
 
         /// <summary>
+        /// 가까워도 한 프레임에 한 번만 푸는가. 여럿이 모이는 마을 사람에게 쓴다
+        /// </summary>
+        public bool IsCoarse { get; set; }
+
+        /// <summary>
         /// 뼈대에서 자락 뼈를 찾고 본래 모양을 적어 둔다
         /// </summary>
         /// <param name="armature">뼈대</param>
@@ -184,7 +190,7 @@ namespace Animate
             {
                 _drift.Update(duration, place);
                 float time = Math.Min(duration, STEP_TIME * MAX_STEPS);
-                int steps = distance > FINE_DISTANCE ? 1 : Math.Max(1, (int)Math.Ceiling(time / STEP_TIME - 0.01f));
+                int steps = IsCoarse || distance > FINE_DISTANCE ? 1 : Math.Max(1, (int)Math.Ceiling(time / STEP_TIME - 0.01f));
                 for (int i = 1; i <= steps; i++) Solve(time / steps, (float)i / steps, _drift.Inertia);
             }
 
@@ -368,18 +374,29 @@ namespace Animate
         /// <param name="isLast">마지막 차례인가. 그때는 위의 점을 두고 아래의 점만 옮겨 꼭 맞춘다. 그 전에는 둘을 반씩 옮긴다</param>
         private void KeepLengths(bool isLast)
         {
-            for (int i = 0; i < _points.Length; i++)
-            {
-                if (i % NODES == 0) continue;
-                Vertex3f gap = _points[i] - _points[i - 1];
-                float length = gap.Length();
-                if (length < TINY) continue;
+            for (int c = 0; c < COLUMNS; c++)
+                for (int r = 1; r < NODES; r++)
+                {
+                    ref Vertex3f point = ref _points[c * NODES + r];
+                    ref Vertex3f above = ref _points[c * NODES + r - 1];
+                    float x = point.x - above.x, y = point.y - above.y, z = point.z - above.z;
+                    float length = (float)Math.Sqrt(x * x + y * y + z * z);
+                    if (length < TINY) continue;
 
-                Vertex3f move = gap * ((_segment - length) / length);
-                bool isFixed = isLast || i % NODES == 1;       // 허리의 점은 움직이지 않는다
-                _points[i] += isFixed ? move : move * 0.5f;
-                if (!isFixed) _points[i - 1] -= move * 0.5f;
-            }
+                    bool isFixed = isLast || r == 1;       // 허리의 점은 움직이지 않는다
+                    float share = (_segment - length) / length * (isFixed ? 1.0f : 0.5f);
+                    x *= share;
+                    y *= share;
+                    z *= share;
+                    point.x += x;
+                    point.y += y;
+                    point.z += z;
+                    if (isFixed) continue;
+
+                    above.x -= x;
+                    above.y -= y;
+                    above.z -= z;
+                }
         }
 
         /// <summary>
@@ -387,19 +404,30 @@ namespace Animate
         /// </summary>
         private void KeepRings()
         {
-            for (int i = 0; i < _points.Length; i++)
-            {
-                if (i % NODES == 0) continue;
-                int other = (i + NODES) % _points.Length;
-                Vertex3f gap = _points[other] - _points[i];
-                float length = gap.Length();
-                if (length < TINY) continue;
+            for (int c = 0; c < COLUMNS; c++)
+                for (int r = 1; r < NODES; r++)
+                {
+                    int i = c * NODES + r;
+                    ref Vertex3f point = ref _points[i];
+                    ref Vertex3f other = ref _points[Next(c) * NODES + r];
+                    float x = other.x - point.x, y = other.y - point.y, z = other.z - point.z;
+                    float length = (float)Math.Sqrt(x * x + y * y + z * z);
+                    if (length < TINY) continue;
 
-                float target = Math.Min(Math.Max(length, _ringRest[i] * RING_MIN), _ringRest[i] * RING_MAX);
-                Vertex3f move = gap * (0.5f * (length - target) / length);
-                _points[i] += move;
-                _points[other] -= move;
-            }
+                    float least = _ringRest[i] * RING_MIN, most = _ringRest[i] * RING_MAX;
+                    if (length >= least && length <= most) continue;
+
+                    float share = 0.5f * (length - (length < least ? least : most)) / length;
+                    x *= share;
+                    y *= share;
+                    z *= share;
+                    point.x += x;
+                    point.y += y;
+                    point.z += z;
+                    other.x -= x;
+                    other.y -= y;
+                    other.z -= z;
+                }
         }
 
         /// <summary>
@@ -423,26 +451,39 @@ namespace Animate
                     Vertex3f across = axis.Cross(side);
                     Vertex3f middleSide = Unit(side + _sides[Next(c) * LEG_PARTS + part]);
                     Vertex3f middleAcross = axis.Cross(middleSide);
+                    float sideTop = side.x * top.x + side.y * top.y + side.z * top.z;
+                    float middleTop = middleSide.x * top.x + middleSide.y * top.y + middleSide.z * top.z;
                     for (int r = 1; r < NODES; r++)
                     {
                         int i = c * NODES + r;
                         int next = Next(c) * NODES + r;
-                        float push = GetPush(_points[i], top, axis, side, across, length, topRadius, bottomRadius);
-                        if (push != 0.0f) _points[i] += side * push;
-
-                        // 허리의 점은 움직이지 않으므로 첫 마디는 아래의 점을 두 배로 민다
-                        push = GetPush((_points[i] + _points[i - 1]) * 0.5f, top, axis, side, across, length, topRadius, bottomRadius);
-                        if (push != 0.0f)
+                        if (IsNear(_points[i], side, sideTop, topRadius))
                         {
-                            _points[i] += side * (r == 1 ? push * 2.0f : push);
-                            if (r > 1) _points[i - 1] += side * push;
+                            float push = GetPush(_points[i], top, axis, side, across, length, topRadius, bottomRadius);
+                            if (push != 0.0f) _points[i] += side * push;
                         }
 
-                        push = GetPush((_points[i] + _points[next]) * 0.5f, top, axis, middleSide, middleAcross, length, topRadius, bottomRadius);
-                        if (push != 0.0f)
+                        // 허리의 점은 움직이지 않으므로 첫 마디는 아래의 점을 두 배로 민다
+                        Vertex3f middle = Halfway(_points[i], _points[i - 1]);
+                        if (IsNear(middle, side, sideTop, topRadius))
                         {
-                            _points[i] += middleSide * push;
-                            _points[next] += middleSide * push;
+                            float push = GetPush(middle, top, axis, side, across, length, topRadius, bottomRadius);
+                            if (push != 0.0f)
+                            {
+                                _points[i] += side * (r == 1 ? push * 2.0f : push);
+                                if (r > 1) _points[i - 1] += side * push;
+                            }
+                        }
+
+                        middle = Halfway(_points[i], _points[next]);
+                        if (IsNear(middle, middleSide, middleTop, topRadius))
+                        {
+                            float push = GetPush(middle, top, axis, middleSide, middleAcross, length, topRadius, bottomRadius);
+                            if (push != 0.0f)
+                            {
+                                _points[i] += middleSide * push;
+                                _points[next] += middleSide * push;
+                            }
                         }
                     }
                 }
@@ -475,16 +516,32 @@ namespace Animate
         }
 
         /// <summary>
+        /// 점이 `side` 쪽으로 기둥의 반지름 안에 있는가. 거의 모든 점이 여기에서 걸러진다
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static bool IsNear(in Vertex3f point, in Vertex3f side, float sideTop, float radius)
+        {
+            float height = point.x * side.x + point.y * side.y + point.z * side.z - sideTop;
+            return height < radius && height > -radius;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static Vertex3f Halfway(in Vertex3f a, in Vertex3f b)
+        {
+            return new Vertex3f((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f);
+        }
+
+        /// <summary>
         /// 기둥 속에 든 점을 `side` 쪽의 겉까지 옮기는 거리 (m). 속이 아니면 0, 반대쪽으로 내보내면 음수이다
         /// > 가까운 겉이 아니라 정해진 쪽으로 민다. 빠르게 지나간 다리의 반대쪽에 자락이 걸리지 않는다
         /// </summary>
-        private static float GetPush(Vertex3f point, Vertex3f top, Vertex3f axis, Vertex3f side, Vertex3f across, float length, float topRadius, float bottomRadius)
+        private static float GetPush(in Vertex3f point, in Vertex3f top, in Vertex3f axis, in Vertex3f side, in Vertex3f across, float length, float topRadius, float bottomRadius)
         {
             float x = point.x - top.x;
             float y = point.y - top.y;
             float z = point.z - top.z;
             float height = x * side.x + y * side.y + z * side.z;
-            if (height >= topRadius || height <= -topRadius) return 0.0f;      // 거의 모든 점이 여기에서 걸러진다
+            if (height >= topRadius || height <= -topRadius) return 0.0f;
 
             float off = Math.Max(0.0f, Math.Abs(x * across.x + y * across.y + z * across.z) - SAMPLE_REACH);
             if (off >= topRadius) return 0.0f;
@@ -517,8 +574,8 @@ namespace Animate
             return new Matrix4x4f(x.x, x.y, x.z, 0.0f, y.x, y.y, y.z, 0.0f, z.x, z.y, z.z, 0.0f, p.x, p.y, p.z, 1.0f);
         }
 
-        private static int Next(int column) => (column + 1) % COLUMNS;
+        private static int Next(int column) => column + 1 < COLUMNS ? column + 1 : 0;
 
-        private static int Previous(int column) => (column + COLUMNS - 1) % COLUMNS;
+        private static int Previous(int column) => column > 0 ? column - 1 : COLUMNS - 1;
     }
 }

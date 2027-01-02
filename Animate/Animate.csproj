@@ -109,6 +109,7 @@
     <Compile Include="Core\JointAngle.cs" />
     <Compile Include="Core\MeshTriangles.cs" />
     <Compile Include="Core\OBBMat.cs" />
+    <Compile Include="Core\PoseMath.cs" />
     <Compile Include="Core\Transform.cs" />
     <Compile Include="IK\ArmTwoBoneIK.cs" />
     <Compile Include="IK\FootPlacementIK.cs" />
@@ -127,6 +128,7 @@
     <Compile Include="Motion\KeyFrame.cs" />
     <Compile Include="Motion\MixamoRotMotionStorage.cs" />
     <Compile Include="Motion\Motion.cs" />
+    <Compile Include="Motion\PoseTracks.cs" />
     <Compile Include="Motion\Motion.Utils.cs" />
     <Compile Include="Motion\Motionable.cs" />
     <Compile Include="Motion\MotionCache.cs" />

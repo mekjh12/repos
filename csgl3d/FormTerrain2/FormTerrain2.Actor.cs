@@ -27,6 +27,7 @@ namespace csgl3d
         private const float ACTOR_TURN_RATE = 12f; // 이동 방향으로 도는 빠르기
         private const float ACTOR_WAIST = 0.65f; // 물살을 일으키는 몸의 굵기 (충돌 반지름에 대한 비율)
         private const float ACTOR_TRAMPLE_REACH = 0.75f; // 캐릭터의 몸 둘레에서 들풀을 눕히는 거리 (m)
+        private const float ACTOR_SHADOW_MARGIN = 0.5f; // 그림자를 거를 때 몸 둘레에 두는 여유 (m). 팔, 옷자락, 손에 든 것
         private const int ACTOR_SHADOW_CASCADE_COUNT = 2; // 캐릭터 그림자를 그리는 캐스케이드 수
         private const float ACTOR_AXIS_LENGTH = 2.0f; // 발밑 좌표축 길이 (m)
         private const float ACTOR_AXIS_WIDTH = 3.0f; // 발밑 좌표축 선 두께 (픽셀)
@@ -498,6 +499,15 @@ namespace csgl3d
                 ACTOR_AXIS_LENGTH, ACTOR_AXIS_WIDTH);
         }
 
+        /// <summary>구가 평면들의 안쪽(x nx + y ny + z nz + w 가 0 이상)에 걸치는가</summary>
+        private static bool IsSphereInPlanes(Vertex4f[] planes, Vertex3f center, float radius)
+        {
+            if (planes == null) return true;
+            for (int i = 0; i < planes.Length; i++)
+                if (planes[i].x * center.x + planes[i].y * center.y + planes[i].z * center.z + planes[i].w < -radius) return false;
+            return true;
+        }
+
         /// <summary>캐릭터를 그림자 캐스터로 등록한다. RegisterShadowCasters에서 부른다.</summary>
         private void RegisterActorShadowCaster()
         {
@@ -514,7 +524,14 @@ namespace csgl3d
                     Character c = _characters.GetVisible(i);
                     if (c.Lod != CharacterLod.Full) continue;
 
-                    c.Model.Render(cam, lightVp, _animateShader);
+                    // 이 캐스케이드의 밖에 있으면 그리지 않는다
+                    Vertex3f foot = c.FootWorld;
+                    Vertex3f center = new Vertex3f(foot.x, foot.y, foot.z + c.Kind.Height * 0.5f);
+                    float reach = System.Math.Max(c.Kind.Height * 0.5f, c.Motion.Shape.Reach) + ACTOR_SHADOW_MARGIN;
+                    if (!IsSphereInPlanes(planes, center, reach)) continue;
+
+                    if (c.Model is Human human) human.RenderShadow(cam, lightVp, _animateShader);
+                    else c.Model.Render(cam, lightVp, _animateShader);
                 }
 
                 _tetherRenderer?.RenderShadow(lightVp);   // 말뚝과 줄, 말 등의 짐

@@ -194,9 +194,10 @@ namespace Animate
         private void SetLocal(Animator animator, Bone bone, Matrix4x4f change)
         {
             BoneMatrixSet set = bone.BoneMatrixSet;
-            set.LocalTransform = set.LocalBindTransform * change;
+            Matrix4x4f local = set.LocalBindTransform * change;
+            if (animator.WritesBones) set.LocalTransform = local;
 
-            Matrix4x4f root = animator.RootTransforms[_head.Index] * set.LocalTransform;
+            Matrix4x4f root = animator.RootTransforms[_head.Index] * local;
             animator.SetRootTransform(bone.Index, root);
             animator.SetAnimatedTransform(bone.Index, root * set.InverseBindPoseTransform);
         }

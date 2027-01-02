@@ -2,6 +2,7 @@
 using Physics.Characters;
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Characters
 {
@@ -39,11 +40,14 @@ namespace Characters
     {
         public const int CAPACITY = 128;            // 최대 캐릭터 수 (플레이어 포함)
         public const int PLAYER_SLOT = 0;           // 플레이어 칸
+        const int PARALLEL_COUNT = 4;               // 이보다 적으면 스레드를 나누지 않는다
 
         readonly CharacterSystem _system;                                       // 물리 충돌 처리
         readonly Character[] _characters = new Character[CAPACITY];            // 칸 배열 (null = 빈 칸)
         readonly int[] _freeSlots = new int[CAPACITY];                          // 빈 칸 스택 (플레이어 칸 제외)
         readonly List<Character> _visible = new List<Character>(CAPACITY);      // 이번 프레임에 그릴 캐릭터 (재사용)
+        readonly List<Character> _parallel = new List<Character>(CAPACITY);     // 이번 프레임에 여러 스레드로 애니메이터를 돌릴 캐릭터 (재사용)
+        readonly Action<int> _updateParallel;                                   // `_parallel` 의 하나를 갱신한다
         int _freeCount;                                                         // 빈 칸 수
         int _aliveCount;                                                        // 살아 있는 캐릭터 수
         int _frameIndex;                                                        // 낮은 단계 애니메이터를 나누기 위한 프레임 번호
@@ -74,6 +78,7 @@ namespace Characters
         {
             if (system == null) throw new ArgumentNullException(nameof(system));
             _system = system;
+            _updateParallel = index => UpdateModel(_parallel[index]);
 
             // 1 ~ CAPACITY-1 번을 NPC 용 빈 칸으로 쌓는다 (작은 번호가 먼저 나오게 거꾸로)
             for (int slot = CAPACITY - 1; slot >= 1; slot--) _freeSlots[_freeCount++] = slot;
@@ -154,6 +159,7 @@ namespace Characters
         /// 그릴 캐릭터를 추리고 모델 애니메이터를 돌린다.
         /// 1. 카메라에서 `RenderDistance` 밖이거나 시야 밖이면 숨긴다 (애니메이터도 쉰다)
         /// 2. `FullDistance` 안이면 매 프레임, 밖이면 `ReducedStride` 프레임에 한 번 애니메이터를 돌린다
+        /// 3. `CanUpdateInParallel` 인 모델은 모아서 여러 스레드로 돌린다. 끝날 때까지 기다린 뒤 돌아온다
         /// </summary>
         /// <param name="deltaSeconds">지난 시간 (초)</param>
         /// <param name="cameraWorld">카메라 위치 (월드)</param>
@@ -161,6 +167,7 @@ namespace Characters
         public void PrepareRender(float deltaSeconds, Vertex3f cameraWorld, CharacterVisibilityTest isInView)
         {
             _visible.Clear();
+            _parallel.Clear();
             _frameIndex++;
 
             int stride = Math.Max(1, ReducedStride);
@@ -197,10 +204,15 @@ namespace Characters
                 // 낮은 단계는 캐릭터마다 어긋나게 돌려 한 프레임에 몰리지 않게 한다
                 if (c.Lod == CharacterLod.Full || (_frameIndex + slot) % stride == 0)
                 {
-                    c.Model.UpdateSeconds(c.PendingSeconds);
-                    c.PendingSeconds = 0.0f;
+                    if (c.Model.CanUpdateInParallel) _parallel.Add(c);
+                    else UpdateModel(c);
                 }
             }
+
+            // 마을 사람처럼 서로 얽히지 않는 캐릭터는 여러 스레드로 나누어 돌린다
+            if (_parallel.Count >= PARALLEL_COUNT) Parallel.For(0, _parallel.Count, _updateParallel);
+            else
+                for (int i = 0; i < _parallel.Count; i++) UpdateModel(_parallel[i]);
         }
 
         /// <summary>
@@ -238,6 +250,12 @@ namespace Characters
                 if (dx * dx + dy * dy <= radiusSquared) buffer[count++] = c;
             }
             return count;
+        }
+
+        private static void UpdateModel(Character character)
+        {
+            character.Model.UpdateSeconds(character.PendingSeconds);
+            character.PendingSeconds = 0.0f;
         }
 
         // 칸에 넣고 물리에 등록한다.

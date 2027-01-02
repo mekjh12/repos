@@ -16,6 +16,7 @@ namespace Animate
         Matrix4x4f[] AnimatedTransforms { get; }
         Matrix4x4f ModelMatrix { get; }
         PolygonMode PolygonMode { get; set; }
+        bool CanUpdateInParallel { get; }    // `UpdateSeconds` 를 다른 캐릭터와 함께 여러 스레드에서 불러도 되는가
 
         // 공통 기능들
         void Update(int deltaTime);

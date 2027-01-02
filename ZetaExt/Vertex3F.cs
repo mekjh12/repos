@@ -167,6 +167,7 @@ namespace ZetaExt
             return (float)a.Dot(a);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static float Dot(this Vertex3f a, Vertex3f b)
         {
             return a.x * b.x + a.y * b.y + a.z * b.z;
@@ -194,6 +195,7 @@ namespace ZetaExt
         /// <param name="a"></param>
         /// <param name="b"></param>
         /// <returns></returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vertex3f Cross(this Vertex3f a, Vertex3f b)
         {
             return new Vertex3f(a.y * b.z - a.z * b.y, -a.x * b.z + a.z * b.x, a.x * b.y - a.y * b.x);

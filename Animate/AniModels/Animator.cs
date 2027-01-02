@@ -40,6 +40,13 @@ namespace Animate
 
         private Bone _rootBone;                         // 루트 본
 
+        // 모션의 자세표에서 뼈마다 몇째를 읽는지
+        private struct TrackMap
+        {
+            public PoseTracks Tracks;   // 번호를 찾은 자세표
+            public int[] Indices;       // `BoneTraversalOrder` 순서의 번호 (-1 = 모션에 없는 뼈)
+        }
+
         // 클래스내 처리 변수
         private Action _actionOnceFinished = null;      // 한번 실행 완료 콜백
         private Action _animatorLoopFinished = null;    // 애니메이터 루프 완료 콜백
@@ -47,6 +54,8 @@ namespace Animate
         // 최적화용 변수
         Dictionary<string, Matrix4x4f> _currentPose;    // 현재 모션의 자세
         Dictionary<string, Matrix4x4f> _previousPose;   // 앞 모션의 자세 (전환 중에만 쓴다)
+        private readonly Dictionary<Motion, TrackMap> _trackMaps = new Dictionary<Motion, TrackMap>();   // 모션마다 찾아 둔 번호
+        private Matrix4x4f[] _previousLocalPose;        // 앞 모션의 자세 (`BoneTraversalOrder` 순서, 전환 중에만 쓴다)
 
         /// <summary>
         /// 초기화 시 한 번만 생성되는 순회 순서 배열
@@ -119,6 +128,21 @@ namespace Animate
         public bool IsPlaying => _isPlaying;
 
         /// <summary>
+        /// 계산한 로컬 변환을 뼈(`BoneMatrixSet.LocalTransform`)에도 적는가. 기본 true
+        /// - 뼈대는 같은 몸의 모든 캐릭터가 함께 쓴다. IK 처럼 뼈의 로컬 변환을 이어서 읽는 캐릭터만 적으면 된다
+        /// ! 여러 스레드에서 함께 `Update` 하려면 false 여야 한다
+        /// </summary>
+        public bool WritesBones { get; set; } = true;
+
+        /// <summary>
+        /// 다른 캐릭터와 함께 여러 스레드에서 `Update` 해도 되는가
+        /// - 섞는 모션(`BlendMotion` 등)은 계산하는 자리를 함께 써서 안 된다
+        /// - 모션이 끝날 때 부를 콜백이 있으면 안 된다
+        /// </summary>
+        public bool CanUpdateInParallel => _actionOnceFinished == null && _animatorLoopFinished == null
+            && (_currentMotion == null || _currentMotion is Motion) && (_fadeMotion == null || _fadeMotion is Motion);
+
+        /// <summary>
         /// 현재 모션의 재생 시간을 가져오거나 설정한다.
         /// </summary>
         public float MotionTime
@@ -181,6 +205,7 @@ namespace Animate
             _parentTransforms = new Matrix4x4f[_boneTraversalOrder.Length];
             _localPose = new Matrix4x4f[_boneTraversalOrder.Length];
             _fadePose = new Matrix4x4f[_boneTraversalOrder.Length];
+            _previousLocalPose = new Matrix4x4f[_boneTraversalOrder.Length];
         }
 
         public Matrix4x4f GetRootTransform(Bone bone)
@@ -379,57 +404,78 @@ namespace Animate
         /// <param name="motionTime">모션 시간</param>
         private void UpdateAnimationTransforms(float motionTime)
         {
-            // 키프레임으로부터 현재의 로컬포즈행렬을 가져온다.
-            if (!_currentMotion.InterpolatePoseAtTime(motionTime, ref _currentPose))
-            {
-                return; // 실패시 처리
-            }
+            // 키프레임으로부터 현재의 로컬 자세를 가져온다.
+            if (!ReadPose(_currentMotion, motionTime, ref _currentPose, _localPose)) return;
 
             // 전환 중이면 앞 모션의 자세도 가져온다. 처음과 끝에서 부드럽게 섞는다.
             bool isFading = IsFading;
             float weight = 1.0f;
+            Matrix4x4f[] previous = _fadePose;
             if (isFading)
             {
                 float t = _fadeTime / _fadeLength;
                 weight = t * t * (3.0f - 2.0f * t);
-                if (_fadeMotion != null) isFading = _fadeMotion.InterpolatePoseAtTime(_fadeMotionTime, ref _previousPose);
+                if (_fadeMotion != null)
+                {
+                    previous = _previousLocalPose;
+                    isFading = ReadPose(_fadeMotion, _fadeMotionTime, ref _previousPose, previous);
+                }
             }
 
-            // _currentPose로부터 현재 포즈를 가져온다.
             for (int i = 0; i < _boneTraversalOrder.Length; i++)
             {
+                if (isFading) _localPose[i] = Blend(previous[i], _localPose[i], weight);
+
                 Bone bone = _boneTraversalOrder[i];
-
-                // 현재 포즈로부터 본의 로컬 변환을 가져온다.
-                Matrix4x4f localTransform = GetLocalPose(_currentPose, bone);
-                if (isFading) localTransform = Blend(_fadeMotion != null ? GetLocalPose(_previousPose, bone) : _fadePose[i], localTransform, weight);
-                _localPose[i] = localTransform;
-
                 int boneIndex = bone.Index;
-                if (boneIndex < 0) continue;
+                if (boneIndex < 0 || boneIndex >= _rootTransforms.Length) continue;
 
-                // 부모본을 가져온다.
-                Bone pBone = _parentIndices[i] < 0 ? null : _boneTraversalOrder[_parentIndices[i]];
+                int parentIndex = _parentIndices[i] < 0 ? -1 : _boneTraversalOrder[_parentIndices[i]].Index;
+                if (parentIndex >= _rootTransforms.Length) continue;
 
-                // 본 인덱스가 범위를 벗어나면 건너뛴다.
-                if (boneIndex >= _rootTransforms.Length) continue;
-                if (pBone != null && pBone.Index >= _rootTransforms.Length) continue;
+                BoneMatrixSet set = bone.BoneMatrixSet;
+                if (WritesBones) set.LocalTransform = _localPose[i];
 
-                // 부모 변환 가져오기
-                Matrix4x4f parentTransform = pBone == null || pBone.Index < 0 ?
-                    _identityMatrix : // 루트 본
-                    _rootTransforms[pBone.Index]; // 부모 본의 변환
+                // 캐릭터 공간에서의 변환 = 부모의 변환 * 로컬 변환
+                if (parentIndex < 0) _rootTransforms[boneIndex] = _localPose[i];
+                else PoseMath.Multiply(_rootTransforms[parentIndex], _localPose[i], out _rootTransforms[boneIndex]);
 
-                // 제약이 적용된 로컬 변환 설정
-                bone.BoneMatrixSet.LocalTransform = localTransform;
-
-                // 캐릭터 공간에서의 본의 변환 행렬 계산
-                _rootTransforms[boneIndex] = parentTransform * bone.BoneMatrixSet.LocalTransform;
-
-                // 애니메이션된 최종 행렬 계산 (스키닝 행렬)
-                _animatedTransforms[boneIndex] = _rootTransforms[boneIndex] * bone.BoneMatrixSet.InverseBindPoseTransform;
+                // 애니메이션된 최종 행렬 (스키닝 행렬)
+                PoseMath.Multiply(_rootTransforms[boneIndex], set.InverseBindPoseTransform, out _animatedTransforms[boneIndex]);
             }
             _hasPose = true;
+        }
+
+        /// <summary>
+        /// 모션의 그 시각의 자세를 `BoneTraversalOrder` 순서로 읽는다. 모션에 없는 뼈는 바인드 자세이다.
+        /// - 보통 모션은 자세표에서 번호로 읽는다. 섞는 모션은 이름으로 읽는다
+        /// </summary>
+        private bool ReadPose(Motionable motion, float time, ref Dictionary<string, Matrix4x4f> named, Matrix4x4f[] pose)
+        {
+            if (motion is Motion plain)
+            {
+                PoseTracks tracks = plain.GetTracks();
+                if (tracks == null) return false;
+
+                int[] indices = FindTracks(plain, tracks);
+                for (int i = 0; i < pose.Length; i++)
+                    if (indices[i] < 0) pose[i] = _boneTraversalOrder[i].BoneMatrixSet.LocalBindTransform;
+                tracks.Sample(time, indices, pose);
+                return true;
+            }
+
+            if (!motion.InterpolatePoseAtTime(time, ref named)) return false;
+            for (int i = 0; i < pose.Length; i++) pose[i] = GetLocalPose(named, _boneTraversalOrder[i]);
+            return true;
+        }
+
+        private int[] FindTracks(Motion motion, PoseTracks tracks)
+        {
+            if (_trackMaps.TryGetValue(motion, out TrackMap map) && map.Tracks == tracks) return map.Indices;
+
+            map = new TrackMap { Tracks = tracks, Indices = tracks.FindTracks(_boneTraversalOrder) };
+            _trackMaps[motion] = map;
+            return map.Indices;
         }
 
         /// <summary>자세에서 뼈의 로컬 변환을 읽는다. 자세에 없는 뼈는 바인드 자세이다.</summary>

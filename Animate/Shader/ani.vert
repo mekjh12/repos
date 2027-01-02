@@ -76,9 +76,8 @@ void main(void)
                 vec4 posePosition = transform * vec4(in_position, 1.0);
                 totalLocalPos += posePosition * weight;
             
-                // 법선 변환 (역전치 행렬 사용)
-                mat3 normalMatrix = mat3(transpose(inverse(transform)));
-                vec4 worldNormal = vec4(normalMatrix * in_normal, 0.0);
+                // 법선 변환. 뼈는 돌고 고르게 커질 뿐이라 역행렬이 필요 없다 (길이는 프래그먼트에서 1 로 맞춘다)
+                vec4 worldNormal = vec4(mat3(transform) * in_normal, 0.0);
                 totalNormal += worldNormal * weight;
             }
         }

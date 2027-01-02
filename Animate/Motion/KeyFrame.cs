@@ -15,6 +15,7 @@ namespace Animate
         private float _timeStamp;
         private Dictionary<string, BoneTransform> _pose; // 뼈대의 이름과 뼈대 포즈를 저장하는 딕셔너리
         private string[] _cacheBoneNames;
+        private int _version;       // 뼈의 자세가 바뀐 횟수
 
         // -----------------------------------------------------------------------
         // 속성
@@ -36,6 +37,9 @@ namespace Animate
             }
         }
 
+        /// <summary>뼈의 자세가 바뀐 횟수. 펴 놓은 자세표(`PoseTracks`)가 낡았는지 보는 데 쓴다</summary>
+        internal int Version => _version;
+
         public float TimeStamp
         {
             get => _timeStamp;
@@ -49,6 +53,7 @@ namespace Animate
             {
                 _pose[boneName] = value;
                 _cacheBoneNames = null;   // 뼈 이름이 바뀔 수 있다
+                _version++;
             }
         }
 
@@ -68,6 +73,7 @@ namespace Animate
             // 뼈대가 있으면 기존 뼈대에 덮어쓰고 없으면 새로운 뼈대를 추가한다.
             _pose[boneName] = boneTransform;
             _cacheBoneNames = null;   // 뼈 이름 캐시를 다시 만들게 한다
+            _version++;
         }
 
         public KeyFrame Clone()

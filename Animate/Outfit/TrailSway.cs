@@ -119,6 +119,11 @@ namespace Animate
         public Vertex3f Wind { get; set; }
 
         /// <summary>
+        /// 가까워도 한 프레임에 한 번만 푸는가. 여럿이 모이는 마을 사람에게 쓴다
+        /// </summary>
+        public bool IsCoarse { get; set; }
+
+        /// <summary>
         /// 뼈대에서 소매, 고름, 술의 뼈를 찾고 본래 모양을 적어 둔다
         /// </summary>
         /// <param name="armature">뼈대</param>
@@ -185,7 +190,7 @@ namespace Animate
             {
                 _drift.Update(duration, place);
                 float time = Math.Min(duration, STEP_TIME * MAX_STEPS);
-                int steps = distance > FINE_DISTANCE ? 1 : Math.Max(1, (int)Math.Ceiling(time / STEP_TIME - 0.01f));
+                int steps = IsCoarse || distance > FINE_DISTANCE ? 1 : Math.Max(1, (int)Math.Ceiling(time / STEP_TIME - 0.01f));
                 for (int i = 1; i <= steps; i++) Solve(time / steps, (float)i / steps);
             }
 

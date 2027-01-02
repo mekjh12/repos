@@ -5,11 +5,11 @@ using Structures;
 namespace KoreaVillage
 {
     /// <summary>
-    /// 집에 사는 사람 하나. 집의 자리에서 정해지므로 같은 집이면 언제나 같다
+    /// 집에 사는 사람 하나. 집의 자리와 그 집의 몇째인지로 정해지므로 언제나 같다
     /// </summary>
     public struct VillagerHome
     {
-        /// <summary>사람의 번호. 같은 집이면 언제나 같다</summary>
+        /// <summary>사람의 번호. 사람마다 다르고, 같은 집의 같은 차례면 언제나 같다</summary>
         public long Key;
 
         /// <summary>종류</summary>
@@ -20,6 +20,9 @@ namespace KoreaVillage
 
         /// <summary>집의 가운데 Y (월드)</summary>
         public float Y;
+
+        /// <summary>집(머무는 곳)에서 벗어나지 않는 거리 (m)</summary>
+        public float Range;
 
         /// <summary>집의 반지름 (m)</summary>
         public float Radius;
@@ -36,7 +39,7 @@ namespace KoreaVillage
 
     /// <summary>
     /// # 마을 사람의 집 (VillagerHomeList)
-    /// 마을 만들기가 놓은 살림집 가운데 세 채에 한 채쯤에 사람이 산다
+    /// 마을 만들기가 놓은 살림집 대부분에 사람이 산다. 기와집은 셋, 초가와 주막은 둘, 행랑채는 하나다
     ///
     /// ## 저장하지 않는다
     /// 누가 사는지를 집의 자리로 정한다
@@ -48,8 +51,12 @@ namespace KoreaVillage
     /// </summary>
     public sealed class VillagerHomeList
     {
-        private const float HOUSE_SHARE = 0.34f;            // 살림집 가운데 사람이 사는 비율
-        private const float ROW_SHARE = 0.08f;              // 행랑채 가운데 사람이 사는 비율. 안채와 한 집일 때가 많다
+        private const float HOUSE_SHARE = 0.85f;            // 살림집 가운데 사람이 사는 비율
+        private const float ROW_SHARE = 0.30f;              // 행랑채 가운데 사람이 사는 비율. 안채와 한 집일 때가 많다
+        private const int MANOR_PEOPLE = 3;                 // 기와집 한 채에 사는 사람 수
+        private const int HOUSE_PEOPLE = 2;                 // 초가와 주막 한 채에 사는 사람 수
+        private const ulong PERSON_STEP = 0x9E3779B97F4A7C15UL;     // 한 집의 사람마다 번호를 벌리는 값
+        private const float HOME_RANGE = 40.0f;             // 집에서 벗어나지 않는 거리 (m)
         private const float SCALE_RANGE = 0.04f;            // 키가 보통과 다른 정도 (±)
         private const float MIN_SPEED = 0.8f;               // 가장 느리게 걷는 빠르기 (m/s)
         private const float MAX_SPEED = 1.3f;               // 가장 빠르게 걷는 빠르기 (m/s)
@@ -120,24 +127,30 @@ namespace KoreaVillage
                     _roles.Add(building.Blueprint, role);
                 }
 
-                ulong hash = MakeHash(building);
+                ulong house = MakeHash(building);
                 float share = role == HouseRole.RowHouse ? ROW_SHARE : HOUSE_SHARE;
-                if (GetPart(hash, 0) >= share) continue;
+                if (GetPart(house, 0) >= share) continue;
 
-                VillagerKind kind = VillagerKind.Pick(role, GetPart(hash, 16));
-                if (kind == null) continue;
-
-                result.Homes.Add(new VillagerHome
+                int people = role == HouseRole.Manor ? MANOR_PEOPLE : role == HouseRole.RowHouse ? 1 : HOUSE_PEOPLE;
+                for (int person = 0; person < people; person++)
                 {
-                    Key = (long)hash,
-                    Kind = kind,
-                    X = zone.ZoneX * (float)_store.ZoneSize + building.LocalX,
-                    Y = zone.ZoneY * (float)_store.ZoneSize + building.LocalY,
-                    Radius = building.Blueprint.Radius,
-                    Scale = 1.0f + (GetPart(hash, 32) * 2.0f - 1.0f) * SCALE_RANGE,
-                    WalkSpeed = MIN_SPEED + GetPart(hash, 48) * (MAX_SPEED - MIN_SPEED),
-                    IsNightOwl = hash % 3UL == 0UL
-                });
+                    ulong hash = person == 0 ? house : Mix(house + (ulong)person * PERSON_STEP);
+                    VillagerKind kind = VillagerKind.Pick(role, GetPart(hash, 16));
+                    if (kind == null) break;
+
+                    result.Homes.Add(new VillagerHome
+                    {
+                        Key = (long)hash,
+                        Kind = kind,
+                        X = zone.ZoneX * (float)_store.ZoneSize + building.LocalX,
+                        Y = zone.ZoneY * (float)_store.ZoneSize + building.LocalY,
+                        Range = HOME_RANGE,
+                        Radius = building.Blueprint.Radius,
+                        Scale = 1.0f + (GetPart(hash, 32) * 2.0f - 1.0f) * SCALE_RANGE,
+                        WalkSpeed = MIN_SPEED + GetPart(hash, 48) * (MAX_SPEED - MIN_SPEED),
+                        IsNightOwl = hash % 3UL == 0UL
+                    });
+                }
             }
             return result;
         }
@@ -154,6 +167,15 @@ namespace KoreaVillage
             {
                 ulong hash = SALT ^ (ulong)(uint)building.ZoneX * 0x9E3779B97F4A7C15UL ^ (ulong)(uint)building.ZoneY * 0xC2B2AE3D27D4EB4FUL
                     ^ (ulong)(uint)(int)(building.LocalX * 10.0f) * 0x165667B19E3779F9UL ^ (ulong)(uint)(int)(building.LocalY * 10.0f) * 0x27D4EB2F165667C5UL;
+                return Mix(hash);
+            }
+        }
+
+        /// <summary>비트를 고루 섞는다.</summary>
+        private static ulong Mix(ulong hash)
+        {
+            unchecked
+            {
                 hash = (hash ^ (hash >> 30)) * 0xBF58476D1CE4E5B9UL;
                 hash = (hash ^ (hash >> 27)) * 0x94D049BB133111EBUL;
                 return hash ^ (hash >> 31);

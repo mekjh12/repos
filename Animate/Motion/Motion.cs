@@ -29,6 +29,8 @@ namespace Animate
 
         Dictionary<string, Matrix4x4f> _currentPose;   // 재사용시 초기 용량을 설정
                                                        // 배열 할당 없이 직접 컬렉션 사용
+        private readonly object _trackLock = new object();      // 자세표를 한 번만 만들게 하는 잠금
+        private volatile PoseTracks _tracks;    // 번호로 읽는 자세표 (`GetTracks` 가 처음 쓸 때 만든다)
         string[] _boneNames;                    // 보간할 뼈 이름 (모든 키프레임의 합집합. 캐시를 다시 만들 때 비운다)
 
         // ------------------------------------------------------------------------------
@@ -235,6 +237,29 @@ namespace Animate
             }
 
             return names.ToArray();
+        }
+
+        /// <summary>
+        /// 번호로 읽는 자세표. 키프레임이 바뀌었으면 새로 만든다
+        /// > 여러 스레드가 함께 불러도 된다. 단, 그동안 키프레임을 바꾸면 안 된다
+        /// </summary>
+        /// <returns>키프레임이 없으면 null</returns>
+        internal PoseTracks GetTracks()
+        {
+            PoseTracks tracks = _tracks;
+            if (tracks != null && _cacheValid && tracks.IsCurrent()) return tracks;
+            if (_keyframes.Count == 0) return null;
+
+            lock (_trackLock)
+            {
+                tracks = _tracks;
+                if (tracks != null && _cacheValid && tracks.IsCurrent()) return tracks;     // 기다리는 동안 다른 스레드가 만들었다
+
+                EnsureCacheValid();
+                tracks = new PoseTracks(_sortedKeyframes, CollectBoneNames());
+                _tracks = tracks;
+                return tracks;
+            }
         }
 
         /// <summary>

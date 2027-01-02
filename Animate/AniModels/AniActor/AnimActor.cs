@@ -36,6 +36,12 @@ namespace Animate
         /// <summary>멀리 있어 가벼운 모양으로 그리는가. 옷차림이 있을 때만 쓴다</summary>
         public bool IsFar { get; set; }
 
+        /// <summary>
+        /// `UpdateSeconds` 를 다른 캐릭터와 함께 여러 스레드에서 불러도 되는가. 기본은 안 된다
+        /// > 뼈대(`AniRig`)는 같은 몸의 캐릭터가 함께 쓴다. 함께 쓰는 것을 고치지 않는 액터만 true 를 준다
+        /// </summary>
+        public virtual bool CanUpdateInParallel => false;
+
         public Transform Transform => _transform;
         public float MotionTime => _animator.MotionTime;
         public Motionable CurrentMotion => _animator.CurrentMotion;

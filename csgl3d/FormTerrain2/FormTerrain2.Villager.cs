@@ -20,7 +20,11 @@ namespace csgl3d
         private const float VILLAGER_YIELD_SPEED = 0.8f;                // 사람이 밀 때 비켜서는 빠르기 (m/s)
         private const float VILLAGER_WOMAN_HEIGHT = 1.65f;              // 여인의 키 (m)
         private const float VILLAGER_FAR_DISTANCE = 12.0f;              // 이보다 먼 사람은 가벼운 모양으로 그린다 (m)
+        private const float VILLAGER_FAR_SHADOW_DISTANCE = 6.0f;        // 이보다 먼 사람의 그림자는 가벼운 모양으로 그린다 (m)
         private const float VILLAGER_FAR_MARGIN = 1.0f;                 // 경계에서 왔다 갔다 하지 않게 두는 여유 (m)
+
+        private const bool VILLAGER_GATHER_TEST = true;                 // 속도 시험: 마을 사람을 내 앞에 모은다 (false = 제 집 둘레)
+        private const float VILLAGER_GATHER_AHEAD = 8.0f;               // 모으는 곳은 주인공에서 카메라가 보는 쪽으로 이만큼 앞 (m)
 
         private VillagerSystem _villagers;                  // 마을 사람 (null = 아직 만들지 않음)
         private bool _isVillagerVisible = true;             // 마을 사람을 보이는가
@@ -43,6 +47,8 @@ namespace csgl3d
                 _villagers.Spawned = DyeVillager;
             }
 
+            _villagers.GatherPoint = VILLAGER_GATHER_TEST ? GetVillagerGatherPoint(player, camera) : (Vertex3f?)null;
+
             int before = _villagers.Villagers.Count;
             _villagers.Update(duration, player.FootWorld, _clock.Hour, IsVillagerInView);
             if (_villagers.Villagers.Count > before) ApplyCharacterBodyVisibility();
@@ -61,6 +67,16 @@ namespace csgl3d
         /// 멀리 있는 사람은 가벼운 모양으로 그리게 한다. 주인공은 언제나 원래 모양이다
         /// ! `PrepareRender` 가 그릴 캐릭터를 추린 뒤에 부른다
         /// </summary>
+        private static Vertex3f GetVillagerGatherPoint(Character player, Camera camera)
+        {
+            Vertex3f foot = player.FootWorld;
+            float dx = camera.Forward.x, dy = camera.Forward.y;
+            float length = (float)Math.Sqrt(dx * dx + dy * dy);
+            if (length < 0.01f) return foot;
+
+            return new Vertex3f(foot.x + dx / length * VILLAGER_GATHER_AHEAD, foot.y + dy / length * VILLAGER_GATHER_AHEAD, foot.z);
+        }
+
         private void UpdateActorDetail(Vertex3f eye)
         {
             for (int i = 0; i < _characters.VisibleCount; i++)
@@ -70,8 +86,10 @@ namespace csgl3d
 
                 Vertex3f foot = character.FootWorld;
                 float dx = foot.x - eye.x, dy = foot.y - eye.y, dz = foot.z - eye.z;
+                float squared = dx * dx + dy * dy + dz * dz;
                 float limit = VILLAGER_FAR_DISTANCE + (human.IsFar ? -VILLAGER_FAR_MARGIN : VILLAGER_FAR_MARGIN);
-                human.IsFar = dx * dx + dy * dy + dz * dz > limit * limit;
+                human.IsFar = squared > limit * limit;
+                human.IsShadowFar = squared > VILLAGER_FAR_SHADOW_DISTANCE * VILLAGER_FAR_SHADOW_DISTANCE;
             }
         }
 
@@ -121,7 +139,7 @@ namespace csgl3d
             CharacterKind kind = CreateVillagerBodyKind(villager, ACTOR_HEIGHT, _villagerWalk);
             kind.ModelFactory = name =>
             {
-                Human human = new Human(name, rig) { Outfit = new Outfit(rig.TexturedModels, _villagerManFarBody) };
+                Human human = new Human(name, rig) { Outfit = new Outfit(rig.TexturedModels, _villagerManFarBody), IsCrowd = true };
                 foreach (string key in villager.Wears)
                     if (_garments.TryGetValue(key, out Garment garment)) human.Outfit.Wear(garment);
                 return human;
@@ -141,7 +159,12 @@ namespace csgl3d
 
             string walk = _womanRig.GetMotion(VILLAGER_WALK_MOTION) != null ? VILLAGER_WALK_MOTION : _womanKind.WalkMotion;
             CharacterKind kind = CreateVillagerBodyKind(villager, VILLAGER_WOMAN_HEIGHT, walk);
-            kind.ModelFactory = CreateWoman;
+            kind.ModelFactory = name =>
+            {
+                Human woman = CreateWoman(name);
+                woman.IsCrowd = true;
+                return woman;
+            };
             return kind;
         }
 

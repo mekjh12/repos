@@ -1,5 +1,6 @@
 ﻿using OpenGL;
 using System;
+using System.Runtime.CompilerServices;
 using ZetaExt;
 
 namespace Animate
@@ -15,21 +16,37 @@ namespace Animate
         public static float Decay(float rate, float time) => 1.0f - (float)Math.Exp(-rate * time);
 
         /// <summary>두 점의 사이. `weight` 가 0 이면 `from`, 1 이면 `to` 이다</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vertex3f Mix(Vertex3f from, Vertex3f to, float weight) => from + (to - from) * weight;
 
         /// <summary>점을 변환한다</summary>
-        public static Vertex3f Transform(Matrix4x4f m, Vertex3f p) => Rotate(m, p) + m.Position;
+        public static unsafe Vertex3f Transform(in Matrix4x4f matrix, Vertex3f p)
+        {
+            fixed (Matrix4x4f* pointer = &matrix)
+            {
+                float* m = (float*)pointer;
+                return new Vertex3f(
+                    m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12],
+                    m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
+                    m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]);
+            }
+        }
 
         /// <summary>방향을 변환한다 (자리는 더하지 않는다)</summary>
-        public static Vertex3f Rotate(Matrix4x4f m, Vertex3f v)
+        public static unsafe Vertex3f Rotate(in Matrix4x4f matrix, Vertex3f v)
         {
-            return new Vertex3f(
-                m[0, 0] * v.x + m[1, 0] * v.y + m[2, 0] * v.z,
-                m[0, 1] * v.x + m[1, 1] * v.y + m[2, 1] * v.z,
-                m[0, 2] * v.x + m[1, 2] * v.y + m[2, 2] * v.z);
+            fixed (Matrix4x4f* pointer = &matrix)
+            {
+                float* m = (float*)pointer;
+                return new Vertex3f(
+                    m[0] * v.x + m[4] * v.y + m[8] * v.z,
+                    m[1] * v.x + m[5] * v.y + m[9] * v.z,
+                    m[2] * v.x + m[6] * v.y + m[10] * v.z);
+            }
         }
 
         /// <summary>단위 길이로 만든다. 너무 짧으면 그대로 돌려준다</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vertex3f Unit(Vertex3f v)
         {
             float length = v.Length();
@@ -37,6 +54,7 @@ namespace Animate
         }
 
         /// <summary>길이를 `max` 까지로 줄인다</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vertex3f Limit(Vertex3f v, float max)
         {
             float length = v.Length();
