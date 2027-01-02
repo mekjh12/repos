@@ -1,7 +1,7 @@
 ﻿#version 430 core
 
 // 상수 정의
-const int MAx_JOINTS = 128;    // 최대 조인트 수
+const int MAx_JOINTS = 160;    // 최대 조인트 수
 const int MAx_WEIGHTS = 4;     // 정점당 최대 가중치 수
 
 // 입력 속성
@@ -33,7 +33,7 @@ layout(std140, binding = 0) uniform CameraBlock
 // 새로 추가
 layout (std140) uniform BoneMatrices
 {
-    mat4 finalAnimatedBoneMatrix[128];
+    mat4 finalAnimatedBoneMatrix[160];
 };
 
 uniform mat4 vp = mat4(1.0);				// 뷰-투영 행렬

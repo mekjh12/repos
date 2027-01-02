@@ -10,7 +10,7 @@ namespace Animate
     /// </summary>
     public class Animator
     {
-        private const int MAx_BONES_COUNT = 128;
+        private const int MAx_BONES_COUNT = 160;
         private const float MIN_FADE_TIME = 0.005f;     // 전환 시간이 이보다 짧으면 섞지 않고 바로 바꾼다 (초)
         private const float MIN_AXIS_LENGTH = 1.0e-6f;  // 축이 이보다 짧으면 방향이 없다고 본다
 

@@ -108,7 +108,9 @@
     <Compile Include="Streamer\ElevationGrid.cs" />
     <Compile Include="Streamer\FeatureSdfStreamer.cs" />
     <Compile Include="Streamer\GeneratedTree.cs" />
+    <Compile Include="Streamer\IFeatureLayer.cs" />
     <Compile Include="Streamer\IZoneShaper.cs" />
+    <Compile Include="Streamer\ZoneStreamer.Road.cs" />
     <Compile Include="Streamer\IWorkedLand.cs" />
     <Compile Include="Streamer\LandUseMap.cs" />
     <Compile Include="Streamer\RegionFeatureStreamer.cs" />
@@ -170,6 +172,7 @@
     <None Include="GpuShader\inc_shore_gravel.glsl" />
     <None Include="GpuShader\inc_water_surface.glsl" />
     <None Include="GpuShader\inc_wind.glsl" />
+    <None Include="GpuShader\inc_road.glsl" />
     <None Include="GpuShader\inc_yard_ground.glsl" />
     <None Include="GpuShader\terrain_hiz.frag" />
     <None Include="GpuShader\terrain_shadow.frag" />

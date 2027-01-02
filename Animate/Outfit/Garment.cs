@@ -13,6 +13,7 @@ namespace Animate
     public sealed class Garment
     {
         private const string HEM_BONE = "hem_0_0";          // 자락 뼈의 첫째
+        private const string TRAIL_BONE = "goreum_0_0";     // 고름 뼈의 첫째
 
         private readonly string[] _hiddenMaterials;         // 이 옷을 입으면 그리지 않는 재질 (몸과 다른 옷)
         private readonly List<TexturedModel> _models;       // 옷의 모델
@@ -26,19 +27,23 @@ namespace Animate
         /// <summary>흔들리는 자락이 있는가. 있으면 `HemSway` 가 자락 뼈를 돌린다</summary>
         public bool HasHem { get; private set; }
 
+        /// <summary>흔들리는 소매나 고름이 있는가. 있으면 `TrailSway` 가 그 뼈를 돌린다</summary>
+        public bool HasTrail { get; private set; }
+
         /// <summary>이 옷을 입으면 그리지 않는 재질 (몸과 다른 옷)</summary>
         public IReadOnlyList<string> HiddenMaterials => _hiddenMaterials;
 
         /// <summary>옷의 모델</summary>
         public IReadOnlyList<TexturedModel> Models => _models;
 
-        private Garment(string key, string slot, string[] hiddenMaterials, List<TexturedModel> models, bool hasHem)
+        private Garment(string key, string slot, string[] hiddenMaterials, List<TexturedModel> models, bool hasHem, bool hasTrail)
         {
             Key = key;
             Slot = slot;
             _hiddenMaterials = hiddenMaterials ?? new string[0];
             _models = models;
             HasHem = hasHem;
+            HasTrail = hasTrail;
         }
 
         /// <summary>
@@ -61,7 +66,7 @@ namespace Animate
                 if (body.Armature.GetBoneIndex(bones[i]) != i)
                     throw new InvalidDataException($"{file}: 옷의 뼈대가 몸과 다름 ({i}번 뼈 {bones[i]}, 몸에서는 {body.Armature.GetBoneIndex(bones[i])}번)");
 
-            return new Garment(key, slot, hiddenMaterials, models, armature.IsExistBoneIndex(HEM_BONE));
+            return new Garment(key, slot, hiddenMaterials, models, armature.IsExistBoneIndex(HEM_BONE), armature.IsExistBoneIndex(TRAIL_BONE));
         }
     }
 }

@@ -202,6 +202,7 @@ namespace Terrain.Streamer
             _nearZoneStreamer.Update(_currentTime, duration, x, y);
             _nearZoneStreamer.UpdateEdits();
             _nearZoneStreamer.UpdateLand();       // 일군 땅과 그 그림 (ZoneStreamer.Land.cs)
+            _nearZoneStreamer.UpdateRoad();       // 놓은 길 (ZoneStreamer.Road.cs)
             _nearZoneStreamer.UpdateYardMasks();   // 구조물 둘레의 흙바닥 (ZoneStreamer.YardMask.cs)
 
             // 4. 근거리 나무 비동기 업데이트

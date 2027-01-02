@@ -8,7 +8,7 @@ namespace Animate
     /// </summary>
     public class BoneMatrixUBO : IDisposable
     {
-        private const int MAX_BONES = 128; // ani.vert의 배열 크기와 같아야 함
+        private const int MAX_BONES = 160; // ani.vert의 배열 크기와 같아야 함. 사람은 몸 146개에 부착용 뼈가 더 붙는다 (256개 = 16 KB 를 넘기지 않는다)
         private const uint BINDING_POINT = 10; // uniform block 바인딩 포인트 (0=카메라, 1=조명, 2=대기, 4=그림자, 5=풀)
 
         private uint _uboHandle; // UBO 핸들

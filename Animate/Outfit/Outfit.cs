@@ -20,6 +20,9 @@ namespace Animate
         /// <summary>흔들리는 자락이 있는 옷을 입었는가</summary>
         public bool HasHem { get; private set; }
 
+        /// <summary>흔들리는 소매나 고름이 있는 옷을 입었는가</summary>
+        public bool HasTrail { get; private set; }
+
         /// <summary>아무것도 입지 않은 옷차림을 만든다</summary>
         /// <param name="body">몸의 모델</param>
         public Outfit(IReadOnlyList<TexturedModel> body)
@@ -55,6 +58,7 @@ namespace Animate
             foreach (Garment garment in _worn) AddVisible(garment.Models, hidden);
 
             HasHem = _worn.Exists(garment => garment.HasHem);
+            HasTrail = _worn.Exists(garment => garment.HasTrail);
         }
 
         private void AddVisible(IReadOnlyList<TexturedModel> models, HashSet<string> hidden)

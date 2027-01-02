@@ -1,6 +1,7 @@
 ﻿using OpenGL;
 using System;
 using ZetaExt;
+using static Animate.SwayMath;
 
 namespace Animate
 {
@@ -55,11 +56,8 @@ namespace Animate
         private const float LYING_PULL = 40.0f;                 // 눕거나 구를 때 본래의 모양으로 돌아가려는 정도 (1/초)
         private const float LYING_START = 0.30f;                // 골반이 70도 넘게 기울면 누운 것으로 보기 시작한다 (기울기의 코사인)
         private const float LYING_RANGE = 0.35f;                // 다 누운 것으로 볼 때까지의 폭 (코사인)
-        private const float MAX_AIR_SPEED = 4.5f;               // 자락이 느끼는 맞바람의 한계 (m/s)
-        private const float MAX_INERTIA = 10.0f;                // 자락이 느끼는 몸의 가속도의 한계 (m/s^2)
         private const float MAX_POINT_SPEED = 5.0f;             // 점의 빠르기의 한계 (m/s)
         private const float KICK = 0.4f;                        // 다리에 밀리거나 길이를 맞춘 몫 가운데 빠르기로 남는 비율. 작을수록 덜 튄다
-        private const float SPEED_SMOOTH = 0.10f;               // 몸의 빠르기를 고르게 하는 시간 (초)
         private const float RING_MIN = 0.55f;                   // 이웃한 줄의 가장 좁은 간격 (본래 간격의 비율)
         private const float RING_MAX = 1.25f;                   // 이웃한 줄의 가장 넓은 간격 (본래 간격의 비율)
         private const float THIGH_TOP_RADIUS = 0.108f;          // 허벅지 위쪽의 반지름 (바지 포함, m)
@@ -70,7 +68,6 @@ namespace Animate
         private const float PASS_RATIO = 0.5f;                  // 기둥의 반대쪽으로 이만큼 지나온 점은 그쪽으로 내보낸다 (반지름의 비율)
         private const float GROUND_GAP = 0.03f;                 // 땅에서 띄우는 높이 (m)
         private const float GUST_RATE = 1.7f;                   // 바람이 세졌다 약해지는 빠르기 (라디안/초)
-        private const float TINY = 1.0e-5f;                     // 이보다 짧으면 방향이 없다고 본다
 
         private readonly Bone[] _bones = new Bone[COLUMNS * ROWS];          // 자락 뼈 (줄 * ROWS + 마디)
         private readonly Bone _hip;                                         // 골반 뼈
@@ -92,8 +89,7 @@ namespace Animate
         private readonly LegPart[] _partsBefore = new LegPart[LEG_PARTS];   // 지난 프레임의 다리 기둥
         private readonly Vertex3f[] _sides = new Vertex3f[COLUMNS * LEG_PARTS];         // 줄마다 바깥쪽 (월드의 축)
         private float _segment;                                             // 마디의 길이 (m)
-        private Vertex3f _place;                                            // 지난 프레임의 캐릭터 자리 (월드)
-        private Vertex3f _bodySpeed;                                        // 고르게 한 몸의 빠르기 (m/s)
+        private readonly BodyDrift _drift = new BodyDrift();                // 몸이 나아가는 빠르기와 가속도
         private float _time;                                                // 바람의 시계 (초)
         private float _ripple;                                              // 물결이 흘러온 만큼 (라디안)
         private bool _hasPoints;                                            // 점이 자리를 잡았는가
@@ -186,10 +182,10 @@ namespace Animate
 
             if (duration > 0.0f)
             {
-                Vertex3f inertia = UpdateBodySpeed(duration, place);
+                _drift.Update(duration, place);
                 float time = Math.Min(duration, STEP_TIME * MAX_STEPS);
                 int steps = distance > FINE_DISTANCE ? 1 : Math.Max(1, (int)Math.Ceiling(time / STEP_TIME - 0.01f));
-                for (int i = 1; i <= steps; i++) Solve(time / steps, (float)i / steps, inertia);
+                for (int i = 1; i <= steps; i++) Solve(time / steps, (float)i / steps, _drift.Inertia);
             }
 
             Array.Copy(_shape, _shapeBefore, _shape.Length);
@@ -273,23 +269,8 @@ namespace Animate
         {
             Array.Copy(_shape, _points, _points.Length);
             Array.Clear(_speeds, 0, _speeds.Length);
-            _place = place;
-            _bodySpeed = Vertex3f.Zero;
+            _drift.Reset(place);
             _hasPoints = true;
-        }
-
-        /// <summary>
-        /// 몸의 빠르기를 고르게 갱신한다
-        /// </summary>
-        /// <returns>자락이 느끼는 관성 (몸의 가속도의 반대, m/s^2)</returns>
-        private Vertex3f UpdateBodySpeed(float duration, Vertex3f place)
-        {
-            Vertex3f speed = Limit((place - _place) * (1.0f / duration), MAX_AIR_SPEED);   // 순간 이동해도 자락이 뒤집히지 않는다
-            _place = place;
-
-            Vertex3f change = (speed - _bodySpeed) * (1.0f - (float)Math.Exp(-duration / SPEED_SMOOTH));
-            _bodySpeed += change;
-            return Limit(change * (-1.0f / duration), MAX_INERTIA);
         }
 
         /// <summary>
@@ -302,7 +283,7 @@ namespace Animate
         {
             _time += time;
             float gust = 0.6f + 0.25f * (float)Math.Sin(_time * GUST_RATE) + 0.15f * (float)Math.Sin(_time * GUST_RATE * 2.7f);
-            Vertex3f air = Limit(Wind * gust - _bodySpeed, MAX_AIR_SPEED);
+            Vertex3f air = Limit(Wind * gust - _drift.Speed, BodyDrift.MAX_AIR_SPEED);
             Vertex3f force = inertia - new Vertex3f(0.0f, 0.0f, GRAVITY);
             float push = Decay(AIR_PUSH, time);
             float slide = Decay(AIR_SLIDE, time);
@@ -536,39 +517,8 @@ namespace Animate
             return new Matrix4x4f(x.x, x.y, x.z, 0.0f, y.x, y.y, y.z, 0.0f, z.x, z.y, z.z, 0.0f, p.x, p.y, p.z, 1.0f);
         }
 
-        /// <summary>1초에 `rate` 로 다가갈 때 `time` 동안 다가가는 비율 (0 ~ 1)</summary>
-        private static float Decay(float rate, float time) => 1.0f - (float)Math.Exp(-rate * time);
-
         private static int Next(int column) => (column + 1) % COLUMNS;
 
         private static int Previous(int column) => (column + COLUMNS - 1) % COLUMNS;
-
-        private static Vertex3f Mix(Vertex3f from, Vertex3f to, float weight) => from + (to - from) * weight;
-
-        /// <summary>점을 변환한다</summary>
-        private static Vertex3f Transform(Matrix4x4f m, Vertex3f p) => Rotate(m, p) + m.Position;
-
-        /// <summary>방향을 변환한다 (자리는 더하지 않는다)</summary>
-        private static Vertex3f Rotate(Matrix4x4f m, Vertex3f v)
-        {
-            return new Vertex3f(
-                m[0, 0] * v.x + m[1, 0] * v.y + m[2, 0] * v.z,
-                m[0, 1] * v.x + m[1, 1] * v.y + m[2, 1] * v.z,
-                m[0, 2] * v.x + m[1, 2] * v.y + m[2, 2] * v.z);
-        }
-
-        /// <summary>단위 길이로 만든다. 너무 짧으면 그대로 돌려준다</summary>
-        private static Vertex3f Unit(Vertex3f v)
-        {
-            float length = v.Length();
-            return length > TINY ? v * (1.0f / length) : v;
-        }
-
-        /// <summary>길이를 `max` 까지로 줄인다</summary>
-        private static Vertex3f Limit(Vertex3f v, float max)
-        {
-            float length = v.Length();
-            return length > max ? v * (max / length) : v;
-        }
     }
 }

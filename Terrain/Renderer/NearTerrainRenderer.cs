@@ -302,6 +302,7 @@ namespace Terrain
             shader.LoadEditMaskHandle(_streamingManager.NearZoneStreamer.GetEditMaskHandle(zx, zy));
             shader.LoadYardMaskHandle(_streamingManager.NearZoneStreamer.GetYardMaskHandle(zx, zy));
             shader.LoadFarmHandle(_streamingManager.NearZoneStreamer.GetLandHandle(zx, zy));
+            shader.LoadRoadHandle(_streamingManager.NearZoneStreamer.GetRoadHandle(zx, zy));
             shader.LoadBlendFactor(blendFactor);
 
             // 풀 무늬는 60 m 안에서만 보인다. 먼 존은 읽지 않게 한다

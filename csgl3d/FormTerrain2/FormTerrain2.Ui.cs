@@ -84,6 +84,7 @@ namespace csgl3d
         private const int ITEM_PALACE_INTERIOR = 220;    // 아이템 번호: 전각 안 꾸미기 (FormTerrain2.PalaceInterior.cs)
         private const int ITEM_BOAT = 221;          // 아이템 번호: 나룻배 놓기 (FormTerrain2.Boat.cs)
         private const int ITEM_LANDING = 222;       // 아이템 번호: 나루터 놓기 (FormTerrain2.Bridge.cs)
+        private const int ITEM_ROAD = 223;          // 아이템 번호: 첫 길. RoadKind 의 순서대로 이어진다 (FormTerrain2.Road.cs)
         private const int ITEM_TREE = 230;          // 아이템 번호: 첫 나무. ITEM_TREE + 데이터 수종 번호
         private static readonly Keys[] SUB_KEYS =   // 세부 칸마다 누르는 키. 걷는 키(W A S D)는 뺀다
         {
@@ -201,7 +202,8 @@ namespace csgl3d
         {
             new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3, ITEM_PADDY, ITEM_FIELD),
             new HotbarGroup("바닥과 다리", GetPieceItem(KoreaPieces.Platform), GetPieceItem(KoreaPieces.EarthPlatform), GetPieceItem(KoreaPieces.WoodDeck), GetPieceItem(KoreaPieces.Railing),
-                GetPieceItem(KoreaPieces.StoneStairs), ITEM_BRIDGE, ITEM_BRIDGE + 1, ITEM_LANDING, ITEM_BOAT),
+                GetPieceItem(KoreaPieces.StoneStairs), ITEM_BRIDGE, ITEM_BRIDGE + 1, ITEM_LANDING, ITEM_BOAT,
+                ITEM_ROAD, ITEM_ROAD + 1, ITEM_ROAD + 2, ITEM_ROAD + 3),
             new HotbarGroup("기둥, 벽, 문", KoreaPieces.Column, KoreaPieces.PlasterWall, KoreaPieces.MudWall, KoreaPieces.MudWindow,
                 KoreaPieces.PaperDoor, KoreaPieces.MudDoor, KoreaPieces.PlankDoor),
             new HotbarGroup("궁궐", GetPieceItem(KoreaPieces.PalaceColumn), GetPieceItem(KoreaPieces.PalaceColumnTop), GetPieceItem(KoreaPieces.BracketStrip), GetPieceItem(KoreaPieces.BracketHead),
@@ -700,6 +702,11 @@ namespace csgl3d
                 content.IconLabel = "안";
                 content.IconColor = THRONE_COLOR;
             }
+            else if (itemId >= ITEM_ROAD && itemId < ITEM_ROAD + ROAD_NAMES.Length)
+            {
+                content.IconLabel = ROAD_NAMES[itemId - ITEM_ROAD].Substring(0, 1);
+                content.IconColor = PAD_COLOR;
+            }
             else if (itemId == ITEM_LANDING)
             {
                 content.IconLabel = "루";
@@ -764,6 +771,7 @@ namespace csgl3d
             if (itemId == ITEM_RAMPART) return "rampart";
             if (itemId == ITEM_BOAT) return "boat";
             if (itemId == ITEM_LANDING) return "landing";
+            if (itemId >= ITEM_ROAD && itemId < ITEM_ROAD + ROAD_NAMES.Length) return "road_" + (itemId - ITEM_ROAD);
             if (itemId >= ITEM_PALACE_YARD && itemId < ITEM_PALACE_YARD + YARD_LABELS.Length) return "yard_" + (itemId - ITEM_PALACE_YARD);
             if (itemId >= ITEM_TREE) return "tree_" + (itemId - ITEM_TREE);
             if (itemId >= ITEM_THROW) return "throw_" + (itemId - ITEM_THROW);
@@ -783,6 +791,7 @@ namespace csgl3d
             if (itemId == ITEM_PALACE_INTERIOR) return "전각 안 꾸미기 (Ctrl + 휠 = 꾸미는 정도)";
             if (itemId == ITEM_BOAT) return "나룻배 놓기 (Ctrl + 휠 = 방향)";
             if (itemId == ITEM_LANDING) return "나루터 놓기 (배를 함께 댄다)";
+            if (itemId >= ITEM_ROAD && itemId < ITEM_ROAD + ROAD_NAMES.Length) return ROAD_NAMES[itemId - ITEM_ROAD] + " (Ctrl + 휠 = 폭)";
             if (itemId == ITEM_RAMPART) return "성벽 쌓기 (점을 이어 긋기)";
             if (itemId >= ITEM_PALACE_YARD && itemId < ITEM_PALACE_YARD + YARD_LABELS.Length) return GetYardName((PalaceYardForm)(itemId - ITEM_PALACE_YARD)) + " 세우기";
             if (itemId >= ITEM_TREE) return GetTreeName(itemId - ITEM_TREE);

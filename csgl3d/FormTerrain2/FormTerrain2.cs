@@ -336,7 +336,7 @@ namespace csgl3d
             _terrainRenderer.Clock = _clock;
             _terrainRenderer.Plants.Density = IniFile.GetPrivateProfileFloat("plant", "Density", 1f);
             if (_forestPass != null) _forestPass.GroundCover = _structureGroundCover;   // 집이 선 자리의 나무를 뺀다 (FormTerrain2.Structure.cs)
-            if (_forestPass != null) _forestPass.ReservedLand = _farms;   // 논밭의 나무를 뺀다 (FormTerrain2.Farm.cs)
+            if (_forestPass != null) _forestPass.ReservedLand = _reservedLands;   // 논밭과 길의 나무를 뺀다 (FormTerrain2.Road.cs)
             ShowMissingTreeFiles();
             // _forestPass.StatsLog = true;   // 숲 통계 로그(굽기·높이 샘플·LOD)가 필요할 때
 

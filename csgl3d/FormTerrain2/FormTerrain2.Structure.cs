@@ -114,11 +114,12 @@ namespace csgl3d
             RiverBed riverBed = new RiverBed();
             _terrainStreamer.NearZoneStreamer.River = riverBed;    // 강바닥과 강가를 수면에 맞춘다. 지도는 아래의 _river 가 넣는다
             InitFarms();   // 논밭 (FormTerrain2.Farm.cs). 월드 마을이 닦은 땅을 보므로 먼저 만든다
+            InitRoads();   // 길 긋기 (FormTerrain2.Road.cs)
             InitPalace(zoneHeight);   // 궁 한 번에 짓기 (FormTerrain2.Palace.cs)
             _worldVillages = new WorldVillageMaker(_structures, _structureStreamer, _terrainStreamer);
             _worldBridges = new WorldBridgeMaker(_structures, _structureStreamer, _terrainStreamer);      // 길에 다리 놓기 (FormTerrain2.Bridge.cs)
             InitTrees();   // 나무 심기와 베기 (FormTerrain2.Tree.cs)
-            _rocks = new RockField(_structures, _structureStreamer, _terrainStreamer, _structureGroundCover, _farms) { Density = _theme.Ground.BoulderDensity, River = riverBed };
+            _rocks = new RockField(_structures, _structureStreamer, _terrainStreamer, _structureGroundCover, _reservedLands) { Density = _theme.Ground.BoulderDensity, River = riverBed };
             _terrainStreamer.NearZoneStreamer.GroundCover = _structureGroundCover;   // 마당과 고샅의 흙바닥
             _terrainRenderer.LandUse.Yards = new StructureFarYards(_structureStreamer, Constants.TERRAIN_ZONE_SIZE, store => new StructureYardGround(store));      // 먼 마을의 흙바닥
             _terrainRenderer.Plants.GroundCover = _structureGroundCover;   // 나무는 숲을 만든 뒤에 잇는다 (Start)
@@ -126,7 +127,7 @@ namespace csgl3d
                 (zoneX, zoneY) => _terrainStreamer.GetZoneBlendFactor(zoneX, zoneY), NearTerrainRenderer.OUTER_BLEND_WIDTH);
             _structureRenderer = new StructureRenderer(StrRes.PROJECT_PATH, _theme.FindGround(_theme.Ground.Boulder), new KoreaPieceBuilder()) { Streamer = _structureStreamer, Ground = _structureGround };
             _cliffs = new CliffRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, _structureRenderer,
-                _structures, _structureStreamer, _structureGroundCover, _farms,
+                _structures, _structureStreamer, _structureGroundCover, _reservedLands,
                 new CragStore(Path.Combine(GetSaveFolder(CRAG_SAVE_FOLDER), CRAG_SAVE_FILE)),
                 Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"), Path.Combine(ProjectFolder.CliffCache, _world.Name))
             { Strength = _theme.Ground.CragStrength, Steepness = (float)Math.Tan(_theme.Ground.CragSlope * Math.PI / 180.0) };
@@ -187,7 +188,7 @@ namespace csgl3d
         /// </summary>
         private bool HandleStructureWheel(int delta)
         {
-            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && !IsPalaceRoofSelected() && !GetSelectedYardForm().HasValue && !IsPalaceSelected() && !IsRampartSelected() && !IsPalaceInteriorSelected() && !IsBoatSelected()
+            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && !IsPalaceRoofSelected() && !GetSelectedYardForm().HasValue && !IsPalaceSelected() && !IsRampartSelected() && !IsPalaceInteriorSelected() && !IsBoatSelected() && !GetSelectedRoadKind().HasValue
                 && !GetSelectedCragKind().HasValue && GetSelectedTreeSpecies() < 0)) return false;
             if ((ModifierKeys & Keys.Control) == 0) return false;
 
@@ -237,6 +238,11 @@ namespace csgl3d
                 TurnBoat(notches);      // FormTerrain2.Boat.cs
                 return true;
             }
+            if (GetSelectedRoadKind().HasValue)
+            {
+                ChangeRoadWidth(notches);      // FormTerrain2.Road.cs
+                return true;
+            }
             if (IsRampartSelected())
             {
                 ChangeRampart(notches, (ModifierKeys & Keys.Shift) != 0);
@@ -276,6 +282,7 @@ namespace csgl3d
             UpdateFarms(camera);
             ReleasePalaceTool();
             ReleaseRampartTool();                // FormTerrain2.Rampart.cs
+            ReleaseRoadTool();                   // FormTerrain2.Road.cs
             UpdateWorldBridges(camera);          // FormTerrain2.Bridge.cs
             UpdateCragPending();                 // FormTerrain2.Cliff.cs
             if (UpdateErasing(camera)) return;   // 지우는 동안에는 놓지 않는다
@@ -347,6 +354,14 @@ namespace csgl3d
             {
                 if ((ModifierKeys & Keys.Shift) != 0 && !isSizing) UpdateRampartRemoving(camera, isPlaceRequested);   // FormTerrain2.Rampart.cs
                 else UpdateRampartPlacing(camera, isPlaceRequested);
+                return;
+            }
+
+            RoadKind? road = GetSelectedRoadKind();
+            if (road.HasValue)
+            {
+                if ((ModifierKeys & Keys.Shift) != 0 && !isSizing) UpdateRoadRemoving(camera, isPlaceRequested);   // FormTerrain2.Road.cs
+                else UpdateRoadPlacing(camera, road.Value, isPlaceRequested);
                 return;
             }
 

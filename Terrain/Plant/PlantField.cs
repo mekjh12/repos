@@ -168,6 +168,7 @@ namespace Terrain.Plant
                 int version = zones.GetEditVersion(zoneX, zoneY);
                 version = version * 31 + zones.GetYardVersion(zoneX, zoneY);
                 version = version * 31 + zones.GetLandVersion(zoneX, zoneY);
+                version = version * 31 + zones.GetRoadVersion(zoneX, zoneY);
                 version = version * 31 + (GroundCover?.GetWildRockVersion(zoneX, zoneY) ?? 0);
                 version = version * 31 + height.GetHashCode();
                 version = version * 31 + _streamer.GetZoneNormalHandle(zoneX, zoneY).GetHashCode();

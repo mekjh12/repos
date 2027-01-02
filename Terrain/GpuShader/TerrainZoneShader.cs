@@ -72,6 +72,7 @@ namespace Terrain
         private int _locSdfHandle;          // 존이 속한 mid 타일 SDF
         private int _locZoneFeatureHandle;  // 존 피처맵 (R8ui 비트플래그)
         private int _locYardMaskHandle;     // 존 마당 마스크 (R8, 마당과 고샅 = 다져진 흙)
+        private int _locRoadHandle;         // 존 길 그림 (RGBA8, 놓은 길)
         private int _locFarmHandle;         // 존 논밭 그림 (RGBA8, 둘레까지의 거리와 논, 밭)
         private int _locFarmSoilHandle;     // 논밭의 흙 무늬 (inc_farm_ground.glsl)
         private int _locLandUseHandle;      // 먼 땅의 쓰임새 (inc_land_use.glsl)
@@ -137,6 +138,7 @@ namespace Terrain
             _locSdfHandle = GetUniformLocation("uSdfHandle");
             _locZoneFeatureHandle = GetUniformLocation("uZoneFeatureHandle");
             _locYardMaskHandle = GetUniformLocation("uYardMaskHandle");
+            _locRoadHandle = GetUniformLocation("uRoadHandle");
             _locFarmHandle = GetUniformLocation("uFarmHandle");
             _locFarmSoilHandle = GetUniformLocation("uFarmSoilHandle");
             _locLandUseHandle = GetUniformLocation("uLandUseHandle");
@@ -174,6 +176,8 @@ namespace Terrain
             => LoadUniformHandle(_locEditMaskHandle, handle);
 
         /// <summary>존 마당 마스크 핸들. 0 이면 흙바닥 없음.</summary>
+        public void LoadRoadHandle(ulong handle)
+            => LoadUniformHandle(_locRoadHandle, handle);
         public void LoadYardMaskHandle(ulong handle)
             => LoadUniformHandle(_locYardMaskHandle, handle);
 

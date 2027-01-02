@@ -474,6 +474,7 @@ namespace Terrain.Streamer
             RegisterGround(zx, zy, _cache[(zx, zy)], landVersion, landRect);   // 닦은 땅의 법선 (ZoneStreamer.Land.cs)
             ApplyEditsOnLoad(zx, zy, _cache[(zx, zy)], null);   // 저장된 지형 편집 반영 (ZoneStreamer.Edit.cs)
             PatchSharedEdgesOnLoad(zx, zy, _cache[(zx, zy)]);   // 이웃 편집이 닿은 가장자리 법선 (ZoneStreamer.NormalPatch.cs)
+            ApplyRoadOnLoad(zx, zy, _cache[(zx, zy)]);          // 놓은 길 (ZoneStreamer.Road.cs)
 
             OnTileGpuUploaded((zx, zy));
 
@@ -574,6 +575,7 @@ namespace Terrain.Streamer
             ReleaseEditMask(tile);
             ReleaseYardMask(tile);
             ReleaseLand(tile);
+            ReleaseRoad(tile);
 
             if (tile.ElevHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.ElevHandle);
             if (tile.NormalHandle != 0) Gl.MakeTextureHandleNonResidentARB(tile.NormalHandle);
@@ -731,6 +733,7 @@ namespace Terrain.Streamer
         public void Dispose()
         {
             DisposeLand();       // 백그라운드에서 땅을 닦는 일이 끝나기를 기다린다 (ZoneStreamer.Land.cs)
+            DisposeRoad();       // 길 그림 (ZoneStreamer.Road.cs)
             DisposeEditSaver();   // 저장하지 않은 지형 편집을 먼저 파일에 쓴다 (ZoneStreamer.Edit.cs)
 
             foreach (var tile in _cache.Values) ReleaseGpu(tile);

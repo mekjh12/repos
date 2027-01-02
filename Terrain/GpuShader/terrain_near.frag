@@ -14,6 +14,7 @@
 #include "./../Grass/inc_grass_turf.glsl"      // MakeTurf(), ApplyTurfNormal() — 가까운 땅의 풀 무늬
 #include "inc_yard_ground.glsl"     // YardWeight(), YardSoilColor() — 마당과 고샅의 흙바닥
 #include "inc_farm_ground.glsl"     // GetFarmPoint() — 논바닥, 둑, 밭이랑
+#include "inc_road.glsl"            // RoadColor() — 놓은 길의 바닥
 #include "inc_land_use.glsl"        // ApplyLandUse() — 거친 땅으로 바뀌는 가장자리의 논밭과 흙바닥
 #include "inc_shore_gravel.glsl"    // ApplyShoreGravel() — 물가와 강바닥의 자갈
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"   // G-버퍼 인코딩 (팔면체 법선, 셰이딩 모델, 깊이)
@@ -203,6 +204,28 @@ void main()
         farmSlope   = farm.slope * farm.cover;
         gravelSlope *= 1.0 - farm.cover;
         grassCover *= 1.0 - farm.cover;
+    }
+
+    // ── 놓은 길 ──────────────────────────────────────────────
+    // 논밭과 마당 위에도 낸다. 물에는 그리지 않는다.
+    if (IsValid(uRoadHandle))
+    {
+        vec2  roadUV  = uv * (512.0 / 513.0) + vec2(0.5 / 513.0);          // 텍셀은 코너 정렬(0..512)
+        vec4  picture = textureGrad(sampler2D(uRoadHandle), roadUV, turfDx / NEAR_ZONE_SIZE, turfDy / NEAR_ZONE_SIZE);
+        if (picture.r < 0.65)       // 길가에서 2.4 m 안
+        {
+            int   kind    = int(texelFetch(sampler2D(uRoadHandle), ivec2(uv * 512.0 + 0.5), 0).b * 255.0 + 0.5);
+            float uvScale = TerrainTexScale() * 20.0;
+            vec3  soil    = textureGrad(sampler2D(terrainHandles[H_ROAD]), worldPos.xy * uvScale, dpdx.xy * uvScale, dpdy.xy * uvScale).rgb;
+            soil = GetRoadSoil(soil, worldPos.xy);
+            float cover;
+            vec3  paved = RoadColor(color.rgb, soil, picture, kind, worldPos.xy, max(length(turfDx), length(turfDy)), cover);
+            cover *= frag_in.hiWeight * (1.0 - masks.water);
+            color.rgb    = mix(color.rgb, paved, cover);
+            grassCover  *= 1.0 - cover;
+            farmSlope   *= 1.0 - cover;
+            gravelSlope *= 1.0 - cover;
+        }
     }
 
     // ── 거친 땅으로 바뀌는 가장자리 ──────────────────────────

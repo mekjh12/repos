@@ -23,6 +23,7 @@ namespace Animate
 
         EyeGaze _eyeGaze;                   // 눈동자와 눈 깜빡임
         HemSway _hemSway;                   // 도포 자락의 흔들림
+        TrailSway _trailSway;               // 소매와 고름의 흔들림
 
         Vertex3f _testPoint;
 
@@ -147,7 +148,11 @@ namespace Animate
         public Vertex3f Wind
         {
             get => _hemSway.Wind;
-            set => _hemSway.Wind = value;
+            set
+            {
+                _hemSway.Wind = value;
+                _trailSway.Wind = value;
+            }
         }
 
         public Human(string name, AnimRig aniRig) : base(name, aniRig, HUMAN_ACTION.A_T_POSE)
@@ -159,6 +164,7 @@ namespace Animate
             SetupHeadIK();
             _eyeGaze = new EyeGaze(_aniRig.Armature, name.GetHashCode());
             _hemSway = new HemSway(_aniRig.Armature);
+            _trailSway = new TrailSway(_aniRig.Armature);
 
             _hip = _aniRig.Armature[MIxAMORIG_BONENAME.mixamorig_Hips];
             _neck = _aniRig.Armature[MIxAMORIG_BONENAME.mixamorig_Neck];
@@ -530,7 +536,7 @@ namespace Animate
         /// 2. 발 배치 IK (`IsFootIKEnabled`)
         /// 3. 주요 본 월드 위치
         /// 4. 눈동자와 깜빡임 (`ViewerPosition` 이 가까울 때)
-        /// 5. 도포 자락 (자락이 있는 옷을 입었을 때)
+        /// 5. 도포 자락, 소매와 고름 (그런 뼈가 있는 옷을 입었을 때)
         /// ! 위치는 갱신 시점에 한 번만 구해 둔다. 팔 IK 로 포즈를 바꾼 뒤에는 값이 낡을 수 있다
         /// </summary>
         /// <param name="duration">지난 시간 (초)</param>
@@ -563,6 +569,10 @@ namespace Animate
             // 자락: 골반과 다리가 정해진 뒤에 자락 뼈를 돌린다. 벗었으면 다음에 입을 때 본래 모양에서 시작한다
             if (_outfit != null && _outfit.HasHem) _hemSway.Update(duration, ModelMatrix, _animator, ViewerPosition);
             else _hemSway.Reset();
+
+            // 소매와 고름: 고름의 아래쪽이 자락 위에 얹히므로 자락 다음에 한다
+            if (_outfit != null && _outfit.HasTrail) _trailSway.Update(duration, ModelMatrix, _animator, _outfit.HasHem, ViewerPosition);
+            else _trailSway.Reset();
         }
     }
 

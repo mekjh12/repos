@@ -71,6 +71,11 @@
     <Compile Include="Fog\FogRenderer.cs" />
     <Compile Include="Fog\FogWeather.cs" />
     <Compile Include="River\RiverBed.cs" />
+    <Compile Include="Road\Road.cs" />
+    <Compile Include="Road\RoadZone.cs" />
+    <Compile Include="Road\RoadStore.cs" />
+    <Compile Include="Road\RoadLayer.cs" />
+    <Compile Include="Road\ReservedLands.cs" />
     <Compile Include="River\RiverMap.cs" />
     <Compile Include="River\RiverMapMaker.cs" />
     <Compile Include="River\RiverMapPicture.cs" />
