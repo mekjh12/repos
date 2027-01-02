@@ -6,15 +6,20 @@ namespace Animate
 {
     /// <summary>
     /// # 도포 자락의 흔들림
-    /// 허리에 늘어뜨린 자락 뼈 24개(둘레 8줄, 줄마다 3마디)를 매 프레임 계산해서 돌린다
+    /// 허리에 늘어뜨린 자락 뼈 60개(둘레 12줄, 줄마다 5마디)를 매 프레임 계산해서 돌린다
     /// > 모션 파일에는 자락 뼈가 없다. 어떤 모션이든 따로 만들 것이 없다
     ///
     /// ## 동작
-    /// 1. 골반에서 허리의 여덟 점을 잡는다. 이 점들은 골반에 붙어 있다
-    /// 2. 아래의 점 24개를 중력, 바람, 몸이 나아가는 빠르기로 움직인다. 그래서 몸보다 늦게 따라온다
-    /// 3. 마디의 길이와 이웃한 줄의 간격을 지킨다
-    /// 4. 허벅지와 종아리를 기둥으로 보고, 속에 든 점을 밖으로 민다
-    /// 5. 점을 이어 뼈의 방향을 정하고 애니메이터에 덮어쓴다
+    /// 1. 골반에서 허리의 열두 점을 잡는다. 이 점들은 골반에 붙어 있다
+    /// 2. 아래의 점 60개를 중력, 바람, 몸이 나아가는 빠르기로 움직인다. 그래서 몸보다 늦게 따라온다
+    /// 3. 옆과 위아래의 점끼리 모양을 나누어 가진다. 한 곳이 꺾이지 않고 둥글게 휜다
+    /// 4. 마디의 길이와 이웃한 줄의 간격을 지킨다
+    /// 5. 허벅지와 종아리를 기둥으로 보고, 속에 든 점을 밖으로 민다
+    /// 6. 점을 이어 뼈의 방향을 정하고 애니메이터에 덮어쓴다
+    ///
+    /// ## 바람
+    /// - 천은 바람을 **겉면으로** 받는다. 바람을 마주 보는 쪽은 눌리고, 나란한 쪽은 미끄러져 지나간다
+    /// - 물결이 바람을 따라 자락을 타고 흘러간다. 허리에서는 작고 밑단으로 갈수록 크다
     ///
     /// ---
     /// ! 애니메이터와 발 배치 IK 가 다리와 골반을 정한 **뒤에** `Update` 를 불러야 한다
@@ -23,18 +28,30 @@ namespace Animate
     /// </summary>
     public sealed class HemSway
     {
-        private const int COLUMNS = 8;                          // 둘레의 줄 수 (앞에서 왼쪽으로 돈다)
-        private const int ROWS = 3;                             // 한 줄의 마디 수
+        private const int COLUMNS = 12;                         // 둘레의 줄 수 (앞에서 왼쪽으로 돈다)
+        private const int ROWS = 5;                             // 한 줄의 마디 수
         private const int NODES = ROWS + 1;                     // 한 줄의 점 수. 0번은 골반에 붙은 허리의 점이다
         private const int LEG_PARTS = 4;                        // 다리 기둥의 수 (왼 허벅지, 왼 종아리, 오른 허벅지, 오른 종아리)
         private const string HIP_BONE = "mixamorig_Hips";       // 허리의 점이 붙는 뼈
         private const float STEP_TIME = 1.0f / 90.0f;           // 한 번에 푸는 가장 긴 시간 (초)
         private const int MAX_STEPS = 4;                        // 한 프레임에 나눠 푸는 가장 많은 횟수
+        private const float FINE_DISTANCE = 10.0f;              // 카메라에서 이보다 멀면 한 프레임에 한 번만 푼다 (m)
+        private const float REST_DISTANCE = 45.0f;              // 이보다 멀면 풀지 않고 본래 모양으로 둔다 (m)
         private const float LONG_PAUSE = 0.5f;                  // 이보다 오래 쉬었으면 처음 자리에서 다시 시작한다 (초)
-        private const int ITERATIONS = 3;                       // 한 번 풀 때 길이와 충돌을 맞추는 횟수
+        private const int ITERATIONS = 4;                       // 한 번 풀 때 길이와 충돌을 맞추는 횟수
         private const float GRAVITY = 9.8f;                     // 중력 (m/s^2)
-        private const float AIR_DRAG = 3.5f;                    // 공기를 따라가는 정도 (1/초). 클수록 바람에 잘 날리고 빨리 가라앉는다
-        private const float SHAPE_PULL = 3.0f;                  // 본래의 모양으로 돌아가려는 정도 (1/초)
+        private const float AIR_PUSH = 6.0f;                    // 겉면을 마주 미는 공기를 따라가는 정도 (1/초). 클수록 바람에 잘 부푼다
+        private const float AIR_SLIDE = 1.3f;                   // 겉면을 스치는 공기를 따라가는 정도 (1/초). 작을수록 오래 흔들린다
+        private const float SHAPE_PULL_TOP = 3.0f;              // 허리에서 본래의 모양으로 돌아가려는 정도 (1/초)
+        private const float SHAPE_PULL_HEM = 0.6f;              // 밑단에서 본래의 모양으로 돌아가려는 정도 (1/초). 밑단이 더 자유롭다
+        private const float BEND_RING = 5.0f;                   // 옆의 줄과 모양을 나누어 가지는 정도 (1/초). 클수록 둘레가 둥글게 휜다
+        private const float BEND_DOWN = 4.0f;                   // 위아래의 마디와 모양을 나누어 가지는 정도 (1/초). 클수록 뻣뻣한 천이다
+        private const float RIPPLE = 2.2f;                      // 물결의 세기 (바람의 빠르기에 대한 비율)
+        private const float RIPPLE_CALM = 0.10f;                // 바람이 없을 때에도 남는 물결 (m/s)
+        private const float RIPPLE_RATE = 1.6f;                 // 물결이 흐르는 빠르기 (바람 1 m/s 마다 라디안/초)
+        private const float RIPPLE_RATE_CALM = 1.8f;            // 바람이 없을 때 물결이 흐르는 빠르기 (라디안/초)
+        private const float RIPPLE_ALONG = 6.0f;                // 바람을 따라 늘어선 물결의 촘촘함 (라디안/m)
+        private const float RIPPLE_DOWN = 5.0f;                 // 아래로 늘어선 물결의 촘촘함 (라디안/m)
         private const float LYING_PULL = 40.0f;                 // 눕거나 구를 때 본래의 모양으로 돌아가려는 정도 (1/초)
         private const float LYING_START = 0.30f;                // 골반이 70도 넘게 기울면 누운 것으로 보기 시작한다 (기울기의 코사인)
         private const float LYING_RANGE = 0.35f;                // 다 누운 것으로 볼 때까지의 폭 (코사인)
@@ -48,7 +65,7 @@ namespace Animate
         private const float THIGH_TOP_RADIUS = 0.108f;          // 허벅지 위쪽의 반지름 (바지 포함, m)
         private const float KNEE_RADIUS = 0.090f;               // 무릎의 반지름 (바지 포함, m)
         private const float ANKLE_RADIUS = 0.076f;              // 발목의 반지름 (바지 포함, m)
-        private const float SAMPLE_REACH = 0.045f;              // 살피는 점 사이로 다리가 빠지지 않게 기둥을 옆으로 넓히는 폭 (m)
+        private const float SAMPLE_REACH = 0.030f;              // 살피는 점 사이로 다리가 빠지지 않게 기둥을 옆으로 넓히는 폭 (m)
         private const float MAX_PUSH = 0.06f;                   // 한 번에 미는 가장 긴 거리 (m)
         private const float PASS_RATIO = 0.5f;                  // 기둥의 반대쪽으로 이만큼 지나온 점은 그쪽으로 내보낸다 (반지름의 비율)
         private const float GROUND_GAP = 0.03f;                 // 땅에서 띄우는 높이 (m)
@@ -66,6 +83,8 @@ namespace Animate
         private readonly Vertex3f[] _points = new Vertex3f[COLUMNS * NODES];    // 지금의 점 (캐릭터 기준, m)
         private readonly Vertex3f[] _before = new Vertex3f[COLUMNS * NODES];    // 이번에 풀기 전의 점
         private readonly Vertex3f[] _free = new Vertex3f[COLUMNS * NODES];      // 길이와 충돌을 맞추기 전의 점
+        private readonly Vertex3f[] _offsets = new Vertex3f[COLUMNS * NODES];   // 본래 모양에서 벗어난 만큼 (재사용)
+        private readonly Vertex3f[] _targets = new Vertex3f[COLUMNS * NODES];   // 이번에 풀 때의 본래 모양 (재사용)
         private readonly Vertex3f[] _speeds = new Vertex3f[COLUMNS * NODES];    // 점의 빠르기 (m/s)
         private readonly Vertex3f[] _shape = new Vertex3f[COLUMNS * NODES];     // 골반을 따라온 본래 모양 (캐릭터 기준, m)
         private readonly Vertex3f[] _shapeBefore = new Vertex3f[COLUMNS * NODES];   // 지난 프레임의 `_shape`
@@ -76,6 +95,7 @@ namespace Animate
         private Vertex3f _place;                                            // 지난 프레임의 캐릭터 자리 (월드)
         private Vertex3f _bodySpeed;                                        // 고르게 한 몸의 빠르기 (m/s)
         private float _time;                                                // 바람의 시계 (초)
+        private float _ripple;                                              // 물결이 흘러온 만큼 (라디안)
         private bool _hasPoints;                                            // 점이 자리를 잡았는가
 
         /// <summary>
@@ -88,7 +108,7 @@ namespace Animate
         }
 
         /// <summary>
-        /// 자락 뼈 24개와 다리 뼈가 모두 있는가
+        /// 자락 뼈 60개와 다리 뼈가 모두 있는가
         /// </summary>
         public bool IsAvailable { get; }
 
@@ -138,7 +158,8 @@ namespace Animate
         /// <param name="duration">지난 시간 (초)</param>
         /// <param name="model">캐릭터의 모델 행렬</param>
         /// <param name="animator">이번 프레임의 포즈를 만든 애니메이터</param>
-        public void Update(float duration, Matrix4x4f model, Animator animator)
+        /// <param name="viewer">카메라의 자리 (월드). 멀면 덜 계산한다. null 이면 가까운 것으로 본다</param>
+        public void Update(float duration, Matrix4x4f model, Animator animator, Vertex3f? viewer = null)
         {
             if (!IsAvailable || animator.CurrentMotion == null) return;
 
@@ -149,6 +170,16 @@ namespace Animate
             turn[3, 1] = 0.0f;
             turn[3, 2] = 0.0f;
 
+            float distance = viewer.HasValue ? (viewer.Value - place).Length() : 0.0f;
+            if (distance > REST_DISTANCE)
+            {
+                ReadBody(turn, animator, false);
+                Array.Copy(_shape, _points, _points.Length);
+                Apply(turn, animator);
+                _hasPoints = false;       // 다시 가까워지면 본래 모양에서 시작한다
+                return;
+            }
+
             bool isFresh = !_hasPoints || duration > LONG_PAUSE;
             ReadBody(turn, animator, isFresh);
             if (isFresh) Settle(place);
@@ -157,7 +188,7 @@ namespace Animate
             {
                 Vertex3f inertia = UpdateBodySpeed(duration, place);
                 float time = Math.Min(duration, STEP_TIME * MAX_STEPS);
-                int steps = Math.Max(1, (int)Math.Ceiling(time / STEP_TIME - 0.01f));
+                int steps = distance > FINE_DISTANCE ? 1 : Math.Max(1, (int)Math.Ceiling(time / STEP_TIME - 0.01f));
                 for (int i = 1; i <= steps; i++) Solve(time / steps, (float)i / steps, inertia);
             }
 
@@ -273,33 +304,54 @@ namespace Animate
             float gust = 0.6f + 0.25f * (float)Math.Sin(_time * GUST_RATE) + 0.15f * (float)Math.Sin(_time * GUST_RATE * 2.7f);
             Vertex3f air = Limit(Wind * gust - _bodySpeed, MAX_AIR_SPEED);
             Vertex3f force = inertia - new Vertex3f(0.0f, 0.0f, GRAVITY);
-            float drag = 1.0f - (float)Math.Exp(-AIR_DRAG * time);
+            float push = Decay(AIR_PUSH, time);
+            float slide = Decay(AIR_SLIDE, time);
+
+            // 물결은 바람이 셀수록 크고 빠르게 흐른다
+            float airSpeed = air.Length();
+            Vertex3f airway = airSpeed > TINY ? air * (1.0f / airSpeed) : Vertex3f.Zero;
+            _ripple += (RIPPLE_RATE_CALM + RIPPLE_RATE * airSpeed) * time;
 
             // 골반이 누울수록 본래 모양을 지킨다. 구르는 동안 자락이 몸에 말리지 않는다
             Vertex3f down = Unit(_shape[ROWS] + _shape[COLUMNS / 2 * NODES + ROWS] - _shape[0] - _shape[COLUMNS / 2 * NODES]);
             float lying = Math.Min(1.0f, Math.Max(0.0f, (LYING_START + down.z) / LYING_RANGE));
-            float pull = 1.0f - (float)Math.Exp(-(SHAPE_PULL + (LYING_PULL - SHAPE_PULL) * lying) * time);
+            float ripple = (RIPPLE_CALM + RIPPLE * airSpeed) * (1.0f - lying);
 
-            for (int c = 0; c < COLUMNS; c++)
+            Array.Copy(_points, _before, _points.Length);
+            for (int i = 0; i < _points.Length; i++) _targets[i] = Mix(_shapeBefore[i], _shape[i], progress);
+            for (int r = 1; r < NODES; r++)
             {
-                int first = c * NODES;
-                _points[first] = Mix(_shapeBefore[first], _shape[first], progress);
-                for (int i = first + 1; i < first + NODES; i++)
+                float low = (float)r / ROWS;
+                float shapePull = SHAPE_PULL_TOP + (SHAPE_PULL_HEM - SHAPE_PULL_TOP) * low;
+                float pull = Decay(shapePull + (LYING_PULL - shapePull) * lying, time);
+                for (int c = 0; c < COLUMNS; c++)
                 {
-                    _before[i] = _points[i];
+                    int i = c * NODES + r;
+                    Vertex3f point = _before[i];
+                    Vertex3f around = _before[Next(c) * NODES + r] - _before[Previous(c) * NODES + r];
+                    Vertex3f normal = Unit(around.Cross(_before[Math.Min(i + 1, c * NODES + ROWS)] - _before[i - 1]));
+
+                    // 두 물결을 겹쳐 되풀이되는 것이 눈에 띄지 않게 한다
+                    float phase = point.Dot(airway) * RIPPLE_ALONG + (_points[c * NODES].z - point.z) * RIPPLE_DOWN;
+                    float wave = 0.65f * (float)Math.Sin(_ripple - phase) + 0.35f * (float)Math.Sin(_ripple * 1.63f - phase * 0.57f + c * (float)Math.PI / 3.0f);
+
                     Vertex3f speed = _speeds[i] + force * time;
-                    speed += (air - speed) * drag;
-                    _points[i] += Limit(speed, MAX_POINT_SPEED) * time;
-                    _points[i] += (Mix(_shapeBefore[i], _shape[i], progress) - _points[i]) * pull;
-                    _free[i] = _points[i];
+                    Vertex3f flow = air + normal * (ripple * low * wave) - speed;
+                    Vertex3f facing = normal * flow.Dot(normal);
+                    speed += facing * push + (flow - facing) * slide;
+                    _points[i] = point + Limit(speed, MAX_POINT_SPEED) * time;
+                    _points[i] += (_targets[i] - _points[i]) * pull;
                 }
             }
+            for (int c = 0; c < COLUMNS; c++) _points[c * NODES] = _targets[c * NODES];
+            ShareShape(time);
+            Array.Copy(_points, _free, _points.Length);
 
             for (int i = 0; i < ITERATIONS; i++)
             {
                 KeepRings();
-                KeepLengths();
-                PushOutOfLegs(progress);
+                KeepLengths(i == ITERATIONS - 1);
+                if (i % 2 != 0) PushOutOfLegs(progress);      // 가장 오래 걸리므로 한 번 걸러 한다. 마지막에는 꼭 한다
                 KeepAboveGround();
             }
 
@@ -308,16 +360,44 @@ namespace Animate
         }
 
         /// <summary>
-        /// 마디의 길이를 지킨다. 허리부터 차례로 맞춘다
+        /// 본래 모양에서 벗어난 만큼을 옆 줄, 위아래 마디와 나누어 가진다. 천이 한 곳에서 꺾이지 않고 이어져 휜다
         /// </summary>
-        private void KeepLengths()
+        private void ShareShape(float time)
+        {
+            float ring = Decay(BEND_RING, time) * 0.5f;
+            float column = Decay(BEND_DOWN, time) * 0.5f;
+            for (int i = 0; i < _points.Length; i++) _offsets[i] = _points[i] - _targets[i];
+            for (int c = 0; c < COLUMNS; c++)
+                for (int r = 1; r < NODES; r++)
+                {
+                    int i = c * NODES + r;
+                    Vertex3f own = _offsets[i];
+                    Vertex3f move = (_offsets[Next(c) * NODES + r] + _offsets[Previous(c) * NODES + r] - own * 2.0f) * ring;
+
+                    // 밑단은 위의 두 점을 곧게 이은 자리를 따른다
+                    if (r < ROWS) move += (_offsets[i - 1] + _offsets[i + 1] - own * 2.0f) * column;
+                    else move += (_offsets[i - 1] * 2.0f - _offsets[i - 2] - own) * column;
+                    _points[i] += move;
+                }
+        }
+
+        /// <summary>
+        /// 마디의 길이를 지킨다
+        /// </summary>
+        /// <param name="isLast">마지막 차례인가. 그때는 위의 점을 두고 아래의 점만 옮겨 꼭 맞춘다. 그 전에는 둘을 반씩 옮긴다</param>
+        private void KeepLengths(bool isLast)
         {
             for (int i = 0; i < _points.Length; i++)
             {
                 if (i % NODES == 0) continue;
                 Vertex3f gap = _points[i] - _points[i - 1];
                 float length = gap.Length();
-                if (length > TINY) _points[i] = _points[i - 1] + gap * (_segment / length);
+                if (length < TINY) continue;
+
+                Vertex3f move = gap * ((_segment - length) / length);
+                bool isFixed = isLast || i % NODES == 1;       // 허리의 점은 움직이지 않는다
+                _points[i] += isFixed ? move : move * 0.5f;
+                if (!isFixed) _points[i - 1] -= move * 0.5f;
             }
         }
 
@@ -422,11 +502,11 @@ namespace Animate
             float x = point.x - top.x;
             float y = point.y - top.y;
             float z = point.z - top.z;
+            float height = x * side.x + y * side.y + z * side.z;
+            if (height >= topRadius || height <= -topRadius) return 0.0f;      // 거의 모든 점이 여기에서 걸러진다
+
             float off = Math.Max(0.0f, Math.Abs(x * across.x + y * across.y + z * across.z) - SAMPLE_REACH);
             if (off >= topRadius) return 0.0f;
-
-            float height = x * side.x + y * side.y + z * side.z;
-            if (height >= topRadius) return 0.0f;
 
             float along = x * axis.x + y * axis.y + z * axis.z;
             float inside = along < 0.0f ? 0.0f : along > length ? length : along;
@@ -455,6 +535,9 @@ namespace Animate
             Vertex3f p = nodes[i];
             return new Matrix4x4f(x.x, x.y, x.z, 0.0f, y.x, y.y, y.z, 0.0f, z.x, z.y, z.z, 0.0f, p.x, p.y, p.z, 1.0f);
         }
+
+        /// <summary>1초에 `rate` 로 다가갈 때 `time` 동안 다가가는 비율 (0 ~ 1)</summary>
+        private static float Decay(float rate, float time) => 1.0f - (float)Math.Exp(-rate * time);
 
         private static int Next(int column) => (column + 1) % COLUMNS;
 

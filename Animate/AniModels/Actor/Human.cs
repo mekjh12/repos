@@ -561,7 +561,7 @@ namespace Animate
             _eyeGaze.Update(duration, ModelMatrix, _animator, ViewerPosition);
 
             // 자락: 골반과 다리가 정해진 뒤에 자락 뼈를 돌린다. 벗었으면 다음에 입을 때 본래 모양에서 시작한다
-            if (_outfit != null && _outfit.HasHem) _hemSway.Update(duration, ModelMatrix, _animator);
+            if (_outfit != null && _outfit.HasHem) _hemSway.Update(duration, ModelMatrix, _animator, ViewerPosition);
             else _hemSway.Reset();
         }
     }
