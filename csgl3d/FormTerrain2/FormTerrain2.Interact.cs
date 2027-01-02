@@ -72,7 +72,7 @@ namespace csgl3d
                     RequestThrow(THROW_KEYS[GetSelectedItem() - ITEM_THROW]);
                     break;
                 default:
-                    _hudGroup.SetText("culled", "고른 것이 없음 (숫자 1 ~ 0, - = 고르기)");
+                    _hudGroup.SetText("culled", "고른 것이 없음 (화면 아래 칸에 적힌 키 = 고르기)");
                     break;
             }
             return true;

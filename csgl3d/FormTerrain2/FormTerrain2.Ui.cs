@@ -27,7 +27,7 @@ namespace csgl3d
     /// 단축키(FormTerrain2.Keys.cs)와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
     /// 버튼·체크박스에는 툴팁이 있고, 지우는 버튼은 확인 대화상자(모달)를 거친다.
-    /// 화면 하단 핫바(SlotBar): - 자동 (만들기와 지우기), 1 도구, 2 바닥과 다리, 3 기둥, 벽, 문, 4 궁궐, 5 지붕, 6 바위, 7 담장과 대문, 8 마당과 마을, 9 나무, 0 도면 (HOTBAR_GROUPS).
+    /// 화면 하단 핫바(SlotBar): 16칸 한 줄. 1 도구, 2 길, 3 다리와 배, 4 바닥과 계단, 5 기둥, 벽, 문, 6 지붕, 7 담장과 대문, 8 마당과 마을, 9 바위, 0 나무, - 궁 전각, [ 궁 마당, ] 성곽, \ 도면, ; 자동 만들기, ' 자동 지우기 (HOTBAR_GROUPS).
     /// 처음에는 고른 칸이 없다. 고른 뒤 Esc 를 누르면 다시 고른 것이 없게 된다 (HandleEscape). 왼쪽 클릭이 하는 일은 FormTerrain2.Interact.cs 에 있다.
     /// 숫자 키로 칸을 고르면 그 위에 묶음의 아이템이 그림과 이름으로 모두 펼쳐진다. 칸에 적힌 숫자나 영문자를 누르면 그 아이템이 핫바의 칸에 들어간다 (SUB_KEYS).
     /// W A S D 는 걷기에 쓰므로 세부 칸에 쓰지 않는다. 세부 칸 수보다 큰 숫자는 다른 핫바 칸을 고른다.
@@ -62,8 +62,8 @@ namespace csgl3d
         private const int MOVE_RADIO_COLUMNS = 2;    // 이동 속도 라디오를 한 줄에 놓는 수
         private const float PLANT_DENSITY_MIN = 10f; // 풀 밀도 슬라이더 최소(%). 아예 끄는 것은 들풀 체크박스이다
         private const float PLANT_DENSITY_STEP = 5f; // 풀 밀도 슬라이더 한 칸(%)
-        private const int HOTBAR_SLOT_COUNT = 11;    // 핫바 슬롯 개수 (숫자 키 1~9, 0 과 - 키)
-        private const Keys SUBBAR_PAGE_KEY = Keys.OemMinus;   // 세부 칸의 다음 쪽을 보는 키. 아이템이 SUB_KEYS 보다 많아 쪽이 나뉜 묶음을 펼쳤을 때만 쓰고, 그 밖에는 11번째 칸을 고른다
+        private const int HOTBAR_SLOT_COUNT = 16;    // 핫바 슬롯 개수 (HOTBAR_KEYS 의 수)
+        private const Keys SUBBAR_PAGE_KEY = Keys.OemMinus;   // 세부 칸의 다음 쪽을 보는 키. 아이템이 SUB_KEYS 보다 많아 쪽이 나뉜 묶음을 펼쳤을 때만 쓰고, 그 밖에는 - 키의 칸을 고른다
         private const int SUBBAR_CLOSE_MS = 12000;   // 세부 칸을 펼친 뒤 저절로 닫히기까지의 시간 (ms). UI 모드에서는 닫히지 않는다
         private const float SUBBAR_GAP = 0.012f;     // 핫바와 세부 칸 사이의 간격 (화면 높이 대비)
         private const int BLUEPRINT_LABEL_CHARS = 3;     // 도면의 세부 칸에 쓰는 최대 글자 수
@@ -90,6 +90,12 @@ namespace csgl3d
         private const int ITEM_ROAD_CHANGE = 228;   // 아이템 번호: 길 바꾸기 (FormTerrain2.Road.cs)
         private const int ITEM_ROAD_LINK = 229;     // 아이템 번호: 길 잇기 (FormTerrain2.RoadLink.cs)
         private const int ITEM_TREE = 230;          // 아이템 번호: 첫 나무. ITEM_TREE + 데이터 수종 번호
+        private static readonly Keys[] HOTBAR_KEYS =   // 핫바의 칸마다 누르는 키 (왼쪽부터)
+        {
+            Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8, Keys.D9, Keys.D0,
+            Keys.OemMinus, Keys.OemOpenBrackets, Keys.OemCloseBrackets, Keys.OemPipe, Keys.OemSemicolon, Keys.OemQuotes
+        };
+        private static readonly string[] HOTBAR_KEY_LABELS = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "[", "]", "\\", ";", "'" };   // HOTBAR_KEYS 의 순서
         private static readonly Keys[] SUB_KEYS =   // 세부 칸마다 누르는 키. 걷는 키(W A S D)는 뺀다
         {
             Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8, Keys.D9, Keys.D0,
@@ -209,32 +215,35 @@ namespace csgl3d
             new Vertex4f(0.48f, 0.47f, 0.43f, 1f),   // 돌담
         }).ToArray();   // 궁 지붕의 조각과 안기둥 (낱개로 놓지 않는다. 지붕은 ITEM_PALACE_ROOF)
         private static readonly Vertex4f BOAT_COLOR = new Vertex4f(0.55f, 0.38f, 0.22f, 1f);            // 나룻배의 아이콘 색
-        private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다. 쓸 때는 _hotbarGroups 를 읽는다
+        private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 이 순서대로 HOTBAR_KEYS 의 키에 놓인다. 쓸 때는 _hotbarGroups 를 읽는다
         {
-            new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3, ITEM_PADDY, ITEM_FIELD),
-            new HotbarGroup("바닥과 다리", GetPieceItem(KoreaPieces.Platform), GetPieceItem(KoreaPieces.EarthPlatform), GetPieceItem(KoreaPieces.WoodDeck), GetPieceItem(KoreaPieces.Railing),
-                GetPieceItem(KoreaPieces.StoneStairs), ITEM_BRIDGE, ITEM_BRIDGE + 1, ITEM_LANDING, ITEM_BOAT,
-                GetRoadItem(RoadKind.Great), GetRoadItem(RoadKind.Highway), GetRoadItem(RoadKind.Village), GetRoadItem(RoadKind.Alley), GetRoadItem(RoadKind.Ridge),
-                GetRoadItem(RoadKind.Trail), GetRoadItem(RoadKind.Stone), ITEM_ROAD_LINK, ITEM_ROAD_CHANGE, ITEM_ROAD_ERASE),
+            new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_PADDY, ITEM_FIELD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3),
+            new HotbarGroup("길", GetRoadItem(RoadKind.Great), GetRoadItem(RoadKind.Highway), GetRoadItem(RoadKind.Village), GetRoadItem(RoadKind.Alley), GetRoadItem(RoadKind.Ridge), GetRoadItem(RoadKind.Trail), GetRoadItem(RoadKind.Stone),
+                ITEM_ROAD_LINK, ITEM_ROAD_CHANGE, ITEM_ROAD_ERASE),
+            new HotbarGroup("다리와 배", ITEM_BRIDGE, ITEM_BRIDGE + 1, ITEM_LANDING, ITEM_BOAT),
+            new HotbarGroup("바닥과 계단", GetPieceItem(KoreaPieces.Platform), GetPieceItem(KoreaPieces.EarthPlatform), GetPieceItem(KoreaPieces.WoodDeck), GetPieceItem(KoreaPieces.Railing), GetPieceItem(KoreaPieces.StoneStairs)),
             new HotbarGroup("기둥, 벽, 문", KoreaPieces.Column, KoreaPieces.PlasterWall, KoreaPieces.MudWall, KoreaPieces.MudWindow,
                 KoreaPieces.PaperDoor, KoreaPieces.MudDoor, KoreaPieces.PlankDoor),
-            new HotbarGroup("궁궐", GetPieceItem(KoreaPieces.PalaceColumn), GetPieceItem(KoreaPieces.PalaceColumnTop), GetPieceItem(KoreaPieces.BracketStrip), GetPieceItem(KoreaPieces.BracketHead),
-                GetPieceItem(KoreaPieces.IkgongStrip), GetPieceItem(KoreaPieces.PalaceWall), GetPieceItem(KoreaPieces.PalaceLattice), GetPieceItem(KoreaPieces.PalaceDoor),
-                GetPieceItem(KoreaPieces.PalaceTransom), GetPieceItem(KoreaPieces.PalaceGate), GetPieceItem(PalaceTerracePieces.Terrace), GetPieceItem(PalaceTerracePieces.RoyalStairs),
-                GetPieceItem(PalaceTerracePieces.StoneRail), GetPieceItem(PalaceTerracePieces.RoughPaving), GetPieceItem(PalaceTerracePieces.RankStone),
-                ITEM_PALACE_YARD, ITEM_PALACE_YARD + 1, ITEM_PALACE_YARD + 2, ITEM_PALACE_YARD + 3, ITEM_PALACE, ITEM_PALACE_INTERIOR, ITEM_RAMPART,
-                GetPieceItem(PalaceYardPieces.Fence), GetPieceItem(PalaceYardPieces.FencePost),
-                GetPieceItem(PalaceFortPieces.Base), GetPieceItem(PalaceFortPieces.Arch), GetPieceItem(PalaceFortPieces.GreatArch), GetPieceItem(PalaceFortPieces.Parapet), GetPieceItem(PalaceFortPieces.Stairs)),
             new HotbarGroup("지붕", GetPieceItem(KoreaPieces.TileRoof), GetPieceItem(KoreaPieces.HipRoof), GetPieceItem(KoreaPieces.CornerRoof), GetPieceItem(KoreaPieces.PavilionRoof),
                 GetPieceItem(KoreaPieces.ThatchRoof), GetPieceItem(KoreaPieces.ThatchEnd), GetPieceItem(KoreaPieces.ThatchCorner), ITEM_PALACE_ROOF),
-            new HotbarGroup("바위와 절벽", GetPieceItem(RockKinds.RoundRock), GetPieceItem(RockKinds.EdgedRock), GetPieceItem(RockKinds.FlatRock), GetPieceItem(RockKinds.WideRock),
-                GetPieceItem(RockKinds.StandingRock), GetPieceItem(RockKinds.GreatRock), GetPieceItem(RockKinds.Rubble), ITEM_CRAG, ITEM_CRAG + 1, ITEM_CRAG + 2),
             new HotbarGroup("담장과 대문", KoreaPieces.YardWall, KoreaPieces.Gate, KoreaPieces.BrushFence, KoreaPieces.BrushGate, KoreaPieces.FieldWall, KoreaPieces.RedGate),
             new HotbarGroup("마당과 마을", KoreaPieces.JarStand, KoreaPieces.Well, KoreaPieces.LowTable, KoreaPieces.Firewood, KoreaPieces.Haystack, KoreaPieces.Chimney,
                 KoreaPieces.Guardians, KoreaPieces.SpiritPole, KoreaPieces.StoneTower, KoreaPieces.MilePost, KoreaPieces.SpiritShrine, KoreaPieces.SpiritFlag, KoreaPieces.InnLantern),
+            new HotbarGroup("바위와 절벽", GetPieceItem(RockKinds.RoundRock), GetPieceItem(RockKinds.EdgedRock), GetPieceItem(RockKinds.FlatRock), GetPieceItem(RockKinds.WideRock),
+                GetPieceItem(RockKinds.StandingRock), GetPieceItem(RockKinds.GreatRock), GetPieceItem(RockKinds.Rubble), ITEM_CRAG, ITEM_CRAG + 1, ITEM_CRAG + 2),
             new HotbarGroup(TREE_GROUP, new int[0]),    // 테마의 나무로 채운다 (CreateHotbarGroups)
+            new HotbarGroup("궁 전각", GetPieceItem(KoreaPieces.PalaceColumn), GetPieceItem(KoreaPieces.PalaceColumnTop), GetPieceItem(KoreaPieces.BracketStrip), GetPieceItem(KoreaPieces.BracketHead),
+                GetPieceItem(KoreaPieces.IkgongStrip), GetPieceItem(KoreaPieces.PalaceWall), GetPieceItem(KoreaPieces.PalaceLattice), GetPieceItem(KoreaPieces.PalaceDoor),
+                GetPieceItem(KoreaPieces.PalaceTransom), ITEM_PALACE_INTERIOR, ITEM_PALACE),
+            new HotbarGroup("궁 마당", GetPieceItem(PalaceTerracePieces.Terrace), GetPieceItem(PalaceTerracePieces.RoyalStairs), GetPieceItem(PalaceTerracePieces.StoneRail),
+                GetPieceItem(PalaceTerracePieces.RoughPaving), GetPieceItem(PalaceTerracePieces.RankStone),
+                ITEM_PALACE_YARD, ITEM_PALACE_YARD + 1, ITEM_PALACE_YARD + 2, ITEM_PALACE_YARD + 3,
+                GetPieceItem(PalaceYardPieces.Fence), GetPieceItem(PalaceYardPieces.FencePost)),
+            new HotbarGroup("성곽", ITEM_RAMPART, GetPieceItem(PalaceFortPieces.Base), GetPieceItem(PalaceFortPieces.Arch), GetPieceItem(PalaceFortPieces.GreatArch),
+                GetPieceItem(PalaceFortPieces.Parapet), GetPieceItem(PalaceFortPieces.Stairs), GetPieceItem(KoreaPieces.PalaceGate)),
             new HotbarGroup("도면", ITEM_BLUEPRINT),    // 세부 칸은 저장한 도면으로 채운다
-            new HotbarGroup("자동", Enumerable.Range(ITEM_AUTO, AUTO_COUNT).ToArray()),    // 만들기와 지우기 (FormTerrain2.Auto.cs)
+            new HotbarGroup("자동 만들기", Enumerable.Range(ITEM_AUTO, AUTO_MAKE_COUNT).ToArray()),    // FormTerrain2.Auto.cs
+            new HotbarGroup("자동 지우기", Enumerable.Range(ITEM_AUTO + AUTO_MAKE_COUNT, AUTO_COUNT - AUTO_MAKE_COUNT).ToArray()),
         };
 
         // ── 구조체 ───────────────────────────────────────────────────
@@ -838,7 +847,7 @@ namespace csgl3d
             return index >= 0 && index < _uiSubBar.VisibleCount;
         }
 
-        /// <summary>숫자 키 1~9, 0 과 세부 칸의 영문자 키를 넘긴다. 세부 칸이 펼쳐져 있고 그 키의 칸이 있으면 세부 칸, 아니면 핫바의 칸을 고른다. 처리했으면 true (Ctrl/Alt/Shift 와 함께 누른 건 무시).</summary>
+        /// <summary>핫바의 키(HOTBAR_KEYS)와 세부 칸의 영문자 키를 넘긴다. 세부 칸이 펼쳐져 있고 그 키의 칸이 있으면 세부 칸, 아니면 핫바의 칸을 고른다. 처리했으면 true (Ctrl/Alt/Shift 와 함께 누른 건 무시).</summary>
         private bool HandleHotbarKey(KeyEventArgs e)
         {
             if (_uiHotbar == null) return false;
@@ -855,8 +864,8 @@ namespace csgl3d
                 return true;
             }
 
-            int index = e.KeyCode == Keys.D0 ? 9 : e.KeyCode == Keys.OemMinus ? 10 : (int)e.KeyCode - (int)Keys.D1;   // D1~D9 는 연속된 값, 0 은 열 번째 칸, - 는 열한 번째 칸
-            if (index < 0 || index >= HOTBAR_SLOT_COUNT) return false;
+            int index = Array.IndexOf(HOTBAR_KEYS, e.KeyCode);
+            if (index < 0) return false;
 
             _uiHotbar.SelectByKey(index);
             return true;
@@ -1133,7 +1142,7 @@ namespace csgl3d
                 if (_hotbarGroups[i].Items.Length > 0) slot.SetContent(GetItemContent(_hotbarGroups[i].Items[0]));
                 slot.ContentChangedByUser += s => CloseSubBar();   // 칸을 옮기면 펼친 칸과 내용이 어긋난다
             }
-            _uiHotbar.GetSlot(HOTBAR_SLOT_COUNT - 1).KeyLabel = "-";
+            for (int i = 0; i < HOTBAR_SLOT_COUNT; i++) _uiHotbar.GetSlot(i).KeyLabel = HOTBAR_KEY_LABELS[i];
             _uiHotbar.SelectedIndex = -1;   // 처음에는 고른 것이 없다. 켜자마자 누른 왼쪽 클릭이 땅을 파지 않는다
             _uiHotbar.SlotActivated += (bar, index) => SelectHotbarSlot(index);
 
