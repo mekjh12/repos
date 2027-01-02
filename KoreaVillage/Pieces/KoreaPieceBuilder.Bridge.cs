@@ -4,7 +4,7 @@ using System;
 
 namespace KoreaVillage
 {
-    // 다리의 부재: 디딤돌, 섶다리의 상판과 다리
+    // 다리의 부재: 디딤돌, 섶다리의 상판과 다리, 나루터의 판과 말뚝
     // 조각은 늘 수평이고 크기가 같으므로, 물에 잠기는 부분은 넉넉히 길게 만들어 강바닥에 묻는다
     public sealed partial class KoreaPieceBuilder
     {
@@ -109,6 +109,45 @@ namespace KoreaVillage
                 AddLog(fork, P(0.05f, side * half * 0.88f, -BEAM * 0.6f), POST * 0.85f, POST * 0.62f, Shade(BRIDGE_LOG, 0.82f));       // 두 갈래의 가지가 멍에를 받친다
                 AddLog(fork, P(-0.05f, side * half * 0.38f, -BEAM * 0.6f), POST * 0.80f, POST * 0.58f, Shade(BRIDGE_LOG, 0.86f));
             }
+        }
+
+        /// <summary>나루터의 판: 멍에 두 줄 위에 널을 가로로 깔았다. 널마다 빛깔과 길이가 조금 다르다</summary>
+        private void BuildLandingDeck(PieceKind kind)
+        {
+            const float PLANK = 0.055f;     // 널의 두께 (m)
+            const float GAP = 0.016f;       // 널 사이 (m)
+            const float STRINGER = 0.05f;   // 밑을 받치는 통나무의 반지름 (m)
+            const float OVERHANG = 0.008f;  // 옆 판과 이만큼 겹친다 (m)
+            int count = _lod == 0 ? 10 : _lod == 1 ? 5 : 1;
+            float half = kind.Width * 0.5f + OVERHANG, edge = kind.Depth * 0.5f, pitch = kind.Width / count;
+
+            for (int i = 0; i < count; i++)
+            {
+                float x0 = -kind.Width * 0.5f + i * pitch, x1 = x0 + pitch - (_lod == 0 ? GAP : 0.0f);
+                if (count == 1) { x0 = -half; x1 = half; }
+                float end = edge * (0.96f + 0.04f * (float)Math.Abs(Math.Sin(i * 2.7f)));       // 널의 끝이 들쭉날쭉하다
+                float drop = _lod == 0 ? 0.004f * (float)Math.Abs(Math.Sin(i * 4.1f)) : 0.0f;
+                AddBox(x0, x1, -end, end, -PLANK - drop, -drop, Shade(BRIDGE_LOG, 0.86f + 0.07f * (i % 3)), LAYER_WOOD, Faces.All, AXIS_Y, i * 0.37f);
+            }
+            if (_lod >= 2) return;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float y = side * edge * 0.72f;
+                AddLog(P(-half, y, -PLANK - STRINGER * 0.8f), P(half, y, -PLANK - STRINGER * 0.8f), STRINGER, STRINGER, Shade(BRIDGE_LOG, 0.75f));
+            }
+        }
+
+        /// <summary>나루터의 말뚝: 판의 양옆에 통나무를 박고 멍에를 걸었다. 머리는 판 위로 올라온다. 조각의 윗면은 판의 밑면이다</summary>
+        private void BuildLandingPile(PieceKind kind)
+        {
+            const float POST = 0.085f;      // 말뚝의 반지름 (m)
+            const float HEAD = 0.52f;       // 멍에 윗면에서 말뚝 머리까지 (m). 판 위로는 0.38 m 이다
+            const float BEAM = 0.065f;      // 멍에의 반지름 (m)
+            float at = kind.Depth * 0.5f - POST - 0.01f;
+
+            AddLog(P(0.0f, -at, -BEAM), P(0.0f, at, -BEAM), BEAM, BEAM, Shade(BRIDGE_LOG, 0.8f));
+            for (int side = -1; side <= 1; side += 2)
+                AddLog(P(0.0f, side * at, -kind.Thickness), P(side * 0.012f, side * at, HEAD), POST * 1.1f, POST * 0.9f, Shade(BRIDGE_LOG, side < 0 ? 0.80f : 0.88f));
         }
 
         /// <summary>상판의 가장자리. 곧지 않고 조금 들쭉날쭉하다</summary>

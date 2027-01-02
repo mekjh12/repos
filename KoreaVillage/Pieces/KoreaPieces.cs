@@ -153,6 +153,12 @@ namespace KoreaVillage
         /// <summary>섶다리의 다리. 상판의 이음매를 받친다. 몸체가 강바닥 속까지 내려간다</summary>
         public static readonly PieceKind BridgeLeg = new PieceKind(43, "섶다리 다리", PieceRole.Bridge, 0.24f, 1.5f, 0.5f, 6.5f, isSingle: true, legSpread: 0.36f, legRadius: 0.13f);
 
+        /// <summary>나루터의 판. 가로가 물로 나가는 쪽이다. 널을 가로로 깔았다</summary>
+        public static readonly PieceKind LandingDeck = new PieceKind(101, "나루터 판", PieceRole.Bridge, KAN, 1.8f, 0.14f, 0.14f, isSingle: true);
+
+        /// <summary>나루터의 말뚝. 판의 이음매를 받치고 양옆으로 머리가 올라온다. 몸체가 강바닥 속까지 내려간다</summary>
+        public static readonly PieceKind LandingPile = new PieceKind(102, "나루터 말뚝", PieceRole.Bridge, 0.24f, 2.1f, 0.5f, 6.5f, isSingle: true);
+
         /// <summary>궁기둥 밑토막. 주춧돌 위의 붉은 둥근 기둥. 큰 칸(4.8 m)마다 선다</summary>
         public static readonly PieceKind PalaceColumn = new PieceKind(44, "궁기둥", PieceRole.Post, 0.5f, 0.5f, 3.0f, 3.0f, isCarrier: true, postSpan: KAN * 2.0f);
 
@@ -211,6 +217,8 @@ namespace KoreaVillage
             kinds.AddRange(PalaceFortPieces.All);
             kinds.AddRange(PalaceGroundPieces.All);
             kinds.AddRange(PalaceInteriorPieces.All);
+            kinds.Add(LandingDeck);
+            kinds.Add(LandingPile);
             PieceKind.Register(kinds);
         }
     }

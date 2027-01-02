@@ -37,6 +37,8 @@ namespace csgl3d
         {
             _boats = new BoatField(new BoatStore(Path.Combine(GetSaveFolder(BOAT_SAVE_FOLDER), BOAT_SAVE_FILE)),
                 (x, y) => _river?.GetLevel(x, y), (x, y) => _terrainStreamer.SampleZoneHeight(x, y), IsBoatBlocked, GetRiverFlow);
+            _boats.Deck = (x, y, maxTopZ) => _structureCollision?.GetSupportHeight(x, y, maxTopZ);
+            _bridgePlanner.Boats = _boats;
             _boatRenderer = new BoatRenderer(StrRes.PROJECT_PATH);
         }
 

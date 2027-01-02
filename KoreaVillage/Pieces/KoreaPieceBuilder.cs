@@ -135,6 +135,8 @@ namespace KoreaVillage
             else if (kind == KoreaPieces.SteppingStone) BuildSteppingStone(kind);
             else if (kind == KoreaPieces.BridgeDeck) BuildBridgeDeck(kind);
             else if (kind == KoreaPieces.BridgeLeg) BuildBridgeLeg(kind);
+            else if (kind == KoreaPieces.LandingDeck) BuildLandingDeck(kind);
+            else if (kind == KoreaPieces.LandingPile) BuildLandingPile(kind);
             else if (KoreaPieces.IsPalace(kind)) BuildPalace(kind);
             else throw new ArgumentException("메시가 없는 종류입니다: " + kind.Name, nameof(kind));
         }

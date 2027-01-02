@@ -70,6 +70,8 @@ namespace KoreaVillage
         private const float JUMP_ROOM = 1.5f;           // 배 위로 이 높이까지 배에 탄 것으로 본다 (m). 배 안에서 뛸 때
         private const float LANDING_REACH = 0.5f;       // 이물에서 이만큼 앞의 땅을 보고 내릴 수 있는지 정한다 (m)
         private const float LANDING_DEPTH = 0.5f;       // 그곳의 물이 이보다 얕으면 내릴 수 있다 (m)
+        private const float GANGWAY = 0.6f;             // 이물 앞에 나루터가 있으면 이만큼 앞까지 발판이 있는 것으로 본다 (m)
+        private const float GANGWAY_RISE = 0.75f;       // 이물 앞의 판이 수면에서 이보다 높으면 건너가지 못한다 (m)
 
 
         private readonly Func<float, float, float?> _level;             // 강의 수면 높이. 강이 아니면 null
@@ -105,6 +107,9 @@ namespace KoreaVillage
         /// <summary>모든 배</summary>
         public IReadOnlyList<Boat> Boats => Store.Boats;
 
+        /// <summary>(x, y, 가장 높은 높이) 에서 디딜 수 있는 구조물의 높이. 나루터와 이물 사이를 건너게 한다. 없으면 null</summary>
+        public Func<float, float, float, float?> Deck { get; set; }
+
         /// <summary>
         /// 그 자리에 놓을 배를 만든다. 얕으면 뒤로 물려 본다
         /// </summary>
@@ -118,17 +123,28 @@ namespace KoreaVillage
         {
             float level = _level((float)x, (float)y) ?? 0.0f;
             Boat aimed = new Boat(kind, x, y, level, yaw);
-            problem = GetProblem(aimed, out bool isAground);
+            problem = GetProblem(aimed, false, out bool isAground);
             if (!isAground) return aimed;       // 놓을 수 있거나, 물려도 풀리지 않는 까닭이다
 
             for (float back = SLIDE_STEP; back <= SLIDE_MAX; back += SLIDE_STEP)
             {
                 Boat moved = new Boat(kind, x - Math.Cos(yaw) * back, y - Math.Sin(yaw) * back, level, yaw);
-                if (GetProblem(moved, out _) != null) continue;
+                if (GetProblem(moved, false, out _) != null) continue;
                 problem = null;
                 return moved;
             }
             return aimed;
+        }
+
+        /// <summary>그 자리에서 밀거나 물리지 않고 배를 댈 수 있는가. 다른 배는 보지 않는다 (놓을 때 따로 본다)</summary>
+        public bool IsDockable(Boat boat) => GetProblem(boat, true, out _) == null;
+
+        /// <summary>그 자리에서 margin 안에 배가 있는가</summary>
+        public bool IsCovered(double x, double y, float margin)
+        {
+            for (int i = 0; i < Store.Boats.Count; i++)
+                if (Store.Boats[i].Covers(x, y, margin)) return true;
+            return false;
         }
 
         /// <summary>모든 배를 수면에 띄우고 흔든다. 매 프레임 부른다</summary>
@@ -179,7 +195,16 @@ namespace KoreaVillage
             for (int i = 0; i < Store.Boats.Count; i++)
             {
                 Boat boat = Store.Boats[i];
-                if (!boat.Covers(x, y, 0.0f)) continue;
+                if (!boat.Covers(x, y, 0.0f))
+                {
+                    // 이물 앞의 발판. 나루터의 판과 뱃머리 사이의 틈으로 빠지지 않는다
+                    if (!boat.Covers(x, y, GANGWAY)) continue;
+                    boat.GetLocal(x, y, out float ahead, out float aside);
+                    float edge = boat.Z + BoatHull.GetTop(BoatHull.END);
+                    if (ahead > BoatHull.END && ahead <= BoatHull.END + GANGWAY && Math.Abs(aside) <= BoatHull.GetInnerHalf(BoatHull.END, BoatHull.GetTop(BoatHull.END))
+                        && edge <= maxTopZ && IsDeckAhead(boat)) return edge;
+                    continue;
+                }
 
                 boat.GetLocal(x, y, out float forward, out float left);
                 float side = Math.Abs(left);
@@ -288,7 +313,7 @@ namespace KoreaVillage
 
         /// <summary>그 배를 놓을 수 없는 까닭. 놓을 수 있으면 null</summary>
         /// <param name="isAground">뭍에 가깝거나 얕아서인가. 그러면 뒤로 물려 볼 수 있다</param>
-        private string GetProblem(Boat boat, out bool isAground)
+        private string GetProblem(Boat boat, bool isAlone, out bool isAground)
         {
             isAground = false;
             string shallow = null;
@@ -303,7 +328,7 @@ namespace KoreaVillage
                     float? ground = _ground((float)x, (float)y);
                     if (!ground.HasValue) return "지형 높이가 없음";
                     if (_isBlocked((float)x, (float)y, level ?? boat.Z)) return "다리나 바위가 있음";
-                    for (int other = 0; other < Store.Boats.Count; other++)
+                    for (int other = 0; !isAlone && other < Store.Boats.Count; other++)
                         if (Store.Boats[other].Covers(x, y, BOAT_GAP)) return "다른 배가 있음";
 
                     // 들린 이물 밑은 앞으로 갈수록 얕아도 되고, 맨 끝은 뭍에 얹힌다
@@ -571,9 +596,23 @@ namespace KoreaVillage
         /// <summary>이물 앞이 뭍이거나 걸어서 내릴 만큼 얕은가</summary>
         public bool IsLandingAhead(Boat boat)
         {
+            if (IsDeckAhead(boat)) return true;
             boat.GetPlace(BoatHull.END + LANDING_REACH, 0.0f, out double x, out double y);
             float? ground = _ground((float)x, (float)y);
             return ground.HasValue && ground.Value > boat.Z - LANDING_DEPTH;
+        }
+
+        /// <summary>이물 바로 앞에 건너갈 수 있는 판(나루터, 다리)이 있는가</summary>
+        private bool IsDeckAhead(Boat boat)
+        {
+            if (Deck == null) return false;
+            for (float reach = 0.25f; reach <= GANGWAY + 0.01f; reach += 0.35f)
+            {
+                boat.GetPlace(BoatHull.END + reach, 0.0f, out double x, out double y);
+                float? top = Deck((float)x, (float)y, boat.Z + GANGWAY_RISE);
+                if (top.HasValue && top.Value > boat.Z) return true;
+            }
+            return false;
         }
 
         private static void KeepOutside(Boat boat, float reachZ, float radius, ref float forward, ref float left)

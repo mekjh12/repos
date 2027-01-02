@@ -17,6 +17,7 @@ namespace KoreaVillage
     /// |---|---|---|
     /// | 징검다리 | 디딤돌을 `STONE_PITCH` 마다. 윗면은 수면 위 `STONE_RISE` | 깊이 `STONE_DEPTH` 까지. 여울이나 작은 내 |
     /// | 섶다리 | 상판을 한 칸(2.4 m)마다, 이음매마다 다리. 가운데는 수면 위 `BRUSH_RISE` | 깊이 약 5 m 까지 |
+    /// | 나루터 | 이쪽 물가에서 배를 댈 수 있는 곳까지 널판길. 윗면은 수면 위 `LANDING_RISE` | 길이 `LANDING_LENGTH` 까지 |
     ///
     /// ## 높이
     /// - 조각은 모두 수평이다. 섶다리는 상판마다 높이를 `MAX_STEP` 안에서 달리하여 강가의 땅으로 내려온다. 캐릭터가 한 번에 오르는 높이보다 낮다
@@ -48,6 +49,12 @@ namespace KoreaVillage
         private const float BRUSH_MARGIN = 1.3f;        // 물가에서 뭍으로 이어지는 길이 (m)
         private const float LEG_BURIED = 0.35f;         // 다리가 강바닥에 박힌 깊이 (m)
 
+        private const float LANDING_RISE = 0.30f;       // 나루터의 윗면이 수면 위로 나온 높이 (m). 나룻배의 이물 뱃전과 같다
+        private const float LANDING_LENGTH = 24.0f;     // 나루터의 가장 긴 길이 (m)
+        private const float LANDING_MARGIN = 1.0f;      // 물가에서 뭍으로 이어지는 길이 (m)
+        private const float LANDING_DEPTH = 0.5f;       // 배를 대지 못할 때, 끝의 물이 적어도 이만큼 깊은 곳까지 놓는다 (m)
+        private const float DOCK_GAP = 0.15f;           // 나루터의 끝과 배의 이물 사이 (m)
+
         private const float LINK = 2.9f;                // 같은 다리로 보는 조각 사이의 거리 (m)
         private const int SEED = 91;                    // 난수의 씨앗
 
@@ -58,6 +65,9 @@ namespace KoreaVillage
 
         /// <summary>강의 지도. 아직 없으면 null</summary>
         public RiverMap Map { get; set; }
+
+        /// <summary>배. 나루터에 배를 댈 자리를 찾고, 다리가 배에 걸리는지 본다. 없으면 null</summary>
+        public BoatField Boats { get; set; }
 
         /// <summary>
         /// 생성자
@@ -88,6 +98,7 @@ namespace KoreaVillage
                 problem = "강의 지도를 읽는 중";
                 return false;
             }
+            if (kind == BridgeKind.Landing) return TryPlanLanding(x, y, dirX, dirY, out plan, out problem);
             float longest = kind == BridgeKind.Stones ? STONES_LENGTH : BRUSH_LENGTH;
             if (!TryFindBanks(x, y, dirX, dirY, longest, out float near, out float far, out problem)) return false;
 
@@ -113,6 +124,7 @@ namespace KoreaVillage
             output.Clear();
             if (start == null || start.Kind.Role != PieceRole.Bridge) return;
 
+            BridgeKind family = BridgePlan.GetKind(start.Kind);
             HashSet<Piece> visited = new HashSet<Piece> { start };
             output.Add(start);
             for (int i = 0; i < output.Count; i++)
@@ -122,7 +134,7 @@ namespace KoreaVillage
                 for (int k = 0; k < _near.Count; k++)
                 {
                     Piece other = _near[k];
-                    if (other.Kind.Role != PieceRole.Bridge || (other.Kind == KoreaPieces.SteppingStone) != (start.Kind == KoreaPieces.SteppingStone)) continue;
+                    if (other.Kind.Role != PieceRole.Bridge || BridgePlan.GetKind(other.Kind) != family) continue;
 
                     double dx = other.ZoneX * (double)_store.ZoneSize + other.LocalX - x, dy = other.ZoneY * (double)_store.ZoneSize + other.LocalY - y;
                     if (dx * dx + dy * dy <= LINK * LINK && visited.Add(other)) output.Add(other);
@@ -145,11 +157,10 @@ namespace KoreaVillage
             public float GetY(float t, float side = 0.0f) => Y + DirY * t + DirX * side;
         }
 
-        /// <summary>이쪽 물가와 저쪽 물가까지의 거리를 찾는다. 물속에 서 있으면 뒤쪽의 물가를 찾는다.</summary>
-        private bool TryFindBanks(float x, float y, float dirX, float dirY, float longest, out float near, out float far, out string problem)
+        /// <summary>이쪽 물가까지의 거리를 찾는다. 물속에 서 있으면 뒤쪽의 물가를 찾는다.</summary>
+        private bool TryFindNearBank(float x, float y, float dirX, float dirY, out float near)
         {
-            near = far = 0.0f;
-            problem = "앞에 강이 없음. 강가에 서서 건널 쪽을 봐야 한다";
+            near = 0.0f;
             if (IsWater(x, y))
             {
                 while (IsWater(x + dirX * near, y + dirY * near))
@@ -167,6 +178,15 @@ namespace KoreaVillage
                     if (near > START_REACH) return false;
                 }
             }
+            return true;
+        }
+
+        /// <summary>이쪽 물가와 저쪽 물가까지의 거리를 찾는다. 물속에 서 있으면 뒤쪽의 물가를 찾는다.</summary>
+        private bool TryFindBanks(float x, float y, float dirX, float dirY, float longest, out float near, out float far, out string problem)
+        {
+            far = 0.0f;
+            problem = "앞에 강이 없음. 강가에 서서 건널 쪽을 봐야 한다";
+            if (!TryFindNearBank(x, y, dirX, dirY, out near)) return false;
 
             float dry = 0.0f;
             for (float t = near; ; t += SCAN)
@@ -287,6 +307,111 @@ namespace KoreaVillage
             return null;
         }
 
+        /// <summary>
+        /// 나루터. 배를 댈 수 있는 가장 짧은 길이를 찾는다. 그런 곳이 없으면 물이 `LANDING_DEPTH` 보다 깊은 곳까지 놓는다
+        /// </summary>
+        private bool TryPlanLanding(float x, float y, float dirX, float dirY, out BridgePlan plan, out string problem)
+        {
+            plan = null;
+            if (!TryFindNearBank(x, y, dirX, dirY, out float near))
+            {
+                problem = "앞에 강이 없음. 강가에 서서 강 쪽을 봐야 한다";
+                return false;
+            }
+
+            Line line = new Line { X = x, Y = y, DirX = dirX, DirY = dirY };
+            float pitch = KoreaPieces.LandingDeck.Width, dockYaw = line.Yaw + (float)Math.PI;
+            BridgePlan deepEnough = null;       // 배를 대지는 못하지만 끝이 깊은 것
+            problem = "강가가 너무 낮거나 가파름";
+            string first = null;
+            for (int extra = 0; extra <= BANK_EXTRA && plan == null; extra++)
+            {
+                float from = near - LANDING_MARGIN - extra * SCAN * 2.0f;
+                for (int count = 2; count * pitch <= LANDING_LENGTH; count++)
+                {
+                    float to = from + count * pitch;
+                    if (to < near + pitch) continue;                 // 적어도 한 칸은 물 위에 있다
+                    float endX = line.GetX(to), endY = line.GetY(to);
+                    if (!IsWater(endX, endY) || !Map.TrySample(endX, endY, _store.ZoneSize, out float level, out _, out _)) break;
+                    float? endGround = _height(endX, endY);
+                    if (!endGround.HasValue)
+                    {
+                        problem = "지형을 읽는 중";
+                        return false;
+                    }
+
+                    string failure = PlanDeck(line, from, count, level + LANDING_RISE, out BridgePlan candidate);
+                    if (failure != null)
+                    {
+                        first = first ?? failure;
+                        break;
+                    }
+                    if (level - endGround.Value >= LANDING_DEPTH) deepEnough = deepEnough ?? candidate;
+
+                    float dockX = line.GetX(to + DOCK_GAP + BoatKind.Ferry.Length * 0.5f), dockY = line.GetY(to + DOCK_GAP + BoatKind.Ferry.Length * 0.5f);
+                    if (Boats == null || !Boats.IsDockable(new Boat(BoatKind.Ferry, dockX, dockY, level, dockYaw))) continue;
+
+                    candidate.SetDock(dockX, dockY, dockYaw);
+                    plan = candidate;
+                    break;
+                }
+            }
+
+            if (plan == null) plan = deepEnough;
+            problem = plan != null ? FindConflict(plan) : first ?? "물이 얕거나 강이 좁아 나루터를 놓을 수 없음";
+            if (problem != null) plan = null;
+            return problem == null;
+        }
+
+        /// <summary>
+        /// 널판길 하나를 만든다. 강가가 높으면 뭍에서부터 계단처럼 내려온다
+        /// </summary>
+        /// <param name="from">뭍 쪽 끝 (줄 위의 거리)</param>
+        /// <param name="count">판의 수</param>
+        /// <param name="deck">물 위의 윗면 높이</param>
+        private string PlanDeck(Line line, float from, int count, float deck, out BridgePlan plan)
+        {
+            const int PROBES = 5;       // 판 하나에서 땅을 재는 곳의 수
+
+            plan = null;
+            float pitch = KoreaPieces.LandingDeck.Width, thickness = KoreaPieces.LandingDeck.Thickness;
+            float[] tops = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                tops[i] = deck;
+                for (int k = 0; k < PROBES; k++)
+                {
+                    float t = from + (i + k / (PROBES - 1.0f)) * pitch;
+                    float? ground = _height(line.GetX(t), line.GetY(t));
+                    if (!ground.HasValue) return "지형을 읽는 중";
+                    tops[i] = Math.Max(tops[i], ground.Value + 0.04f);
+                }
+            }
+            for (int i = 1; i < count; i++) tops[i] = Math.Max(tops[i], tops[i - 1] - MAX_STEP);
+            for (int i = count - 2; i >= 0; i--) tops[i] = Math.Max(tops[i], tops[i + 1] - MAX_STEP);
+            float startGround = GetEdgeGround(line, from - 0.2f, tops[0]);
+            if (tops[0] - startGround > MAX_CLIMB) return "강가가 너무 낮음";
+            if (tops[count - 1] - deck > 0.01f) return "끝의 땅이 너무 높음";
+
+            List<Piece> pieces = new List<Piece>(count * 2 + 1);
+            for (int i = 0; i < count; i++)
+            {
+                float t = from + (i + 0.5f) * pitch, top = tops[i] + (i % 2 == 0 ? 0.0f : 0.006f);
+                pieces.Add(Create(KoreaPieces.LandingDeck, line.GetX(t), line.GetY(t), top, top - thickness, line.Yaw, false));
+            }
+            for (int i = 0; i <= count; i++)
+            {
+                float t = from + i * pitch - (i == count ? 0.12f : 0.0f);      // 끝의 말뚝은 판 안쪽에 둔다
+                float top = Math.Min(tops[Math.Max(0, i - 1)], tops[Math.Min(count - 1, i)]) - thickness;
+                float ground = GetEdgeGround(line, t, top);
+                if (top - ground < 0.05f) continue;                 // 뭍에 얹힌 곳에는 말뚝이 없다
+                if (top - ground > KoreaPieces.LandingPile.Thickness - LEG_BURIED) return $"물이 너무 깊음 ({top - ground:F1} m)";
+                pieces.Add(Create(KoreaPieces.LandingPile, line.GetX(t), line.GetY(t), top, ground - LEG_BURIED, line.Yaw, true));
+            }
+            plan = new BridgePlan(BridgeKind.Landing, pieces, count * pitch);
+            return null;
+        }
+
         /// <summary>줄 위의 한 자리의 땅. 없으면 otherwise</summary>
         private float GetEdgeGround(Line line, float t, float otherwise) => _height(line.GetX(t), line.GetY(t)) ?? otherwise;
 
@@ -297,6 +422,7 @@ namespace KoreaVillage
             foreach (Piece piece in plan.Pieces)
             {
                 Footprint area = Footprint.Of(piece, _store.ZoneSize);
+                if (Boats != null && Boats.IsCovered(area.X, area.Y, piece.Depth * 0.5f)) return "배가 있음";
                 _store.CollectNear(area.X, area.Y, piece.Radius, piece.Radius, _near);
                 for (int i = 0; i < _near.Count; i++)
                     if (!_near[i].IsWild && _near[i].BottomZ < piece.TopZ + 1.8f && _near[i].HighestZ > piece.TopZ - 0.3f && area.IsOverlapping(Footprint.Of(_near[i], _store.ZoneSize), OVERLAP))

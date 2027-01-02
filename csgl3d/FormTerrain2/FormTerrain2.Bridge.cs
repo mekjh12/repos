@@ -11,6 +11,7 @@ namespace csgl3d
 {
     // 다리 놓기의 폼 쪽 연결. 물가를 찾고 조각을 정하는 일은 KoreaVillage/Bridge 의 BridgePlanner 가 한다
     // 핫바 2 바닥과 다리에서 징검다리나 섶다리를 고르고, 강가에 서서 건널 쪽을 보고 왼쪽 클릭. 보는 쪽의 저쪽 물가까지 맞춰 놓인다
+    //   나루터는 같은 방법으로 놓는다. 배를 댈 수 있는 곳까지 널판길이 나가고, 끝에 나룻배를 함께 댄다
     //   Shift + 클릭 = 겨눈 다리 지우기. Delete 로 다리의 조각을 겨눠도 이어진 다리를 통째로 지운다
     //   하늘색 줄 = 놓일 다리, 빨강 = 놓을 수 없음, 노랑 = 지울 다리
     // 메뉴의 "다리 놓기" = 월드에서 길이 강을 건너는 곳마다 저절로 놓는다 (WorldBridgeMaker). "다리 지우기" 는 저절로 놓은 것만 지운다
@@ -97,6 +98,7 @@ namespace csgl3d
         private BridgeKind? GetSelectedBridgeKind()
         {
             int itemId = GetSelectedItem();
+            if (itemId == ITEM_LANDING) return BridgeKind.Landing;
             return itemId >= ITEM_BRIDGE && itemId < ITEM_BRIDGE + BRIDGE_LABELS.Length ? (BridgeKind)(itemId - ITEM_BRIDGE) : (BridgeKind?)null;
         }
 
@@ -113,7 +115,12 @@ namespace csgl3d
                 problem = "건너편을 불러오는 중";
             }
 
-            if (plan != null) AddBridgeLines(plan.Pieces, isReady ? PREVIEW_COLOR_SNAP : ERASE_COLOR);
+            if (plan != null)
+            {
+                Vertex3f color = isReady ? PREVIEW_COLOR_SNAP : ERASE_COLOR;
+                AddBridgeLines(plan.Pieces, color);
+                if (plan.HasDock) AddBoatLines(new Boat(BoatKind.Ferry, plan.DockX, plan.DockY, _river?.GetLevel(plan.DockX, plan.DockY) ?? pivot.z, plan.DockYaw), color);
+            }
             else AddBridgeProblemLine(pivot, dirX, dirY);
             if (!isRequested) return;
 
@@ -123,7 +130,22 @@ namespace csgl3d
                 return;
             }
             foreach (Piece piece in plan.Pieces) _structures.Add(piece);
-            _hudGroup.SetText("culled", $"{BridgePlan.GetName(kind)} 놓음. 길이 {plan.Length:F0} m, 조각 {plan.Pieces.Count}개 (Shift + 클릭 = 지우기)");
+            string boat = kind == BridgeKind.Landing ? ", " + DockBoat(plan) : "";
+            _hudGroup.SetText("culled", $"{BridgePlan.GetName(kind)} 놓음. 길이 {plan.Length:F0} m, 조각 {plan.Pieces.Count}개{boat} (Shift + 클릭 = 지우기)");
+        }
+
+        /// <summary>나루터의 끝에 배를 댄다. 놓은 나루터 뒤에 부른다</summary>
+        /// <returns>HUD 에 덧붙일 말</returns>
+        private string DockBoat(BridgePlan plan)
+        {
+            if (!plan.HasDock) return "물이 얕아 배는 대지 않음";
+
+            Boat boat = _boats.Plan(BoatKind.Ferry, plan.DockX, plan.DockY, plan.DockYaw, out string problem);
+            if (problem != null) return $"배는 대지 않음 ({problem})";
+
+            _boats.Store.Add(boat);
+            string failure = _boats.Store.Save();
+            return failure == null ? "배를 댐" : $"배를 댐. 저장하지 못함: {failure}";
         }
 
         /// <summary>Shift 를 누르고 있을 때: 지울 다리를 보여 주고 지우기 요청을 처리한다.</summary>
@@ -145,7 +167,7 @@ namespace csgl3d
         {
             _bridgePlanner.CollectBridge(start, _bridgePieces);
             foreach (Piece piece in _bridgePieces) _structures.Remove(piece);
-            _hudGroup.SetText("culled", $"{BridgePlan.GetName(start.Kind == KoreaPieces.SteppingStone ? BridgeKind.Stones : BridgeKind.Brush)} 지움 (조각 {_bridgePieces.Count}개)");
+            _hudGroup.SetText("culled", $"{BridgePlan.GetName(BridgePlan.GetKind(start.Kind))} 지움 (조각 {_bridgePieces.Count}개)");
             _bridgePieces.Clear();
         }
 
@@ -164,7 +186,7 @@ namespace csgl3d
             {
                 float x = piece.ZoneX * (float)Constants.TERRAIN_ZONE_SIZE + piece.LocalX, y = piece.ZoneY * (float)Constants.TERRAIN_ZONE_SIZE + piece.LocalY;
                 float cos = (float)Math.Cos(piece.Yaw), sin = (float)Math.Sin(piece.Yaw), halfX = piece.Width * 0.5f, halfY = piece.Depth * 0.5f;
-                if (piece.Kind == KoreaPieces.BridgeLeg)
+                if (piece.Kind == KoreaPieces.BridgeLeg || piece.Kind == KoreaPieces.LandingPile)
                 {
                     for (int side = -1; side <= 1; side += 2)
                     {
