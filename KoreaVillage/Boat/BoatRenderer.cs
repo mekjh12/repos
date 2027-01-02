@@ -21,7 +21,8 @@ namespace KoreaVillage
         private readonly TetherShader _shader;      // 셰이더
         private uint _vao;                          // 꼭짓점 배열
         private uint _buffer;                       // 꼭짓점 버퍼. 한 번 올리고 바꾸지 않는다
-        private int _count;                         // 꼭짓점 수
+        private int _count;                         // 몸통의 꼭짓점 수
+        private int _oarCount;                      // 노의 꼭짓점 수. 몸통 뒤에 이어 담는다
 
         /// <summary>
         /// 생성자 (GL 컨텍스트 필요)
@@ -79,8 +80,11 @@ namespace KoreaVillage
                 double dx = boat.X - eye.x, dy = boat.Y - eye.y;
                 if (dx * dx + dy * dy > distance * distance) continue;
 
-                _shader.LoadModel(boat.GetModel(origin));
+                Matrix4x4f model = boat.GetModel(origin);
+                _shader.LoadModel(model);
                 Gl.DrawArrays(PrimitiveType.Triangles, 0, _count);
+                _shader.LoadModel(model * boat.Oar.GetModel());
+                Gl.DrawArrays(PrimitiveType.Triangles, _count, _oarCount);
             }
             Gl.BindVertexArray(0);
             _shader.Unbind();
@@ -90,14 +94,16 @@ namespace KoreaVillage
         {
             List<TetherVertex> vertices = BoatMesh.Create();
             _count = vertices.Count;
+            vertices.AddRange(BoatMesh.CreateOar());
+            _oarCount = vertices.Count - _count;
             int stride = Marshal.SizeOf<TetherVertex>();
             _vao = Gl.GenVertexArray();
             _buffer = Gl.GenBuffer();
 
             Gl.BindVertexArray(_vao);
             Gl.BindBuffer(BufferTarget.ArrayBuffer, _buffer);
-            Gl.BufferData(BufferTarget.ArrayBuffer, (uint)(_count * stride), IntPtr.Zero, BufferUsage.StaticDraw);
-            StructureInstanceBuffer.SetSubData(BufferTarget.ArrayBuffer, vertices.ToArray(), _count * stride, 0);
+            Gl.BufferData(BufferTarget.ArrayBuffer, (uint)(vertices.Count * stride), IntPtr.Zero, BufferUsage.StaticDraw);
+            StructureInstanceBuffer.SetSubData(BufferTarget.ArrayBuffer, vertices.ToArray(), vertices.Count * stride, 0);
             AddAttribute(TetherShader.POSITION_LOCATION, stride, 0);
             AddAttribute(TetherShader.NORMAL_LOCATION, stride, 12);
             AddAttribute(TetherShader.COLOR_LOCATION, stride, 24);

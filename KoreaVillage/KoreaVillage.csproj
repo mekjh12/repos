@@ -71,8 +71,10 @@
     <Compile Include="City\CityWallTracer.cs" />
     <Compile Include="Boat\Boat.cs" />
     <Compile Include="Boat\BoatField.cs" />
+    <Compile Include="Boat\BoatHull.cs" />
     <Compile Include="Boat\BoatKind.cs" />
     <Compile Include="Boat\BoatMesh.cs" />
+    <Compile Include="Boat\BoatOar.cs" />
     <Compile Include="Boat\BoatRenderer.cs" />
     <Compile Include="Boat\BoatStore.cs" />
     <Compile Include="Rampart\Rampart.cs" />

@@ -535,6 +535,8 @@ namespace csgl3d
             if (ledge.HasValue && (!support.HasValue || ledge.Value > support.Value)) support = ledge;
             float? walk = _ramparts?.GetSupportHeight(x, y, Math.Max(footZ, terrain.Value) + CHARACTER_STEP_HEIGHT);    // 성벽의 윗길과 계단
             if (walk.HasValue && (!support.HasValue || walk.Value > support.Value)) support = walk;
+            float? deck = _boats?.GetSupportHeight(x, y, Math.Max(footZ, terrain.Value) + CHARACTER_STEP_HEIGHT);      // 나룻배의 바닥과 뱃전
+            if (deck.HasValue && (!support.HasValue || deck.Value > support.Value)) support = deck;
             return support.HasValue && support.Value > terrain.Value ? support : terrain;
         }
 
@@ -547,6 +549,7 @@ namespace csgl3d
 
             bool isHit = _structureCollision.ResolveCircle(x, y, footZ, height, radius, CHARACTER_STEP_HEIGHT, out resolvedX, out resolvedY);
             if (_ramparts != null) isHit |= _ramparts.ResolveCircle(resolvedX, resolvedY, footZ, radius, CHARACTER_STEP_HEIGHT, out resolvedX, out resolvedY);
+            if (_boats != null) isHit |= _boats.ResolveCircle(resolvedX, resolvedY, footZ, height, radius, CHARACTER_STEP_HEIGHT, out resolvedX, out resolvedY);
             if (_cliffs == null) return isHit;
             return _cliffs.ResolveCircle(resolvedX, resolvedY, footZ, height, radius, CHARACTER_STEP_HEIGHT, out resolvedX, out resolvedY) || isHit;
         }

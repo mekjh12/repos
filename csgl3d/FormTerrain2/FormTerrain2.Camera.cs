@@ -65,9 +65,10 @@ namespace csgl3d
             {
                 Characters.Character player = _characters?.Player;
                 bool isBusy = _glControl3.IsUi2dMode || _isActorDigging || player == null;
-                _cameraFollow.TurnBehind(orbit, duration, isBusy ? Vertex3f.Zero : player.Motion.Velocity);
+                Vertex3f velocity = isBusy ? Vertex3f.Zero : _rowedBoat != null ? new Vertex3f(_rowedBoat.WaterVelocity.x, _rowedBoat.WaterVelocity.y, 0.0f) : player.Motion.Velocity;
+                _cameraFollow.TurnBehind(orbit, duration, velocity);
             }
-            _cameraFollow.IsLeading = _ledAnimal != null;
+            UpdateBoatCamera();     // 말을 끌거나 배를 몰면 물러난다 (FormTerrain2.BoatRide.cs)
             KeepCameraAboveWater(orbit);
             _cameraFollow.Update(orbit, duration, _isCameraBlocked ? _cameraClearQuery : null);
         }

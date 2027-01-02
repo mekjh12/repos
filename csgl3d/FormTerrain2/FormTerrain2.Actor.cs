@@ -283,6 +283,7 @@ namespace csgl3d
 
             Character player = _characters?.Player;
             if (_glControl3.IsUi2dMode) _isJumpKeyDown = false;   // UI 모드에서는 키를 떼도 알 수 없다
+            if (player != null) pivot = RideBoats(duration, player, pivot);   // 배를 옮기고 위에 선 캐릭터를 싣는다 (FormTerrain2.BoatRide.cs)
 
             // 피봇까지의 거리를 플레이어의 원하는 속도로 넘긴다. 캐릭터 관리자가 충돌을 처리한다.
             if (_physicsEngine != null)
@@ -304,6 +305,7 @@ namespace csgl3d
                 _human.ViewerPosition = camera.Position;   // 가까우면 눈을 움직이고 앞에서 보면 쳐다본다
                 _human.Wind = GetActorWind();              // 도포 자락이 날린다
                 _characters.Update(duration);
+                if (player != null) LeanAtOar(player);     // 노를 저으며 몸을 기울인다 (FormTerrain2.BoatRide.cs)
             }
 
             // 카메라가 플레이어를 따라간다. 플레이어가 배치되지 않아도 부른다.
@@ -337,7 +339,7 @@ namespace csgl3d
         {
             if (e.KeyCode != ACTOR_JUMP_KEY) return false;
 
-            if (!_isJumpKeyDown && !_isActorDigging) _characters?.Player?.Motion.RequestJump();
+            if (!_isJumpKeyDown && !_isActorDigging && _rowedBoat == null) _characters?.Player?.Motion.RequestJump();
             _isJumpKeyDown = true;
             return true;
         }
@@ -383,6 +385,7 @@ namespace csgl3d
             TramplePlants(duration);
             TouchWater(duration);
             UpdateHalterHand(duration);   // 고삐를 잡은 팔 (FormTerrain2.Halter.cs)
+            UpdateOarHands(duration);     // 노를 잡은 두 팔 (FormTerrain2.BoatRide.cs)
             PrepareTethers(camera.Position);   // 말뚝과 줄, 말 등의 짐 (FormTerrain2.Npc.cs)
         }
 
@@ -403,6 +406,7 @@ namespace csgl3d
         private void TouchWater(float duration)
         {
             if (_river == null) return;
+            TouchBoatWater(_glControl3.Camera.Position);      // 배가 가르는 물살 (FormTerrain2.BoatRide.cs)
             for (int i = 0; i < _characters.VisibleCount; i++)
             {
                 Character character = _characters.GetVisible(i);

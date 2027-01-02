@@ -9,7 +9,7 @@ using ZetaExt;
 
 namespace csgl3d
 {
-    // 나룻배의 폼 쪽 연결. 뜨기, 저장, 모양과 그리기는 KoreaVillage/Boat 가 한다
+    // 나룻배 놓기와 그리기의 폼 쪽 연결. 뜨기, 저장, 모양과 그리기는 KoreaVillage/Boat 가 한다. 타고 모는 것은 FormTerrain2.BoatRide.cs 에 있다
     // 핫바의 "바닥과 다리" 에서 나룻배를 고른다
     //   물을 겨누고 클릭 = 놓기. 이물은 보는 쪽을 향한다. 강가를 보고 놓으면 이물이 뭍에 닿는다
     //   Ctrl + 휠 = 방향 돌리기 (15도)
@@ -36,7 +36,7 @@ namespace csgl3d
         private void InitBoats()
         {
             _boats = new BoatField(new BoatStore(Path.Combine(GetSaveFolder(BOAT_SAVE_FOLDER), BOAT_SAVE_FILE)),
-                (x, y) => _river?.GetLevel(x, y), (x, y) => _terrainStreamer.SampleZoneHeight(x, y), IsBoatBlocked);
+                (x, y) => _river?.GetLevel(x, y), (x, y) => _terrainStreamer.SampleZoneHeight(x, y), IsBoatBlocked, GetRiverFlow);
             _boatRenderer = new BoatRenderer(StrRes.PROJECT_PATH);
         }
 
@@ -51,6 +51,12 @@ namespace csgl3d
             float? top = _structureCollision?.GetSupportHeight(x, y, level + BOAT_BLOCK_HEIGHT);
             if (top.HasValue && top.Value > level - 0.2f) return true;
             return _cliffs != null && _cliffs.IsInside(x, y, level, 0.1f);
+        }
+
+        /// <summary>그 자리의 물의 흐름 (m/s). 강이 아니면 0</summary>
+        private Vertex2f GetRiverFlow(float x, float y)
+        {
+            return _river?.Map != null && _river.Map.TrySample(x, y, Constants.TERRAIN_ZONE_SIZE, out _, out Vertex2f flow, out _) ? flow : new Vertex2f();
         }
 
         /// <summary>놓을 배의 방향을 돌린다.</summary>
@@ -168,6 +174,8 @@ namespace csgl3d
 
         private void DisposeBoats()
         {
+            if (_rowedBoat != null) _boats.Store.Save();      // 몰고 가던 자리
+            _rowedBoat = _oarHandBoat = null;
             _boatRenderer?.Dispose();
             _boatRenderer = null;
         }

@@ -5,7 +5,7 @@ namespace KoreaVillage
 {
     /// <summary>
     /// # 배 하나 (Boat)
-    /// 자리와 방향, 지금의 흔들림
+    /// 자리와 방향, 빠르기, 지금의 흔들림. 움직이는 것은 `BoatField` 가 한다
     /// </summary>
     public sealed class Boat
     {
@@ -50,6 +50,40 @@ namespace KoreaVillage
         /// <summary>왼쪽이 들린 각 (도)</summary>
         public float Roll { get; set; }
 
+        /// <summary>땅에서 본 빠르기 X (m/s)</summary>
+        public float VelocityX { get; internal set; }
+
+        /// <summary>땅에서 본 빠르기 Y (m/s)</summary>
+        public float VelocityY { get; internal set; }
+
+        /// <summary>도는 빠르기 (라디안/초, 왼쪽이 양수)</summary>
+        public float Spin { get; internal set; }
+
+        /// <summary>물을 가르는 빠르기 (월드, m/s). 물에 떠서 흘러가기만 하면 0 이다</summary>
+        public Vertex2f WaterVelocity { get; internal set; }
+
+        /// <summary>지금까지 물을 가른 거리 (m). 물살의 무늬가 이것을 따라 흐른다</summary>
+        public float Travel { get; internal set; }
+
+        /// <summary>움직이거나 돌고 있는가</summary>
+        public bool IsMoving => VelocityX != 0.0f || VelocityY != 0.0f || Spin != 0.0f;
+
+        /// <summary>고물의 노</summary>
+        public BoatOar Oar { get; } = new BoatOar();
+
+        /// <summary>이물이 보는 방향 (수평 단위 벡터)</summary>
+        public Vertex3f Forward => new Vertex3f((float)Math.Cos(Yaw), (float)Math.Sin(Yaw), 0.0f);
+
+        /// <summary>월드의 평면 자리를 배의 좌표로 바꾼다</summary>
+        /// <param name="forward">이물 쪽 거리 (m)</param>
+        /// <param name="left">왼쪽 거리 (m)</param>
+        public void GetLocal(double x, double y, out float forward, out float left)
+        {
+            double cos = Math.Cos(Yaw), sin = Math.Sin(Yaw), dx = x - X, dy = y - Y;
+            forward = (float)(dx * cos + dy * sin);
+            left = (float)(dy * cos - dx * sin);
+        }
+
         /// <summary>배의 좌표의 한 점이 있는 월드의 평면 자리</summary>
         public void GetPlace(float forward, float left, out double x, out double y)
         {
@@ -61,8 +95,8 @@ namespace KoreaVillage
         /// <summary>월드의 평면 자리가 배 위(둘레에 margin 을 더한 네모)인가</summary>
         public bool Covers(double x, double y, float margin)
         {
-            double cos = Math.Cos(Yaw), sin = Math.Sin(Yaw), dx = x - X, dy = y - Y;
-            return Math.Abs(dx * cos + dy * sin) <= Kind.Length * 0.5f + margin && Math.Abs(dy * cos - dx * sin) <= Kind.Width * 0.5f + margin;
+            GetLocal(x, y, out float forward, out float left);
+            return Math.Abs(forward) <= Kind.Length * 0.5f + margin && Math.Abs(left) <= Kind.Width * 0.5f + margin;
         }
 
         /// <summary>배의 좌표를 eye 기준의 자리로 옮기는 행렬</summary>

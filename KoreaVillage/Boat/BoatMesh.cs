@@ -11,7 +11,8 @@ namespace KoreaVillage
     ///
     /// - 원점은 한가운데의 수면, +X 는 이물, +Y 는 왼쪽, +Z 는 위 (m)
     /// - 고물은 좁고 높다. 이물은 넓고 낮아서 강가에서 걸어 오른다
-    /// - 바닥판, 뱃전, 멍에, 노, 삿대
+    /// - 바닥판, 뱃전, 멍에, 삿대. 노는 움직이므로 따로 만든다 (`CreateOar`)
+    /// - 치수는 `BoatHull` 에 있다
     ///
     /// ---
     /// > 나무는 구조물의 재질 그림을 함께 쓴다. 널 하나마다 밝기를 달리해 이음매를 보인다
@@ -19,15 +20,8 @@ namespace KoreaVillage
     internal sealed class BoatMesh
     {
         private const float TEXTURE_SIZE = StructureShader.TEXTURE_SIZE;     // 재질 그림 한 변의 실제 길이 (m)
-        private const float THICK = 0.08f;              // 뱃전의 두께 (m)
-        private const float FLOOR = 0.10f;              // 배 안의 바닥 높이 (m). `BoatKind.FloorHeight` 와 같다
         private const int STRAKES = 3;                  // 뱃전을 이루는 널의 수
         private const int FLOOR_PLANKS = 8;             // 바닥의 널 수
-
-        private static readonly float[] X = { -4.2f, -3.4f, -2.0f, 0.0f, 2.0f, 3.2f, 4.2f };           // 단면의 자리 (고물 -> 이물)
-        private static readonly float[] HALF = { 0.72f, 0.92f, 1.07f, 1.10f, 1.08f, 1.02f, 0.90f };    // 뱃전 위의 반너비
-        private static readonly float[] LOW = { 0.04f, -0.18f, -0.25f, -0.25f, -0.25f, -0.17f, 0.12f };    // 밑판의 높이
-        private static readonly float[] TOP = { 0.74f, 0.64f, 0.60f, 0.58f, 0.58f, 0.50f, 0.36f };     // 뱃전의 높이
 
         private static readonly Vertex3f HULL_COLOR = new Vertex3f(0.62f, 0.55f, 0.48f);       // 바깥 널 (물에 젖어 어둡다)
         private static readonly Vertex3f INNER_COLOR = new Vertex3f(0.86f, 0.78f, 0.68f);      // 안쪽 널
@@ -38,9 +32,15 @@ namespace KoreaVillage
         private readonly List<TetherVertex> _vertices = new List<TetherVertex>();       // 삼각형의 꼭짓점
         private readonly Random _random = new Random(7);                                // 널의 밝기를 흩는 난수
 
-        private BoatMesh()
+        private BoatMesh(bool isOar)
         {
-            for (int i = 0; i + 1 < X.Length; i++)
+            if (isOar)
+            {
+                AddOar();
+                return;
+            }
+
+            for (int i = 0; i + 1 < BoatHull.COUNT; i++)
             {
                 AddSide(i, 1.0f);
                 AddSide(i, -1.0f);
@@ -48,13 +48,17 @@ namespace KoreaVillage
             AddBottom();
             AddFloor();
             AddEnd(0, -1.0f);
-            AddEnd(X.Length - 1, 1.0f);
+            AddEnd(BoatHull.COUNT - 1, 1.0f);
             AddFittings();
         }
 
         /// <summary>나룻배의 모양을 만든다.</summary>
         /// <returns>삼각형의 꼭짓점 (셋씩)</returns>
-        public static List<TetherVertex> Create() => new BoatMesh()._vertices;
+        public static List<TetherVertex> Create() => new BoatMesh(false)._vertices;
+
+        /// <summary>노의 모양을 만든다. 원점은 노가 걸린 자리(`BoatOar.PIVOT`)이고 축은 배와 같다</summary>
+        /// <returns>삼각형의 꼭짓점 (셋씩)</returns>
+        public static List<TetherVertex> CreateOar() => new BoatMesh(true)._vertices;
 
         /// <summary>단면 i 와 i + 1 사이의 뱃전 한쪽: 바깥 널, 윗면, 안쪽 널</summary>
         private void AddSide(int i, float side)
@@ -68,7 +72,7 @@ namespace KoreaVillage
             }
 
             Vertex3f outerI = GetOuter(i, side, 1.0f), outerJ = GetOuter(j, side, 1.0f);
-            Vertex3f innerI = GetInner(i, side, TOP[i]), innerJ = GetInner(j, side, TOP[j]);
+            Vertex3f innerI = GetInner(i, side, GetTop(i)), innerJ = GetInner(j, side, GetTop(j));
             AddQuad(outerI, outerJ, innerJ, innerI, Vertex3f.UnitZ, CAP_COLOR, 0);
 
             float floorI = GetFloorHeight(i), floorJ = GetFloorHeight(j);
@@ -76,14 +80,14 @@ namespace KoreaVillage
             for (int s = 0; s < STRAKES - 1; s++)
             {
                 float a = s / (float)(STRAKES - 1), b = (s + 1) / (float)(STRAKES - 1);
-                AddQuad(GetInner(i, side, Mix(floorI, TOP[i], a)), GetInner(j, side, Mix(floorJ, TOP[j], a)),
-                    GetInner(j, side, Mix(floorJ, TOP[j], b)), GetInner(i, side, Mix(floorI, TOP[i], b)), inward, Shade(INNER_COLOR, 0.14f), s);
+                AddQuad(GetInner(i, side, Mix(floorI, GetTop(i), a)), GetInner(j, side, Mix(floorJ, GetTop(j), a)),
+                    GetInner(j, side, Mix(floorJ, GetTop(j), b)), GetInner(i, side, Mix(floorI, GetTop(i), b)), inward, Shade(INNER_COLOR, 0.14f), s);
             }
         }
 
         private void AddBottom()
         {
-            for (int i = 0; i + 1 < X.Length; i++)
+            for (int i = 0; i + 1 < BoatHull.COUNT; i++)
             {
                 int j = i + 1;
                 AddQuad(GetOuter(i, -1.0f, 0.0f), GetOuter(j, -1.0f, 0.0f), GetOuter(j, 1.0f, 0.0f), GetOuter(i, 1.0f, 0.0f),
@@ -98,12 +102,12 @@ namespace KoreaVillage
             {
                 float a = p / (float)FLOOR_PLANKS * 2.0f - 1.0f, b = (p + 1) / (float)FLOOR_PLANKS * 2.0f - 1.0f;
                 Vertex3f color = Shade(FLOOR_COLOR, 0.18f);
-                for (int i = 0; i + 1 < X.Length; i++)
+                for (int i = 0; i + 1 < BoatHull.COUNT; i++)
                 {
                     int j = i + 1;
                     float zi = GetFloorHeight(i), zj = GetFloorHeight(j);
                     float wi = GetInnerHalf(i, zi), wj = GetInnerHalf(j, zj);
-                    AddQuad(new Vertex3f(X[i], wi * a, zi), new Vertex3f(X[j], wj * a, zj), new Vertex3f(X[j], wj * b, zj), new Vertex3f(X[i], wi * b, zi),
+                    AddQuad(new Vertex3f(BoatHull.GetX(i), wi * a, zi), new Vertex3f(BoatHull.GetX(j), wj * a, zj), new Vertex3f(BoatHull.GetX(j), wj * b, zj), new Vertex3f(BoatHull.GetX(i), wi * b, zi),
                         Vertex3f.UnitZ, color, p);
                 }
             }
@@ -118,8 +122,8 @@ namespace KoreaVillage
             AddQuad(GetOuter(station, -1.0f, 0.0f), GetOuter(station, 1.0f, 0.0f), GetOuter(station, 1.0f, 1.0f), GetOuter(station, -1.0f, 1.0f),
                 outward, Shade(HULL_COLOR, 0.10f), 1);
 
-            float x = X[station], back = x - direction * THICK, top = TOP[station], floor = GetFloorHeight(station);
-            float half = HALF[station];
+            float x = BoatHull.GetX(station), back = x - direction * BoatHull.THICK, top = GetTop(station), floor = GetFloorHeight(station);
+            float half = BoatHull.GetOuterHalf(x, 1.0f);
             AddQuad(new Vertex3f(x, -half, top), new Vertex3f(x, half, top), new Vertex3f(back, half, top), new Vertex3f(back, -half, top), Vertex3f.UnitZ, CAP_COLOR, 2);
 
             float low = GetInnerHalf(station, floor), high = GetInnerHalf(station, top);
@@ -127,23 +131,24 @@ namespace KoreaVillage
                 outward * -1.0f, Shade(INNER_COLOR, 0.10f), 3);
         }
 
-        /// <summary>멍에, 고물의 노, 바닥의 삿대</summary>
+        /// <summary>고물의 멍에, 바닥의 삿대</summary>
         private void AddFittings()
         {
             // 고물의 멍에. 양옆으로 조금 나온다
             AddBeam(new Vertex3f(-3.9f, -1.02f, 0.66f), new Vertex3f(-3.9f, 1.02f, 0.66f), 0.06f, BEAM_COLOR);
 
-            // 노: 고물의 멍에에 걸치고 날은 뒤의 물에 잠긴다
-            Vertex3f pivot = new Vertex3f(-3.9f, 0.16f, 0.76f);
-            Vertex3f grip = new Vertex3f(-2.55f, 0.0f, 1.02f);
-            Vertex3f neck = new Vertex3f(-5.5f, 0.36f, 0.14f);
-            Vertex3f tip = new Vertex3f(-6.5f, 0.48f, -0.30f);
-            AddBeam(grip, pivot, 0.035f, BEAM_COLOR);
-            AddBeam(pivot, neck, 0.045f, BEAM_COLOR);
-            AddBlade(neck, tip, 0.13f, 0.025f);
-
             // 삿대: 오른쪽 뱃전 안에 뉘어 둔다
-            AddBeam(new Vertex3f(-2.2f, -0.78f, FLOOR + 0.04f), new Vertex3f(2.9f, -0.74f, FLOOR + 0.04f), 0.032f, BEAM_COLOR);
+            AddBeam(new Vertex3f(-2.2f, -0.78f, BoatHull.FLOOR + 0.04f), new Vertex3f(2.9f, -0.74f, BoatHull.FLOOR + 0.04f), 0.032f, BEAM_COLOR);
+        }
+
+        /// <summary>노: 고물의 멍에에 걸치고 날은 뒤의 물에 잠긴다</summary>
+        private void AddOar()
+        {
+            Vertex3f neck = new Vertex3f(-1.6f, 0.20f, -0.62f);
+            Vertex3f tip = new Vertex3f(-2.6f, 0.32f, -1.06f);
+            AddBeam(BoatOar.GRIP, new Vertex3f(), 0.030f, BEAM_COLOR);
+            AddBeam(new Vertex3f(), neck, 0.045f, BEAM_COLOR);
+            AddBlade(neck, tip, 0.13f, 0.025f);
         }
 
         /// <summary>네모난 막대</summary>
@@ -203,21 +208,17 @@ namespace KoreaVillage
         /// <summary>바깥 널의 한 점. t 는 밑판(0)에서 뱃전(1)까지이다</summary>
         private static Vertex3f GetOuter(int i, float side, float t)
         {
-            float half = Mix(HALF[i] - 0.18f, HALF[i], t);
-            return new Vertex3f(X[i], side * half, Mix(LOW[i], TOP[i], t));
+            float x = BoatHull.GetX(i);
+            return new Vertex3f(x, side * BoatHull.GetOuterHalf(x, t), Mix(BoatHull.GetLow(x), BoatHull.GetTop(x), t));
         }
 
-        private static Vertex3f GetInner(int i, float side, float z) => new Vertex3f(X[i], side * GetInnerHalf(i, z), z);
+        private static Vertex3f GetInner(int i, float side, float z) => new Vertex3f(BoatHull.GetX(i), side * GetInnerHalf(i, z), z);
 
-        /// <summary>그 높이에서 배 안의 반너비</summary>
-        private static float GetInnerHalf(int i, float z)
-        {
-            float t = (z - LOW[i]) / (TOP[i] - LOW[i]);
-            return Mix(HALF[i] - 0.18f, HALF[i], t) - THICK;
-        }
+        private static float GetInnerHalf(int i, float z) => BoatHull.GetInnerHalf(BoatHull.GetX(i), z);
 
-        /// <summary>배 안의 바닥 높이. 밑판이 들린 이물과 고물은 조금 높다</summary>
-        private static float GetFloorHeight(int i) => Math.Max(FLOOR, LOW[i] + 0.08f);
+        private static float GetTop(int i) => BoatHull.GetTop(BoatHull.GetX(i));
+
+        private static float GetFloorHeight(int i) => BoatHull.GetFloor(BoatHull.GetX(i));
 
         private static void GetAxes(Vertex3f along, out Vertex3f side, out Vertex3f up)
         {

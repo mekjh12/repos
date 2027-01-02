@@ -229,6 +229,22 @@ namespace Physics.Characters
         }
 
         /// <summary>
+        /// 움직이는 바닥(배)이 실어 나른 만큼 발을 옮긴다. `CharacterSystem.Update` 보다 먼저 부른다.
+        /// - 스스로 걸은 것이 아니므로 속도와 걷는 모션에 들어가지 않는다
+        /// </summary>
+        /// <param name="footWorld">옮겨진 발 위치 (월드)</param>
+        /// <param name="turn">바닥이 돈 각 (라디안, 왼쪽이 양수). 보는 방향도 함께 돈다</param>
+        public void Carry(Vertex3f footWorld, float turn)
+        {
+            _footWorld = footWorld;
+            PrevFoot = footWorld;
+            if (turn == 0.0f) return;
+
+            float cos = (float)System.Math.Cos(turn), sin = (float)System.Math.Sin(turn);
+            SetForward(new Vertex3f(_forward.x * cos - _forward.y * sin, _forward.x * sin + _forward.y * cos, 0.0f));
+        }
+
+        /// <summary>
         /// 점프를 부탁한다. 다음 갱신에서 뛸 수 있으면 뛴다.
         /// - 공중이면 `JUMP_BUFFER` 동안 기억했다가 바닥에 닿자마자 뛴다
         /// - 구르는 중이거나 `JumpHeight` 가 0 이면 뛰지 않는다

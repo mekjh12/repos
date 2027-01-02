@@ -21,7 +21,7 @@ namespace Camera3d
     /// 3. **막힘**: 벽이나 땅에 막히면 빠르게 다가오고, 트이면 잠깐 기다렸다가 천천히 물러난다
     /// 4. **눈높이**: 아주 가까워지면 몸 한가운데가 아니라 눈높이에서 본다
     /// 5. **어깨 너머**: 가까우면 바라보는 점을 오른쪽으로 옮겨 캐릭터를 왼쪽에 세운다. 멀어지면 가운데로
-    /// 6. **말 끌기**: `IsLeading` 이면 조금 물러나 말까지 보이게 한다
+    /// 6. **말 끌기와 배 몰기**: `IsLeading` 이면 조금 물러나 말이나 배까지 보이게 한다 (`LeadBack`, `LeadLimit`)
     /// 7. **뒤따라 돌기**: `TurnBehind` 는 걷는 쪽의 뒤로 천천히 돈다
     ///
     /// ---
@@ -46,9 +46,7 @@ namespace Camera3d
         private const float SHOULDER_BODY_FROM = 1.4f;  // 이보다 가까우면 다시 가운데로 가기 시작한다 (m)
         private const float SHOULDER_BODY_TO = 0.8f;    // 이 거리에서 가운데이다 (m). 눈높이에서 보는 것과 같다
         private const float SHOULDER_TIME = 0.1f;       // 옆으로 옮기는 빠르기 (초)
-        private const float LEAD_BACK = 2.5f;           // 말을 끌 때 더 물러나는 거리 (m)
-        private const float LEAD_LIMIT = 7.0f;          // 물러나도 이 거리를 넘지 않는다 (m)
-        private const float LEAD_TIME = 0.3f;           // 말을 잡고 놓을 때 거리가 바뀌는 빠르기 (초)
+        private const float LEAD_TIME = 0.3f;           // 물러나고 돌아올 때 거리가 바뀌는 빠르기 (초)
         private const float TURN_RATE = 60.0f;          // 옆으로 걸을 때 뒤로 도는 빠르기 (도/초). 비스듬하면 그만큼 느리다
         private const float TURN_MIN_SPEED = 0.5f;      // 이보다 느리게 움직이면 돌지 않는다 (m/s)
         private const float TURN_BACK_LIMIT = -0.7f;    // 이보다 뒤쪽(코사인)으로 걸으면 돌지 않는다. 뒷걸음에 화면이 돌지 않게
@@ -61,7 +59,7 @@ namespace Camera3d
         private float _reach = FREE;        // 막혀서 줄어든 거리 (m)
         private float _clearTime;           // 트인 뒤 지난 시간 (초)
         private float _wanted;              // 가려는 거리 (m). 줌에 말 끌기를 더한 것
-        private float _lead;                // 말을 끄는 정도 (0 = 아님, 1 = 끝까지 물러남)
+        private float _lead;                // 말을 끌거나 배를 모는 정도 (0 = 아님, 1 = 끝까지 물러남)
         private float _side;                // 부드럽게 따라가는 옆 거리 (m)
         private float _lastYaw;             // 지난번에 본 좌우 각. 달라졌으면 마우스로 돌린 것이다
         private float _lastPitch;           // 지난번에 본 상하 각
@@ -71,8 +69,14 @@ namespace Camera3d
         /// <summary>지금 무엇인가에 막혀 당겨져 있는가</summary>
         public bool IsPulled => _reach < FREE;
 
-        /// <summary>말을 끌고 있는가. 켜면 조금 물러난다</summary>
+        /// <summary>말을 끌거나 배를 모는가. 켜면 조금 물러난다</summary>
         public bool IsLeading { get; set; }
+
+        /// <summary>그때 더 물러나는 거리 (m). 기본 2.5</summary>
+        public float LeadBack { get; set; } = 2.5f;
+
+        /// <summary>물러나도 이 거리를 넘지 않는다 (m). 기본 7</summary>
+        public float LeadLimit { get; set; } = 7.0f;
 
         /// <summary>
         /// 바라보는 점을 옆으로 옮긴 것 (월드). 화면 가운데로 겨누려면 피봇에 이것을 더한 곳에서 쏜다
@@ -149,7 +153,7 @@ namespace Camera3d
         {
             float target = IsLeading ? 1.0f : 0.0f;
             _lead = target + (_lead - target) * Decay(seconds, LEAD_TIME);
-            _wanted = _zoom + _lead * Math.Max(0.0f, Math.Min(_zoom + LEAD_BACK, LEAD_LIMIT) - _zoom);
+            _wanted = _zoom + _lead * Math.Max(0.0f, Math.Min(_zoom + LeadBack, LeadLimit) - _zoom);
         }
 
         /// <summary>바라보는 점을 옆으로 옮긴다. 벽이 있으면 바로 줄이고, 트이면 천천히 늘린다.</summary>

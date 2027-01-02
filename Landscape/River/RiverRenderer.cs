@@ -223,6 +223,18 @@ namespace Landscape
                 _wakes.AddMoving(new Vertex3f(foot.x, foot.y, level.Value), radius, stream, travel);
         }
 
+        /// <summary>물에 떠 있는 배의 물살을 이번 프레임에 넣는다. 매 프레임, 그리기 전에 부른다.</summary>
+        /// <param name="x">물을 가르는 앞머리 X (월드)</param>
+        /// <param name="y">물을 가르는 앞머리 Y</param>
+        /// <param name="radius">물살의 반지름 (m)</param>
+        /// <param name="stream">배에서 본 물의 흐름 (m/s)</param>
+        /// <param name="travel">지금까지 물을 가른 거리 (m)</param>
+        public void TouchHull(float x, float y, float radius, Vertex2f stream, float travel)
+        {
+            float? level = GetLevel(x, y);
+            if (level.HasValue) _wakes.AddMoving(new Vertex3f(x, y, level.Value), radius, stream, travel);
+        }
+
         /// <summary>
         /// 수면에 비친 풍경을 절반 해상도로 구해 둔다. 디퍼드 뒤, `Render` 앞에 부른다.
         /// 비침을 껐거나 얼마 전의 화면에 물이 없었으면 아무것도 하지 않는다. 끝나면 `target` 과 전체 화면의 뷰포트를 다시 붙인다
