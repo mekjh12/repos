@@ -145,6 +145,7 @@ namespace csgl3d
             }
             _blueprintCollector.ReplaceWithBuilding(saved);
             _blueprintIndex = _blueprints.IndexOf(saved);
+            RefreshBlueprintSlot();
             _hudGroup.SetText("culled", $"{(isNew ? "도면 저장" : "이미 있는 도면")}: {DescribeBlueprint(saved)}. 지은 집을 건물로 바꿈 (Shift + Delete = 풀기)");
         }
 

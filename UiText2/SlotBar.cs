@@ -15,9 +15,9 @@ namespace UiText2
     {
         // ── 상수 ──
         public const int MAX_SLOTS = 10;             // 슬롯 최대 개수 (1~9, 0 번호 키)
-        public const float SLOT_HEIGHT = 0.065f;     // 슬롯 한 칸 높이 (화면 높이 대비)
+        public const float SLOT_HEIGHT = 0.085f;     // 슬롯 한 칸 높이 (화면 높이 대비)
         private const float SLOT_GAP = 0.004f;       // 슬롯 사이 간격 (화면 높이 대비, 폭 방향은 Aspect 로 보정)
-        public const float BOTTOM_MARGIN = 0.020f;   // 화면 아래쪽 여백 (화면 높이 대비)
+        public const float BOTTOM_MARGIN = 0.012f;   // 화면 아래쪽 여백 (화면 높이 대비)
 
         // ── 멤버변수 ──
         private readonly ItemSlot[] _slots;          // 슬롯들 (생성 후 개수 고정)

@@ -5,7 +5,7 @@ namespace UiText2
 {
     /// <summary>
     /// 핫바의 칸 하나. 배경 → 아이콘(텍스처 또는 색 사각형+글자) → 테두리/선택 테두리 → 쿨다운 막
-    /// → 수량(우하단) → 단축키 번호(좌상단) 순으로 그린다. 데이터는 받아서 그리기만 한다.
+    /// → 이름(아래) → 수량(우하단) → 단축키 번호(좌상단) 순으로 그린다. 데이터는 받아서 그리기만 한다.
     /// 왼쪽 클릭하면 소속 SlotBar 에 알린다(ClickHandler).
     /// 내용물이 있는 칸은 끌어서 다른 칸에 놓을 수 있다: 빈 칸이면 이동, 차 있으면 맞바꿈.
     /// 놓을 칸은 Root 에서 HitTest 로 찾으므로 다른 핫바·창 안의 칸에도 같은 방식으로 놓인다.
@@ -20,10 +20,13 @@ namespace UiText2
         private const float KEY_TEXT_RATIO = 0.24f;         // 단축키 글자 높이 / 칸 높이
         private const float ICON_TEXT_OF_ICON_RATIO = 0.6f; // 아이콘 대용 글자 높이 / 아이콘 영역 높이
         private const float TEXT_MARGIN = 0.06f;            // 수량·단축키 글자가 칸 가장자리에서 떨어지는 비율
+        private const float CAPTION_RATIO = 0.30f;          // 이름이 차지하는 높이 / 칸 높이
+        private const float CAPTION_MARGIN = 0.03f;         // 이름과 칸 가장자리 사이의 비율
         private const float SELECT_THICKNESS = 0.004f;      // 선택·드롭 대상 테두리 두께 (화면 높이 대비)
         private const float DRAG_THRESHOLD = 0.008f;        // 드래그가 시작되는 이동 거리 (화면 높이 대비)
         private const int COUNT_MAX_CHARS = 8;              // 수량 글자 최대 길이
         private const int KEY_MAX_CHARS = 4;                // 단축키 글자 최대 길이
+        private const int CAPTION_MAX_CHARS = 24;           // 이름 한 줄의 최대 길이
         private const int ICON_MAX_CHARS = 4;               // 아이콘 대용 글자 최대 길이
         private static readonly Vertex4f COOLDOWN_COLOR = new Vertex4f(0f, 0f, 0f, 0.55f);    // 쿨다운 막 색
         private static readonly Vertex4f DRAG_SOURCE_DIM = new Vertex4f(0f, 0f, 0f, 0.5f);    // 끌고 있는 출발 칸을 어둡게 덮는 색
@@ -32,6 +35,8 @@ namespace UiText2
         private readonly TextControl _countText;   // 수량 글자 (우하단)
         private readonly TextControl _keyText;     // 단축키 번호 글자 (좌상단)
         private readonly TextControl _iconText;    // 텍스처가 없을 때의 아이콘 대용 글자 (가운데)
+        private readonly TextControl[] _captionTexts = new TextControl[3];      // 이름: 한 줄로 쓴 것, 두 줄로 나눈 것의 위와 아래
+        private string _caption = string.Empty;    // 이름
         private UiStyle _style;                    // 외형 (null 이 되지 않는다)
         private uint _iconTexture;                 // 아이콘 텍스처 id (0 = 없음)
         private Vertex4f _iconColor;               // 텍스처가 없을 때 칠하는 색
@@ -79,6 +84,26 @@ namespace UiText2
                 string v = value ?? string.Empty;
                 if (_iconText.Value == v) return;
                 _iconText.SetText(v);
+            }
+        }
+
+        /// <summary>아이콘 아래에 쓰는 이름. 길면 띄어쓰기에서 두 줄로 나누고, 그래도 넘치면 줄여서 그린다. 비우면 아이콘이 칸을 채운다</summary>
+        public string Caption
+        {
+            get { return _caption; }
+            set
+            {
+                string v = value ?? string.Empty;
+                if (_caption == v) return;
+                _caption = v;
+
+                // 가운데에 가장 가까운 띄어쓰기에서 나눈다
+                int split = -1;
+                for (int i = 1; i < v.Length - 1; i++)
+                    if (v[i] == ' ' && (split < 0 || Math.Abs(i * 2 - v.Length) < Math.Abs(split * 2 - v.Length))) split = i;
+                _captionTexts[0].SetText(Cut(v));
+                _captionTexts[1].SetText(split < 0 ? string.Empty : Cut(v.Substring(0, split)));
+                _captionTexts[2].SetText(split < 0 ? string.Empty : Cut(v.Substring(split + 1)));
             }
         }
 
@@ -162,6 +187,15 @@ namespace UiText2
             _iconText.VAlign = UiVAlign.Middle;
             _iconText.FontFamily = FontFamilySet.Fallback;
             _iconText.SetText(string.Empty);
+
+            for (int i = 0; i < _captionTexts.Length; i++)
+            {
+                _captionTexts[i] = new TextControl(name + "_caption" + i, CAPTION_MAX_CHARS, fullLineFont);
+                _captionTexts[i].HAlign = UiHAlign.Center;
+                _captionTexts[i].VAlign = UiVAlign.Middle;
+                _captionTexts[i].FontFamily = FontFamilySet.Fallback;
+                _captionTexts[i].SetText(string.Empty);
+            }
         }
 
         // ── 공개함수 ──
@@ -174,6 +208,7 @@ namespace UiText2
             c.IconTexture = _iconTexture;
             c.IconColor = _iconColor;
             c.IconLabel = _iconText.Value;
+            c.Caption = _caption;
             c.Count = _count;
             c.Cooldown = _cooldown;
             c.Tooltip = TooltipText;
@@ -187,6 +222,7 @@ namespace UiText2
             IconTexture = c.IconTexture;
             IconColor = c.IconColor;
             IconLabel = c.IconLabel;
+            Caption = c.Caption;
             Count = c.Count;
             Cooldown = c.Cooldown;
             TooltipText = c.Tooltip;
@@ -203,15 +239,16 @@ namespace UiText2
             float textW = w.W - 2f * marginX;
 
             // 수량: 우하단
-            float countH = w.H * COUNT_TEXT_RATIO;
+            float textH = Math.Min(w.H, w.W * UiScreen.Aspect);      // 이름이 있는 큰 칸에서도 글자의 크기가 폭을 따른다
+            float countH = textH * COUNT_TEXT_RATIO;
             _countText.Arrange(new Rect(w.X + marginX, w.Y + w.H - marginY - countH, textW, countH));
 
             // 단축키: 좌상단
-            float keyH = w.H * KEY_TEXT_RATIO;
+            float keyH = textH * KEY_TEXT_RATIO;
             _keyText.Arrange(new Rect(w.X + marginX, w.Y + marginY, textW, keyH));
         }
 
-        /// <summary>배경 → 아이콘 → (끌고 있으면 어둡게) → 테두리 → 선택/드롭 테두리 → 쿨다운 → 수량 → 단축키 순으로 그린다.</summary>
+        /// <summary>배경 → 아이콘 → (끌고 있으면 어둡게) → 테두리 → 선택/드롭 테두리 → 쿨다운 → 이름 → 수량 → 단축키 순으로 그린다.</summary>
         public override void Render()
         {
             if (!IsVisible) return;
@@ -227,7 +264,7 @@ namespace UiText2
             rr.Draw(world, style.BackColors.Get(state));
 
             // 아이콘 (끌고 있는 출발 칸은 어둡게)
-            Rect iconRect = Inset(world, ICON_INSET);
+            Rect iconRect = GetIconRect(world);
             DrawIcon(iconRect, state, 1f);
             if (UiDrag.Source == this)
                 rr.Draw(iconRect, DRAG_SOURCE_DIM);
@@ -241,6 +278,7 @@ namespace UiText2
                 rr.DrawOutline(world, style.AccentColors.Hover, SELECT_THICKNESS);
 
             DrawCooldown(world);
+            DrawCaption(world, style.TextColors.Get(state));
 
             // 수량 (1 이하면 글자가 비어 있다), 단축키
             _countText.Color = style.TextColors.Get(state);
@@ -327,6 +365,7 @@ namespace UiText2
             _countText.Dispose();
             _keyText.Dispose();
             _iconText.Dispose();
+            for (int i = 0; i < _captionTexts.Length; i++) _captionTexts[i].Dispose();
         }
 
         // ── 비공개함수 ──
@@ -366,7 +405,51 @@ namespace UiText2
             if (w.W <= 0f || w.H <= 0f) return;
 
             Rect slotRect = new Rect(cx - w.W * 0.5f, cy - w.H * 0.5f, w.W, w.H);
-            DrawIcon(Inset(slotRect, ICON_INSET), default(UiControlState), alpha);
+            DrawIcon(GetIconRect(slotRect), default(UiControlState), alpha);
+        }
+
+        /// <summary>아이콘의 자리. 이름이 있으면 그 위의 가운데에 놓인 정사각형이다</summary>
+        private Rect GetIconRect(Rect box)
+        {
+            if (_caption.Length == 0) return Inset(box, ICON_INSET);
+
+            float height = box.H * (1f - CAPTION_RATIO - CAPTION_MARGIN);
+            float width = height / UiScreen.Aspect;
+            if (width > box.W)
+            {
+                width = box.W;
+                height = width * UiScreen.Aspect;
+            }
+            return new Rect(box.X + (box.W - width) * 0.5f, box.Y + box.H * CAPTION_MARGIN, width, height);
+        }
+
+        /// <summary>아이콘 아래에 이름을 쓴다. 한 줄에 들어가지 않으면 띄어쓰기에서 나눈 두 줄, 나눌 곳이 없으면 줄인 한 줄이다</summary>
+        private void DrawCaption(Rect box, Vertex4f color)
+        {
+            const float ONE_LINE = 0.85f;       // 한 줄일 때 글자의 높이 (이름 자리의 높이에 대한 비율)
+            if (_caption.Length == 0) return;
+
+            float margin = box.W * CAPTION_MARGIN;
+            Rect area = new Rect(box.X + margin, box.Y + box.H * (1f - CAPTION_RATIO), box.W - margin * 2f, box.H * (CAPTION_RATIO - CAPTION_MARGIN));
+            float oneHeight = Math.Min(area.H * ONE_LINE, area.W * UiScreen.Aspect * 0.26f);
+            bool isOneLine = string.IsNullOrEmpty(_captionTexts[2].Value) || _captionTexts[0].MeasureWidth(oneHeight) <= area.W;
+            if (isOneLine) DrawCaptionLine(_captionTexts[0], area, oneHeight, color);
+            else
+            {
+                float half = area.H * 0.5f;
+                DrawCaptionLine(_captionTexts[1], new Rect(area.X, area.Y, area.W, half), half, color);
+                DrawCaptionLine(_captionTexts[2], new Rect(area.X, area.Y + half, area.W, half), half, color);
+            }
+        }
+
+        /// <summary>이름 한 줄. 폭을 넘으면 줄인다</summary>
+        private static void DrawCaptionLine(TextControl text, Rect line, float height, Vertex4f color)
+        {
+            float width = text.MeasureWidth(height);
+            if (width > line.W) height *= line.W / width;
+            text.Arrange(new Rect(line.X, line.Y + (line.H - height) * 0.5f, line.W, height));
+            text.Color = color;
+            text.Render();
         }
 
         /// <summary>쿨다운 막을 그린다 (칸 위쪽에서 Cooldown 비율만큼).</summary>
@@ -409,6 +492,12 @@ namespace UiText2
         }
 
         // ── 정적함수 ──
+
+        /// <summary>한 줄에 쓸 수 있는 길이로 자른다</summary>
+        private static string Cut(string text)
+        {
+            return text.Length > CAPTION_MAX_CHARS ? text.Substring(0, CAPTION_MAX_CHARS) : text;
+        }
 
         /// <summary>사각형을 가장자리에서 ratio(0~0.5) 만큼 안쪽으로 줄인다. (비율은 각 변 길이 기준)</summary>
         private static Rect Inset(Rect r, float ratio)

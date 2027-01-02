@@ -12,6 +12,7 @@ namespace UiText2
         public uint IconTexture;      // 아이콘 텍스처 id (0 = 없음)
         public Vertex4f IconColor;    // 텍스처가 없을 때 칠하는 색
         public string IconLabel;      // 텍스처가 없을 때 쓰는 짧은 글자
+        public string Caption;        // 아이콘 아래에 쓰는 이름 (null 이나 빈 글자 = 없음. 그때는 아이콘이 칸을 채운다)
         public int Count;             // 수량
         public float Cooldown;        // 쿨다운 남은 비율 0~1
         public string Tooltip;        // 툴팁 글자

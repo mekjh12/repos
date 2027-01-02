@@ -204,12 +204,12 @@ namespace csgl3d
             _hudGroup.AddText("title", x: 0.01f, y: 0.02f, initialText: "GPU Driven");
             _hudGroup.AddText("culled",
                 initialText: $"태양각: 방위각{_sunLight.Azimuth}도, 고도각{_sunLight.Elevation}도",
-                x: 0.7f, y: 0.92f, fontSize: 0.8f);
+                x: 0.01f, y: 0.87f, fontSize: 0.8f);   // 결과 문구. 핫바의 위, 왼쪽 끝에서 시작해 긴 문구도 잘리지 않는다
             _hudGroup.AddText("village", x: 0.01f, y: 0.05f, fontSize: 0.8f, maxChars: 100, initialText: " ");   // 월드 마을의 진행 (FormTerrain2.Blueprint.cs)
             _hudGroup.AddText("missingTrees", x: 0.01f, y: 0.08f, fontSize: 0.8f, maxChars: 200, initialText: " ");   // 불러오지 못한 나무 파일 (FormTerrain2.Tree.cs)
             _hudGroup.AddText("interactHint", x: 0.45f, y: 0.80f, fontSize: 0.9f, maxChars: 60, initialText: " ");   // 앞에 있는 문과 말의 안내 (FormTerrain2.Interact.cs)
-            _hudGroup.AddText("camPos", x: 0.6f, y: 0.95f, fontSize: 0.8f, maxChars: 100);
-            _hudGroup.AddText("trees", x: 0.26f, y: 0.92f, fontSize: 0.7f, maxChars: 100, color: new Vertex4f(1, 0, 1, 1),
+            _hudGroup.AddText("camPos", x: 0.01f, y: 0.84f, fontSize: 0.8f, maxChars: 100);
+            _hudGroup.AddText("trees", x: 0.01f, y: 0.81f, fontSize: 0.7f, maxChars: 100, color: new Vertex4f(1, 0, 1, 1),
                 initialText: " ");   // 나무 통계. 개발자 키 T 로 켠다
 
             // 구간별 CPU/GPU 시간 HUD (텍스트 6줄 + CPU/GPU 그래프 + 범례). 배치·목표 FPS 는 PerfHud.Settings 에서 바꾼다.
@@ -806,6 +806,7 @@ namespace csgl3d
         {
             if (_glControl3.IsUi2dMode) return;   // UI 모드에서는 게임 키 무시 (Tab 은 GlControl3 가 처리)
 
+            if (IsSubBarKey(e)) return;   // 펼친 세부 칸을 고르는 키. 고르는 것은 뗄 때 한다 (HandleHotbarKey)
             if (HandleStructureKeyDown(e)) return;   // Delete: 지울 구조물 보기 (FormTerrain2.Structure.cs)
             if (HandleInteractKeyDown(e)) return;   // Enter: 문 여닫기, 고삐 잡기 (FormTerrain2.Interact.cs)
             if (HandleActorKeyDown(e)) return;   // Space: 점프 (FormTerrain2.Actor.cs)
@@ -920,6 +921,7 @@ namespace csgl3d
             _hiZ?.Dispose();
             _hiZ = null;
             _perfHud?.Dispose();
+            _icons?.Dispose();
             _perfHud = null;
             _hudGroup?.Dispose();
             UiRenderState.IsStateKnown = false;

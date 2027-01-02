@@ -86,6 +86,7 @@
     <Compile Include="Renderer\ImageRenderer.cs" />
     <Compile Include="Shader\FontShader.cs" />
     <Compile Include="Core\LoaderFont.cs" />
+    <Compile Include="Core\IconSet.cs" />
     <Compile Include="Core\MetaFile.cs" />
     <Compile Include="Panel.cs" />
     <Compile Include="ProgressBar.cs" />
@@ -96,6 +97,7 @@
     <Compile Include="Shader\RectShader.cs" />
     <Compile Include="Slider.cs" />
     <Compile Include="SlotBar.cs" />
+    <Compile Include="SlotGrid.cs" />
     <Compile Include="Text.cs" />
     <Compile Include="TextControl.cs" />
     <Compile Include="Core\TextGLConfig.cs" />

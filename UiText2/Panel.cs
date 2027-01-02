@@ -188,6 +188,12 @@ namespace UiText2
             return Add(key, bar);
         }
 
+        /// <summary>칸을 여러 줄로 늘어놓은 판을 만들어 추가한다. keyLabels 는 칸마다 누르는 키의 이름이고, 그 수만큼 칸이 생긴다</summary>
+        public SlotGrid AddSlotGrid(string key, string[] keyLabels)
+        {
+            return Add(key, new SlotGrid(key, keyLabels));
+        }
+
         /// <summary>자식을 렌더 순서의 맨 뒤(가장 위에 그려지고 히트테스트도 가장 먼저)로 옮긴다. 자식이 아니면 무시.</summary>
         public void BringChildToFront(UiControl child)
         {
