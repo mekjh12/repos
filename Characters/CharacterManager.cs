@@ -40,6 +40,9 @@ namespace Characters
     {
         public const int CAPACITY = 128;            // 최대 캐릭터 수 (플레이어 포함)
         public const int PLAYER_SLOT = 0;           // 플레이어 칸
+        const float CROWD_NEAR = 5.0f;              // 마을 사람은 이 안에서만 매 프레임 애니메이터를 돌린다 (m)
+        const float CROWD_MIDDLE = 12.0f;           // 이 안은 두 프레임, 밖은 세 프레임에 한 번 (m)
+        const float CROWD_FAR = 45.0f;              // 이보다 멀면 `ReducedStride` 의 두 배로 띄엄띄엄 돌린다 (m)
         const int PARALLEL_COUNT = 4;               // 이보다 적으면 스레드를 나누지 않는다
 
         readonly CharacterSystem _system;                                       // 물리 충돌 처리
@@ -159,6 +162,7 @@ namespace Characters
         /// 그릴 캐릭터를 추리고 모델 애니메이터를 돌린다.
         /// 1. 카메라에서 `RenderDistance` 밖이거나 시야 밖이면 숨긴다 (애니메이터도 쉰다)
         /// 2. `FullDistance` 안이면 매 프레임, 밖이면 `ReducedStride` 프레임에 한 번 애니메이터를 돌린다
+        ///    - 마을 사람(`CanUpdateInParallel`)은 `CROWD_NEAR` 밖부터 두세 프레임에 한 번 돌린다
         /// 3. `CanUpdateInParallel` 인 모델은 모아서 여러 스레드로 돌린다. 끝날 때까지 기다린 뒤 돌아온다
         /// </summary>
         /// <param name="deltaSeconds">지난 시간 (초)</param>
@@ -197,14 +201,18 @@ namespace Characters
                     continue;
                 }
 
+                bool isAppearing = c.Lod == CharacterLod.Hidden;     // 안 보이던 동안의 낡은 자세를 보이지 않게 바로 돌린다
                 c.Lod = distanceSquared <= fullSquared ? CharacterLod.Full : CharacterLod.Reduced;
+                bool isParallel = c.Model.CanUpdateInParallel;
+                int step = c.Lod == CharacterLod.Full ? 1 : stride;
+                if (isParallel) step = GetCrowdStride(distanceSquared, step);
                 c.PendingSeconds += deltaSeconds;
                 _visible.Add(c);
 
                 // 낮은 단계는 캐릭터마다 어긋나게 돌려 한 프레임에 몰리지 않게 한다
-                if (c.Lod == CharacterLod.Full || (_frameIndex + slot) % stride == 0)
+                if (isAppearing || (_frameIndex + slot) % step == 0)
                 {
-                    if (c.Model.CanUpdateInParallel) _parallel.Add(c);
+                    if (isParallel) _parallel.Add(c);
                     else UpdateModel(c);
                 }
             }
@@ -250,6 +258,14 @@ namespace Characters
                 if (dx * dx + dy * dy <= radiusSquared) buffer[count++] = c;
             }
             return count;
+        }
+
+        // 마을 사람의 애니메이터를 몇 프레임에 한 번 돌릴지. 자리는 매 프레임 옮기므로 발만 조금 미끄러진다.
+        private static int GetCrowdStride(float distanceSquared, int step)
+        {
+            if (distanceSquared > CROWD_FAR * CROWD_FAR) return step * 2;
+            if (distanceSquared > CROWD_MIDDLE * CROWD_MIDDLE) return Math.Max(step, 3);
+            return distanceSquared > CROWD_NEAR * CROWD_NEAR ? Math.Max(step, 2) : step;
         }
 
         private static void UpdateModel(Character character)

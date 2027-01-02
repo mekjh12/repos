@@ -19,8 +19,8 @@ namespace csgl3d
         private const float VILLAGER_TURN_RATE = 6.0f;                  // 가는 쪽으로 도는 빠르기
         private const float VILLAGER_YIELD_SPEED = 0.8f;                // 사람이 밀 때 비켜서는 빠르기 (m/s)
         private const float VILLAGER_WOMAN_HEIGHT = 1.65f;              // 여인의 키 (m)
-        private const float VILLAGER_FAR_DISTANCE = 12.0f;              // 이보다 먼 사람은 가벼운 모양으로 그린다 (m)
-        private const float VILLAGER_FAR_SHADOW_DISTANCE = 6.0f;        // 이보다 먼 사람의 그림자는 가벼운 모양으로 그린다 (m)
+        private const float VILLAGER_FAR_DISTANCE = 8.0f;               // 이보다 먼 사람은 가벼운 모양으로 그린다 (m)
+        private const float VILLAGER_FAR_SHADOW_DISTANCE = 4.0f;        // 이보다 먼 사람의 그림자는 가벼운 모양으로 그린다 (m)
         private const float VILLAGER_FAR_MARGIN = 1.0f;                 // 경계에서 왔다 갔다 하지 않게 두는 여유 (m)
 
         private const bool VILLAGER_GATHER_TEST = true;                 // 속도 시험: 마을 사람을 내 앞에 모은다 (false = 제 집 둘레)

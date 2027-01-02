@@ -39,8 +39,10 @@ namespace Animate
         private const int MAX_STEPS = 4;                        // 한 프레임에 나눠 푸는 가장 많은 횟수
         private const float FINE_DISTANCE = 10.0f;              // 카메라에서 이보다 멀면 한 프레임에 한 번만 푼다 (m)
         private const float REST_DISTANCE = 45.0f;              // 이보다 멀면 풀지 않고 본래 모양으로 둔다 (m)
+        private const float COARSE_REST_DISTANCE = 25.0f;       // `IsCoarse` 일 때의 `REST_DISTANCE` (m)
         private const float LONG_PAUSE = 0.5f;                  // 이보다 오래 쉬었으면 처음 자리에서 다시 시작한다 (초)
         private const int ITERATIONS = 4;                       // 한 번 풀 때 길이와 충돌을 맞추는 횟수
+        private const int COARSE_ITERATIONS = 2;                // `IsCoarse` 일 때의 `ITERATIONS`
         private const float GRAVITY = 9.8f;                     // 중력 (m/s^2)
         private const float AIR_PUSH = 6.0f;                    // 겉면을 마주 미는 공기를 따라가는 정도 (1/초). 클수록 바람에 잘 부푼다
         private const float AIR_SLIDE = 1.3f;                   // 겉면을 스치는 공기를 따라가는 정도 (1/초). 작을수록 오래 흔들린다
@@ -115,7 +117,7 @@ namespace Animate
         public Vertex3f Wind { get; set; }
 
         /// <summary>
-        /// 가까워도 한 프레임에 한 번만 푸는가. 여럿이 모이는 마을 사람에게 쓴다
+        /// 거칠게 푸는가. 한 번에 한 차례만, 적게 맞추고, 더 가까이에서 쉰다. 여럿이 모이는 마을 사람에게 쓴다
         /// </summary>
         public bool IsCoarse { get; set; }
 
@@ -173,7 +175,7 @@ namespace Animate
             turn[3, 2] = 0.0f;
 
             float distance = viewer.HasValue ? (viewer.Value - place).Length() : 0.0f;
-            if (distance > REST_DISTANCE)
+            if (distance > (IsCoarse ? COARSE_REST_DISTANCE : REST_DISTANCE))
             {
                 ReadBody(turn, animator, false);
                 Array.Copy(_shape, _points, _points.Length);
@@ -334,10 +336,11 @@ namespace Animate
             ShareShape(time);
             Array.Copy(_points, _free, _points.Length);
 
-            for (int i = 0; i < ITERATIONS; i++)
+            int iterations = IsCoarse ? COARSE_ITERATIONS : ITERATIONS;
+            for (int i = 0; i < iterations; i++)
             {
                 KeepRings();
-                KeepLengths(i == ITERATIONS - 1);
+                KeepLengths(i == iterations - 1);
                 if (i % 2 != 0) PushOutOfLegs(progress);      // 가장 오래 걸리므로 한 번 걸러 한다. 마지막에는 꼭 한다
                 KeepAboveGround();
             }

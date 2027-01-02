@@ -45,6 +45,10 @@ namespace Physics.Characters
         Vertex3f _footWorld;                     // 발 위치 (월드, 원본)
         Vertex3f _forward = new Vertex3f(0.0f, -1.0f, 0.0f);     // 보는 방향 (수평 단위 벡터, 원본)
 
+        internal bool IsResting;                 // 가만히 서 있어 바닥과 장애물을 다시 보지 않아도 되는가
+        internal Vertex3f RestFoot;              // 쉬기 시작할 때의 발 위치. 지금과 다르면 누가 옮긴 것이다
+        internal float RestTime;                 // 바닥과 장애물을 본 뒤 지난 시간 (초)
+        internal Vertex3f PushFoot;              // 서로 밀기 전의 발 위치
         internal Vertex3f PrevFoot;              // 이번 갱신을 시작할 때의 발 위치 (속도 계산용)
         internal Vertex3f WalkStep;              // 이번 갱신에 스스로 움직인 거리 (수평, m). 서로 밀기 전이다
         internal float Pace;                     // 앞으로 걷는 빠르기 (m/s). 서서히 바뀐다 (`TurnSpeed` 가 있는 캐릭터만)

@@ -163,6 +163,7 @@ namespace Physics.Characters
         const float MAX_BODY_SLOPE = 0.7f;          // 몸을 기울이는 한도 (약 35도)
         const float MAX_BODY_LIFT = 0.25f;          // 앞발과 뒷발에 맞춰 몸을 올리고 내리는 한도 (m)
         const float BODY_TILT_RATE = 8.0f;          // 몸이 비탈에 맞춰지는 빠르기 (1/초)
+        const float REST_INTERVAL = 0.25f;          // 가만히 서 있는 캐릭터가 바닥과 장애물을 다시 보는 간격 (초)
         const float STAND_SPEED = 0.01f;            // 이보다 느리면 서 있는 것으로 본다 (m/s)
         const float AIR_PUSH_SPEED = 3.0f;          // 떨어지는 동안 옆면에서 밀려나는 빠르기 (m/s). 끝에서 벗어날 때 옆으로 튀지 않게 한다
 
@@ -297,6 +298,8 @@ namespace Physics.Characters
                 CharacterMotion m = _near[i];
                 Vertex3f foot = m.FootWorld;
                 float desiredSpeed = GetHorizontalLength(m.DesiredVelocity);
+                if (KeepResting(m, desiredSpeed, duration)) continue;
+
                 TryJump(m, desiredSpeed, duration);
                 float drop = 0.0f;
                 if (!m.IsGrounded)
@@ -320,14 +323,17 @@ namespace Physics.Characters
                 // 서 있을 때 나무나 벽에서 밀려난 것은 걸은 것이 아니다
                 m.WalkStep = GetHorizontalLength(m.MoveVelocity) > STAND_SPEED ? m.FootWorld - m.PrevFoot : Vertex3f.Zero;
                 m.YieldLeft = m.YieldSpeed * duration;
+                BeginResting(m, desiredSpeed);
             }
 
             // 3. 가까움끼리 서로 밀기 (밀린 뒤 나무에 박히지 않게 다시 나무와 지형을 처리한다)
             for (int iter = 0; iter < PUSH_ITERATIONS; iter++)
             {
+                for (int i = 0; i < _near.Count; i++) _near[i].PushFoot = _near[i].FootWorld;
                 if (!PushPairs(iter == 0 ? duration : 0.0f)) break;
 
-                for (int i = 0; i < _near.Count; i++) ResolveGround(_near[i], duration);
+                for (int i = 0; i < _near.Count; i++)
+                    if (!IsSame(_near[i].FootWorld, _near[i].PushFoot)) ResolveGround(_near[i], duration);      // 밀린 캐릭터만
             }
 
             // 4. 멂: 시간을 모았다가 한꺼번에 이동한다
@@ -349,12 +355,39 @@ namespace Physics.Characters
                 // 나무나 벽에 막혔으면 구르는 속도도 막힌 만큼 줄어든다
                 if (m.IsRolling && GetHorizontalLength(m.Velocity) < GetHorizontalLength(m.RollVelocity))
                     m.RollVelocity = new Vertex3f(m.Velocity.x, m.Velocity.y, 0.0f);
-                UpdateWater(m);
+                if (!m.IsResting || !IsSame(m.FootWorld, m.RestFoot)) UpdateWater(m);
             }
 
             // 6. 캡슐 동기화
             for (int i = 0; i < _motions.Count; i++) SyncBody(_motions[i], duration);
         }
+
+        // 가만히 서 있는 캐릭터는 REST_INTERVAL 마다 한 번만 바닥과 장애물을 본다. 이번에 쉬어도 되면 true.
+        private static bool KeepResting(CharacterMotion m, float desiredSpeed, float duration)
+        {
+            if (!m.IsResting) return false;
+
+            m.RestTime += duration;
+            m.IsResting = m.RestTime < REST_INTERVAL && desiredSpeed <= STAND_SPEED && !m.SnapPending && !m.GuideHeight.HasValue
+                && m.IsGrounded && IsSame(m.FootWorld, m.RestFoot);
+            if (!m.IsResting) return false;
+
+            m.MoveVelocity = Vertex3f.Zero;
+            m.WalkStep = Vertex3f.Zero;
+            m.YieldLeft = m.YieldSpeed * duration;
+            return true;
+        }
+
+        // 방금 본 자리에 그대로 서 있으면 쉬게 한다. 뛰거나 서서히 도는 캐릭터(주인공, 말)는 쉬지 않는다.
+        private static void BeginResting(CharacterMotion m, float desiredSpeed)
+        {
+            m.IsResting = desiredSpeed <= STAND_SPEED && m.IsGrounded && !m.IsRolling && !m.SnapPending && !m.GuideHeight.HasValue
+                && m.JumpHeight <= 0.0f && m.TurnSpeed <= 0.0f && m.SteepTime <= 0.0f && IsSame(m.FootWorld, m.PrevFoot);
+            m.RestFoot = m.FootWorld;
+            m.RestTime = 0.0f;
+        }
+
+        private static bool IsSame(Vertex3f a, Vertex3f b) => a.x == b.x && a.y == b.y && a.z == b.z;
 
         // 거리로 등급을 정한다. 들어올 때와 나갈 때 거리를 달리해서 경계에서 왔다 갔다 하지 않게 한다.
         private void UpdateTier(CharacterMotion m, Vertex3f origin)

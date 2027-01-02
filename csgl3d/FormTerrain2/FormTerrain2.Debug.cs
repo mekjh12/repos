@@ -81,10 +81,21 @@ namespace csgl3d
         {
             GpuTimerManager.PrintAll();
             PrintLightStatistics();
+            PrintBuild();
             PrintMemory();
             if (_crowdRenderer != null) Console.WriteLine($"[마을 사람] 보이는 {_crowdRenderer.PersonCount}명, 그리기 명령 {_crowdRenderer.DrawCount}번 (한 사람씩이면 {_crowdRenderer.PartCount}번)");
             FrameTimeline.RequestPrint();
             _isScreenCheckRequested = true;
+        }
+
+        /// <summary>최적화한 빌드인지, 디버거가 붙어 있는지 콘솔에 쓴다. 둘 중 하나라도 어긋나면 CPU 시간이 몇 배까지 늘어난다.</summary>
+        private static void PrintBuild()
+        {
+            object[] attributes = typeof(Animate.Animator).Assembly.GetCustomAttributes(typeof(System.Diagnostics.DebuggableAttribute), false);
+            bool isSlow = attributes.Length > 0 && ((System.Diagnostics.DebuggableAttribute)attributes[0]).IsJITOptimizerDisabled;
+            bool isAttached = System.Diagnostics.Debugger.IsAttached;
+            Console.WriteLine($"[실행] {(isSlow ? "Debug (최적화 안 함)" : "Release (최적화)")}, 디버거 {(isAttached ? "붙음" : "없음")}, 코어 {Environment.ProcessorCount}개"
+                + (isSlow || isAttached ? "  -> 속도는 Release 를 Ctrl + F5 로 켜서 잰다" : ""));
         }
 
         /// <summary>이 프로그램이 쓰는 메모리를 콘솔에 쓴다. 32비트에서는 주소 공간이 2 ~ 4 GB 라 그 근처에서 메모리 부족이 난다.</summary>
