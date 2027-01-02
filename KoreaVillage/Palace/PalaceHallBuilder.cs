@@ -12,6 +12,7 @@ namespace KoreaVillage
     /// - 네모는 바깥 기둥의 줄이다. 기단은 사방으로 반 칸(1.2 m) 더 나온다
     /// - 앞은 칸마다 사분합문, 뒤는 가운데만 문이고 나머지는 벽, 옆은 창호이다
     /// - 높은 전각은 기둥을 4.8 m 로 하고 문 위에 교창을 둔다
+    /// - 안에는 반자와 대들보를 넣고, 정전과 편전에는 어좌도 놓는다 (`PalaceInteriorPlanner`)
     /// </summary>
     internal sealed class PalaceHallBuilder
     {
@@ -19,6 +20,7 @@ namespace KoreaVillage
 
         private readonly StructureStore _store;                 // 구조물 저장소. 존의 크기만 쓴다
         private readonly PalaceRoofPlanner _roofPlanner;        // 지붕 짜기
+        private readonly PalaceInteriorPlanner _interiorPlanner;    // 안을 꾸미기
         private List<Piece> _output;                            // 만든 조각
 
         /// <summary>
@@ -31,6 +33,7 @@ namespace KoreaVillage
         {
             _store = store;
             _roofPlanner = roofPlanner;
+            _interiorPlanner = new PalaceInteriorPlanner(store);
             _output = output;
         }
 
@@ -51,7 +54,8 @@ namespace KoreaVillage
         /// <param name="baseZ">기단을 놓을 높이 (월드). 월대의 윗면</param>
         /// <param name="form">지붕의 모양</param>
         /// <param name="isTall">기둥을 이어 4.8 m 로 하는가</param>
-        public void BuildHall(PalaceYardPlan plan, float baseZ, PalaceRoofForm form, bool isTall)
+        /// <param name="interior">안을 꾸미는 정도</param>
+        public void BuildHall(PalaceYardPlan plan, float baseZ, PalaceRoofForm form, bool isTall, PalaceInteriorLevel interior)
         {
             float floorZ = baseZ + KoreaPieces.Platform.Rise, wallTop = floorZ + KoreaPieces.PalaceColumn.Rise;
             float headTop = isTall ? wallTop + KoreaPieces.PalaceColumnTop.Rise : wallTop, top = headTop + KoreaPieces.BracketStrip.Rise;
@@ -77,6 +81,7 @@ namespace KoreaVillage
                 }
             }
             _roofPlanner.AppendRoof(form, plan.X, plan.Y, plan.Yaw, plan.CountX, plan.CountY, top, _output, floorZ);
+            _interiorPlanner.Append(new PalaceHall(plan, floorZ, top, form == PalaceRoofForm.TwoStory ? top + PalaceRoofPlanner.UPPER_RISE : (float?)null), interior, _output);
         }
 
         /// <summary>벽이 없는 정자를 짓는다.</summary>

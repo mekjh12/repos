@@ -40,6 +40,7 @@ namespace KoreaVillage
 
         // 겉모양. 아래의 부재보다 먼저 만들어져야 하므로 위에 둔다
         private static readonly PieceLook YARD_WALL_LOOK = new PieceLook(KoreaPieceBuilder.LAYER_YARD_WALL, isTextureWorldAligned: true);   // 기와를 얹은 담장과 토방
+        private static readonly PieceLook BRACKET_LOOK = new PieceLook(PieceMesher.LAYER_STONE_BASE, 0.25f);                               // 다포 띠. 공포의 단이 0.2 m 이다. 벽처럼 멀리까지 자세히 그리지 않는다
         private static readonly PieceLook BRUSH_FENCE_LOOK = new PieceLook(KoreaPieceBuilder.LAYER_BRUSH);                                  // 싸리울
         private static readonly PieceLook BRUSH_GATE_LOOK = new PieceLook(KoreaPieceBuilder.LAYER_BRUSH, PieceLook.FRAME_DETAIL);          // 사립문
         private static readonly PieceLook ROUND_PROP_LOOK = new PieceLook(PieceMesher.LAYER_FIELD_STONE, isRound: true);                    // 우물, 짚가리, 돌탑
@@ -159,7 +160,7 @@ namespace KoreaVillage
         public static readonly PieceKind PalaceColumnTop = new PieceKind(45, "궁기둥 위토막", PieceRole.Post, 0.48f, 0.48f, 1.8f, 1.8f, isCarrier: true, postSpan: KAN * 2.0f, isStacked: true);
 
         /// <summary>다포 띠. 창방과 평방 위에 공포를 짜고 도리를 얹었다</summary>
-        public static readonly PieceKind BracketStrip = new PieceKind(46, "다포 띠", PieceRole.Wall, KAN, 0.6f, 1.2f, 1.2f, isCarrier: true, isStacked: true, isCap: true);
+        public static readonly PieceKind BracketStrip = new PieceKind(46, "다포 띠", PieceRole.Wall, KAN, 0.6f, 1.2f, 1.2f, isCarrier: true, isStacked: true, isCap: true, look: BRACKET_LOOK);
 
         /// <summary>기둥머리의 다포. 네 방향과 모서리로 뻗는다</summary>
         public static readonly PieceKind BracketHead = new PieceKind(47, "다포 귀", PieceRole.Post, 0.9f, 0.9f, 1.2f, 1.2f, isCarrier: true, postSpan: KAN * 2.0f, isStacked: true, isCap: true);
@@ -182,10 +183,10 @@ namespace KoreaVillage
         /// <summary>궁판문. 홍살을 얹은 중문. 붉은 널문 두 짝이 안(+y)으로 열린다</summary>
         public static readonly PieceKind PalaceGate = new PieceKind(53, "궁판문", PieceRole.Wall, KAN * 2.0f, 0.3f, 3.0f, 3.0f, openingWidth: KAN, isCarrier: true, isSingle: true, turnSymmetry: 1, isDoor: true, lintelHeight: PALACE_GATE_LINTEL);
 
-        /// <summary>궁의 부재인가. 지붕(`PalaceRoofPieces`)과 마당(`PalaceTerracePieces`), 담과 회랑(`PalaceYardPieces`), 궁문의 돌(`PalaceFortPieces`), 다진 마당(`PalaceGroundPieces`)도 그렇다</summary>
+        /// <summary>궁의 부재인가. 지붕(`PalaceRoofPieces`)과 마당(`PalaceTerracePieces`), 담과 회랑(`PalaceYardPieces`), 궁문의 돌(`PalaceFortPieces`), 다진 마당(`PalaceGroundPieces`), 전각의 속(`PalaceInteriorPieces`)도 그렇다</summary>
         public static bool IsPalace(PieceKind kind)
         {
-            return kind.Id >= PalaceColumn.Id && kind.Id <= PalaceGroundPieces.PackedYard.Id;
+            return kind.Id >= PalaceColumn.Id && kind.Id <= PalaceInteriorPieces.Canopy.Id;
         }
 
         /// <summary>
@@ -209,6 +210,7 @@ namespace KoreaVillage
             kinds.AddRange(PalaceYardPieces.All);
             kinds.AddRange(PalaceFortPieces.All);
             kinds.AddRange(PalaceGroundPieces.All);
+            kinds.AddRange(PalaceInteriorPieces.All);
             PieceKind.Register(kinds);
         }
     }

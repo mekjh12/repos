@@ -34,6 +34,8 @@ namespace KoreaVillage
         private const float TOUCH = 0.06f;              // 이만큼 떨어져 있어도 이어진 것으로 본다 (m)
         private const float GRID_SLACK = 0.2f;          // 네모의 크기가 2.4 m 의 배수에서 벗어나도 되는 길이 (m)
         private const float GAP_REACH = 0.3f;           // 변의 한 자리에서 받침을 찾는 거리 (m)
+        internal const float UPPER_RISE = 4.2f;         // 아래층 공포의 윗면에서 위층 공포의 윗면까지의 높이 (m). 아래층 지붕 1.2, 교창 1.8, 다포 1.2
+        private const float CORRIDOR = 2.0f;           // 회랑의 폭 (칸)
         private const int MAX_BAYS = 20;                // 용마루 방향의 칸의 최대 수 (48 m)
 
         private readonly StructureStore _store;                         // 구조물 저장소
@@ -111,6 +113,49 @@ namespace KoreaVillage
             output.AddRange(_plan.Pieces);
         }
 
+        /// <summary>
+        /// 겨눈 조각이 속한 전각의 치수를 잰다. 이층이면 위층에서 재기 시작해도 아래층의 네모를 찾는다
+        /// </summary>
+        /// <param name="start">전각을 이루는 아무 기둥, 벽, 공포</param>
+        /// <param name="viewerX">보는 사람 X (월드). 전각의 가운데에서 보는 사람 쪽이 앞이 된다</param>
+        /// <param name="viewerY">보는 사람 Y (월드)</param>
+        /// <param name="problem">찾지 못한 까닭. 찾았으면 null</param>
+        public PalaceHall TryFindHall(Piece start, double viewerX, double viewerY, out string problem)
+        {
+            if (start == null || !start.Kind.IsCarrier)
+            {
+                problem = "기둥이나 벽, 공포를 겨눠야 한다";
+                return null;
+            }
+            Piece top = ClimbToTop(start);
+            CollectLevel(top);
+            if (!TryFindRect(out int baysX, out int baysY, out problem)) return null;
+
+            float support = top.TopZ;
+            if ((baysY > CORRIDOR && HasRing(CORRIDOR, support)) || HasRing(-CORRIDOR, support))
+            {
+                problem = "마당을 두른 회랑이다. 전각을 겨눠야 한다";
+                return null;
+            }
+            bool isUpper = HasRing(-1.0f, support - UPPER_RISE);
+            if (isUpper)
+            {
+                ToWorld(-KAN, -KAN, out double x, out double y);
+                SetFrame(x, y, _yaw);
+                baysX += 2;
+                baysY += 2;
+                support -= UPPER_RISE;
+            }
+            else isUpper = HasRing(1.0f, support + UPPER_RISE);
+
+            float floor = FindFloor(0.5f, 0.5f, top);
+            ToFrame(viewerX, viewerY, out _, out double viewer);
+            bool isTurned = viewer > baysY * KAN * 0.5;      // 보는 사람이 뒤에 있으면 반 바퀴 돌린다
+            ToWorld(isTurned ? baysX * KAN : 0.0, isTurned ? baysY * KAN : 0.0, out double originX, out double originY);
+            float yaw = (float)Math.IEEERemainder(isTurned ? _yaw + Math.PI : _yaw, Math.PI * 2.0);
+            return new PalaceHall(new PalaceYardPlan(PalaceYardForm.Corridor, originX, originY, yaw, baysX, baysY, null), floor, support, isUpper ? support + UPPER_RISE : (float?)null);
+        }
+
         /// <summary>둘레에서 가장 가까운 받침. 없으면 null</summary>
         /// <param name="x">찾는 자리 X (월드)</param>
         /// <param name="y">찾는 자리 Y (월드)</param>
@@ -131,12 +176,13 @@ namespace KoreaVillage
             return best;
         }
 
-        /// <summary>조각 하나에서 이어진 궁 지붕의 조각을 모두 모은다. 궁 지붕이 아니면 비어 있다</summary>
+        /// <summary>조각 하나에서 이어진 궁 지붕의 조각을 모두 모은다. 반자와 대들보도 따라온다. 그것을 겨눴으면 그것만 모은다. 궁 지붕이 아니면 비어 있다</summary>
         public void CollectRoof(Piece start, List<Piece> output)
         {
             output.Clear();
             if (start == null || start.Kind.RoofForm != RoofForm.Band) return;
-            CollectTouching(start, output, (a, b) => b.Kind.RoofForm == RoofForm.Band && a.BottomZ <= b.TopZ + TOUCH && b.BottomZ <= a.TopZ + TOUCH);
+            bool isInterior = PalaceInteriorPieces.IsInterior(start.Kind);
+            CollectTouching(start, output, (a, b) => b.Kind.RoofForm == RoofForm.Band && (!isInterior || PalaceInteriorPieces.IsInterior(b.Kind)) && a.BottomZ <= b.TopZ + TOUCH && b.BottomZ <= a.TopZ + TOUCH);
         }
 
         /// <summary>바로 위에 얹힌 받침을 따라 끝까지 올라간다</summary>
@@ -300,9 +346,9 @@ namespace KoreaVillage
                     Add(KoreaPieces.PalaceTransom, x, y, wallTop, k);
                     Add(KoreaPieces.BracketStrip, x, y, top, k);
                 }
-                for (int i = 0; i < count; i += 2)
+                for (int i = 0; i < count; i += i == 0 ? 1 : 2)
                 {
-                    // 위층의 기둥과, 그것을 아래층 바닥까지 잇는 안기둥
+                    // 위층의 기둥과, 그것을 아래층 바닥까지 잇는 안기둥. 모퉁이 다음부터는 바깥 기둥과 줄을 맞춰 가운데 칸(어좌의 앞)을 비운다
                     GetSidePoint(k, x0, y0, x1, y1, i, 0.0f, out float x, out float y);
                     Add(KoreaPieces.PalaceColumnTop, x, y, wallTop, k);
                     Add(KoreaPieces.BracketHead, x, y, top, k);
@@ -422,6 +468,20 @@ namespace KoreaVillage
             for (int i = 0; i < _near.Count; i++)
                 if (_near[i].Kind.Role == PieceRole.Floor && _near[i].TopZ < start.TopZ) best = Math.Max(best, _near[i].TopZ);
             return best > float.MinValue ? best : start.BottomZ;
+        }
+
+        /// <summary>네모에서 안으로 inset 칸 들어간 줄에 윗면이 topZ 인 공포가 둘러 있는가. 앞 왼쪽 모퉁이의 두 변을 본다. 음수이면 바깥이다</summary>
+        private bool HasRing(float inset, float topZ)
+        {
+            return HasCap(inset + 0.5f, inset, topZ) && HasCap(inset, inset + 0.5f, topZ);
+        }
+
+        /// <summary>네모의 자리(칸)에 윗면이 topZ 인 공포가 있는가</summary>
+        private bool HasCap(float x, float y, float topZ)
+        {
+            ToWorld(x * KAN, y * KAN, out double worldX, out double worldY);
+            _store.CollectNear(worldX, worldY, 0.1f, 0.1f, _near);
+            return _near.Exists(piece => piece.Kind.IsCap && Math.Abs(piece.TopZ - topZ) <= LEVEL * 2.0f);
         }
 
         /// <summary>놓을 조각 가운데 이미 있는 것과 겹치는 것이 있으면 그 까닭</summary>

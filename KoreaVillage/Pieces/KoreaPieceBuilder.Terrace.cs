@@ -83,7 +83,8 @@ namespace KoreaVillage
             {
                 float x = end * half;
                 AddBox(x - 0.11f, x + 0.11f, -0.11f, 0.11f, bottom + 0.005f, 0.04f, CARVED_TINT, LAYER_STONE_BASE);      // 엄주
-                if (_lod < 2) AddLathe(x, 0.0f, 0.0f, 1.0f, 1.0f, new[] { 0.09f, 0.04f, 0.12f, 0.1f, 0.09f, 0.17f, 0.0f, 0.23f }, CARVED_TINT, LAYER_STONE_BASE);   // 연봉
+                if (_lod == 1) AddBox(x - 0.085f, x + 0.085f, -0.085f, 0.085f, 0.04f, 0.2f, CARVED_TINT, LAYER_STONE_BASE, Faces.Sides | Faces.Top);
+                if (_lod == 0) AddLathe(x, 0.0f, 0.0f, 1.0f, 1.0f, new[] { 0.09f, 0.04f, 0.12f, 0.1f, 0.09f, 0.17f, 0.0f, 0.23f }, CARVED_TINT, LAYER_STONE_BASE);   // 연봉
             }
             if (_lod >= 2) return;
 

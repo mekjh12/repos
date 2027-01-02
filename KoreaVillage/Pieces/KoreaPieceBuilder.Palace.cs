@@ -43,7 +43,8 @@ namespace KoreaVillage
             else if (kind == PalaceFortPieces.Arch || kind == PalaceFortPieces.GreatArch) BuildFortArch(kind);
             else if (kind == PalaceFortPieces.Parapet) BuildParapet(kind);
             else if (kind == PalaceFortPieces.Stairs) BuildFortStairs(kind);
-            else if (kind == PalaceGroundPieces.PackedYard) AddBox(-0.01f, 0.01f, -0.01f, 0.01f, -0.1f, -0.08f, WHITE, LAYER_STONE_BASE);      // 땅속에 있어 보이지 않는다
+            else if (kind == PalaceGroundPieces.PackedYard) return;      // 땅속에 있어 보이지 않는다
+            else if (PalaceInteriorPieces.IsInterior(kind)) BuildPalaceInterior(kind);
             else if (!TryBuildPalaceRoof(kind)) throw new ArgumentException("메시가 없는 궁의 부재입니다: " + kind.Name, nameof(kind));
         }
 
@@ -52,13 +53,16 @@ namespace KoreaVillage
         {
             float bottom = -kind.Thickness;
 
-            if (_lod < 3)
+            if (_lod >= 2)
             {
-                Faces faces = _lod == 0 ? Faces.All : Faces.Sides;
-                AddBox(-0.37f, 0.37f, -0.37f, 0.37f, bottom, bottom + 0.1f, WHITE, LAYER_STONE_BASE, faces);
-                AddLathe(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, new[] { 0.33f, bottom + 0.1f, 0.31f, bottom + 0.18f, 0.27f, bottom + PILLAR_STONE, 0.0f, bottom + PILLAR_STONE }, WHITE, LAYER_STONE_BASE);
-                bottom += PILLAR_STONE;
+                // 멀리서는 곧은 기둥과 네모난 주춧돌만 남긴다. 머리는 공포가 덮는다
+                if (_lod == 2) AddBox(-0.32f, 0.32f, -0.32f, 0.32f, bottom, bottom + PILLAR_STONE, WHITE, LAYER_STONE_BASE, Faces.Sides | Faces.Top);
+                AddLathe(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, new[] { PILLAR_FOOT, bottom, PILLAR_HEAD, 0.0f }, WHITE, LAYER_RED_WOOD);
+                return;
             }
+            AddBox(-0.37f, 0.37f, -0.37f, 0.37f, bottom, bottom + 0.1f, WHITE, LAYER_STONE_BASE, _lod == 0 ? Faces.All : Faces.Sides);
+            AddLathe(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, new[] { 0.33f, bottom + 0.1f, 0.31f, bottom + 0.18f, 0.27f, bottom + PILLAR_STONE, 0.0f, bottom + PILLAR_STONE }, WHITE, LAYER_STONE_BASE);
+            bottom += PILLAR_STONE;
             AddLathe(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, new[] { PILLAR_FOOT, bottom, PILLAR_HEAD + 0.015f, bottom + 1.3f, PILLAR_HEAD, 0.0f, 0.0f, 0.0f }, WHITE, LAYER_RED_WOOD);
         }
 
@@ -68,6 +72,11 @@ namespace KoreaVillage
             const float BAND = 0.42f;       // 단청한 머리의 높이 (m)
             float bottom = -kind.Thickness;
 
+            if (_lod == 3)
+            {
+                AddLathe(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, new[] { PILLAR_HEAD, bottom, PILLAR_HEAD, 0.0f }, WHITE, LAYER_RED_WOOD);
+                return;
+            }
             AddLathe(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, new[] { PILLAR_HEAD, bottom, PILLAR_HEAD, -BAND }, WHITE, LAYER_RED_WOOD);
             AddLathe(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, new[] { PILLAR_HEAD + 0.006f, -BAND, PILLAR_HEAD + 0.006f, 0.0f, 0.0f, 0.0f }, WHITE, LAYER_DANCHEONG);
         }

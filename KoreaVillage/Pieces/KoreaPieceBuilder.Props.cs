@@ -330,12 +330,9 @@ namespace KoreaVillage
                     AddLatheVertex(x, y, r1, z1, k + 1, sides, outward, upward, widest, v - length, color, layer);
                     AddLatheVertex(x, y, r1, z1, k, sides, outward, upward, widest, v - length, color, layer);
 
-                    _indices.Add(first);
-                    _indices.Add(first + 1);
-                    _indices.Add(first + 2);
-                    _indices.Add(first);
-                    _indices.Add(first + 2);
-                    _indices.Add(first + 3);
+                    // 반지름이 0 인 끝에서는 두 꼭짓점이 한 점이라 삼각형이 하나뿐이다
+                    if (r0 > MIN_SPAN) AddTriangle(first, first + 1, first + 2);
+                    if (r1 > MIN_SPAN) AddTriangle(first, first + 2, first + 3);
                 }
                 v -= length;
             }

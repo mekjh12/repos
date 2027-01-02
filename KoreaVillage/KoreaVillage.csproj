@@ -74,7 +74,10 @@
     <Compile Include="Palace\PalaceRoofPieces.cs" />
     <Compile Include="Palace\PalaceFortPieces.cs" />
     <Compile Include="Palace\PalaceGroundPieces.cs" />
+    <Compile Include="Palace\PalaceHall.cs" />
     <Compile Include="Palace\PalaceHallBuilder.cs" />
+    <Compile Include="Palace\PalaceInteriorPieces.cs" />
+    <Compile Include="Palace\PalaceInteriorPlanner.cs" />
     <Compile Include="Palace\PalaceMaker.cs" />
     <Compile Include="Palace\PalaceSite.cs" />
     <Compile Include="Palace\PalaceSiteFinder.cs" />
@@ -88,6 +91,9 @@
     <Compile Include="Palace\PalaceRoofPlan.cs" />
     <Compile Include="Palace\PalaceRoofPlanner.cs" />
     <Compile Include="Pieces\KoreaPieceBuilder.cs" />
+    <Compile Include="Pieces\KoreaPieceBuilder.PalaceInterior.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
     <Compile Include="Pieces\KoreaPieceBuilder.PalaceFence.cs">
       <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
     </Compile>

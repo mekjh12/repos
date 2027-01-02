@@ -106,6 +106,7 @@ namespace csgl3d
             _pieceSnapper = new PieceSnapper(_structures, _piecePlacer);
             _bridgePlanner = new BridgePlanner(_structures, zoneHeight);    // 다리 놓기 (FormTerrain2.Bridge.cs)
             _palaceRoofPlanner = new PalaceRoofPlanner(_structures, _piecePlacer);   // 궁 지붕 얹기 (FormTerrain2.PalaceRoof.cs)
+            _palaceInteriorPlanner = new PalaceInteriorPlanner(_structures);         // 전각 안 꾸미기 (FormTerrain2.PalaceInterior.cs)
             _palaceYardPlanner = new PalaceYardPlanner(_structures, _piecePlacer, _palaceRoofPlanner, zoneHeight);     // 회랑과 궁담 두르기 (FormTerrain2.PalaceYard.cs)
             _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
             _villageMaker = new VillageMaker(_structures, _buildingPlacer, _piecePlacer, new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded));
@@ -184,7 +185,7 @@ namespace csgl3d
         /// </summary>
         private bool HandleStructureWheel(int delta)
         {
-            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && !IsPalaceRoofSelected() && !GetSelectedYardForm().HasValue && !IsPalaceSelected() && !IsRampartSelected()
+            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && !IsPalaceRoofSelected() && !GetSelectedYardForm().HasValue && !IsPalaceSelected() && !IsRampartSelected() && !IsPalaceInteriorSelected()
                 && !GetSelectedCragKind().HasValue && GetSelectedTreeSpecies() < 0)) return false;
             if ((ModifierKeys & Keys.Control) == 0) return false;
 
@@ -222,6 +223,11 @@ namespace csgl3d
             if (IsPalaceSelected())
             {
                 TurnPalace(notches);
+                return true;
+            }
+            if (IsPalaceInteriorSelected())
+            {
+                ChangePalaceInterior(notches);
                 return true;
             }
             if (IsRampartSelected())
@@ -312,6 +318,12 @@ namespace csgl3d
             {
                 if ((ModifierKeys & Keys.Shift) != 0) UpdatePalaceRemoving(camera, isPlaceRequested);   // FormTerrain2.Palace.cs
                 else UpdatePalacePlacing(camera, isPlaceRequested);
+                return;
+            }
+
+            if (IsPalaceInteriorSelected())
+            {
+                UpdatePalaceInterior(camera, (ModifierKeys & Keys.Shift) != 0, isPlaceRequested);   // FormTerrain2.PalaceInterior.cs
                 return;
             }
 

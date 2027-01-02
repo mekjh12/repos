@@ -267,7 +267,7 @@ namespace KoreaVillage
             const int STAIRS = 1 | 2 | 8;       // 앞과 양옆
             float lower = builder.BuildTerrace(PalaceHallBuilder.Inside(wall, AXIS - 9, 35, 18, 16), groundZ, true, STAIRS);
             float upper = builder.BuildTerrace(PalaceHallBuilder.Inside(wall, AXIS - 7, 37, 14, 12), lower, false, STAIRS);
-            builder.BuildHall(PalaceHallBuilder.Inside(wall, AXIS - 5, 39, 10, 8), upper, PalaceRoofForm.TwoStory, true);
+            builder.BuildHall(PalaceHallBuilder.Inside(wall, AXIS - 5, 39, 10, 8), upper, PalaceRoofForm.TwoStory, true, PalaceInteriorLevel.Canopy);
 
             // 박석 마당. 회랑의 기단 밑까지 깐다
             for (int y = 22; y < 35; y += 2)
@@ -292,7 +292,7 @@ namespace KoreaVillage
         private void BuildCouncilHall(PalaceYardPlan wall, float groundZ, PalaceHallBuilder builder)
         {
             float top = builder.BuildTerrace(PalaceHallBuilder.Inside(wall, AXIS - 5, 70, 10, 8), groundZ, true, 1);
-            builder.BuildHall(PalaceHallBuilder.Inside(wall, AXIS - 3, 72, 6, 4), top, PalaceRoofForm.Paljak, true);
+            builder.BuildHall(PalaceHallBuilder.Inside(wall, AXIS - 3, 72, 6, 4), top, PalaceRoofForm.Paljak, true, PalaceInteriorLevel.Throne);
             for (int y = 66; y < 70; y += 2) AddPaving(wall, AXIS, y - 0.35, groundZ, builder);
         }
 
@@ -300,14 +300,14 @@ namespace KoreaVillage
         private void BuildLivingHalls(PalaceYardPlan wall, float groundZ, PalaceHallBuilder builder)
         {
             float top = builder.BuildTerrace(PalaceHallBuilder.Inside(wall, AXIS - 7, 96, 14, 8), groundZ, true, 1);
-            builder.BuildHall(PalaceHallBuilder.Inside(wall, AXIS - 5, 98, 10, 4), top, PalaceRoofForm.Paljak, false);
+            builder.BuildHall(PalaceHallBuilder.Inside(wall, AXIS - 5, 98, 10, 4), top, PalaceRoofForm.Paljak, false, PalaceInteriorLevel.Ceiling);
             for (int side = -1; side <= 1; side += 2)
             {
                 // 앞이 마당을 보게 돌린다. 왼쪽 전각은 왼쪽 앞 모퉁이가 마당 쪽의 앞이다
                 int quarter = side < 0 ? 1 : 3;
                 double x = AXIS + side * 10.0, y = side < 0 ? 90.0 : 98.0;
                 float sideTop = builder.BuildTerrace(PalaceHallBuilder.Inside(wall, x, y, 8, 6, quarter), groundZ, true, 1);
-                builder.BuildHall(PalaceHallBuilder.Inside(wall, x + side, y - side, 6, 4, quarter), sideTop, PalaceRoofForm.Matbae, false);
+                builder.BuildHall(PalaceHallBuilder.Inside(wall, x + side, y - side, 6, 4, quarter), sideTop, PalaceRoofForm.Matbae, false, PalaceInteriorLevel.Ceiling);
             }
             for (int y = 90; y < 96; y += 2) AddPaving(wall, AXIS, y - 0.35, groundZ, builder);
         }

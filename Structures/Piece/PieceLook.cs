@@ -29,6 +29,9 @@
         /// <summary>텍스처의 세로 기준이 월드 높이인가. 비탈에서 한 단씩 어긋나도 무늬가 이어져야 하는 것만 그렇다. 나머지는 조각의 윗면이 기준이다</summary>
         public bool IsTextureWorldAligned { get; }
 
+        /// <summary>집 안에 있어 밖에서 보이지 않는가. 먼 존에서는 뺀다 (`PieceRunMerger`). 메시도 LOD 2 부터 비워 두면 멀어질 때 그리지 않는다</summary>
+        public bool IsIndoor { get; }
+
         /// <summary>
         /// 생성자
         /// </summary>
@@ -38,8 +41,9 @@
         /// <param name="isTextureWorldAligned">텍스처의 세로 기준이 월드 높이인가</param>
         /// <param name="detail0">LOD0 -> 1 크기 (m)</param>
         /// <param name="detail2">LOD2 -> 3 크기 (m)</param>
+        /// <param name="isIndoor">집 안에 있어 밖에서 보이지 않는가</param>
         public PieceLook(float foundationLayer, float detail1 = EDGE_DETAIL, bool isRound = false, bool isTextureWorldAligned = false,
-            float detail0 = DETAIL, float detail2 = FAR_DETAIL)
+            float detail0 = DETAIL, float detail2 = FAR_DETAIL, bool isIndoor = false)
         {
             FoundationLayer = foundationLayer;
             _detail0 = detail0;
@@ -47,6 +51,7 @@
             _detail2 = detail2;
             IsRound = isRound;
             IsTextureWorldAligned = isTextureWorldAligned;
+            IsIndoor = isIndoor;
         }
 
         /// <summary>
