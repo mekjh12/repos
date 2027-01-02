@@ -25,11 +25,52 @@ namespace Animate
         private const int PART_FLOATS = 8;                          // 조각 하나의 크기: 물감 4, 사람 번호 1, 빈칸 3
         private const uint BINDING_PEOPLE = 10;                     // 뼈 버퍼 (SSBO)
         private const uint BINDING_PARTS = 15;                      // 조각 버퍼 (SSBO)
+        private const int RING_FRAMES = 4;                          // 버퍼를 돌려 쓰는 프레임 수. GPU 가 두세 프레임 뒤에서 읽는다
+        private const int PASSES = 3;                               // 한 프레임에 그리는 횟수 (G-버퍼, 그림자 둘)
+
+        // 그림자에서 빼는 조각: 다른 옷 속에 있거나 너무 작아 그림자에 보이지 않는다
+        private static readonly string[] SHADOWLESS =
+        {
+            "eye", "goreum", "sejodae", "manggeon", "beoseon", "tosi", "suyeom", "binyeo", "sokbaji", "baji_upper", "jeogori_cuff"
+        };
+
+        // 여러 버퍼를 돌려 쓴다. GPU 가 아직 읽는 버퍼에 쓰지 않아 드라이버가 기다리거나 새로 잡지 않는다
+        private sealed class BufferRing
+        {
+            private readonly uint[] _buffers;       // 버퍼
+            private readonly uint[] _sizes;         // 잡아 둔 크기 (바이트)
+            private int _index;                     // 마지막에 쓴 버퍼
+
+            public uint Current => _buffers[_index];
+
+            public BufferRing(int count)
+            {
+                _buffers = new uint[count];
+                _sizes = new uint[count];
+                for (int i = 0; i < count; i++) _buffers[i] = Gl.GenBuffer();
+            }
+
+            public void Write(IntPtr data, uint size)
+            {
+                _index = (_index + 1) % _buffers.Length;
+                Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _buffers[_index]);
+                if (_sizes[_index] < size)
+                {
+                    _sizes[_index] = size + size / 2;
+                    Gl.BufferData(BufferTarget.ShaderStorageBuffer, _sizes[_index], IntPtr.Zero, BufferUsage.DynamicDraw);
+                }
+                Gl.BufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, size, data);
+                Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+            }
+
+            public void Delete() => Gl.DeleteBuffers(_buffers);
+        }
 
         // 모델 하나를 입은 사람들
         private sealed class Batch
         {
             public TexturedModel Model;                             // 그릴 모델
+            public bool HasShadow;                                  // 그림자에도 그리는가
             public readonly List<int> People = new List<int>();     // 사람 번호
             public readonly List<Vertex4f> Dyes = new List<Vertex4f>();     // 같은 차례의 물감
         }
@@ -40,8 +81,8 @@ namespace Animate
         private readonly List<Batch> _active = new List<Batch>();   // 이번에 그릴 묶음
         private Matrix4x4f[] _people = new Matrix4x4f[PERSON_MATRICES * 16];    // 올릴 행렬
         private float[] _parts = new float[PART_FLOATS * 256];      // 올릴 조각
-        private uint _peopleBuffer;                                 // 뼈 버퍼
-        private uint _partBuffer;                                   // 조각 버퍼
+        private BufferRing _peopleBuffer;                           // 뼈 버퍼
+        private BufferRing _partBuffer;                             // 조각 버퍼
 
         /// <summary>이번 프레임에 나간 그리기 명령의 수 (그림자 포함)</summary>
         public int DrawCount { get; private set; }
@@ -57,8 +98,8 @@ namespace Animate
         public CrowdRenderer(string projectPath)
         {
             _shader = new CrowdShader(projectPath);
-            _peopleBuffer = Gl.GenBuffer();
-            _partBuffer = Gl.GenBuffer();
+            _peopleBuffer = new BufferRing(RING_FRAMES);
+            _partBuffer = new BufferRing(RING_FRAMES * PASSES);
         }
 
         /// <summary>새 프레임을 시작한다.</summary>
@@ -87,10 +128,7 @@ namespace Animate
             if (_slots.Count == 0) return;
 
             uint size = (uint)(_slots.Count * PERSON_MATRICES * sizeof(Matrix4x4f));
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _peopleBuffer);
-            fixed (Matrix4x4f* pointer = _people)
-                Gl.BufferData(BufferTarget.ShaderStorageBuffer, size, new IntPtr(pointer), BufferUsage.StreamDraw);
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+            fixed (Matrix4x4f* pointer = _people) _peopleBuffer.Write(new IntPtr(pointer), size);
         }
 
         /// <summary>이번 프레임에 담은 사람인가</summary>
@@ -110,7 +148,8 @@ namespace Animate
         /// <summary>한 사람의 몸과 옷을 그릴 것에 넣는다. `Add` 한 사람이 아니면 아무것도 하지 않는다.</summary>
         /// <param name="human">사람</param>
         /// <param name="isFar">가벼운 모양으로 그리는가</param>
-        public void AddParts(Human human, bool isFar)
+        /// <param name="isShadow">그림자에 그리는가. 옷 속이나 작은 조각은 뺀다</param>
+        public void AddParts(Human human, bool isFar, bool isShadow = false)
         {
             Outfit outfit = human.Outfit;
             if (outfit == null || !_slots.TryGetValue(human, out int slot)) return;
@@ -121,9 +160,10 @@ namespace Animate
             {
                 if (!_batches.TryGetValue(models[i], out Batch batch))
                 {
-                    batch = new Batch { Model = models[i] };
+                    batch = new Batch { Model = models[i], HasShadow = HasShadow(models[i].MaterialName) };
                     _batches.Add(models[i], batch);
                 }
+                if (isShadow && !batch.HasShadow) continue;
                 if (batch.People.Count == 0) _active.Add(batch);
                 batch.People.Add(slot);
                 batch.Dyes.Add(dyes[i]);
@@ -137,8 +177,8 @@ namespace Animate
             if (_active.Count == 0) return;
 
             UploadParts();
-            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_PEOPLE, _peopleBuffer);
-            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_PARTS, _partBuffer);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_PEOPLE, _peopleBuffer.Current);
+            Gl.BindBufferBase(BufferTarget.ShaderStorageBuffer, BINDING_PARTS, _partBuffer.Current);
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
             Gl.Disable(EnableCap.CullFace);
 
@@ -149,8 +189,7 @@ namespace Animate
             {
                 TexturedModel model = _active[i].Model;
                 int count = _active[i].People.Count;
-                Gl.BindVertexArray(model.VAO);
-                Renderer3d.EnableSkinAttributes();
+                Renderer3d.BindSkinModel(model);
                 _shader.LoadFirstPart(first);
                 if (model.Texture != null) _shader.LoadDiffuseMap(model.Texture.TextureID);
 
@@ -171,13 +210,14 @@ namespace Animate
         /// <summary>셰이더와 버퍼를 지운다.</summary>
         public void Dispose()
         {
-            if (_peopleBuffer != 0) Gl.DeleteBuffers(_peopleBuffer, _partBuffer);
-            _peopleBuffer = 0;
-            _partBuffer = 0;
+            _peopleBuffer?.Delete();
+            _partBuffer?.Delete();
+            _peopleBuffer = null;
+            _partBuffer = null;
             _shader.Dispose();
         }
 
-        private void UploadParts()
+        private unsafe void UploadParts()
         {
             int index = 0;
             for (int i = 0; i < _active.Count; i++)
@@ -196,10 +236,15 @@ namespace Animate
                 }
             }
 
-            // 앞 패스가 아직 읽고 있을 수 있으므로 매번 새로 잡는다
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, _partBuffer);
-            Gl.BufferData(BufferTarget.ShaderStorageBuffer, (uint)(index * sizeof(float)), _parts, BufferUsage.StreamDraw);
-            Gl.BindBuffer(BufferTarget.ShaderStorageBuffer, 0);
+            fixed (float* pointer = _parts) _partBuffer.Write(new IntPtr(pointer), (uint)(index * sizeof(float)));
+        }
+
+        private static bool HasShadow(string material)
+        {
+            if (material == null) return true;
+            for (int i = 0; i < SHADOWLESS.Length; i++)
+                if (material.StartsWith(SHADOWLESS[i], StringComparison.Ordinal) || material.Contains("_" + SHADOWLESS[i])) return false;
+            return true;
         }
     }
 }

@@ -50,6 +50,10 @@ namespace Characters
         readonly int[] _freeSlots = new int[CAPACITY];                          // 빈 칸 스택 (플레이어 칸 제외)
         readonly List<Character> _visible = new List<Character>(CAPACITY);      // 이번 프레임에 그릴 캐릭터 (재사용)
         readonly List<Character> _parallel = new List<Character>(CAPACITY);     // 이번 프레임에 여러 스레드로 애니메이터를 돌릴 캐릭터 (재사용)
+        readonly ParallelOptions _parallelOptions = new ParallelOptions         // 코어를 다 쓰지 않는다. 그래픽 드라이버의 스레드가 밀리지 않게 남긴다
+        {
+            MaxDegreeOfParallelism = Math.Max(1, Math.Min(4, Environment.ProcessorCount / 2))
+        };
         readonly Action<int> _updateParallel;                                   // `_parallel` 의 하나를 갱신한다
         int _freeCount;                                                         // 빈 칸 수
         int _aliveCount;                                                        // 살아 있는 캐릭터 수
@@ -218,7 +222,7 @@ namespace Characters
             }
 
             // 마을 사람처럼 서로 얽히지 않는 캐릭터는 여러 스레드로 나누어 돌린다
-            if (_parallel.Count >= PARALLEL_COUNT) Parallel.For(0, _parallel.Count, _updateParallel);
+            if (_parallel.Count >= PARALLEL_COUNT) Parallel.For(0, _parallel.Count, _parallelOptions, _updateParallel);
             else
                 for (int i = 0; i < _parallel.Count; i++) UpdateModel(_parallel[i]);
         }

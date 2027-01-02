@@ -542,7 +542,7 @@ namespace csgl3d
                     float reach = System.Math.Max(c.Kind.Height * 0.5f, c.Motion.Shape.Reach) + ACTOR_SHADOW_MARGIN;
                     if (!IsSphereInPlanes(planes, center, reach)) continue;
 
-                    if (c.Model is Human human && _crowdRenderer.Contains(human)) _crowdRenderer.AddParts(human, human.IsFar || human.IsShadowFar);
+                    if (c.Model is Human human && _crowdRenderer.Contains(human)) _crowdRenderer.AddParts(human, human.IsFar || human.IsShadowFar, true);
                     else c.Model.Render(cam, lightVp, _animateShader);
                 }
                 _crowdRenderer.Draw(lightVp);

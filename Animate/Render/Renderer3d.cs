@@ -191,9 +191,13 @@ namespace Animate
             shader.Unbind();
         }
 
-        /// <summary>묶여 있는 VAO 에서 스키닝이 읽는 정점 속성을 켠다.</summary>
-        internal static void EnableSkinAttributes()
+        /// <summary>모델의 VAO 를 묶는다. 스키닝이 읽는 정점 속성은 처음 한 번만 켠다.</summary>
+        internal static void BindSkinModel(TexturedModel model)
         {
+            Gl.BindVertexArray(model.VAO);
+            if (model.IsSkinReady) return;
+
+            model.IsSkinReady = true;
             Gl.EnableVertexAttribArray(0);
             Gl.EnableVertexAttribArray(1);
             Gl.EnableVertexAttribArray(2);
@@ -212,8 +216,7 @@ namespace Animate
             for (int i = 0; i < texturedModels.Count; i++)
             {
                 TexturedModel texturedModel = texturedModels[i];
-                Gl.BindVertexArray(texturedModel.VAO);
-                EnableSkinAttributes();
+                BindSkinModel(texturedModel);
                 shader.LoadDye(dyes != null ? dyes[i] : new Vertex4f(1.0f, 1.0f, 1.0f, 0.0f));
 
                 // 텍스처 바인딩을 드로우 직전으로 이동

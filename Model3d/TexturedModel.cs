@@ -16,6 +16,9 @@ namespace Model3d
         /// <summary>모델 파일에 적힌 재질의 이름. 옷을 입었을 때 가릴 몸의 묶음을 고르는 데 쓴다 (null = 없음)</summary>
         public string MaterialName { get; set; }
 
+        /// <summary>스키닝이 읽는 정점 속성을 이 VAO 에 이미 켜 두었는가. 그릴 때마다 다시 켜지 않으려는 것이다</summary>
+        public bool IsSkinReady { get; set; }
+
         public Texture Texture
         {
             get => _texture;

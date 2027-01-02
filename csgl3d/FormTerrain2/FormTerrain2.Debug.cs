@@ -85,6 +85,7 @@ namespace csgl3d
             PrintMemory();
             if (_crowdRenderer != null) Console.WriteLine($"[마을 사람] 보이는 {_crowdRenderer.PersonCount}명, 그리기 명령 {_crowdRenderer.DrawCount}번 (한 사람씩이면 {_crowdRenderer.PartCount}번)");
             FrameTimeline.RequestPrint();
+            PrintThreadsLater();
             _isScreenCheckRequested = true;
         }
 
@@ -96,6 +97,44 @@ namespace csgl3d
             bool isAttached = System.Diagnostics.Debugger.IsAttached;
             Console.WriteLine($"[실행] {(isSlow ? "Debug (최적화 안 함)" : "Release (최적화)")}, 디버거 {(isAttached ? "붙음" : "없음")}, 코어 {Environment.ProcessorCount}개"
                 + (isSlow || isAttached ? "  -> 속도는 Release 를 Ctrl + F5 로 켜서 잰다" : ""));
+        }
+
+        /// <summary>
+        /// 1초 동안 어느 스레드가 코어를 가장 많이 썼는지 재어 콘솔에 쓴다.
+        /// 주 스레드가 아닌 것 하나가 100 % 에 가까우면 그래픽 드라이버가 프레임을 붙잡고 있는 것이다
+        /// </summary>
+        private static async void PrintThreadsLater()
+        {
+            const int MEASURE_TIME = 1000;      // 재는 시간 (ms)
+#pragma warning disable 618
+            int main = AppDomain.GetCurrentThreadId();      // 창을 가진 스레드의 OS 번호
+#pragma warning restore 618
+            System.Collections.Generic.Dictionary<int, double> before = ReadThreadTimes();
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+            await System.Threading.Tasks.Task.Delay(MEASURE_TIME);
+
+            double elapsed = watch.Elapsed.TotalMilliseconds;
+            System.Collections.Generic.List<(int id, double share)> shares = new System.Collections.Generic.List<(int id, double share)>();
+            foreach (System.Collections.Generic.KeyValuePair<int, double> after in ReadThreadTimes())
+                shares.Add((after.Key, (after.Value - (before.TryGetValue(after.Key, out double start) ? start : 0.0)) / elapsed * 100.0));
+            shares.Sort((a, b) => b.share.CompareTo(a.share));
+
+            System.Text.StringBuilder text = new System.Text.StringBuilder("[스레드] 코어 하나에서 쓴 비율:");
+            for (int i = 0; i < Math.Min(6, shares.Count); i++)
+                text.Append($"  {(shares[i].id == main ? "주 스레드" : "#" + shares[i].id)} {shares[i].share:F0}%");
+            Console.WriteLine(text.ToString());
+        }
+
+        private static System.Collections.Generic.Dictionary<int, double> ReadThreadTimes()
+        {
+            System.Collections.Generic.Dictionary<int, double> times = new System.Collections.Generic.Dictionary<int, double>();
+            using (System.Diagnostics.Process process = System.Diagnostics.Process.GetCurrentProcess())
+                foreach (System.Diagnostics.ProcessThread thread in process.Threads)
+                {
+                    try { times[thread.Id] = thread.TotalProcessorTime.TotalMilliseconds; }
+                    catch (Exception ex) when (ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception) { }     // 그새 끝난 스레드
+                }
+            return times;
         }
 
         /// <summary>이 프로그램이 쓰는 메모리를 콘솔에 쓴다. 32비트에서는 주소 공간이 2 ~ 4 GB 라 그 근처에서 메모리 부족이 난다.</summary>
