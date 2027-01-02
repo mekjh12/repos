@@ -451,7 +451,8 @@ namespace Landscape
             foreach (Footprint area in job.Areas)
                 areas = unchecked(areas + CliffCache.Mix(CliffCache.Mix(CliffCache.Mix(CliffCache.Mix(CliffCache.Mix(17, area.X), area.Y), area.HalfX), area.HalfY), area.Yaw));
             foreach (IReservedArea area in job.Reserved) reserved = unchecked(reserved + area.GetShapeHash());
-            return unchecked((CliffCache.Mix(own, job.Heights, _side, 0, _side) * 31 + areas) * 31 + reserved) | 1;
+            long ways = (long)(FeatureDistances.RoadHalf * 10.0f);      // 길의 폭이 바뀌면 절벽이 비키는 자리도 바뀐다
+            return unchecked(((CliffCache.Mix(own, job.Heights, _side, 0, _side) * 31 + areas) * 31 + reserved) * 31 + ways) | 1;
         }
 
         /// <summary>존 둘레의 집과, 땅에 닿은 조각의 자리. 바위는 뺀다</summary>

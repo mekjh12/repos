@@ -29,6 +29,12 @@ namespace Terrain
         private int _locNormalHandle;
         private int _locSdfHandle;
 
+        // 길의 폭
+        private int _locMotorwayHalfWidth;
+        private int _locPrimaryHalfWidth;
+        private int _locLowroadHalfWidth;
+        private int _locRoadInkMin;
+
         // ── 생성자 ───────────────────────────────────────────────
         public TerrainFarShader(string projectPath) : base()
         {
@@ -50,6 +56,12 @@ namespace Terrain
             _locHeightMinHandle = GetUniformLocation("uHeightMinHandle");
             _locNormalHandle = GetUniformLocation("uNormalHandle");
             _locSdfHandle = GetUniformLocation("uSdfHandle");
+
+            // 길의 폭 (inc_sdf_feature.glsl)
+            _locMotorwayHalfWidth = GetUniformLocation("uMotorwayHalfWidthM");
+            _locPrimaryHalfWidth = GetUniformLocation("uPrimaryHalfWidthM");
+            _locLowroadHalfWidth = GetUniformLocation("uLowroadHalfWidthM");
+            _locRoadInkMin = GetUniformLocation("uRoadInkMin");
 
             // 변환
             _locModel = GetUniformLocation("model");
@@ -74,6 +86,15 @@ namespace Terrain
         public void LoadHeightMinHandle(ulong h) => LoadUniformHandle(_locHeightMinHandle, h);
         public void LoadNormalHandle(ulong h) => LoadUniformHandle(_locNormalHandle, h);
         public void LoadSdfHandle(ulong h) => LoadUniformHandle(_locSdfHandle, h);
+
+        /// <summary>길의 폭의 절반 (m)과, 길이 한 픽셀보다 좁을 때 남기는 가장 옅은 정도 (1 = 늘 짙게)</summary>
+        public void LoadRoadWidths(Vertex3f halfWidths, float inkMin)
+        {
+            LoadUniform1f(_locMotorwayHalfWidth, halfWidths.x);
+            LoadUniform1f(_locPrimaryHalfWidth, halfWidths.y);
+            LoadUniform1f(_locLowroadHalfWidth, halfWidths.z);
+            LoadUniform1f(_locRoadInkMin, inkMin);
+        }
 
         // Ground0~4 / Rock / Detail / Fault → _textureSet.BindUBO() (binding=7) 로 전달
 

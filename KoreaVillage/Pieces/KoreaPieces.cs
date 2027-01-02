@@ -32,6 +32,8 @@ namespace KoreaVillage
         public const float COLUMN_HEIGHT = 2.5f;    // 기둥과 벽의 높이 (m). 같아야 지붕이 고르게 얹힌다
         public const float STAIR_RISE = 0.3f;       // 돌계단 한 단의 높이 (m). 캐릭터가 한 번에 오르는 0.4 m 보다 낮아야 한다
         public const float STAIR_RUN = 0.32f;       // 돌계단 한 단의 깊이 (m). 캐릭터의 반지름보다 커야 두 단 위에 막히지 않는다
+        public const float LANTERN_REACH = 0.55f;   // 주등의 장대에서 등의 가운데까지 (m)
+        public const float LANTERN_DROP = 0.75f;    // 주등의 꼭대기에서 등의 가운데까지 (m)
         private const float WALL_LINTEL = 0.35f;    // 벽에 난 문 위 인방의 높이 (m)
         private const float GATE_LINTEL = 0.9f;     // 대문 위 인방과 지붕의 높이 (m)
 
@@ -43,6 +45,7 @@ namespace KoreaVillage
         private static readonly PieceLook BRACKET_LOOK = new PieceLook(PieceMesher.LAYER_STONE_BASE, 0.25f);                               // 다포 띠. 공포의 단이 0.2 m 이다. 벽처럼 멀리까지 자세히 그리지 않는다
         private static readonly PieceLook BRUSH_FENCE_LOOK = new PieceLook(KoreaPieceBuilder.LAYER_BRUSH);                                  // 싸리울
         private static readonly PieceLook BRUSH_GATE_LOOK = new PieceLook(KoreaPieceBuilder.LAYER_BRUSH, PieceLook.FRAME_DETAIL);          // 사립문
+        private static readonly PieceLook FIELD_WALL_LOOK = new PieceLook(PieceMesher.LAYER_FIELD_STONE, isTextureWorldAligned: true);          // 막돌 돌담
         private static readonly PieceLook ROUND_PROP_LOOK = new PieceLook(PieceMesher.LAYER_FIELD_STONE, isRound: true);                    // 우물, 짚가리, 돌탑
 
         /// <summary>기단 (화강석)</summary>
@@ -147,6 +150,24 @@ namespace KoreaVillage
         /// <summary>징검다리의 디딤돌. 가로가 건너는 쪽이다. 몸체가 물속으로 길게 내려간다</summary>
         public static readonly PieceKind SteppingStone = new PieceKind(41, "디딤돌", PieceRole.Bridge, 0.72f, 0.62f, 0.25f, 1.9f, isSingle: true);
 
+        /// <summary>산길 돌계단의 한 단. 가로가 길을 가로지른다. 저절로 놓이며 메뉴에는 없다</summary>
+        public static readonly PieceKind TrailStep = new PieceKind(103, "산길 돌계단", PieceRole.Bridge, 1.25f, 0.5f, 0.1f, 0.55f, isSingle: true);
+
+        /// <summary>이정표 장승 하나. -y 쪽을 보고, 가슴의 판에 가는 곳을 적었다. 갈림목에 저절로 선다 (`RoadsideField`)</summary>
+        public static readonly PieceKind MilePost = new PieceKind(104, "이정표 장승", PieceRole.Prop, 0.9f, 0.9f, 2.5f, 2.5f, isSingle: true, turnSymmetry: 1, look: ROUND_PROP_LOOK);
+
+        /// <summary>서낭당. 고갯마루의 한 칸짜리 당집. -y 쪽이 앞이다</summary>
+        public static readonly PieceKind SpiritShrine = new PieceKind(105, "서낭당", PieceRole.Prop, 2.4f, 1.9f, 2.6f, 2.6f, isSingle: true, turnSymmetry: 1);
+
+        /// <summary>서낭대. 오색천과 금줄을 맨 장대</summary>
+        public static readonly PieceKind SpiritFlag = new PieceKind(106, "서낭대", PieceRole.Prop, 0.3f, 0.3f, 4.2f, 4.2f, isSingle: true, turnSymmetry: 1);
+
+        /// <summary>주등. 주막 앞의 장대에 건 등. 등은 -y 쪽으로 `LANTERN_REACH` 만큼 나온다. 밤에는 불이 켜진다</summary>
+        public static readonly PieceKind InnLantern = new PieceKind(107, "주등", PieceRole.Prop, 0.3f, 0.3f, 3.0f, 3.0f, isSingle: true, turnSymmetry: 1);
+
+        /// <summary>돌담. 막돌로 낮게 쌓은 담. 고샅의 양옆에 저절로 선다 (`RoadsideField`)</summary>
+        public static readonly PieceKind FieldWall = new PieceKind(108, "돌담", PieceRole.Wall, KAN, 0.5f, 1.2f, 1.2f, isFence: true, look: FIELD_WALL_LOOK);
+
         /// <summary>섶다리의 상판 한 칸. 가로가 건너는 쪽이다</summary>
         public static readonly PieceKind BridgeDeck = new PieceKind(42, "섶다리 상판", PieceRole.Bridge, KAN, 1.4f, 0.34f, 0.34f, isSingle: true);
 
@@ -219,6 +240,8 @@ namespace KoreaVillage
             kinds.AddRange(PalaceInteriorPieces.All);
             kinds.Add(LandingDeck);
             kinds.Add(LandingPile);
+            kinds.Add(TrailStep);
+            kinds.AddRange(new[] { MilePost, SpiritShrine, SpiritFlag, InnLantern, FieldWall });
             PieceKind.Register(kinds);
         }
     }

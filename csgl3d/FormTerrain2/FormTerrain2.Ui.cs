@@ -84,7 +84,11 @@ namespace csgl3d
         private const int ITEM_PALACE_INTERIOR = 220;    // 아이템 번호: 전각 안 꾸미기 (FormTerrain2.PalaceInterior.cs)
         private const int ITEM_BOAT = 221;          // 아이템 번호: 나룻배 놓기 (FormTerrain2.Boat.cs)
         private const int ITEM_LANDING = 222;       // 아이템 번호: 나루터 놓기 (FormTerrain2.Bridge.cs)
+        private const int ITEM_ROAD_MORE = 196;     // 아이템 번호: 대로, 고샅, 둑길 (RoadKind.Great 부터)
         private const int ITEM_ROAD = 223;          // 아이템 번호: 첫 길. RoadKind 의 순서대로 이어진다 (FormTerrain2.Road.cs)
+        private const int ITEM_ROAD_ERASE = 227;    // 아이템 번호: 길 지우기 (FormTerrain2.Road.cs)
+        private const int ITEM_ROAD_CHANGE = 228;   // 아이템 번호: 길 바꾸기 (FormTerrain2.Road.cs)
+        private const int ITEM_ROAD_LINK = 229;     // 아이템 번호: 길 잇기 (FormTerrain2.RoadLink.cs)
         private const int ITEM_TREE = 230;          // 아이템 번호: 첫 나무. ITEM_TREE + 데이터 수종 번호
         private static readonly Keys[] SUB_KEYS =   // 세부 칸마다 누르는 키. 걷는 키(W A S D)는 뺀다
         {
@@ -121,7 +125,8 @@ namespace csgl3d
             "월", "석", "석", "어", "품",
             "담", "귀", "회", "회", "회",
             "육", "홍", "큰", "여", "등", "땅",
-            "반", "보", "단", "계", "좌", "닫" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
+            "반", "보", "단", "계", "좌", "닫",
+            "루", "말", "계", "이", "서", "대", "등", "돌" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f[] STRUCTURE_COLORS = new[]   // PieceKind.All 의 순서 → 아이콘 색
         {
             new Vertex4f(0.62f, 0.61f, 0.58f, 1f),   // 기단
@@ -196,6 +201,12 @@ namespace csgl3d
             THRONE_COLOR, THRONE_COLOR, THRONE_COLOR, THRONE_COLOR, THRONE_COLOR, THRONE_COLOR,     // 전각의 속 (낱개로 놓지 않는다. ITEM_PALACE_INTERIOR)
             new Vertex4f(0.52f, 0.42f, 0.28f, 1f),   // 나루터 판 (낱개로 놓지 않는다. 나루터는 ITEM_LANDING)
             new Vertex4f(0.46f, 0.36f, 0.24f, 1f),   // 나루터 말뚝
+            new Vertex4f(0.54f, 0.53f, 0.50f, 1f),   // 산길 돌계단 (낱개로 놓지 않는다. 산길이 가파르면 저절로 놓인다)
+            new Vertex4f(0.66f, 0.24f, 0.16f, 1f),   // 이정표 장승
+            new Vertex4f(0.58f, 0.42f, 0.28f, 1f),   // 서낭당
+            new Vertex4f(0.30f, 0.44f, 0.66f, 1f),   // 서낭대
+            new Vertex4f(0.80f, 0.62f, 0.30f, 1f),   // 주등
+            new Vertex4f(0.48f, 0.47f, 0.43f, 1f),   // 돌담
         }).ToArray();   // 궁 지붕의 조각과 안기둥 (낱개로 놓지 않는다. 지붕은 ITEM_PALACE_ROOF)
         private static readonly Vertex4f BOAT_COLOR = new Vertex4f(0.55f, 0.38f, 0.22f, 1f);            // 나룻배의 아이콘 색
         private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다. 쓸 때는 _hotbarGroups 를 읽는다
@@ -203,7 +214,8 @@ namespace csgl3d
             new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3, ITEM_PADDY, ITEM_FIELD),
             new HotbarGroup("바닥과 다리", GetPieceItem(KoreaPieces.Platform), GetPieceItem(KoreaPieces.EarthPlatform), GetPieceItem(KoreaPieces.WoodDeck), GetPieceItem(KoreaPieces.Railing),
                 GetPieceItem(KoreaPieces.StoneStairs), ITEM_BRIDGE, ITEM_BRIDGE + 1, ITEM_LANDING, ITEM_BOAT,
-                ITEM_ROAD, ITEM_ROAD + 1, ITEM_ROAD + 2, ITEM_ROAD + 3),
+                GetRoadItem(RoadKind.Great), GetRoadItem(RoadKind.Highway), GetRoadItem(RoadKind.Village), GetRoadItem(RoadKind.Alley), GetRoadItem(RoadKind.Ridge),
+                GetRoadItem(RoadKind.Trail), GetRoadItem(RoadKind.Stone), ITEM_ROAD_LINK, ITEM_ROAD_CHANGE, ITEM_ROAD_ERASE),
             new HotbarGroup("기둥, 벽, 문", KoreaPieces.Column, KoreaPieces.PlasterWall, KoreaPieces.MudWall, KoreaPieces.MudWindow,
                 KoreaPieces.PaperDoor, KoreaPieces.MudDoor, KoreaPieces.PlankDoor),
             new HotbarGroup("궁궐", GetPieceItem(KoreaPieces.PalaceColumn), GetPieceItem(KoreaPieces.PalaceColumnTop), GetPieceItem(KoreaPieces.BracketStrip), GetPieceItem(KoreaPieces.BracketHead),
@@ -217,9 +229,9 @@ namespace csgl3d
                 GetPieceItem(KoreaPieces.ThatchRoof), GetPieceItem(KoreaPieces.ThatchEnd), GetPieceItem(KoreaPieces.ThatchCorner), ITEM_PALACE_ROOF),
             new HotbarGroup("바위와 절벽", GetPieceItem(RockKinds.RoundRock), GetPieceItem(RockKinds.EdgedRock), GetPieceItem(RockKinds.FlatRock), GetPieceItem(RockKinds.WideRock),
                 GetPieceItem(RockKinds.StandingRock), GetPieceItem(RockKinds.GreatRock), GetPieceItem(RockKinds.Rubble), ITEM_CRAG, ITEM_CRAG + 1, ITEM_CRAG + 2),
-            new HotbarGroup("담장과 대문", KoreaPieces.YardWall, KoreaPieces.Gate, KoreaPieces.BrushFence, KoreaPieces.BrushGate, KoreaPieces.RedGate),
+            new HotbarGroup("담장과 대문", KoreaPieces.YardWall, KoreaPieces.Gate, KoreaPieces.BrushFence, KoreaPieces.BrushGate, KoreaPieces.FieldWall, KoreaPieces.RedGate),
             new HotbarGroup("마당과 마을", KoreaPieces.JarStand, KoreaPieces.Well, KoreaPieces.LowTable, KoreaPieces.Firewood, KoreaPieces.Haystack, KoreaPieces.Chimney,
-                KoreaPieces.Guardians, KoreaPieces.SpiritPole, KoreaPieces.StoneTower),
+                KoreaPieces.Guardians, KoreaPieces.SpiritPole, KoreaPieces.StoneTower, KoreaPieces.MilePost, KoreaPieces.SpiritShrine, KoreaPieces.SpiritFlag, KoreaPieces.InnLantern),
             new HotbarGroup(TREE_GROUP, new int[0]),    // 테마의 나무로 채운다 (CreateHotbarGroups)
             new HotbarGroup("도면", ITEM_BLUEPRINT),    // 세부 칸은 저장한 도면으로 채운다
         };
@@ -262,6 +274,8 @@ namespace csgl3d
         private UiCheckBox _uiChkLivestock;          // 마을 가축 체크박스
         private UiCheckBox _uiChkRiver;              // 강 체크박스
         private UiCheckBox _uiChkReflection;         // 풍경 비침 체크박스
+        private UiCheckBox _uiChkOldRoads;           // 원래 길을 옛길로 체크박스
+        private UiCheckBox _uiChkRoadside;           // 길가 꾸미기 체크박스
         private UiCheckBox _uiChkCameraBlock;        // 벽에 막히는 카메라 체크박스
         private UiCheckBox _uiChkCameraTurn;         // 뒤따라 도는 카메라 체크박스
         private UiCheckBox _uiChkThickFog;           // 온통 안개 체크박스
@@ -320,7 +334,9 @@ namespace csgl3d
             Rect villageRow = NextRowRect(0);
             AddMenuButton("btnVillage", "마을 만들기", RequestVillage, "둘레에 마을 하나를 만듭니다. 만드는 중에 누르면 멈춥니다", SplitRow(villageRow, 0, 2));
             AddMenuButton("btnVillageClear", "마을 지우기", () => Confirm("둘레에 자동으로 놓은 마을을 지울까요?", RemoveVillages), "둘레에 자동으로 놓은 집과 나무를 지웁니다. 손으로 지은 것은 남습니다", SplitRow(villageRow, 1, 2));
-            AddMenuButton("btnVillageKind", "마을의 성격", CycleVillageCharacter, "만들 마을을 바꿉니다 (땅을 보고 정함, 반촌, 농촌, 주막거리, 산골)");
+            Rect villageKindRow = NextRowRect(0);
+            AddMenuButton("btnVillageKind", "마을의 성격", CycleVillageCharacter, "만들 마을을 바꿉니다 (땅을 보고 정함, 반촌, 농촌, 주막거리, 산골)", SplitRow(villageKindRow, 0, 2));
+            AddMenuButton("btnInn", "주막 놓기", RequestInns, "둘레의 큰길 갈림목과 나루터에 주막을 한 채씩 놓습니다 (한 번에 네 채까지). 마을 안이거나 가까이에 주막이 있으면 건너뜁니다. 지우기는 마을 지우기로 합니다", SplitRow(villageKindRow, 1, 2));
             Rect cityRow = NextRowRect(0);
             AddMenuButton("btnCity", "도성 만들기", RequestCity, "좋은 자리를 찾아 성벽과 성문, 궁, 마을을 한 번에 만듭니다. 둘레에 자리가 없으면 갈 곳을 알려 줍니다. 만드는 중에 누르면 멈춥니다", SplitRow(cityRow, 0, 2));
             AddMenuButton("btnCityClear", "도성 지우기", () => Confirm("캐릭터가 있는 성벽과 그 안의 궁, 마을을 모두 지울까요?", RequestCityRemoval), "캐릭터가 안에 있거나 가까이 있는 성벽과 그 안의 궁, 마을을 지웁니다. 고른 땅은 남습니다", SplitRow(cityRow, 1, 2));
@@ -330,6 +346,9 @@ namespace csgl3d
             Rect bridgeRow = NextRowRect(0);
             AddMenuButton("btnBridge", "다리 놓기", RequestWorldBridges, "길이 강을 건너는 곳마다 징검다리나 섶다리를 놓습니다. 다리를 놓을 수 없는 곳과 강가 마을에는 나루터와 나룻배를 놓습니다. 이미 있는 곳은 건너뜁니다. 놓는 중에 누르면 멈춥니다", SplitRow(bridgeRow, 0, 2));
             AddMenuButton("btnBridgeClear", "다리 지우기", () => Confirm("저절로 놓은 다리와 나루터, 나룻배를 모두 지울까요?", StartWorldBridgeRemoval), "저절로 놓은 다리와 나루터, 나룻배를 모두 지웁니다. 손으로 놓은 것은 남습니다", SplitRow(bridgeRow, 1, 2));
+            Rect roadRow = NextRowRect(0);
+            AddMenuButton("btnRoadLink", "길 이어 주기", RequestRoadLinks, "둘레의 성문과 마을을 가장 가까운 길에 잇습니다. 비탈과 물, 집, 논밭을 돌아갑니다. 이미 길가에 있는 곳은 건너뜁니다. 하는 중에 누르면 멈춥니다", SplitRow(roadRow, 0, 2));
+            AddMenuButton("btnRoadLinkClear", "이은 길 지우기", () => Confirm("저절로 이은 길을 모두 지울까요?", RemoveRoadLinks), "길 이어 주기로 놓은 길을 모두 지웁니다. 손으로 놓은 길은 남습니다", SplitRow(roadRow, 1, 2));
             Rect farmRow = NextRowRect(0);
             AddMenuButton("btnFarm", "논밭 만들기", RequestFarms, "월드의 마을 둘레에 논과 밭을 만듭니다. 이미 있는 마을은 건너뜁니다. 만드는 중에 누르면 멈춥니다", SplitRow(farmRow, 0, 2));
             AddMenuButton("btnFarmClear", "논밭 지우기", () => Confirm("마을의 논밭을 모두 지울까요?", RemoveFarms), "마을에 자동으로 만든 논밭을 모두 지웁니다. 땅은 원래대로 돌아갑니다. 손으로 놓은 것은 남습니다", SplitRow(farmRow, 1, 2));
@@ -371,6 +390,9 @@ namespace csgl3d
             _uiChkTestLights = AddMenuCheck("chkTestLights", "시험 광원", ToggleTestLights, "둘레에 점광원 60개와 스폿광 4개를 놓습니다. 광원의 모양과 속도를 확인합니다", SplitRow(lightRow, 1, 2));
             _uiChkLightShadow = AddMenuCheck("chkLightShadow", "광원 그림자", ToggleLocalShadow, "가까운 광원 8개에 그림자가 생깁니다. 끄면 빛이 벽 너머에도 닿습니다", column: 1);
             _uiChkThickFog = AddMenuCheck("chkThickFog", "온통 안개", ToggleThickFog, "흐린 날처럼 어디나 안개가 낍니다. 100 ~ 200 m 앞까지만 보입니다. 시각과 상관없습니다", column: 1);
+            Rect oldRoadRow = NextRowRect(1);
+            _uiChkOldRoads = AddMenuCheck("chkOldRoads", "원래 길을 옛길로", ToggleOldRoads, "지도에서 온 넓은 길을 흙길로 좁혀 그립니다. 큰길과 고속도로는 5 m, 작은 길은 3.4 m 입니다", SplitRow(oldRoadRow, 0, 2));
+            _uiChkRoadside = AddMenuCheck("chkRoadside", "길가 꾸미기", ToggleRoadside, "큰길의 갈림목에 이정표 장승, 고갯마루에 서낭당, 고샅의 양옆에 돌담을 세웁니다. 길에서 저절로 나오므로 저장하지 않습니다", SplitRow(oldRoadRow, 1, 2));
             _uiChkCameraBlock = AddMenuCheck("chkCameraBlock", "벽에 막히는 카메라", ToggleCameraBlock, "캐릭터를 가리는 벽과 지붕, 땅 앞으로 카메라가 다가옵니다. 끄면 그대로 뚫고 지나갑니다", column: 1);
             _uiChkCameraTurn = AddMenuCheck("chkCameraTurn", "뒤따라 도는 카메라", ToggleCameraTurn, "걸을 때 카메라가 가는 쪽의 뒤로 천천히 돕니다. 마우스로 돌리면 잠깐 기다립니다", column: 1);
 
@@ -495,6 +517,8 @@ namespace csgl3d
             _uiChkTestLights.IsChecked = _testLights.Count > 0;
             _uiChkLightShadow.IsChecked = _localLights != null && _localLights.IsShadowEnabled;
             _uiChkThickFog.IsChecked = _fog != null && _fog.Weather.IsThick;
+            _uiChkOldRoads.IsChecked = _roadLayer != null && _roadLayer.IsOldStyle;
+            _uiChkRoadside.IsChecked = _roadside != null && _roadside.IsEnabled;
             _uiChkReflection.IsChecked = _river != null && _river.IsReflected;
 
             _uiMoveGroup.SelectedIndex = _moveSpeedIndex;
@@ -642,6 +666,20 @@ namespace csgl3d
             return Array.FindIndex(_hotbarGroups, group => Array.IndexOf(group.Items, itemId) >= 0);
         }
 
+        /// <summary>길의 아이템 번호.</summary>
+        private static int GetRoadItem(RoadKind kind)
+        {
+            return kind < RoadKind.Great ? ITEM_ROAD + (int)kind : ITEM_ROAD_MORE + (kind - RoadKind.Great);
+        }
+
+        /// <summary>길 아이템의 종류. 길이 아니면 null</summary>
+        private static RoadKind? GetRoadKind(int itemId)
+        {
+            if (itemId >= ITEM_ROAD && itemId < ITEM_ROAD + (int)RoadKind.Great) return (RoadKind)(itemId - ITEM_ROAD);
+            if (itemId >= ITEM_ROAD_MORE && itemId <= ITEM_ROAD_MORE + (RoadKind.Ridge - RoadKind.Great)) return RoadKind.Great + (itemId - ITEM_ROAD_MORE);
+            return null;
+        }
+
         /// <summary>구조물의 아이템 번호.</summary>
         private static int GetPieceItem(PieceKind kind)
         {
@@ -702,9 +740,14 @@ namespace csgl3d
                 content.IconLabel = "안";
                 content.IconColor = THRONE_COLOR;
             }
-            else if (itemId >= ITEM_ROAD && itemId < ITEM_ROAD + ROAD_NAMES.Length)
+            else if (GetRoadKind(itemId).HasValue)
             {
-                content.IconLabel = ROAD_NAMES[itemId - ITEM_ROAD].Substring(0, 1);
+                content.IconLabel = ROAD_NAMES[(int)GetRoadKind(itemId).Value].Substring(0, 1);
+                content.IconColor = PAD_COLOR;
+            }
+            else if (itemId == ITEM_ROAD_ERASE || itemId == ITEM_ROAD_CHANGE || itemId == ITEM_ROAD_LINK)
+            {
+                content.IconLabel = itemId == ITEM_ROAD_ERASE ? "지" : itemId == ITEM_ROAD_CHANGE ? "바" : "잇";
                 content.IconColor = PAD_COLOR;
             }
             else if (itemId == ITEM_LANDING)
@@ -771,7 +814,10 @@ namespace csgl3d
             if (itemId == ITEM_RAMPART) return "rampart";
             if (itemId == ITEM_BOAT) return "boat";
             if (itemId == ITEM_LANDING) return "landing";
-            if (itemId >= ITEM_ROAD && itemId < ITEM_ROAD + ROAD_NAMES.Length) return "road_" + (itemId - ITEM_ROAD);
+            if (itemId == ITEM_ROAD_ERASE) return "road_erase";
+            if (itemId == ITEM_ROAD_CHANGE) return "road_change";
+            if (itemId == ITEM_ROAD_LINK) return "road_link";
+            if (GetRoadKind(itemId).HasValue) return "road_" + (int)GetRoadKind(itemId).Value;
             if (itemId >= ITEM_PALACE_YARD && itemId < ITEM_PALACE_YARD + YARD_LABELS.Length) return "yard_" + (itemId - ITEM_PALACE_YARD);
             if (itemId >= ITEM_TREE) return "tree_" + (itemId - ITEM_TREE);
             if (itemId >= ITEM_THROW) return "throw_" + (itemId - ITEM_THROW);
@@ -791,7 +837,10 @@ namespace csgl3d
             if (itemId == ITEM_PALACE_INTERIOR) return "전각 안 꾸미기 (Ctrl + 휠 = 꾸미는 정도)";
             if (itemId == ITEM_BOAT) return "나룻배 놓기 (Ctrl + 휠 = 방향)";
             if (itemId == ITEM_LANDING) return "나루터 놓기 (배를 함께 댄다)";
-            if (itemId >= ITEM_ROAD && itemId < ITEM_ROAD + ROAD_NAMES.Length) return ROAD_NAMES[itemId - ITEM_ROAD] + " (Ctrl + 휠 = 폭)";
+            if (itemId == ITEM_ROAD_ERASE) return "길 지우기 (Ctrl + Shift + 휠 = 길이, Shift + 클릭 = 되돌리기)";
+            if (itemId == ITEM_ROAD_CHANGE) return "길 바꾸기 (Ctrl + 휠 = 종류)";
+            if (itemId == ITEM_ROAD_LINK) return "길 잇기 (두 곳을 클릭, Ctrl + 휠 = 종류)";
+            if (GetRoadKind(itemId).HasValue) return ROAD_NAMES[(int)GetRoadKind(itemId).Value] + " (Ctrl + 휠 = 폭)";
             if (itemId == ITEM_RAMPART) return "성벽 쌓기 (점을 이어 긋기)";
             if (itemId >= ITEM_PALACE_YARD && itemId < ITEM_PALACE_YARD + YARD_LABELS.Length) return GetYardName((PalaceYardForm)(itemId - ITEM_PALACE_YARD)) + " 세우기";
             if (itemId >= ITEM_TREE) return GetTreeName(itemId - ITEM_TREE);

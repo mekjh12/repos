@@ -1,4 +1,5 @@
-﻿using Structures;
+﻿using Common.Abstractions;
+using Structures;
 using System;
 using System.Collections.Generic;
 
@@ -194,6 +195,23 @@ namespace KoreaVillage
                     output.Add(new Footprint(x, y, RampartShape.BASTION_HALF * 2.0f, RampartShape.BASTION_FRONT, (float)Math.Atan2(alongY, alongX)));
                 }
             }
+        }
+
+        /// <summary>성벽과 치성, 계단이 차지한 자리를 덧붙인다. 성문은 구조물이 맡는다 (길 찾기)</summary>
+        public void CollectObstacles(List<GroundRect> output)
+        {
+            List<Footprint> areas = new List<Footprint>();
+            CollectAreas(areas);
+            foreach (Footprint area in areas)
+                output.Add(new GroundRect
+                {
+                    X = (float)area.X,
+                    Y = (float)area.Y,
+                    Cos = (float)Math.Cos(area.Yaw),
+                    Sin = (float)Math.Sin(area.Yaw),
+                    HalfX = area.HalfX,
+                    HalfY = area.HalfY
+                });
         }
 
         private RampartSolid FindAt(float worldX, float worldY, float worldZ, float margin)

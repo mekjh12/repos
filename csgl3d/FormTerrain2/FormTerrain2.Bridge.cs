@@ -83,7 +83,7 @@ namespace csgl3d
         /// <summary>마을이나 논밭을 만드는 중인가. 함께 하면 서로의 존 파일을 덮어쓸 수 있다. 그렇다면 안내한다.</summary>
         private bool IsWorldBusy()
         {
-            if (!_worldVillages.IsRunning && !_villageMaker.IsRunning && !_farmMaker.IsRunning && !IsCityRunning()) return false;
+            if (!_worldVillages.IsRunning && !_villageMaker.IsRunning && !_farmMaker.IsRunning && !_innPlacer.IsRunning && !IsCityRunning()) return false;
             _hudGroup.SetText("culled", "길의 다리: 마을과 논밭을 다 만든 뒤에 할 수 있다");
             return true;
         }

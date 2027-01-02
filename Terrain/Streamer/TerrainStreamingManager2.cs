@@ -1,4 +1,5 @@
 ﻿using Common;
+using OpenGL;
 using System;
 using System.IO;
 using Terrain.Loader2;
@@ -57,6 +58,9 @@ namespace Terrain.Streamer
         public uint FarTerrainMinTextureId => _farTerrainMinTexId;
         public uint FarTerrainNormalTextureId => _farTerrainNormalTexId;
         public uint FarTerrainFeatureTextureId => _farTerrainFeatureTexId;
+
+        /// <summary>먼 땅의 길과 물의 거리 그림 파일. 읽지 못했으면 null</summary>
+        public string FarFeaturePath => _farTerrainFeatureTexId == 0 ? null : Path.Combine(_terrainFolder, "region_feature_sdf_8192.raw");
         public bool IsPyramidSsboReady => _midPyramidMapBuilder.IsGpuReady;
         public int CurrentZoneX => _nearZoneStreamer.CurrentZoneX;
         public int CurrentZoneY => _nearZoneStreamer.CurrentZoneY;
@@ -184,6 +188,26 @@ namespace Terrain.Streamer
             }
         }
 
+        /// <summary>먼 땅의 거리 그림의 네모를 바꾼다 (RGBA8). 다 바꾼 뒤에 `RefreshFarFeature` 를 부른다</summary>
+        public void UploadFarFeature(int x, int y, int width, int height, byte[] data)
+        {
+            if (_farTerrainFeatureTexId == 0) return;
+
+            Gl.BindTexture(TextureTarget.Texture2d, _farTerrainFeatureTexId);
+            Gl.TexSubImage2D(TextureTarget.Texture2d, 0, x, y, width, height, OpenGL.PixelFormat.Rgba, PixelType.UnsignedByte, data);
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+        }
+
+        /// <summary>바꾼 거리 그림의 작은 그림(밉맵)을 다시 만든다</summary>
+        public void RefreshFarFeature()
+        {
+            if (_farTerrainFeatureTexId == 0) return;
+
+            Gl.BindTexture(TextureTarget.Texture2d, _farTerrainFeatureTexId);
+            Gl.GenerateMipmap(TextureTarget.Texture2d);
+            Gl.BindTexture(TextureTarget.Texture2d, 0);
+        }
+
         public void Update(float duration, float x, float y)
         {
             _currentTime += duration;
@@ -196,6 +220,7 @@ namespace Terrain.Streamer
 
             // 2. Feature, Pyramid 비동기 업데이트
             _midFeatureStreamer.Update(_currentTime, duration, x, y);
+            _midFeatureStreamer.UpdateOverlay();       // 놓은 길과 지운 길
             _midPyramidMapBuilder.Update(x, y);
 
             // 3. 근거리 지형 비동기 업데이트

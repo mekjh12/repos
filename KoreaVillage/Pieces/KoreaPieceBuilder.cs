@@ -24,7 +24,7 @@ namespace KoreaVillage
     /// ---
     /// > 추녀가 있는 지붕(팔작, 모퉁이, 사모)은 `KoreaPieceBuilder.Roof.cs`, 난간과 홍살문은 `KoreaPieceBuilder.Wood.cs`,
     /// > 초가지붕은 `KoreaPieceBuilder.Thatch.cs`, 흙벽과 싸리울은 `KoreaPieceBuilder.Mud.cs`, 마당 살림과 마을 시설은 `KoreaPieceBuilder.Props.cs`,
-    /// > 궁의 기둥, 공포, 벽과 문은 `KoreaPieceBuilder.Palace.cs`, 궁의 지붕은 `KoreaPieceBuilder.PalaceRoof.cs`, 월대와 마당은 `KoreaPieceBuilder.Terrace.cs`, 궁담은 `KoreaPieceBuilder.PalaceFence.cs`, 육축과 홍예는 `KoreaPieceBuilder.Fort.cs`, 전각의 속은 `KoreaPieceBuilder.PalaceInterior.cs`, 문짝은 `KoreaPieceBuilder.Door.cs`, 다리는 `KoreaPieceBuilder.Bridge.cs` 에 있다
+    /// > 궁의 기둥, 공포, 벽과 문은 `KoreaPieceBuilder.Palace.cs`, 궁의 지붕은 `KoreaPieceBuilder.PalaceRoof.cs`, 월대와 마당은 `KoreaPieceBuilder.Terrace.cs`, 궁담은 `KoreaPieceBuilder.PalaceFence.cs`, 육축과 홍예는 `KoreaPieceBuilder.Fort.cs`, 전각의 속은 `KoreaPieceBuilder.PalaceInterior.cs`, 문짝은 `KoreaPieceBuilder.Door.cs`, 다리는 `KoreaPieceBuilder.Bridge.cs`, 길가의 것은 `KoreaPieceBuilder.Roadside.cs` 에 있다
     /// > 바깥 크기는 `PieceKind` 의 값을 따른다. 처마, 주춧돌, 대문 지붕처럼 조금 튀어나온 것은 충돌에 넣지 않는다
     /// ! 창호, 마루, 박석 그림은 부재의 치수에 맞춰 그려져 있다. 치수를 바꾸면 그림도 바꿔야 한다
     /// </summary>
@@ -132,11 +132,16 @@ namespace KoreaVillage
             else if (kind == KoreaPieces.SpiritPole) BuildSpiritPole(kind);
             else if (kind == KoreaPieces.StoneTower) BuildStoneTower(kind);
             else if (kind == KoreaPieces.StoneStairs) BuildStoneStairs(kind);
-            else if (kind == KoreaPieces.SteppingStone) BuildSteppingStone(kind);
+            else if (kind == KoreaPieces.SteppingStone || kind == KoreaPieces.TrailStep) BuildSteppingStone(kind);
             else if (kind == KoreaPieces.BridgeDeck) BuildBridgeDeck(kind);
             else if (kind == KoreaPieces.BridgeLeg) BuildBridgeLeg(kind);
             else if (kind == KoreaPieces.LandingDeck) BuildLandingDeck(kind);
             else if (kind == KoreaPieces.LandingPile) BuildLandingPile(kind);
+            else if (kind == KoreaPieces.MilePost) BuildMilePost(kind);
+            else if (kind == KoreaPieces.SpiritShrine) BuildSpiritShrine(kind);
+            else if (kind == KoreaPieces.SpiritFlag) BuildSpiritFlag(kind);
+            else if (kind == KoreaPieces.InnLantern) BuildInnLantern(kind);
+            else if (kind == KoreaPieces.FieldWall) BuildFieldWall(kind);
             else if (KoreaPieces.IsPalace(kind)) BuildPalace(kind);
             else throw new ArgumentException("메시가 없는 종류입니다: " + kind.Name, nameof(kind));
         }

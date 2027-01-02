@@ -903,6 +903,7 @@ namespace csgl3d
             if (_glControl3 != null) SaveCameraSettings();
             SaveFogSettings();
             if (_river != null) IniFile.WritePrivateProfileString("river", "Reflection", _river.IsReflected.ToString());
+            if (_roadLayer != null) IniFile.WritePrivateProfileString("road", "OldStyle", _roadLayer.IsOldStyle.ToString());
             if (_terrainRenderer != null) IniFile.WritePrivateProfileString("plant", "Density", _terrainRenderer.Plants.Density);
 
             DisposePhysics();

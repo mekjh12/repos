@@ -63,8 +63,8 @@ namespace Terrain.Streamer
         /// <summary>게임이 일군 땅 (논밭). null 이면 닦지 않는다. 첫 `Update` 전에 넣는다</summary>
         public IWorkedLand Land { get; set; }
 
-        /// <summary>강의 수면에 맞춰 땅을 다듬는 것. null 이면 다듬지 않는다. 첫 `Update` 전에 넣는다</summary>
-        public IZoneShaper River { get; set; }
+        /// <summary>강의 수면과 놓은 길에 맞춰 땅을 다듬는 것. null 이면 다듬지 않는다. 첫 `Update` 전에 넣는다</summary>
+        public IZoneShaper Shaper { get; set; }
 
         // ── 공개 함수 ────────────────────────────────────────────────
 
@@ -83,7 +83,7 @@ namespace Terrain.Streamer
         /// <summary>일군 땅이나 강이 바뀐 존의 땅과 그림을 새로 한다. 프레임에 한 번 부른다 (메인 스레드, GL 컨텍스트).</summary>
         public void UpdateLand()
         {
-            if (Land == null && River == null) return;
+            if (Land == null && Shaper == null) return;
 
             if (_landTask != null)
             {
@@ -117,14 +117,18 @@ namespace Terrain.Streamer
 
         // ── 비공개 함수 ──────────────────────────────────────────────
 
-        /// <summary>존의 일군 땅과 강이 바뀌면 달라지는 값. 둘 다 없으면 0</summary>
+        /// <summary>존의 일군 땅과 강, 길이 바뀌면 달라지는 값. 모두 없으면 0</summary>
         private int GetGroundVersion(int zx, int zy, IWorkedZone worked)
         {
-            return (worked?.Version ?? 0) * 2 + (River != null && River.Touches(zx, zy) ? 1 : 0);
+            int land = worked?.Version ?? 0, shape = Shaper?.GetVersion(zx, zy) ?? 0;
+            if (land == 0 && shape == 0) return 0;
+
+            int mixed = unchecked(shape * 16777619 + land);
+            return mixed == 0 ? 1 : mixed;
         }
 
         /// <summary>
-        /// 막 읽은 원본 고도를 강의 수면과 일군 땅에 맞춰 닦는다. 어느 스레드에서 불러도 된다.
+        /// 막 읽은 원본 고도를 강의 수면, 길, 일군 땅에 맞춰 닦는다. 어느 스레드에서 불러도 된다.
         /// </summary>
         /// <param name="heights">원본 고도. 그 자리에서 고친다</param>
         /// <param name="version">닦은 땅의 버전 (`GetGroundVersion`). 닦지 않았으면 0</param>
@@ -133,13 +137,13 @@ namespace Terrain.Streamer
         {
             IWorkedZone worked = Land?.Find(zx, zy);
             version = GetGroundVersion(zx, zy, worked);
-            return version == 0 || heights.Length != EDIT_TILE_SIZE * EDIT_TILE_SIZE ? TexelRect.Empty : ShapeGround(zx, zy, heights, worked, version);
+            return version == 0 || heights.Length != EDIT_TILE_SIZE * EDIT_TILE_SIZE ? TexelRect.Empty : ShapeGround(zx, zy, heights, worked);
         }
 
-        /// <summary>강을 먼저 다듬고 일군 땅을 닦는다. 배미의 바닥은 저장된 높이라 강이 바꾸지 않는다. `PackHeightField` 와 차례가 같아야 한다</summary>
-        private TexelRect ShapeGround(int zx, int zy, float[] heights, IWorkedZone worked, int version)
+        /// <summary>강과 길을 먼저 다듬고 일군 땅을 닦는다. 배미의 바닥은 저장된 높이라 강이 바꾸지 않는다. `PackHeightField` 와 차례가 같아야 한다</summary>
+        private TexelRect ShapeGround(int zx, int zy, float[] heights, IWorkedZone worked)
         {
-            TexelRect rect = (version & 1) != 0 ? River.Shape(heights, zx, zy) : TexelRect.Empty;
+            TexelRect rect = Shaper != null ? Shaper.Shape(heights, zx, zy) : TexelRect.Empty;
             return worked == null ? rect : rect.Union(worked.Shape(heights, zx, zy));
         }
 
@@ -175,7 +179,7 @@ namespace Terrain.Streamer
             System.Buffer.BlockCopy(bytes, 0, heights, 0, size);
             ArrayPool<byte>.Shared.Return(bytes);
 
-            ShapeGround(zx, zy, heights, worked, ground);
+            ShapeGround(zx, zy, heights, worked);
             bake.Heights = heights;
             return bake;
         }

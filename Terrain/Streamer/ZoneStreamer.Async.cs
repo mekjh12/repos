@@ -36,6 +36,9 @@ namespace Terrain.Streamer
             // ── 논밭 ──────────────────────────────────────────────────
             public int LandVersion;          // 땅을 닦은 논밭의 버전 (0 = 논밭 없음)
             public TexelRect LandRect;       // 닦은 범위
+
+            // ── 길 ────────────────────────────────────────────────────
+            public RoadBake Road;            // 놓은 길과 지운 길을 합친 것 (null = 고칠 것 없음)
         }
 
         // ── 백그라운드 테스트 ──────────────────────────
@@ -136,6 +139,7 @@ namespace Terrain.Streamer
                 AABB = aabb,
                 LandVersion = landVersion,
                 LandRect = landRect,
+                Road = Road != null ? BakeRoad(zx, zy, null) : null,
             };
 
             if (priority == ZonePriority.High)
@@ -244,7 +248,7 @@ namespace Terrain.Streamer
             RegisterGround(payload.Zx, payload.Zy, _cache[key], payload.LandVersion, payload.LandRect);   // 닦은 땅의 법선 (ZoneStreamer.Land.cs)
             ApplyEditsOnLoad(payload.Zx, payload.Zy, _cache[key], null);   // 저장된 지형 편집 반영 (ZoneStreamer.Edit.cs)
             PatchSharedEdgesOnLoad(payload.Zx, payload.Zy, _cache[key]);   // 이웃 편집이 닿은 가장자리 법선 (ZoneStreamer.NormalPatch.cs)
-            ApplyRoadOnLoad(payload.Zx, payload.Zy, _cache[key]);          // 놓은 길 (ZoneStreamer.Road.cs)
+            ApplyRoad(_cache[key], payload.Road);                          // 놓은 길 (ZoneStreamer.Road.cs)
 
             _pendingLoads.Remove(key);
             OnTileGpuUploaded(key);

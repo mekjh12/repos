@@ -82,8 +82,11 @@ namespace Terrain.Streamer
         }
 
         // ── 공개 API ─────────────────────────────────────────────────
+        /// <summary>읽은 타일을 고치는 것 (놓은 길). null 이면 파일 그대로이다. `RentAndRead` 에만 쓴다</summary>
+        public ITileOverlay Overlay { get; set; }
+
         public bool HasTile(int gx, int gy)
-            => _index.ContainsKey((gx, gy));
+            => _index.ContainsKey((gx, gy)) || (Overlay?.Touches(gx, gy) ?? false);
 
         /// <summary>팩에 저장된 모든 타일 좌표를 열거한다.</summary>
         public IEnumerable<(int gx, int gy)> GetAllTileKeys()
@@ -147,6 +150,25 @@ namespace Terrain.Streamer
         /// 실패 시 null (반납 불필요).
         /// </summary>
         public byte[] RentAndRead(int gx, int gy, out int length)
+        {
+            ITileOverlay overlay = Overlay;
+            if (overlay == null || !overlay.Touches(gx, gy)) return RentAndReadRaw(gx, gy, out length);
+
+            byte[] buf = RentAndReadRaw(gx, gy, out length);
+            if (buf == null)
+            {
+                if (_index.ContainsKey((gx, gy))) return null;      // 읽기 실패
+
+                length = TileBytes;
+                buf = ArrayPool<byte>.Shared.Rent(length);
+                for (int i = 0; i < length; i++) buf[i] = 0xFF;
+            }
+            overlay.Apply(buf, gx, gy);
+            return buf;
+        }
+
+        /// <summary>파일에 있는 그대로 읽는다 (`Overlay` 로 고치지 않는다). 나머지는 `RentAndRead` 와 같다.</summary>
+        public byte[] RentAndReadRaw(int gx, int gy, out int length)
         {
             length = 0;
             if (!_index.TryGetValue((gx, gy), out TileLoc loc))

@@ -46,9 +46,12 @@ void InitSdfNear(uvec2 sh, vec2 patchUV, float widen)
     gWaterShore    = (sv.r - 0.5) * 2.0 * uSdfRange - widen;
     gMaskWater     = gHasSdf ? GetWaterCover(gWaterShore, 0.7 * fwidth(gWaterShore)) : 0.0;
     gMaskRiverBank = gHasSdf ? GetBankCover(gWaterShore) * (1.0 - gMaskWater) : 0.0;
-    gMaskMotorway = gHasSdf ? SdfMask(sv.g, uIsoMotorway, uFeatureEdge) : 0.0;
-    gMaskRoad     = gHasSdf ? SdfMask(sv.b, uIsoRoad,     uFeatureEdge) : 0.0;
-    gMaskPath     = gHasSdf ? SdfMask(sv.a, uIsoPath,     uFeatureEdge) : 0.0;
+
+    // 길. 좁은 길이 멀리서 끊기거나 반짝이지 않게, 가장자리를 픽셀 하나의 폭으로 흐린다
+    vec3 soft = max(vec3(uFeatureEdge), 0.7 * fwidth(sv.gba));
+    gMaskMotorway = gHasSdf ? SdfMask(sv.g, uIsoMotorway, soft.x) : 0.0;
+    gMaskRoad     = gHasSdf ? SdfMask(sv.b, uIsoRoad,     soft.y) : 0.0;
+    gMaskPath     = gHasSdf ? SdfMask(sv.a, uIsoPath,     soft.z) : 0.0;
 }
 
 // 전역 캐시 → FeatureMasks 구조체로 변환

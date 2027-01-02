@@ -178,7 +178,7 @@ namespace KoreaVillage
 
             Character = _wanted ?? ChooseCharacter();
             _lots.Add(new VillageLot(_centerX, _centerY, 4.0f, 4.0f, 0.0f));     // 캐릭터가 서 있는 자리는 비운다
-            BeginTask(PlaceWell);
+            if (Character.HasWell) BeginTask(PlaceWell);
             if (!Character.IsWalled) BeginTask(PlaceEntrances);     // 도성은 성문이 어귀이다
             if (Character.HasShrine && _blueprints.Has(HouseRole.Shrine)) BeginTask(() => PlaceFacility(HouseRole.Shrine));
             if (Character.HasPavilion && _blueprints.Has(HouseRole.Pavilion)) BeginTask(() => PlaceFacility(HouseRole.Pavilion));

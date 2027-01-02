@@ -30,6 +30,12 @@ namespace Terrain
         private int _currentRegionX;
         private int _currentRegionY;
 
+        /// <summary>길의 폭의 절반 (m): 고속도로, 큰길, 작은 길</summary>
+        public Vertex3f RoadHalfWidths { get; set; } = new Vertex3f(20.0f, 10.3f, 6.5f);
+
+        /// <summary>길이 한 픽셀보다 좁을 때 남기는 가장 옅은 정도 (1 = 늘 짙게)</summary>
+        public float RoadInkMin { get; set; } = 1.0f;
+
         public FarTerrainRenderer(BindlessTerrainTextures bindlessTerrainTextures)
         {
             _bindlessTerrainTextures = bindlessTerrainTextures;
@@ -80,6 +86,8 @@ namespace Terrain
                     _farTerrainShader.LoadHeightMinHandle(_bindlessTerrainTextures.GetOrCreateHandle(streamer.FarTerrainMinTextureId));
                     _farTerrainShader.LoadNormalHandle(_bindlessTerrainTextures.GetOrCreateHandle(streamer.FarTerrainNormalTextureId));
                     _farTerrainShader.LoadSdfHandle(_bindlessTerrainTextures.GetOrCreateHandle(streamer.FarTerrainFeatureTextureId));
+
+                    _farTerrainShader.LoadRoadWidths(RoadHalfWidths, RoadInkMin);
 
                     // ── 공통 파라미터 ────────────────────────────────────
                     _farTerrainShader.LoadModel(Matrix4x4f.Identity);

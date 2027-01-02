@@ -305,6 +305,10 @@ namespace KoreaVillage
                 if (!TryAddProp(KoreaPieces.Firewood, lot, plan.HouseU - side * (houseHalf + 0.6f), plan.HouseV, HALF_PI))
                     TryAddProp(KoreaPieces.Firewood, lot, plan.HouseU + side * (houseHalf + 0.6f), plan.HouseV, HALF_PI);
 
+            // 주막의 주등. 길 쪽에서 보이게 마당의 앞 모퉁이에 세운다
+            if (isInn && !TryAddProp(KoreaPieces.InnLantern, lot, side * (halfW - 0.9f), -halfD + 1.0f, 0.0f))
+                TryAddProp(KoreaPieces.InnLantern, lot, -side * (halfW - 0.9f), -halfD + 1.0f, 0.0f);
+
             // 마당
             int tables = isInn ? 2 : random.Next(3) > 0 ? 1 : 0;
             for (int i = 0; i < tables; i++)

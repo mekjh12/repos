@@ -65,6 +65,34 @@ namespace Structures
             for (int i = 0; i < _buildings.Count; i++) AddBuildingBases(_buildings[i], output);
         }
 
+        /// <summary>길이 지날 수 없는 자리와, 뚫린 곳, 다리를 덧붙인다. 저절로 난 바위는 길을 놓으면 비켜나므로 넣지 않는다. (길 찾기)</summary>
+        /// <param name="obstacles">집, 담, 살림</param>
+        /// <param name="openings">그 가운데 길이 지날 만큼 넓게 뚫린 곳 (성문)</param>
+        /// <param name="bridges">다리</param>
+        public void CollectObstacles(double worldX, double worldY, float extentX, float extentY, List<GroundRect> obstacles, List<GroundRect> openings, List<GroundRect> bridges)
+        {
+            const float ROAD_OPENING = 4.0f;    // 이보다 넓게 뚫려야 길이 지난다 (m)
+            const float FLAT = 0.05f;           // 이보다 낮은 부재는 막지 않는다 (m). 다진 마당
+            const float APPROACH = 3.0f;        // 뚫린 곳의 앞뒤로 더 비우는 거리 (m)
+            _store.CollectNear(worldX, worldY, extentX, extentY, _pieces);
+            foreach (Piece piece in _pieces)
+            {
+                Footprint area = Footprint.Of(piece, _store.ZoneSize);
+                if (piece.Kind.Role == PieceRole.Bridge)
+                {
+                    bridges.Add(ToRect(area, 0.0f));
+                    continue;
+                }
+                if (!piece.IsGrounded || piece.Kind.Rise < FLAT) continue;
+                obstacles.Add(ToRect(area, 0.0f));
+                if (piece.Kind.OpeningWidth >= ROAD_OPENING)
+                    openings.Add(ToRect(new Footprint(area.X, area.Y, piece.Kind.OpeningWidth, area.HalfY * 2.0f + APPROACH * 2.0f, area.Yaw), 0.0f));
+            }
+
+            _store.CollectBuildingsNear(worldX, worldY, extentX, extentY, _buildings);
+            foreach (Building building in _buildings) obstacles.Add(ToRect(Footprint.Of(building, _store.ZoneSize), 0.0f));
+        }
+
         /// <summary>저절로 난 바위의 자리를 덧붙인다. (풀)</summary>
         public void CollectWildRocks(float worldX, float worldY, float reach, List<GroundRect> output)
         {

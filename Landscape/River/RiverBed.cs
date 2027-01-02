@@ -50,7 +50,14 @@ namespace Landscape
             set => _map = value;
         }
 
-        public bool Touches(int zoneX, int zoneY) => _map?.Find(zoneX, zoneY) != null;
+        public int GetVersion(int zoneX, int zoneY) => _map?.Find(zoneX, zoneY) != null ? 1 : 0;
+
+        /// <summary>그 자리가 강의 물 위인가. 지도가 없으면 false</summary>
+        public bool IsWater(double worldX, double worldY)
+        {
+            RiverMap map = _map;
+            return map != null && map.TrySample((float)worldX, (float)worldY, (PIXELS - 1), out _, out _, out float shore) && shore <= 0.0f;
+        }
 
         public TexelRect Shape(float[] heights, int zoneX, int zoneY)
         {

@@ -112,14 +112,18 @@ namespace csgl3d
             _villageMaker = new VillageMaker(_structures, _buildingPlacer, _piecePlacer, new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded, IsAwayFromRampart));
             _structureGroundCover = new StructureGroundCover(_structures, new StructureYardGround(_structures));
             RiverBed riverBed = new RiverBed();
-            _terrainStreamer.NearZoneStreamer.River = riverBed;    // 강바닥과 강가를 수면에 맞춘다. 지도는 아래의 _river 가 넣는다
+            InitRoadGround(riverBed);   // 강과 길에 맞춰 땅을 다듬는다 (FormTerrain2.Road.cs). 지도는 아래의 _river 가 넣는다
             InitFarms();   // 논밭 (FormTerrain2.Farm.cs). 월드 마을이 닦은 땅을 보므로 먼저 만든다
             InitRoads();   // 길 긋기 (FormTerrain2.Road.cs)
             InitPalace(zoneHeight);   // 궁 한 번에 짓기 (FormTerrain2.Palace.cs)
             _worldVillages = new WorldVillageMaker(_structures, _structureStreamer, _terrainStreamer);
             _worldBridges = new WorldBridgeMaker(_structures, _structureStreamer, _terrainStreamer);      // 길에 다리 놓기 (FormTerrain2.Bridge.cs)
             InitTrees();   // 나무 심기와 베기 (FormTerrain2.Tree.cs)
-            _rocks = new RockField(_structures, _structureStreamer, _terrainStreamer, _structureGroundCover, _reservedLands) { Density = _theme.Ground.BoulderDensity, River = riverBed };
+            _rocks = new RockField(_structures, _structureStreamer, _terrainStreamer, _structureGroundCover, _reservedLands) { Density = _theme.Ground.BoulderDensity, River = riverBed, Extra = new RoadSteps(_roads, KoreaPieces.TrailStep).Add };
+            InitRoadside(riverBed);   // 길가의 장승, 서낭당, 돌담과 주막 (FormTerrain2.Roadside.cs)
+            _rocks.Extra += _roadside.Add;
+            _rocks.IsExtraReady = _roadside.Prepare;
+            _rocks.ExtraVersion = _roadside.GetVersion;
             _terrainStreamer.NearZoneStreamer.GroundCover = _structureGroundCover;   // 마당과 고샅의 흙바닥
             _terrainRenderer.LandUse.Yards = new StructureFarYards(_structureStreamer, Constants.TERRAIN_ZONE_SIZE, store => new StructureYardGround(store));      // 먼 마을의 흙바닥
             _terrainRenderer.Plants.GroundCover = _structureGroundCover;   // 나무는 숲을 만든 뒤에 잇는다 (Start)
@@ -188,7 +192,7 @@ namespace csgl3d
         /// </summary>
         private bool HandleStructureWheel(int delta)
         {
-            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && !IsPalaceRoofSelected() && !GetSelectedYardForm().HasValue && !IsPalaceSelected() && !IsRampartSelected() && !IsPalaceInteriorSelected() && !IsBoatSelected() && !GetSelectedRoadKind().HasValue
+            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && !IsPalaceRoofSelected() && !GetSelectedYardForm().HasValue && !IsPalaceSelected() && !IsRampartSelected() && !IsPalaceInteriorSelected() && !IsBoatSelected() && !GetSelectedRoadKind().HasValue && !IsRoadEditSelected() && !IsRoadLinkSelected()
                 && !GetSelectedCragKind().HasValue && GetSelectedTreeSpecies() < 0)) return false;
             if ((ModifierKeys & Keys.Control) == 0) return false;
 
@@ -238,6 +242,16 @@ namespace csgl3d
                 TurnBoat(notches);      // FormTerrain2.Boat.cs
                 return true;
             }
+            if (IsRoadEditSelected())
+            {
+                ChangeRoadEdit(notches, (ModifierKeys & Keys.Shift) != 0);      // FormTerrain2.Road.cs
+                return true;
+            }
+            if (IsRoadLinkSelected())
+            {
+                ChangeRoadLinkKind(notches);      // FormTerrain2.RoadLink.cs
+                return true;
+            }
             if (GetSelectedRoadKind().HasValue)
             {
                 ChangeRoadWidth(notches);      // FormTerrain2.Road.cs
@@ -283,6 +297,9 @@ namespace csgl3d
             ReleasePalaceTool();
             ReleaseRampartTool();                // FormTerrain2.Rampart.cs
             ReleaseRoadTool();                   // FormTerrain2.Road.cs
+            _roadFarLayer?.Update();             // 먼 땅의 길
+            UpdateRoadLinks(camera);             // FormTerrain2.RoadLink.cs
+            UpdateRoadside(camera);              // FormTerrain2.Roadside.cs
             UpdateWorldBridges(camera);          // FormTerrain2.Bridge.cs
             UpdateCragPending();                 // FormTerrain2.Cliff.cs
             if (UpdateErasing(camera)) return;   // 지우는 동안에는 놓지 않는다
@@ -362,6 +379,20 @@ namespace csgl3d
             {
                 if ((ModifierKeys & Keys.Shift) != 0 && !isSizing) UpdateRoadRemoving(camera, isPlaceRequested);   // FormTerrain2.Road.cs
                 else UpdateRoadPlacing(camera, road.Value, isPlaceRequested);
+                return;
+            }
+
+            if (IsRoadEditSelected())
+            {
+                if ((ModifierKeys & Keys.Shift) != 0 && !isSizing) UpdateRoadRestoring(camera, isPlaceRequested);   // FormTerrain2.Road.cs
+                else UpdateRoadEditing(camera, GetSelectedItem() == ITEM_ROAD_CHANGE, isPlaceRequested);
+                return;
+            }
+
+            if (IsRoadLinkSelected())
+            {
+                if ((ModifierKeys & Keys.Shift) != 0 && !isSizing) UpdateRoadLinkCanceling(isPlaceRequested);   // FormTerrain2.RoadLink.cs
+                else UpdateRoadLinking(camera, isPlaceRequested);
                 return;
             }
 
@@ -487,7 +518,7 @@ namespace csgl3d
             {
                 _erasePiece = _isSplitting ? null : target;
                 _eraseBuilding = building;
-                if (_erasePiece?.Kind.Role == PieceRole.Bridge)     // 다리는 통째로 지워진다
+                if (_erasePiece?.Kind.Role == PieceRole.Bridge && !_erasePiece.IsWild)     // 다리는 통째로 지워진다
                 {
                     _bridgePlanner.CollectBridge(_erasePiece, _bridgePieces);
                     AddBridgeLines(_bridgePieces, ERASE_COLOR);
@@ -518,7 +549,7 @@ namespace csgl3d
             {
                 _hudGroup.SetText("culled", "지울 구조물이나 나무가 없음");
             }
-            else if (target.Kind.Role == PieceRole.Bridge)
+            else if (target.Kind.Role == PieceRole.Bridge && !target.IsWild)
             {
                 RemoveBridge(target);
             }
@@ -757,8 +788,12 @@ namespace csgl3d
             _worldVillages = null;
             _worldBridges?.Dispose();
             _worldBridges = null;
+            DisposeRoadLinks();
             DisposeCity();
             DisposeFarms();
+            StopInns();
+            _innPlacer = null;
+            _roadside = null;
             _rocks?.Dispose();
             _rocks = null;
             _cliffs?.Dispose();

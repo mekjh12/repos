@@ -72,7 +72,7 @@ namespace KoreaVillage
             _streamer = streamer ?? throw new ArgumentNullException(nameof(streamer));
             _treeStreamer = terrain.NearTreeStreamer;
             _farms = farms ?? throw new ArgumentNullException(nameof(farms));
-            if (terrain.NearElevationPack != null) _ground = new PackVillageGround(terrain.NearElevationPack, null, terrain.MidFeaturePack, terrain.NearZoneStreamer.EditFolder, _farms, terrain.NearZoneStreamer.River);
+            if (terrain.NearElevationPack != null) _ground = new PackVillageGround(terrain.NearElevationPack, null, terrain.MidFeaturePack, terrain.NearZoneStreamer.EditFolder, _farms, terrain.NearZoneStreamer.Shaper);
         }
 
         /// <summary>논밭을 만들기 시작한다. 고도 파일이 없으면 false.</summary>

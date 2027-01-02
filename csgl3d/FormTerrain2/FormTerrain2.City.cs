@@ -1,5 +1,6 @@
 ﻿using Common.Abstractions;
 using KoreaVillage;
+using Landscape;
 using OpenGL;
 using Structures;
 using System;
@@ -252,9 +253,10 @@ namespace csgl3d
                     EndCity($"도성: 궁을 지을 수 없음. {problem}. 성벽은 남는다 (도성 지우기)");
                     return;
                 }
-                _cityMaker.PlanStreets(_cityPieces);
-                foreach (Piece piece in _cityPieces) _structures.Add(piece);
-                _cityPieces.Clear();
+                List<Road> streets = new List<Road>();
+                _cityMaker.PlanStreets(streets);
+                string unsaved = _roads.Replace(null, streets.ToArray());
+                if (unsaved != null) Console.WriteLine($"[City] 길을 저장하지 못함: {unsaved}");
                 _cityResult = $"{plan.Size.Name} 완성. 성벽 {plan.WallLength:F0} m, 성문 3곳, {result}";
                 if (_cityMaker.StartVillage(_blueprints.All, Environment.TickCount)) _cityStage = CityStage.Village;
                 else EndCity($"{_cityResult}. 살림집 도면이 없어 마을은 짓지 않음");
@@ -391,7 +393,16 @@ namespace csgl3d
             };
             _terrainStreamer.NearTreeStreamer?.RemoveGenerated(isInside);
             _farms.Remove(isInside);
-            _hudGroup.SetText("culled", failure == null ? text : $"{text}. 성벽을 저장하지 못함: {failure}");
+            _roads.RemoveWhere(road => road.Origin == RoadOrigin.City && IsCityRoad(road, area), out string roadFailure);
+            failure = failure ?? roadFailure;
+            _hudGroup.SetText("culled", failure == null ? text : $"{text}. 저장하지 못함: {failure}");
+        }
+
+        /// <summary>그 도성의 길인가. 가운데가 성벽 안이거나 성문 밖 가까이에 있다</summary>
+        private static bool IsCityRoad(Road road, CityArea area)
+        {
+            RoadSegment middle = road.Segments[road.Segments.Count / 2];
+            return area.Contains(middle.X0, middle.Y0) || area.GetWallDistance(middle.X0, middle.Y0) < CITY_MARGIN;
         }
 
         /// <summary>백그라운드의 일을 멈춘다. 지형의 파일을 닫기 전에 부른다</summary>

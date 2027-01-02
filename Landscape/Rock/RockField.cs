@@ -68,6 +68,15 @@ namespace Landscape
             set => _planner.Density = value;
         }
 
+        /// <summary>존의 바위를 깔 때 함께 까는 것 (산길의 돌계단, 길가의 것). 존, 존 한 변의 길이, 지운 번호를 받는다</summary>
+        public Action<StructureZone, int, ICollection<uint>> Extra { get; set; }
+
+        /// <summary>존의 `Extra` 를 깔 준비가 되었는가. 아니면 그 존은 다음에 깐다. null 이면 언제나 깐다</summary>
+        public Func<int, int, bool> IsExtraReady { get; set; }
+
+        /// <summary>`Extra` 가 까는 것이 모두 바뀔 때마다 달라지는 값. null 이면 바뀌지 않는다</summary>
+        public Func<int> ExtraVersion { get; set; }
+
         /// <summary>강의 수면을 아는 것. 지도가 생기면 여울에 바위를 박는다</summary>
         public RiverBed River
         {
@@ -132,6 +141,11 @@ namespace Landscape
                             isWaiting = true;       // 길과 물을 백그라운드에서 읽는 중이다
                             continue;
                         }
+                        if (IsExtraReady != null && !IsExtraReady(zoneX, zoneY))
+                        {
+                            isWaiting = true;
+                            continue;
+                        }
                         Lay(zoneX, zoneY);
                         _stamps[(zoneX, zoneY)] = stamp;
                         return;
@@ -161,7 +175,9 @@ namespace Landscape
             RiverMap.Zone water = map?.Find(zoneX, zoneY);
             _rapids = water == null ? null : RiverRapids.Make(map, water);
             StructureZone known = _store.FindZone(zoneX, zoneY);
-            StructureZone zone = _planner.Plan(zoneX, zoneY, _store.ZoneSize, new HashSet<uint>(known?.RemovedIds ?? new uint[0]));
+            HashSet<uint> removed = new HashSet<uint>(known?.RemovedIds ?? new uint[0]);
+            StructureZone zone = _planner.Plan(zoneX, zoneY, _store.ZoneSize, removed);
+            Extra?.Invoke(zone, _store.ZoneSize, removed);
 
             _rocks.RemoveZone(zoneX, zoneY);
             if (zone.Pieces.Count > 0) _rocks.AddZone(zone);
@@ -188,6 +204,7 @@ namespace Landscape
             {
                 for (int dy = -1; dy <= 1; dy++)
                     for (int dx = -1; dx <= 1; dx++) stamp = stamp * 31 + (HasHeight(zoneX + dx, zoneY + dy) ? 1 : 0);
+                stamp = stamp * 31 + (ExtraVersion?.Invoke() ?? 0);
                 stamp = stamp * 31 + _terrain.GetZoneEditVersion(zoneX, zoneY);
                 stamp = stamp * 31 + _reserved.GetVersion(zoneX, zoneY);
                 stamp = stamp * 31 + (_store.FindZone(zoneX, zoneY)?.RemovedIds.Length ?? 0);

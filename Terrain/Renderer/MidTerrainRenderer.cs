@@ -61,6 +61,9 @@ namespace Terrain
         /// <summary>먼 땅의 쓰임새. null 이면 논밭과 마을의 흙바닥을 칠하지 않는다</summary>
         public LandUseMap LandUse { get; set; }
 
+        /// <summary>길의 폭의 절반 (m): 고속도로, 큰길, 작은 길</summary>
+        public Vertex3f RoadHalfWidths { get; set; } = new Vertex3f(14.6f, 14.9f, 4.0f);
+
         /// <summary>논밭의 흙 무늬의 핸들 (`TerrainRenderer3.FarmSoilHandle`)</summary>
         public ulong FarmSoilHandle { get; set; }
 
@@ -151,11 +154,11 @@ namespace Terrain
 
             _terrainRenderShader.LoadSdfParams(
                 sdfRange: 160.0f,
-                featureEdge: 0.01f,   // 전이폭 축소 (좁은 피처에 맞게)
+                featureEdge: 0.004f,   // 가장 좁은 전이폭. 멀면 픽셀 하나의 폭이 된다 (inc_sdf_near.glsl)
                 isoWater: 0.087f,  // 강 반너비 ~20m
-                isoMotorway: 0.091f,  // 고속도로  ~13m
-                isoRoad: 0.093f,  // 대로      ~11m
-                isoPath: 0.025f,  // 소로       ~8m
+                isoMotorway: RoadHalfWidths.x / 160.0f,
+                isoRoad: RoadHalfWidths.y / 160.0f,
+                isoPath: RoadHalfWidths.z / 160.0f,
                 riverBankWidth: 0.05f    // 강변 띠 축소
             );
 

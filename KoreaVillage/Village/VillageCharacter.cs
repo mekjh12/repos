@@ -128,6 +128,24 @@ namespace KoreaVillage
             }
         };
 
+        /// <summary>외딴 주막 한 채. 갈림목과 나루터에 놓는다 (`InnPlacer`). 마을의 성격을 고르는 목록에는 없다</summary>
+        internal static readonly VillageCharacter Inn = new VillageCharacter("주막")
+        {
+            Radius = 50.0f,
+            Households = 1,
+            MaxRow = 0,
+            Gap = 3.0f,
+            Inns = 1,
+            HasWell = false,
+            IsWalled = true,        // 어귀를 두지 않는다
+            SpotTries = 300,
+            Trees = new[]
+            {
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.Side, TreeSpecies.Zelkova, 1.0, 1, 1),
+                new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.Behind, TreeSpecies.Persimmon, 0.6, 1, 1)
+            }
+        };
+
         /// <summary>모든 성격</summary>
         public static readonly IReadOnlyList<VillageCharacter> All = Array.AsReadOnly(new[] { Scholar, Farming, Roadside, Mountain });
 
@@ -157,6 +175,9 @@ namespace KoreaVillage
 
         /// <summary>주막의 수</summary>
         public int Inns { get; private set; }
+
+        /// <summary>가운데에 우물을 두는가</summary>
+        public bool HasWell { get; private set; } = true;
 
         /// <summary>뒤쪽 높은 곳에 사당을 두는가</summary>
         public bool HasShrine { get; private set; }

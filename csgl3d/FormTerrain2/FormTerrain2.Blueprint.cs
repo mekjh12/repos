@@ -74,6 +74,7 @@ namespace csgl3d
             StopWorldVillages();
             StopWorldBridges();
             StopFarms();
+            StopInns();
             _farms.Remove(_structureStreamer.IsLoaded);     // 가운데가 둘레에 있는 논밭
             _terrainStreamer.NearTreeStreamer?.RemoveGenerated(_structureStreamer.IsLoaded);    // 집을 지우는 존의 마을 나무만 지운다
             _hudGroup.SetText("culled", $"마을: 자동으로 놓은 집 {_villageMaker.RemoveAll()}채와 울타리, 살림, 나무를 지움 (둘레에 건물 {_structures.BuildingCount}채). 멀리 남은 집은 메뉴의 월드 마을 지우기로 지운다");

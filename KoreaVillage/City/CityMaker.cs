@@ -1,4 +1,5 @@
-﻿using Structures;
+﻿using Landscape;
+using Structures;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -138,9 +139,9 @@ namespace KoreaVillage
             while (IsSearching && _clock.Elapsed.TotalMilliseconds < milliseconds) SearchOnce();
         }
 
-        /// <summary>길을 정하고 놓을 부재를 만든다. 성벽과 궁을 놓은 뒤에 부른다.</summary>
+        /// <summary>길을 정하고 놓을 길을 만든다. 성벽과 궁을 놓은 뒤에 부른다.</summary>
         /// <param name="output">비우고 채운다</param>
-        public void PlanStreets(List<Piece> output)
+        public void PlanStreets(List<Road> output)
         {
             _streetPlanner.Plan(Plan, output);
         }

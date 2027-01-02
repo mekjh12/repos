@@ -169,6 +169,17 @@ namespace Terrain
             set => _nearRenderer.FarmSoilHandle = _midRenderer.FarmSoilHandle = value;
         }
 
+        /// <summary>중거리와 먼 땅에 그리는 길의 폭의 절반 (m): 고속도로, 큰길, 작은 길</summary>
+        /// <param name="mid">중거리 땅</param>
+        /// <param name="far">먼 땅</param>
+        /// <param name="farInkMin">먼 길이 한 픽셀보다 좁을 때 남기는 가장 옅은 정도 (1 = 늘 짙게)</param>
+        public void SetRoadWidths(Vertex3f mid, Vertex3f far, float farInkMin)
+        {
+            _midRenderer.RoadHalfWidths = mid;
+            _farRenderer.RoadHalfWidths = far;
+            _farRenderer.RoadInkMin = farInkMin;
+        }
+
         /// <summary>지형 공통 파라미터 UBO. 디버그 모드·높이 구간 등은 여기서 바꾼다.</summary>
         public TerrainParamBlock TerrainParams => _terrainParams;
 

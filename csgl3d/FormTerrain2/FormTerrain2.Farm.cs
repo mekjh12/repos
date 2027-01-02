@@ -106,9 +106,9 @@ namespace csgl3d
                     ShowFarmResult("멈춤");
                     return;
                 }
-                if (_worldVillages.IsRunning || _villageMaker.IsRunning || IsCityRunning())
+                if (_worldVillages.IsRunning || _villageMaker.IsRunning || _innPlacer.IsRunning || IsCityRunning())
                 {
-                    _hudGroup.SetText("culled", "논밭: 마을을 다 놓으면 저절로 만든다");
+                    _hudGroup.SetText("culled", _innPlacer.IsRunning ? "논밭: 주막을 다 놓은 뒤에 할 수 있다" : "논밭: 마을을 다 놓으면 저절로 만든다");
                     return;
                 }
                 StartFarms(camera);

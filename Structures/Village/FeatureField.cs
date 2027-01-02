@@ -14,9 +14,9 @@ namespace Structures
     /// </summary>
     public struct FeatureDistances
     {
-        private const float MOTORWAY_HALF = 20.0f;      // 고속도로 폭의 절반 (m)
-        private const float ROAD_HALF = 10.0f;          // 큰길 폭의 절반 (m)
-        private const float PATH_HALF = 4.0f;           // 작은 길 폭의 절반 (m)
+        private static float _motorwayHalf = 20.0f;     // 고속도로 폭의 절반 (m)
+        private static float _roadHalf = 10.0f;         // 큰길 폭의 절반 (m)
+        private static float _pathHalf = 4.0f;          // 작은 길 폭의 절반 (m)
 
         public float Water;         // 물가까지. 물 안쪽은 음수
         public float Motorway;      // 고속도로 가운데까지
@@ -24,7 +24,21 @@ namespace Structures
         public float Path;          // 작은 길 가운데까지
 
         /// <summary>가장 가까운 길의 가장자리까지의 거리 (m). 길 위는 음수</summary>
-        public float WayEdge => Math.Min(Motorway - MOTORWAY_HALF, Math.Min(Road - ROAD_HALF, Path - PATH_HALF));
+        public float WayEdge => Math.Min(Motorway - _motorwayHalf, Math.Min(Road - _roadHalf, Path - _pathHalf));
+
+        /// <summary>큰길 폭의 절반 (m)</summary>
+        public static float RoadHalf => _roadHalf;
+
+        /// <summary>작은 길 폭의 절반 (m)</summary>
+        public static float PathHalf => _pathHalf;
+
+        /// <summary>길 폭의 절반 (m)을 정한다. 지형에 그리는 폭을 바꿀 때 함께 부른다</summary>
+        public static void SetHalfWidths(float motorway, float road, float path)
+        {
+            _motorwayHalf = motorway;
+            _roadHalf = road;
+            _pathHalf = path;
+        }
     }
 
     /// <summary>

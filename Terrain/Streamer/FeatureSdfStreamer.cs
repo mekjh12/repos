@@ -1,6 +1,8 @@
 ﻿using Common;
 using OpenGL;
+using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Terrain.Streamer
 {
@@ -67,6 +69,72 @@ namespace Terrain.Streamer
         // GetBlendFactor(gx, gy) : 베이스 클래스에 이미 정의됨
 
         // ────────────────────────────────────────────────────────────────────
+        //  놓은 길과 지운 길 (TilePackReader.Overlay)
+        // ────────────────────────────────────────────────────────────────────
+
+        private Task<LoadPayload> _overlayTask;     // 바뀐 타일을 다시 읽는 일 (null = 없음)
+
+        /// <summary>길이 바뀐 타일을 백그라운드에서 하나씩 다시 읽어 올린다. 프레임에 한 번 부른다 (메인 스레드, GL 컨텍스트).</summary>
+        public void UpdateOverlay()
+        {
+            ITileOverlay overlay = _packReader?.Overlay;
+            if (overlay == null || _currentTileX == int.MinValue) return;
+
+            if (_overlayTask != null)
+            {
+                if (!_overlayTask.IsCompleted) return;
+                if (_overlayTask.IsFaulted) Log($"길을 합치지 못함: {_overlayTask.Exception.InnerException}");
+                else ApplyOverlay(_overlayTask.Result);
+                _overlayTask = null;
+                return;
+            }
+
+            for (int radius = 0; radius <= RADIUS_LOW; radius++)
+                for (int dy = -radius; dy <= radius; dy++)
+                    for (int dx = -radius; dx <= radius; dx++)
+                    {
+                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
+
+                        int gx = _currentTileX + dx, gy = _currentTileY + dy;
+                        if (_pendingLoads.Contains((gx, gy))) continue;
+                        int version = overlay.GetVersion(gx, gy);
+                        bool isLoaded = _cache.TryGetValue((gx, gy), out CachedTile tile);
+                        if (isLoaded ? tile.Version == version : !overlay.Touches(gx, gy)) continue;
+
+                        _overlayTask = Task.Run(() => Read(gx, gy, RADIUS_LOW));
+                        return;
+                    }
+        }
+
+        private LoadPayload Read(int gx, int gy, int priority)
+        {
+            int version = _packReader?.Overlay?.GetVersion(gx, gy) ?? 0;       // 읽는 동안 바뀌면 다시 읽도록 먼저 적는다
+            byte[] raw = _packReader != null && _packReader.HasTile(gx, gy) ? _packReader.RentAndRead(gx, gy) : null;
+            return new LoadPayload { Gx = gx, Gy = gy, Priority = priority, RawBuf = raw, Version = version };
+        }
+
+        /// <summary>다시 읽은 것을 올라와 있는 타일에 덮는다. 없던 타일이면 새로 만든다</summary>
+        private void ApplyOverlay(LoadPayload payload)
+        {
+            if (!_cache.TryGetValue((payload.Gx, payload.Gy), out CachedTile tile))
+            {
+                UploadPayload(payload);
+                return;
+            }
+            try
+            {
+                if (payload.RawBuf == null)     // 놓은 길만 있던 타일에서 길을 모두 지웠다
+                {
+                    payload.RawBuf = System.Buffers.ArrayPool<byte>.Shared.Rent(RAW_FILE_BYTES);
+                    for (int i = 0; i < RAW_FILE_BYTES; i++) payload.RawBuf[i] = 0xFF;
+                }
+                UploadToTexture(tile.TexId, payload.RawBuf);
+                tile.Version = payload.Version;
+            }
+            finally { ReturnBuf(payload.RawBuf); }
+        }
+
+        // ────────────────────────────────────────────────────────────────────
         //  생성자
         // ────────────────────────────────────────────────────────────────────
 
@@ -99,10 +167,7 @@ namespace Terrain.Streamer
         /// <summary>백그라운드: pack 읽기 → 업로드 큐 등록.</summary>
         protected override void OnProcessRequest(int gx, int gy, int priority)
         {
-            byte[] rawBuf = (_packReader != null && _packReader.HasTile(gx, gy))
-                ? _packReader.RentAndRead(gx, gy)
-                : null;
-            EnqueueUpload(new LoadPayload { Gx = gx, Gy = gy, Priority = priority, RawBuf = rawBuf }, priority);
+            EnqueueUpload(Read(gx, gy, priority), priority);
         }
 
         /// <summary>
@@ -129,6 +194,7 @@ namespace Terrain.Streamer
                 {
                     TexId = texId,
                     Handle = handle,
+                    Version = payload.Version,
                 };
                 _gpuReadyCount++;
             }
@@ -171,6 +237,8 @@ namespace Terrain.Streamer
         /// <summary>TexId / Handle / BlendFactor / FadeSpeed 는 TileBase 에서 상속.</summary>
         public class CachedTile : TileBase
         {
+            public int Version;         // 합친 길의 버전 (ITileOverlay.GetVersion)
+
             public CachedTile(float fadeSpeed) : base(fadeSpeed) { }
         }
 
@@ -179,6 +247,7 @@ namespace Terrain.Streamer
             public int Gx, Gy;
             public int Priority;   // 0=Critical 1=High 2=Normal 3=Low
             public byte[] RawBuf;     // null = 타일 없음 또는 읽기 실패
+            public int Version;       // 합친 길의 버전
         }
     }
 }

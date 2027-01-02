@@ -88,6 +88,9 @@
     <Compile Include="Rampart\RampartShape.cs" />
     <Compile Include="Rampart\RampartSolid.cs" />
     <Compile Include="Rampart\RampartStore.cs" />
+    <Compile Include="Road\InnPlacer.cs" />
+    <Compile Include="Road\RoadLinkTarget.cs" />
+    <Compile Include="Road\RoadsideField.cs" />
     <Compile Include="Palace\PalaceRoofPatch.cs" />
     <Compile Include="Palace\PalaceRoofPieces.cs" />
     <Compile Include="Palace\PalaceFortPieces.cs" />
@@ -137,6 +140,9 @@
       <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
     </Compile>
     <Compile Include="Pieces\KoreaPieceBuilder.Props.cs">
+      <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Pieces\KoreaPieceBuilder.Roadside.cs">
       <DependentUpon>KoreaPieceBuilder.cs</DependentUpon>
     </Compile>
     <Compile Include="Pieces\KoreaPieceBuilder.Roof.cs">

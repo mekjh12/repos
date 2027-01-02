@@ -109,7 +109,9 @@
     <Compile Include="Streamer\FeatureSdfStreamer.cs" />
     <Compile Include="Streamer\GeneratedTree.cs" />
     <Compile Include="Streamer\IFeatureLayer.cs" />
+    <Compile Include="Streamer\ITileOverlay.cs" />
     <Compile Include="Streamer\IZoneShaper.cs" />
+    <Compile Include="Streamer\ShaperChain.cs" />
     <Compile Include="Streamer\ZoneStreamer.Road.cs" />
     <Compile Include="Streamer\IWorkedLand.cs" />
     <Compile Include="Streamer\LandUseMap.cs" />

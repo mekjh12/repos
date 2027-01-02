@@ -11,10 +11,10 @@ namespace Terrain.Streamer
     /// </summary>
     public interface IZoneShaper
     {
-        /// <summary>이 존의 땅을 다듬는가. 아직 준비되지 않았으면 false 이고, 준비되면 올라와 있는 존을 새로 다듬는다</summary>
+        /// <summary>이 존의 땅을 다듬는 것이 바뀌면 달라지는 값. 0 이면 다듬지 않는다. 올라와 있는 존은 값이 바뀌면 새로 다듬는다</summary>
         /// <param name="zoneX">존 X</param>
         /// <param name="zoneY">존 Y</param>
-        bool Touches(int zoneX, int zoneY);
+        int GetVersion(int zoneX, int zoneY);
 
         /// <summary>고도를 다듬고 바뀐 범위를 돌려준다. 바뀐 것이 없으면 비어 있다</summary>
         /// <param name="heights">고도 (257 x 257, 1 m 간격, 코너 정렬)</param>

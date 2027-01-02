@@ -474,7 +474,6 @@ namespace Terrain.Streamer
             RegisterGround(zx, zy, _cache[(zx, zy)], landVersion, landRect);   // 닦은 땅의 법선 (ZoneStreamer.Land.cs)
             ApplyEditsOnLoad(zx, zy, _cache[(zx, zy)], null);   // 저장된 지형 편집 반영 (ZoneStreamer.Edit.cs)
             PatchSharedEdgesOnLoad(zx, zy, _cache[(zx, zy)]);   // 이웃 편집이 닿은 가장자리 법선 (ZoneStreamer.NormalPatch.cs)
-            ApplyRoadOnLoad(zx, zy, _cache[(zx, zy)]);          // 놓은 길 (ZoneStreamer.Road.cs)
 
             OnTileGpuUploaded((zx, zy));
 
