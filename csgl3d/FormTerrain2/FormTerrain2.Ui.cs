@@ -21,13 +21,13 @@ namespace csgl3d
 {
     /// <summary>
     /// FormTerrain2 의 새 UI(UiText2) 테스트 메뉴. Tab(UI 모드)에서만 보인다.
-    /// 첫째 열: 도움말, 마을·논밭·다리 만들기와 지우기, 던진 물체 지우기, 마을 가축, 말과 여인 버튼, 옷 체크박스, 끝내기 버튼(Esc 와 같은 종료 확인 창).
+    /// 첫째 열: 도움말, 지형 바꾸기, 테마 검사, 마을의 성격, 마을 가축, 옷 체크박스, 끝내기 버튼(Esc 와 같은 종료 확인 창). 만들기와 지우기는 핫바의 자동 칸에 있다.
     /// 둘째 열: 그림자, 그리드, 나무, 들풀, 구름, 강, 성능, 개발자 키, 시간 흐름, 광원, 카메라 같은 체크박스.
     /// 셋째 열: 이동 속도 라디오 4개(한 줄에 둘) + 절기, 시각, 태양 고도, 태양 방향, 그늘 밝기, 공기의 흐림, 풀 밀도 슬라이더.
     /// 단축키(FormTerrain2.Keys.cs)와 UI 가 같은 동작 함수를 부르고, 매 프레임 게임 상태를 읽어 체크/선택/슬라이더를 맞춘다
     /// (코드에서 값을 대입하면 UI 이벤트가 발생하지 않으므로 키로 바꿔도 UI 가 따라온다).
     /// 버튼·체크박스에는 툴팁이 있고, 지우는 버튼은 확인 대화상자(모달)를 거친다.
-    /// 화면 하단 핫바(SlotBar): 1 도구, 2 바닥과 다리, 3 기둥, 벽, 문, 4 궁궐, 5 지붕, 6 바위, 7 담장과 대문, 8 마당과 마을, 9 나무, 0 도면 (HOTBAR_GROUPS).
+    /// 화면 하단 핫바(SlotBar): - 자동 (만들기와 지우기), 1 도구, 2 바닥과 다리, 3 기둥, 벽, 문, 4 궁궐, 5 지붕, 6 바위, 7 담장과 대문, 8 마당과 마을, 9 나무, 0 도면 (HOTBAR_GROUPS).
     /// 처음에는 고른 칸이 없다. 고른 뒤 Esc 를 누르면 다시 고른 것이 없게 된다 (HandleEscape). 왼쪽 클릭이 하는 일은 FormTerrain2.Interact.cs 에 있다.
     /// 숫자 키로 칸을 고르면 그 위에 묶음의 아이템이 그림과 이름으로 모두 펼쳐진다. 칸에 적힌 숫자나 영문자를 누르면 그 아이템이 핫바의 칸에 들어간다 (SUB_KEYS).
     /// W A S D 는 걷기에 쓰므로 세부 칸에 쓰지 않는다. 세부 칸 수보다 큰 숫자는 다른 핫바 칸을 고른다.
@@ -62,8 +62,8 @@ namespace csgl3d
         private const int MOVE_RADIO_COLUMNS = 2;    // 이동 속도 라디오를 한 줄에 놓는 수
         private const float PLANT_DENSITY_MIN = 10f; // 풀 밀도 슬라이더 최소(%). 아예 끄는 것은 들풀 체크박스이다
         private const float PLANT_DENSITY_STEP = 5f; // 풀 밀도 슬라이더 한 칸(%)
-        private const int HOTBAR_SLOT_COUNT = 10;    // 핫바 슬롯 개수 (숫자 키 1~9, 0)
-        private const Keys SUBBAR_PAGE_KEY = Keys.OemMinus;   // 세부 칸의 다음 쪽을 보는 키 (숫자 0 의 오른쪽). 아이템이 SUB_KEYS 보다 많을 때만 쪽이 나뉜다
+        private const int HOTBAR_SLOT_COUNT = 11;    // 핫바 슬롯 개수 (숫자 키 1~9, 0 과 - 키)
+        private const Keys SUBBAR_PAGE_KEY = Keys.OemMinus;   // 세부 칸의 다음 쪽을 보는 키. 아이템이 SUB_KEYS 보다 많아 쪽이 나뉜 묶음을 펼쳤을 때만 쓰고, 그 밖에는 11번째 칸을 고른다
         private const int SUBBAR_CLOSE_MS = 12000;   // 세부 칸을 펼친 뒤 저절로 닫히기까지의 시간 (ms). UI 모드에서는 닫히지 않는다
         private const float SUBBAR_GAP = 0.012f;     // 핫바와 세부 칸 사이의 간격 (화면 높이 대비)
         private const int BLUEPRINT_LABEL_CHARS = 3;     // 도면의 세부 칸에 쓰는 최대 글자 수
@@ -234,6 +234,7 @@ namespace csgl3d
                 KoreaPieces.Guardians, KoreaPieces.SpiritPole, KoreaPieces.StoneTower, KoreaPieces.MilePost, KoreaPieces.SpiritShrine, KoreaPieces.SpiritFlag, KoreaPieces.InnLantern),
             new HotbarGroup(TREE_GROUP, new int[0]),    // 테마의 나무로 채운다 (CreateHotbarGroups)
             new HotbarGroup("도면", ITEM_BLUEPRINT),    // 세부 칸은 저장한 도면으로 채운다
+            new HotbarGroup("자동", Enumerable.Range(ITEM_AUTO, AUTO_COUNT).ToArray()),    // 만들기와 지우기 (FormTerrain2.Auto.cs)
         };
 
         // ── 구조체 ───────────────────────────────────────────────────
@@ -331,33 +332,9 @@ namespace csgl3d
             Rect worldRow = NextRowRect(0);
             AddMenuButton("btnTerrain", "지형 바꾸기", CycleWorld, "누를 때마다 다음 지형을 고릅니다. 프로그램을 다시 켜면 바뀝니다", SplitRow(worldRow, 0, 2));
             AddMenuButton("btnTheme", "테마 검사", CheckThemes, "모든 월드와 테마의 파일과 번호를 살핍니다. 자세한 것은 콘솔에 나옵니다", SplitRow(worldRow, 1, 2));
-            Rect villageRow = NextRowRect(0);
-            AddMenuButton("btnVillage", "마을 만들기", RequestVillage, "둘레에 마을 하나를 만듭니다. 만드는 중에 누르면 멈춥니다", SplitRow(villageRow, 0, 2));
-            AddMenuButton("btnVillageClear", "마을 지우기", () => Confirm("둘레에 자동으로 놓은 마을을 지울까요?", RemoveVillages), "둘레에 자동으로 놓은 집과 나무를 지웁니다. 손으로 지은 것은 남습니다", SplitRow(villageRow, 1, 2));
             Rect villageKindRow = NextRowRect(0);
             AddMenuButton("btnVillageKind", "마을의 성격", CycleVillageCharacter, "만들 마을을 바꿉니다 (땅을 보고 정함, 반촌, 농촌, 주막거리, 산골)", SplitRow(villageKindRow, 0, 2));
-            AddMenuButton("btnInn", "주막 놓기", RequestInns, "둘레의 큰길 갈림목과 나루터에 주막을 한 채씩 놓습니다 (한 번에 네 채까지). 마을 안이거나 가까이에 주막이 있으면 건너뜁니다. 지우기는 마을 지우기로 합니다", SplitRow(villageKindRow, 1, 2));
-            Rect cityRow = NextRowRect(0);
-            AddMenuButton("btnCity", "도성 만들기", RequestCity, "좋은 자리를 찾아 성벽과 성문, 궁, 마을을 한 번에 만듭니다. 둘레에 자리가 없으면 갈 곳을 알려 줍니다. 만드는 중에 누르면 멈춥니다", SplitRow(cityRow, 0, 2));
-            AddMenuButton("btnCityClear", "도성 지우기", () => Confirm("캐릭터가 있는 성벽과 그 안의 궁, 마을을 모두 지울까요?", RequestCityRemoval), "캐릭터가 안에 있거나 가까이 있는 성벽과 그 안의 궁, 마을을 지웁니다. 고른 땅은 남습니다", SplitRow(cityRow, 1, 2));
-            Rect worldVillageRow = NextRowRect(0);
-            AddMenuButton("btnWorld", "월드 마을", RequestWorldVillages, "월드 곳곳에 마을을 놓습니다. 놓는 중에 누르면 멈춥니다", SplitRow(worldVillageRow, 0, 2));
-            AddMenuButton("btnWorldClear", "월드 지우기", () => Confirm("월드에 자동으로 놓은 마을을 모두 지울까요?", StartWorldVillageRemoval), "월드에 자동으로 놓은 마을을 모두 지웁니다", SplitRow(worldVillageRow, 1, 2));
-            Rect bridgeRow = NextRowRect(0);
-            AddMenuButton("btnBridge", "다리 놓기", RequestWorldBridges, "길이 강을 건너는 곳마다 징검다리나 섶다리를 놓습니다. 다리를 놓을 수 없는 곳과 강가 마을에는 나루터와 나룻배를 놓습니다. 이미 있는 곳은 건너뜁니다. 놓는 중에 누르면 멈춥니다", SplitRow(bridgeRow, 0, 2));
-            AddMenuButton("btnBridgeClear", "다리 지우기", () => Confirm("저절로 놓은 다리와 나루터, 나룻배를 모두 지울까요?", StartWorldBridgeRemoval), "저절로 놓은 다리와 나루터, 나룻배를 모두 지웁니다. 손으로 놓은 것은 남습니다", SplitRow(bridgeRow, 1, 2));
-            Rect roadRow = NextRowRect(0);
-            AddMenuButton("btnRoadLink", "길 이어 주기", RequestRoadLinks, "둘레의 성문과 마을을 가장 가까운 길에 잇습니다. 비탈과 물, 집, 논밭을 돌아갑니다. 이미 길가에 있는 곳은 건너뜁니다. 하는 중에 누르면 멈춥니다", SplitRow(roadRow, 0, 2));
-            AddMenuButton("btnRoadLinkClear", "이은 길 지우기", () => Confirm("저절로 이은 길을 모두 지울까요?", RemoveRoadLinks), "길 이어 주기로 놓은 길을 모두 지웁니다. 손으로 놓은 길은 남습니다", SplitRow(roadRow, 1, 2));
-            Rect farmRow = NextRowRect(0);
-            AddMenuButton("btnFarm", "논밭 만들기", RequestFarms, "월드의 마을 둘레에 논과 밭을 만듭니다. 이미 있는 마을은 건너뜁니다. 만드는 중에 누르면 멈춥니다", SplitRow(farmRow, 0, 2));
-            AddMenuButton("btnFarmClear", "논밭 지우기", () => Confirm("마을의 논밭을 모두 지울까요?", RemoveFarms), "마을에 자동으로 만든 논밭을 모두 지웁니다. 땅은 원래대로 돌아갑니다. 손으로 놓은 것은 남습니다", SplitRow(farmRow, 1, 2));
-            Rect clearRow = NextRowRect(0);
-            AddMenuButton("btnClear", "물체 지우기", () => Confirm("던진 물체를 모두 지울까요?", ClearThrown), "던진 물체를 모두 지웁니다", SplitRow(clearRow, 0, 2));
-            _uiChkLivestock = AddMenuCheck("chkLivestock", "마을 가축", ToggleLivestock, "마을의 집 곁에 매어 둔 말을 보이거나 숨깁니다", SplitRow(clearRow, 1, 2));
-            Rect npcRow = NextRowRect(0);
-            AddMenuButton("btnNpc", "말 세우기", () => _physicsRequest = Keys.Z, "캐릭터 둘레에 말 10마리를 세웁니다. 풀을 뜯고 물을 마시며 돌아다닙니다", SplitRow(npcRow, 0, 2));
-            AddMenuButton("btnNpcClear", "말 지우기", () => _physicsRequest = Keys.G, "세운 말을 모두 지웁니다", SplitRow(npcRow, 1, 2));
+            _uiChkLivestock = AddMenuCheck("chkLivestock", "마을 가축", ToggleLivestock, "마을의 집 곁에 매어 둔 말을 보이거나 숨깁니다", SplitRow(villageKindRow, 1, 2));
 
             // ── 둘째 열: 체크박스 ──
             Rect shadowRow = NextRowRect(1);
@@ -395,10 +372,6 @@ namespace csgl3d
             _uiChkRoadside = AddMenuCheck("chkRoadside", "길가 꾸미기", ToggleRoadside, "큰길의 갈림목에 이정표 장승, 고갯마루에 서낭당, 고샅의 양옆에 돌담을 세웁니다. 길에서 저절로 나오므로 저장하지 않습니다", SplitRow(oldRoadRow, 1, 2));
             _uiChkCameraBlock = AddMenuCheck("chkCameraBlock", "벽에 막히는 카메라", ToggleCameraBlock, "캐릭터를 가리는 벽과 지붕, 땅 앞으로 카메라가 다가옵니다. 끄면 그대로 뚫고 지나갑니다", column: 1);
             _uiChkCameraTurn = AddMenuCheck("chkCameraTurn", "뒤따라 도는 카메라", ToggleCameraTurn, "걸을 때 카메라가 가는 쪽의 뒤로 천천히 돕니다. 마우스로 돌리면 잠깐 기다립니다", column: 1);
-
-            Rect womanRow = NextRowRect(0);
-            AddMenuButton("btnWoman", "여인 세우기", RequestWoman, "한복 입은 여인을 캐릭터 앞에 한 명 세웁니다. 처음 누를 때는 모델을 읽느라 잠깐 멈춥니다", SplitRow(womanRow, 0, 2));
-            AddMenuButton("btnWomanClear", "여인 보내기", RequestClearWomen, "세운 여인을 모두 보냅니다", SplitRow(womanRow, 1, 2));
 
             // ── 첫째 열: 옷 입고 벗기 (FormTerrain2.Clothes.cs) ──
             AddClothMenu();
@@ -606,7 +579,7 @@ namespace csgl3d
             CloseSubBar();
 
             if (itemId == ITEM_BLUEPRINT) SelectBlueprint(index);
-            else _hudGroup.SetText("culled", $"{GetItemName(itemId)} (왼쪽 클릭으로 사용, Esc = 놓기)");
+            else _hudGroup.SetText("culled", GetAutoIndex(itemId) >= 0 ? $"{GetItemName(itemId)}: {_autoActions[GetAutoIndex(itemId)].Description} (왼쪽 클릭으로 실행, Esc = 놓기)" : $"{GetItemName(itemId)} (왼쪽 클릭으로 사용, Esc = 놓기)");
         }
 
         /// <summary>세부 칸의 다음 쪽을 보인다. 마지막 쪽에서는 처음으로 돌아간다. 닫혀 있으면 아무것도 하지 않는다.</summary>
@@ -715,6 +688,11 @@ namespace csgl3d
                 content.IconLabel = itemId == ITEM_PADDY ? "논" : "밭";
                 content.IconColor = itemId == ITEM_PADDY ? PADDY_COLOR : FIELD_COLOR;
             }
+            else if (GetAutoIndex(itemId) >= 0)
+            {
+                content.IconLabel = _autoActions[GetAutoIndex(itemId)].Label;
+                content.IconColor = GetAutoIndex(itemId) < AUTO_MAKE_COUNT ? AUTO_MAKE_COLOR : AUTO_REMOVE_COLOR;
+            }
             else if (itemId >= ITEM_CRAG && itemId < ITEM_CRAG + CRAG_LABELS.Length)
             {
                 content.IconLabel = CRAG_LABELS[itemId - ITEM_CRAG];
@@ -795,6 +773,7 @@ namespace csgl3d
             int note = name.IndexOf(" (", StringComparison.Ordinal);
             if (note > 0) name = name.Substring(0, note);
             if (itemId == ITEM_PALACE) return "궁 전체";
+            if (GetAutoIndex(itemId) >= 0) return name;     // "놓기", "세우기" 를 빼면 무엇을 하는지 알 수 없다
             return name.EndsWith(" 놓기", StringComparison.Ordinal) || name.EndsWith(" 세우기", StringComparison.Ordinal) ? name.Substring(0, name.LastIndexOf(' ')) : name;
         }
 
@@ -803,6 +782,7 @@ namespace csgl3d
         {
             if (itemId == ITEM_PICKAXE) return "pickaxe";
             if (itemId == ITEM_BLUEPRINT) return "plan";
+            if (GetAutoIndex(itemId) >= 0) return "auto_" + GetAutoIndex(itemId);
             if (itemId == ITEM_PAD) return "pad";
             if (itemId == ITEM_PADDY) return "paddy";
             if (itemId == ITEM_FIELD) return "field";
@@ -828,6 +808,7 @@ namespace csgl3d
         private string GetItemName(int itemId)
         {
             if (itemId == ITEM_BLUEPRINT) return "도면";
+            if (GetAutoIndex(itemId) >= 0) return _autoActions[GetAutoIndex(itemId)].Name;
             if (itemId == ITEM_PAD) return "터 닦기";
             if (itemId == ITEM_PADDY || itemId == ITEM_FIELD) return itemId == ITEM_PADDY ? "논 놓기" : "밭 놓기";
             if (itemId >= ITEM_CRAG && itemId < ITEM_CRAG + CRAG_LABELS.Length) return Crag.GetName((CragKind)(itemId - ITEM_CRAG + 1)) + " 세우기";
@@ -862,7 +843,7 @@ namespace csgl3d
         {
             if (_uiHotbar == null) return false;
             if (e.Control || e.Alt || e.Shift) return false;
-            if (e.KeyCode == SUBBAR_PAGE_KEY)
+            if (e.KeyCode == SUBBAR_PAGE_KEY && _subSlot >= 0 && GetSubPageCount() > 1)
             {
                 ShowNextSubPage();
                 return true;
@@ -874,7 +855,7 @@ namespace csgl3d
                 return true;
             }
 
-            int index = e.KeyCode == Keys.D0 ? 9 : (int)e.KeyCode - (int)Keys.D1;   // D1~D9 는 연속된 값, 0 은 열 번째 칸
+            int index = e.KeyCode == Keys.D0 ? 9 : e.KeyCode == Keys.OemMinus ? 10 : (int)e.KeyCode - (int)Keys.D1;   // D1~D9 는 연속된 값, 0 은 열 번째 칸, - 는 열한 번째 칸
             if (index < 0 || index >= HOTBAR_SLOT_COUNT) return false;
 
             _uiHotbar.SelectByKey(index);
@@ -1140,6 +1121,7 @@ namespace csgl3d
         /// <summary>화면 하단 핫바와 그 위의 세부 칸을 만든다. 칸을 고르면(클릭·숫자 키) SelectHotbarSlot, 세부 칸을 고르면 PickSubItem 이 실행된다.</summary>
         private void InitHotbar(UiRoot ui)
         {
+            CreateAutoActions();
             _hotbarGroups = CreateHotbarGroups();
             _icons = new IconSet(Path.Combine(StrRes.PROJECT_PATH, "Res", "UI", "Icons"));      // GL 이 있는 지금 모두 읽어 둔다. 키를 눌렀을 때는 GL 이 없을 수 있다
             _uiHotbar = ui.Root.AddSlotBar("hotbar", HOTBAR_SLOT_COUNT);
@@ -1151,6 +1133,7 @@ namespace csgl3d
                 if (_hotbarGroups[i].Items.Length > 0) slot.SetContent(GetItemContent(_hotbarGroups[i].Items[0]));
                 slot.ContentChangedByUser += s => CloseSubBar();   // 칸을 옮기면 펼친 칸과 내용이 어긋난다
             }
+            _uiHotbar.GetSlot(HOTBAR_SLOT_COUNT - 1).KeyLabel = "-";
             _uiHotbar.SelectedIndex = -1;   // 처음에는 고른 것이 없다. 켜자마자 누른 왼쪽 클릭이 땅을 파지 않는다
             _uiHotbar.SlotActivated += (bar, index) => SelectHotbarSlot(index);
 

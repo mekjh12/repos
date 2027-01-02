@@ -24,6 +24,7 @@ namespace csgl3d
         {
             None,       // 할 것이 없음
             Place,      // 부재, 도면, 터, 논밭, 절벽, 다리, 나무 놓기
+            Auto,       // 자동 만들기와 지우기
             Door,       // 앞에 있는 문 여닫기
             Halter,     // 말의 고삐 잡기, 놓기
             Boat,       // 배에 오르기, 노 잡기와 놓기
@@ -56,6 +57,9 @@ namespace csgl3d
                 case LeftClickAction.Place:
                     RequestPlaceStructure();
                     break;
+                case LeftClickAction.Auto:
+                    RunAutoAction(GetSelectedItem());
+                    break;
                 case LeftClickAction.Door:
                 case LeftClickAction.Halter:
                 case LeftClickAction.Boat:
@@ -68,7 +72,7 @@ namespace csgl3d
                     RequestThrow(THROW_KEYS[GetSelectedItem() - ITEM_THROW]);
                     break;
                 default:
-                    _hudGroup.SetText("culled", "고른 것이 없음 (숫자 1 ~ 0 = 고르기)");
+                    _hudGroup.SetText("culled", "고른 것이 없음 (숫자 1 ~ 0, - = 고르기)");
                     break;
             }
             return true;
@@ -123,6 +127,7 @@ namespace csgl3d
         private LeftClickAction GetLeftClickAction()
         {
             int itemId = GetSelectedItem();
+            if (GetAutoIndex(itemId) >= 0) return LeftClickAction.Auto;
             if (GetPieceKind(itemId) != null || itemId == ITEM_BLUEPRINT || itemId == ITEM_PAD || itemId == ITEM_PALACE_ROOF || GetSelectedYardForm().HasValue || itemId == ITEM_PALACE || itemId == ITEM_RAMPART || itemId == ITEM_BOAT || itemId == ITEM_PALACE_INTERIOR || GetSelectedRoadKind().HasValue || IsRoadEditSelected() || IsRoadLinkSelected() || IsFarmSelected()
                 || GetSelectedCragKind().HasValue || GetSelectedBridgeKind().HasValue || GetSelectedTreeSpecies() >= 0) return LeftClickAction.Place;
             if (_rowedBoat != null) return LeftClickAction.Boat;

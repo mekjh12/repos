@@ -139,6 +139,9 @@
     <Compile Include="FormTerrain2\FormTerrain2.RoadLink.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormTerrain2\FormTerrain2.Auto.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="FormTerrain2\FormTerrain2.Roadside.cs">
       <SubType>Form</SubType>
     </Compile>
