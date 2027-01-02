@@ -136,6 +136,7 @@ namespace csgl3d
             _river = new RiverRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, riverBed, _structures, Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"),
                 Path.Combine(ProjectFolder.RiverCache, _world.Name + ".river"), Constants.TERRAIN_ZONE_SIZE)
             { Wind = _wind, IsReflected = IniFile.GetPrivateProfileString("river", "Reflection", "True") == "True" };
+            InitBoats();       // 나룻배 (FormTerrain2.Boat.cs)
             InitFog();         // 안개 (FormTerrain2.Fog.cs)
             InitSunShade();    // 산과 구름의 그림자 (FormTerrain2.SunShade.cs)
             InitLivestock();   // 마을의 가축 (FormTerrain2.Npc.cs)
@@ -186,7 +187,7 @@ namespace csgl3d
         /// </summary>
         private bool HandleStructureWheel(int delta)
         {
-            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && !IsPalaceRoofSelected() && !GetSelectedYardForm().HasValue && !IsPalaceSelected() && !IsRampartSelected() && !IsPalaceInteriorSelected()
+            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && !IsPalaceRoofSelected() && !GetSelectedYardForm().HasValue && !IsPalaceSelected() && !IsRampartSelected() && !IsPalaceInteriorSelected() && !IsBoatSelected()
                 && !GetSelectedCragKind().HasValue && GetSelectedTreeSpecies() < 0)) return false;
             if ((ModifierKeys & Keys.Control) == 0) return false;
 
@@ -229,6 +230,11 @@ namespace csgl3d
             if (IsPalaceInteriorSelected())
             {
                 ChangePalaceInterior(notches);
+                return true;
+            }
+            if (IsBoatSelected())
+            {
+                TurnBoat(notches);      // FormTerrain2.Boat.cs
                 return true;
             }
             if (IsRampartSelected())
@@ -326,6 +332,13 @@ namespace csgl3d
             if (IsPalaceInteriorSelected())
             {
                 UpdatePalaceInterior(camera, (ModifierKeys & Keys.Shift) != 0, isPlaceRequested);   // FormTerrain2.PalaceInterior.cs
+                return;
+            }
+
+            if (IsBoatSelected())
+            {
+                if ((ModifierKeys & Keys.Shift) != 0) UpdateBoatRemoving(camera, isPlaceRequested);   // FormTerrain2.Boat.cs
+                else UpdateBoatPlacing(camera, isPlaceRequested);
                 return;
             }
 
@@ -543,7 +556,8 @@ namespace csgl3d
         {
             if (_structures == null) return;
             if (_structures.Count == 0 && _rocks.Count == 0 && _theme.Ground.CragStrength <= 0.0f && _structures.BuildingCount == 0 && _structureStreamer.FarZoneCount == 0 && _ramparts.Shapes.Count == 0
-                && _piecePreview == null && _buildingPreview == null && _treeMarker == null && _padLines.Count == 0) return;
+                && _piecePreview == null && _buildingPreview == null && _treeMarker == null && _padLines.Count == 0
+                && (_boats == null || _boats.Boats.Count == 0)) return;
 
             Gl.Enable(EnableCap.DepthTest);
             Gl.DepthFunc(DepthFunction.Less);
@@ -588,6 +602,7 @@ namespace csgl3d
             _structureRenderer.Render(_structures, _piecePreview, _buildingPreview, previewColor,
                 _erasePiece, _eraseBuilding, _isSplitting ? SPLIT_COLOR : ERASE_COLOR, vp, farVp, clipDepth, farClipDepth, camera.Position);
             RenderTethers(relativeVp, camera.Position);     // FormTerrain2.Npc.cs
+            RenderBoats(relativeVp, camera.Position);       // FormTerrain2.Boat.cs
 
             Gl.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Fill);
             ShowStructureCount();
@@ -739,6 +754,7 @@ namespace csgl3d
             DisposeFog();
             _river?.Dispose();
             _river = null;
+            DisposeBoats();
             DisposeLivestock();
             _chimneySmoke?.Dispose();
             _chimneySmoke = null;

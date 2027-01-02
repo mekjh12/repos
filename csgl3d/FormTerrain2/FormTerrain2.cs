@@ -403,6 +403,7 @@ namespace csgl3d
             {
                 UpdatePhysics(duration, camera);
             }
+            _boats?.Update(duration);   // 나룻배를 수면에 띄운다 (FormTerrain2.Boat.cs)
             UpdateStructures(camera);   // 구조물 놓기 요청 처리 (FormTerrain2.Structure.cs)
             UpdateInteract(duration, camera);   // 앞에 있는 문과 말: 안내, 여닫기, 고삐 잡기 (FormTerrain2.Interact.cs)
 
@@ -961,6 +962,7 @@ namespace csgl3d
         private void RegisterShadowCasters()
         {
             RegisterActorShadowCaster();   // 캐릭터 (FormTerrain2.Actor.cs)
+            RegisterBoatShadowCaster();    // 나룻배 (FormTerrain2.Boat.cs)
             RegisterStructureShadowCaster();   // 구조물 (FormTerrain2.Structure.cs)
 
             // 큰 풀 (억새, 갈대). 지난 프레임에 화면에 그린 포기를 그대로 쓴다.

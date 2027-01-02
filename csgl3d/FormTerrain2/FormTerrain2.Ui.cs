@@ -82,6 +82,7 @@ namespace csgl3d
         private const int ITEM_PALACE = 218;        // 아이템 번호: 궁 한 번에 짓기 (FormTerrain2.Palace.cs)
         private const int ITEM_RAMPART = 219;       // 아이템 번호: 성벽 쌓기 (FormTerrain2.Rampart.cs)
         private const int ITEM_PALACE_INTERIOR = 220;    // 아이템 번호: 전각 안 꾸미기 (FormTerrain2.PalaceInterior.cs)
+        private const int ITEM_BOAT = 221;          // 아이템 번호: 나룻배 놓기 (FormTerrain2.Boat.cs)
         private const int ITEM_TREE = 230;          // 아이템 번호: 첫 나무. ITEM_TREE + 데이터 수종 번호
         private const string TREE_GROUP = "나무";   // 나무를 묶은 핫바 칸의 이름
         private static readonly Vertex4f TREE_COLOR = new Vertex4f(0.24f, 0.42f, 0.20f, 1f);            // 나무의 아이콘 색
@@ -185,11 +186,12 @@ namespace csgl3d
             new Vertex4f(0.55f, 0.48f, 0.36f, 1f),   // 다진 마당 (낱개로 놓지 않는다)
             THRONE_COLOR, THRONE_COLOR, THRONE_COLOR, THRONE_COLOR, THRONE_COLOR, THRONE_COLOR,     // 전각의 속 (낱개로 놓지 않는다. ITEM_PALACE_INTERIOR)
         }).ToArray();   // 궁 지붕의 조각과 안기둥 (낱개로 놓지 않는다. 지붕은 ITEM_PALACE_ROOF)
+        private static readonly Vertex4f BOAT_COLOR = new Vertex4f(0.55f, 0.38f, 0.22f, 1f);            // 나룻배의 아이콘 색
         private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다. 쓸 때는 _hotbarGroups 를 읽는다
         {
             new HotbarGroup("도구", ITEM_PICKAXE, ITEM_PAD, ITEM_THROW, ITEM_THROW + 1, ITEM_THROW + 2, ITEM_THROW + 3, ITEM_PADDY, ITEM_FIELD),
             new HotbarGroup("바닥과 다리", GetPieceItem(KoreaPieces.Platform), GetPieceItem(KoreaPieces.EarthPlatform), GetPieceItem(KoreaPieces.WoodDeck), GetPieceItem(KoreaPieces.Railing),
-                GetPieceItem(KoreaPieces.StoneStairs), ITEM_BRIDGE, ITEM_BRIDGE + 1),
+                GetPieceItem(KoreaPieces.StoneStairs), ITEM_BRIDGE, ITEM_BRIDGE + 1, ITEM_BOAT),
             new HotbarGroup("기둥, 벽, 문", KoreaPieces.Column, KoreaPieces.PlasterWall, KoreaPieces.MudWall, KoreaPieces.MudWindow,
                 KoreaPieces.PaperDoor, KoreaPieces.MudDoor, KoreaPieces.PlankDoor),
             new HotbarGroup("궁궐", GetPieceItem(KoreaPieces.PalaceColumn), GetPieceItem(KoreaPieces.PalaceColumnTop), GetPieceItem(KoreaPieces.BracketStrip), GetPieceItem(KoreaPieces.BracketHead),
@@ -686,6 +688,11 @@ namespace csgl3d
                 content.IconLabel = "안";
                 content.IconColor = THRONE_COLOR;
             }
+            else if (itemId == ITEM_BOAT)
+            {
+                content.IconLabel = "배";
+                content.IconColor = BOAT_COLOR;
+            }
             else if (itemId == ITEM_RAMPART)
             {
                 content.IconLabel = "성";
@@ -725,6 +732,7 @@ namespace csgl3d
             if (itemId == ITEM_PALACE_ROOF) return "궁 지붕 (Ctrl + 휠 = 모양)";
             if (itemId == ITEM_PALACE) return "궁 세우기 (궁 전체)";
             if (itemId == ITEM_PALACE_INTERIOR) return "전각 안 꾸미기 (Ctrl + 휠 = 꾸미는 정도)";
+            if (itemId == ITEM_BOAT) return "나룻배 놓기 (Ctrl + 휠 = 방향)";
             if (itemId == ITEM_RAMPART) return "성벽 쌓기 (점을 이어 긋기)";
             if (itemId >= ITEM_PALACE_YARD && itemId < ITEM_PALACE_YARD + YARD_LABELS.Length) return GetYardName((PalaceYardForm)(itemId - ITEM_PALACE_YARD)) + " 세우기";
             if (itemId >= ITEM_TREE) return GetTreeName(itemId - ITEM_TREE);
