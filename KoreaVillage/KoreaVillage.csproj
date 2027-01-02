@@ -62,6 +62,11 @@
     <Compile Include="Palace\PalaceRoofPatch.cs" />
     <Compile Include="Palace\PalaceRoofPieces.cs" />
     <Compile Include="Palace\PalaceFortPieces.cs" />
+    <Compile Include="Palace\PalaceGroundPieces.cs" />
+    <Compile Include="Palace\PalaceHallBuilder.cs" />
+    <Compile Include="Palace\PalaceMaker.cs" />
+    <Compile Include="Palace\PalaceSite.cs" />
+    <Compile Include="Palace\PalaceSiteFinder.cs" />
     <Compile Include="Palace\PalaceTerracePieces.cs" />
     <Compile Include="Palace\PalaceYardPieces.cs" />
     <Compile Include="Palace\PalaceYardPlan.cs" />

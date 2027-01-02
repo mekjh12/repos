@@ -113,6 +113,7 @@ namespace csgl3d
             RiverBed riverBed = new RiverBed();
             _terrainStreamer.NearZoneStreamer.River = riverBed;    // 강바닥과 강가를 수면에 맞춘다. 지도는 아래의 _river 가 넣는다
             InitFarms();   // 논밭 (FormTerrain2.Farm.cs). 월드 마을이 닦은 땅을 보므로 먼저 만든다
+            InitPalace(zoneHeight);   // 궁 한 번에 짓기 (FormTerrain2.Palace.cs)
             _worldVillages = new WorldVillageMaker(_structures, _structureStreamer, _terrainStreamer);
             _worldBridges = new WorldBridgeMaker(_structures, _structureStreamer, _terrainStreamer);      // 길에 다리 놓기 (FormTerrain2.Bridge.cs)
             InitTrees();   // 나무 심기와 베기 (FormTerrain2.Tree.cs)
@@ -182,7 +183,7 @@ namespace csgl3d
         /// </summary>
         private bool HandleStructureWheel(int delta)
         {
-            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && !IsPalaceRoofSelected() && !GetSelectedYardForm().HasValue
+            if (_glControl3.IsUi2dMode || (GetSelectedPieceKind() == null && !IsBlueprintSelected() && !IsPadSelected() && !IsFarmSelected() && !IsPalaceRoofSelected() && !GetSelectedYardForm().HasValue && !IsPalaceSelected()
                 && !GetSelectedCragKind().HasValue && GetSelectedTreeSpecies() < 0)) return false;
             if ((ModifierKeys & Keys.Control) == 0) return false;
 
@@ -217,6 +218,11 @@ namespace csgl3d
                 ChangePalaceRoofForm(notches);
                 return true;
             }
+            if (IsPalaceSelected())
+            {
+                TurnPalace(notches);
+                return true;
+            }
             if (GetSelectedYardForm().HasValue)
             {
                 ChangePalaceYardSize(notches, (ModifierKeys & Keys.Shift) != 0);
@@ -248,6 +254,7 @@ namespace csgl3d
             UpdateVillage(camera);
             UpdateWorldVillages(camera);
             UpdateFarms(camera);
+            ReleasePalaceTool();
             UpdateWorldBridges(camera);          // FormTerrain2.Bridge.cs
             UpdateCragPending();                 // FormTerrain2.Cliff.cs
             if (UpdateErasing(camera)) return;   // 지우는 동안에는 놓지 않는다
@@ -291,6 +298,13 @@ namespace csgl3d
             {
                 if ((ModifierKeys & Keys.Shift) != 0) UpdatePalaceRoofRemoving(camera, isPlaceRequested);   // FormTerrain2.PalaceRoof.cs
                 else UpdatePalaceRoofPlacing(camera, isPlaceRequested);
+                return;
+            }
+
+            if (IsPalaceSelected())
+            {
+                if ((ModifierKeys & Keys.Shift) != 0) UpdatePalaceRemoving(camera, isPlaceRequested);   // FormTerrain2.Palace.cs
+                else UpdatePalacePlacing(camera, isPlaceRequested);
                 return;
             }
 

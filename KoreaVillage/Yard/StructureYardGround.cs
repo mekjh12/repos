@@ -13,6 +13,7 @@ namespace KoreaVillage
     /// | 담장으로 막힌 마당 | 담장 안 전부 |
     /// | 트인 집 | 집 둘레 `HOUSE_MARGIN` |
     /// | 담장 | 둘레 `FENCE_MARGIN` |
+    /// | 궁의 다진 마당 | 덮은 자리와 둘레 `YARD_MARGIN` |
     /// | 고샅 | 집터와 집터 사이의 틈이 `ALLEY_REACH` 의 두 배보다 좁은 곳 |
     /// | 대문 | 앞뒤로 `GATE_REACH` |
     /// | 마당 살림, 돌계단 | 둘레 `PROP_MARGIN`. 우물은 `WELL_MARGIN` |
@@ -34,6 +35,7 @@ namespace KoreaVillage
         private const int MARGIN = 48;                  // 존 밖으로 더 살피는 거리 (m). 가장 큰 마당보다 커야 한다
         private const int MAX_YARD = 2500;              // 막힌 마당의 최대 넓이 (칸 = 1 m²)
         private const float HOUSE_MARGIN = 3.0f;        // 트인 집 둘레의 흙 (m)
+        private const float YARD_MARGIN = 0.6f;         // 궁의 다진 마당 둘레의 흙 (m)
         private const float FENCE_MARGIN = 1.8f;        // 담장 둘레의 흙 (m)
         private const float GATE_REACH = 5.0f;          // 대문 앞뒤의 흙 (m)
         private const float PROP_MARGIN = 0.9f;         // 마당 살림 둘레의 흙 (m)
@@ -109,7 +111,8 @@ namespace KoreaVillage
         {
             PieceKind kind = piece.Kind;
             Footprint area = Footprint.Of(piece, _store.ZoneSize);
-            if (IsWall(kind))
+            if (kind == PalaceGroundPieces.PackedYard) Paint(area, YARD_MARGIN);
+            else if (IsWall(kind))
             {
                 Paint(area, FENCE_MARGIN);
                 if (kind.OpeningWidth > 0.0f) Paint(new Footprint(area.X, area.Y, kind.OpeningWidth, GATE_REACH * 2.0f, area.Yaw), 0.8f);

@@ -182,10 +182,10 @@ namespace KoreaVillage
         /// <summary>궁판문. 홍살을 얹은 중문. 붉은 널문 두 짝이 안(+y)으로 열린다</summary>
         public static readonly PieceKind PalaceGate = new PieceKind(53, "궁판문", PieceRole.Wall, KAN * 2.0f, 0.3f, 3.0f, 3.0f, openingWidth: KAN, isCarrier: true, isSingle: true, turnSymmetry: 1, isDoor: true, lintelHeight: PALACE_GATE_LINTEL);
 
-        /// <summary>궁의 부재인가. 지붕(`PalaceRoofPieces`)과 마당(`PalaceTerracePieces`), 담과 회랑(`PalaceYardPieces`), 궁문의 돌(`PalaceFortPieces`)도 그렇다</summary>
+        /// <summary>궁의 부재인가. 지붕(`PalaceRoofPieces`)과 마당(`PalaceTerracePieces`), 담과 회랑(`PalaceYardPieces`), 궁문의 돌(`PalaceFortPieces`), 다진 마당(`PalaceGroundPieces`)도 그렇다</summary>
         public static bool IsPalace(PieceKind kind)
         {
-            return kind.Id >= PalaceColumn.Id && kind.Id <= PalaceFortPieces.Stairs.Id;
+            return kind.Id >= PalaceColumn.Id && kind.Id <= PalaceGroundPieces.PackedYard.Id;
         }
 
         /// <summary>
@@ -208,6 +208,7 @@ namespace KoreaVillage
             kinds.AddRange(PalaceTerracePieces.All);
             kinds.AddRange(PalaceYardPieces.All);
             kinds.AddRange(PalaceFortPieces.All);
+            kinds.AddRange(PalaceGroundPieces.All);
             PieceKind.Register(kinds);
         }
     }

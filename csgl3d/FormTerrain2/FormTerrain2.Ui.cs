@@ -78,6 +78,7 @@ namespace csgl3d
         private const int ITEM_PALACE_ROOF = 109;   // 아이템 번호: 궁 지붕 얹기 (FormTerrain2.PalaceRoof.cs)
         private const int ITEM_THROW = 110;         // 아이템 번호: 첫 던지는 물체. THROW_KEYS 의 순서대로 이어진다
         private const int ITEM_PALACE_YARD = 114;   // 아이템 번호: 첫 두르기. PalaceYardForm 의 순서대로 이어진다 (FormTerrain2.PalaceYard.cs)
+        private const int ITEM_PALACE = 118;        // 아이템 번호: 궁 한 번에 짓기 (FormTerrain2.Palace.cs)
         private const int ITEM_TREE = 120;          // 아이템 번호: 첫 나무. ITEM_TREE + 데이터 수종 번호
         private const string TREE_GROUP = "나무";   // 나무를 묶은 핫바 칸의 이름
         private static readonly Vertex4f TREE_COLOR = new Vertex4f(0.24f, 0.42f, 0.20f, 1f);            // 나무의 아이콘 색
@@ -104,7 +105,7 @@ namespace csgl3d
             "처", "처", "처", "귀", "속", "속", "속", "귀", "귀", "귀", "용", "취", "절", "합", "합", "합", "합", "합", "합", "박", "박", "박", "박", "안",
             "월", "석", "석", "어", "품",
             "담", "귀", "회", "회", "회",
-            "육", "홍", "큰", "여", "등" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
+            "육", "홍", "큰", "여", "등", "땅" };   // PieceKind.All 의 순서 → 아이콘 대용 글자
         private static readonly Vertex4f[] STRUCTURE_COLORS = new[]   // PieceKind.All 의 순서 → 아이콘 색
         {
             new Vertex4f(0.62f, 0.61f, 0.58f, 1f),   // 기단
@@ -175,6 +176,7 @@ namespace csgl3d
             new Vertex4f(0.64f, 0.58f, 0.50f, 1f),   // 큰 홍예
             new Vertex4f(0.48f, 0.48f, 0.47f, 1f),   // 여장
             new Vertex4f(0.56f, 0.56f, 0.54f, 1f),   // 등성계단
+            new Vertex4f(0.55f, 0.48f, 0.36f, 1f),   // 다진 마당 (낱개로 놓지 않는다)
         }).ToArray();   // 궁 지붕의 조각과 안기둥 (낱개로 놓지 않는다. 지붕은 ITEM_PALACE_ROOF)
         private static readonly HotbarGroup[] HOTBAR_GROUPS =   // 핫바의 칸마다 펼쳐지는 세부 칸. 처음에는 이 순서대로 1 ~ 9, 0 에 놓인다. 쓸 때는 _hotbarGroups 를 읽는다
         {
@@ -187,7 +189,7 @@ namespace csgl3d
                 GetPieceItem(KoreaPieces.IkgongStrip), GetPieceItem(KoreaPieces.PalaceWall), GetPieceItem(KoreaPieces.PalaceLattice), GetPieceItem(KoreaPieces.PalaceDoor),
                 GetPieceItem(KoreaPieces.PalaceTransom), GetPieceItem(KoreaPieces.PalaceGate), GetPieceItem(PalaceTerracePieces.Terrace), GetPieceItem(PalaceTerracePieces.RoyalStairs),
                 GetPieceItem(PalaceTerracePieces.StoneRail), GetPieceItem(PalaceTerracePieces.RoughPaving), GetPieceItem(PalaceTerracePieces.RankStone),
-                ITEM_PALACE_YARD, ITEM_PALACE_YARD + 1, ITEM_PALACE_YARD + 2, ITEM_PALACE_YARD + 3,
+                ITEM_PALACE_YARD, ITEM_PALACE_YARD + 1, ITEM_PALACE_YARD + 2, ITEM_PALACE_YARD + 3, ITEM_PALACE,
                 GetPieceItem(PalaceYardPieces.Fence), GetPieceItem(PalaceYardPieces.FencePost),
                 GetPieceItem(PalaceFortPieces.Base), GetPieceItem(PalaceFortPieces.Arch), GetPieceItem(PalaceFortPieces.GreatArch), GetPieceItem(PalaceFortPieces.Parapet), GetPieceItem(PalaceFortPieces.Stairs)),
             new HotbarGroup("지붕", GetPieceItem(KoreaPieces.TileRoof), GetPieceItem(KoreaPieces.HipRoof), GetPieceItem(KoreaPieces.CornerRoof), GetPieceItem(KoreaPieces.PavilionRoof),
@@ -664,6 +666,11 @@ namespace csgl3d
                 content.IconLabel = "궁";
                 content.IconColor = PALACE_ROOF_COLOR;
             }
+            else if (itemId == ITEM_PALACE)
+            {
+                content.IconLabel = "전";
+                content.IconColor = PALACE_ROOF_COLOR;
+            }
             else if (itemId >= ITEM_PALACE_YARD && itemId < ITEM_PALACE_YARD + YARD_LABELS.Length)
             {
                 content.IconLabel = YARD_LABELS[itemId - ITEM_PALACE_YARD];
@@ -696,6 +703,7 @@ namespace csgl3d
             if (itemId >= ITEM_CRAG && itemId < ITEM_CRAG + CRAG_LABELS.Length) return Crag.GetName((CragKind)(itemId - ITEM_CRAG + 1)) + " 세우기";
             if (itemId >= ITEM_BRIDGE && itemId < ITEM_BRIDGE + BRIDGE_LABELS.Length) return BridgePlan.GetName((BridgeKind)(itemId - ITEM_BRIDGE)) + " 놓기";
             if (itemId == ITEM_PALACE_ROOF) return "궁 지붕 (Ctrl + 휠 = 모양)";
+            if (itemId == ITEM_PALACE) return "궁 세우기 (궁 전체)";
             if (itemId >= ITEM_PALACE_YARD && itemId < ITEM_PALACE_YARD + YARD_LABELS.Length) return GetYardName((PalaceYardForm)(itemId - ITEM_PALACE_YARD)) + " 세우기";
             if (itemId >= ITEM_TREE) return GetTreeName(itemId - ITEM_TREE);
             if (itemId >= ITEM_THROW && itemId < ITEM_THROW + THROW_NAMES.Length) return THROW_NAMES[itemId - ITEM_THROW];

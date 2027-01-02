@@ -43,6 +43,7 @@ namespace KoreaVillage
             else if (kind == PalaceFortPieces.Arch || kind == PalaceFortPieces.GreatArch) BuildFortArch(kind);
             else if (kind == PalaceFortPieces.Parapet) BuildParapet(kind);
             else if (kind == PalaceFortPieces.Stairs) BuildFortStairs(kind);
+            else if (kind == PalaceGroundPieces.PackedYard) AddBox(-0.01f, 0.01f, -0.01f, 0.01f, -0.1f, -0.08f, WHITE, LAYER_STONE_BASE);      // 땅속에 있어 보이지 않는다
             else if (!TryBuildPalaceRoof(kind)) throw new ArgumentException("메시가 없는 궁의 부재입니다: " + kind.Name, nameof(kind));
         }
 

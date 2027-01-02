@@ -86,7 +86,7 @@ namespace KoreaVillage
             problem = CheckSize(form, baysX, baysY) ?? CheckSupports(baysX, baysY, form == PalaceRoofForm.Matbae);
             if (problem == null)
             {
-                if (form == PalaceRoofForm.TwoStory) BuildTwoStory(baysX, baysY, support, start);
+                if (form == PalaceRoofForm.TwoStory) BuildTwoStory(baysX, baysY, support, (x, y) => FindFloor(x, y, start));
                 else BuildRoof(form, 0, 0, baysX, baysY, support);
                 problem = FindConflict();
             }
@@ -101,11 +101,13 @@ namespace KoreaVillage
         /// <param name="originY">왼쪽 앞 모퉁이의 기둥 Y (월드)</param>
         /// <param name="yaw">용마루의 방향 (라디안)</param>
         /// <param name="support">공포의 윗면 (월드)</param>
-        internal void AppendRoof(PalaceRoofForm form, double originX, double originY, float yaw, int baysX, int baysY, float support, List<Piece> output)
+        /// <param name="innerFloorZ">이층의 안기둥이 서는 바닥 (월드). 이층이 아니면 쓰지 않는다</param>
+        internal void AppendRoof(PalaceRoofForm form, double originX, double originY, float yaw, int baysX, int baysY, float support, List<Piece> output, float innerFloorZ = 0.0f)
         {
             _plan = new PalaceRoofPlan();
             SetFrame(originX, originY, yaw);
-            BuildRoof(form, 0, 0, baysX, baysY, support);
+            if (form == PalaceRoofForm.TwoStory) BuildTwoStory(baysX, baysY, support, (x, y) => innerFloorZ);
+            else BuildRoof(form, 0, 0, baysX, baysY, support);
             output.AddRange(_plan.Pieces);
         }
 
@@ -281,7 +283,8 @@ namespace KoreaVillage
         }
 
         /// <summary>처마띠를 두르고, 한 칸 안쪽에 위층의 벽과 기둥, 다포, 지붕을 올린다</summary>
-        private void BuildTwoStory(int baysX, int baysY, float support, Piece start)
+        /// <param name="floorQuery">네모의 자리(칸)에서 안기둥이 서는 바닥의 높이 (월드)</param>
+        private void BuildTwoStory(int baysX, int baysY, float support, Func<float, float, float> floorQuery)
         {
             AddHipRing(0, 0, 0, baysX, baysY, support);
 
@@ -303,7 +306,7 @@ namespace KoreaVillage
                     GetSidePoint(k, x0, y0, x1, y1, i, 0.0f, out float x, out float y);
                     Add(KoreaPieces.PalaceColumnTop, x, y, wallTop, k);
                     Add(KoreaPieces.BracketHead, x, y, top, k);
-                    float ground = FindFloor(x, y, start);
+                    float ground = floorQuery(x, y);
                     for (float z = floor; z > ground + LEVEL; z -= KAN) Add(PalaceRoofPieces.InnerColumn, x, y, z, k);
                 }
             }
