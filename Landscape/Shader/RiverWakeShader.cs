@@ -25,6 +25,9 @@ namespace Landscape
         private int _locAir;                        // uAirLut 위치
         private int _locScreenSize;                 // uScreenSize 위치
         private int _locTime;                       // uTime 위치
+        private int _locHullCount;                  // uHullCount 위치
+        private int[] _locHullPlaces;               // uHullPlace 의 칸마다의 위치
+        private int[] _locHullShapes;               // uHullShape 의 칸마다의 위치
 
         /// <summary>
         /// 생성자 (GL 컨텍스트 필요)
@@ -56,6 +59,11 @@ namespace Landscape
             LoadUniform1f(_locTime, time);
         }
 
+        /// <summary>물을 그리지 않을 배의 속. `Bind` 한 뒤에 부른다.</summary>
+        /// <param name="hulls">이번 프레임의 배</param>
+        /// <param name="eye">카메라 위치 (월드)</param>
+        public void LoadHulls(RiverHulls hulls, Vertex3f eye) => hulls.Load(eye, _locHullCount, _locHullPlaces, _locHullShapes);
+
         protected override void BindAttributes()
         {
             BindAttribute(0, "aPlace");
@@ -69,6 +77,14 @@ namespace Landscape
             _locAir = GetUniformLocation("uAirLut");
             _locScreenSize = GetUniformLocation("uScreenSize");
             _locTime = GetUniformLocation("uTime");
+            _locHullCount = GetUniformLocation("uHullCount");
+            _locHullPlaces = new int[RiverHulls.CAPACITY];      // 생성자의 컴파일 중에 부르므로 여기서 만든다
+            _locHullShapes = new int[RiverHulls.CAPACITY];
+            for (int i = 0; i < RiverHulls.CAPACITY; i++)
+            {
+                _locHullPlaces[i] = GetUniformLocation($"uHullPlace[{i}]");
+                _locHullShapes[i] = GetUniformLocation($"uHullShape[{i}]");
+            }
         }
 
         private void LoadTexture(int location, int unit, uint texture)

@@ -26,8 +26,10 @@ namespace csgl3d
         private const float BOAT_SEAT_TIME = 5.0f;              // 이 시간이 지나도 못 가면 바로 세운다 (초)
         private const float BOAT_LEAVE_DISTANCE = 40.0f;        // 카메라의 피봇이 이보다 멀어지면 노를 놓는다 (m). 먼 곳으로 옮겨 갔을 때이다
         private const float BOAT_HAND_BLEND = 0.3f;             // 손을 노에 올리고 내리는 시간 (초)
-        private const float BOAT_HAND_RIGHT = 0.95f;            // 오른손이 쥐는 곳 (노가 걸린 자리에서 손잡이 끝까지의 비율)
-        private const float BOAT_HAND_LEFT = 0.68f;             // 왼손이 쥐는 곳
+        private const float BOAT_HAND_RIGHT = 0.97f;            // 오른손이 쥐는 곳 (노가 걸린 자리에서 손잡이 끝까지의 비율)
+        private const float BOAT_HAND_LEFT = 0.80f;             // 왼손이 쥐는 곳
+        private const float BOAT_ELBOW_OUT = 0.6f;              // 팔꿈치가 옆으로 벌어지는 정도. 아래로 1 에 대한 것
+        private const float BOAT_ELBOW_BACK = 0.3f;             // 팔꿈치가 뒤로 빠지는 정도
         private const float BOAT_PALM = 0.07f;                  // 손목에서 손바닥 가운데까지 (m)
         private const float BOAT_HAND_FOLD = 60.0f;             // 손가락을 구부리는 각 (도)
         private const float BOAT_CAMERA_BACK = 5.0f;            // 배를 몰 때 카메라가 더 물러나는 거리 (m)
@@ -37,6 +39,8 @@ namespace csgl3d
         private const float BOAT_WAKE_FRONT = 3.1f;             // 물살의 앞머리. 배의 가운데에서 물을 가르는 쪽으로 (m)
         private const float BOAT_WAKE_RADIUS = 0.9f;            // 물살의 반지름 (m)
         private const float BOAT_WAKE_DISTANCE = 120.0f;        // 이보다 먼 배의 물살은 그리지 않는다 (m)
+        private const float BOAT_DRY_LENGTH = 4.15f;            // 물을 그리지 않는 배의 속: 길이의 절반 (m)
+        private const float BOAT_DRY_WIDTH = 1.04f;             // 가운데 너비의 절반 (m)
 
         // ── 구조체 ───────────────────────────────────────────────────
 
@@ -59,6 +63,7 @@ namespace csgl3d
         private Boat _oarHandBoat;              // 손이 닿아 있는 노의 배. 놓은 뒤 손을 내리는 동안에도 남는다
         private bool _isOarHandFolded;          // 손가락을 감싸쥐었는가
         private bool _isOarBodyLeaned;          // 몸을 기울여 두었는가
+        private bool _isArmRollBeforeOar;       // 노를 잡기 전의 팔 비틀기 설정
         private readonly List<BoatRider> _boatRiders = new List<BoatRider>();       // 움직이는 배 위의 캐릭터 (재사용)
 
         // ── 비공개함수 ───────────────────────────────────────────────
@@ -272,11 +277,22 @@ namespace csgl3d
                 if (!wasHolding) return;
                 _human.ClearArmTarget(true);
                 _human.ClearArmTarget(false);
+                _human.SetArmPole(true, null);
+                _human.SetArmPole(false, null);
+                _human.IsArmRollEnabled = _isArmRollBeforeOar;
                 return;
+            }
+            if (!wasHolding)
+            {
+                // 팔 비틀기는 손을 골반 쪽으로 돌린다. 막대를 위에서 쥘 때에는 손목이 꼬이므로 끈다
+                _isArmRollBeforeOar = _human.IsArmRollEnabled;
+                _human.IsArmRollEnabled = false;
             }
 
             float weight = _oarHandWeight * _oarHandWeight * (3.0f - 2.0f * _oarHandWeight);
             Matrix4x4f model = _oarHandBoat.GetModel(Vertex3f.Zero);
+            double facing = _oarHandBoat.Yaw + BOAT_SEAT_TURN * Math.PI / 180.0;
+            Vertex3f ahead = new Vertex3f((float)Math.Cos(facing), (float)Math.Sin(facing), 0.0f), right = new Vertex3f(ahead.y, -ahead.x, 0.0f);
             for (int hand = 0; hand < 2; hand++)
             {
                 bool isLeft = hand == 0;
@@ -286,6 +302,9 @@ namespace csgl3d
                 goal = goal + (shoulder - goal).Normalized * BOAT_PALM;       // 손목은 손바닥보다 몸 쪽에 있다
                 Vertex3f from = isLeft ? _human.GetLeftHandPosition() : _human.GetRightHandPosition();
                 Vertex3f target = from + (goal - from) * weight;
+                // 팔꿈치는 아래, 바깥, 조금 뒤를 향한다
+                Vertex3f elbow = right * (isLeft ? -BOAT_ELBOW_OUT : BOAT_ELBOW_OUT) - ahead * BOAT_ELBOW_BACK - Vertex3f.UnitZ;
+                _human.SetArmPole(isLeft, elbow);
                 _human.SetArmWorldTarget(isLeft, target, target);
             }
             _human.ApplyArmIK();
@@ -294,11 +313,16 @@ namespace csgl3d
         /// <summary>가까운 배가 물을 가르는 물살을 넣는다. 강을 그리기 전에 부른다.</summary>
         private void TouchBoatWater(Vertex3f eye)
         {
-            if (_boats == null) return;
+            if (_boats == null || _river == null) return;
+            // 가릴 수 있는 배의 수에 한도가 있으므로, 타고 있는 배를 먼저 넣는다
+            Boat first = _rowedBoat ?? _aboardBoat;
+            if (first != null) _river.Hulls.Add(new Vertex3f((float)first.X, (float)first.Y, first.Z + first.Bob), first.Yaw, first.Pitch, BOAT_DRY_LENGTH, BOAT_DRY_WIDTH);
             for (int i = 0; i < _boats.Boats.Count; i++)
             {
                 Boat boat = _boats.Boats[i];
                 double dx = boat.X - eye.x, dy = boat.Y - eye.y;
+                if (boat != first && dx * dx + dy * dy <= BOAT_WAKE_DISTANCE * BOAT_WAKE_DISTANCE)       // 배 안에는 물을 그리지 않는다
+                    _river.Hulls.Add(new Vertex3f((float)boat.X, (float)boat.Y, boat.Z + boat.Bob), boat.Yaw, boat.Pitch, BOAT_DRY_LENGTH, BOAT_DRY_WIDTH);
                 Vertex2f velocity = boat.WaterVelocity;
                 float speed = (float)Math.Sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
                 if (speed < 0.05f || dx * dx + dy * dy > BOAT_WAKE_DISTANCE * BOAT_WAKE_DISTANCE) continue;

@@ -43,17 +43,17 @@ namespace KoreaVillage
         private const float SIDE_REACH = 0.9f;          // 재는 너비 (배의 너비에 대한 비율)
         private const float BOW_RISE = 2.2f;            // 이물 끝에서 이 길이는 밑판이 들려 있어 얕아도 된다 (m)
 
-        private const float ROW_SPEED = 2.2f;           // 노로 가는 빠르기. 물에 대한 것이다 (m/s)
-        private const float BACK_SPEED = 0.9f;          // 뒤로 가는 빠르기 (m/s)
+        private const float ROW_SPEED = 3.4f;           // 노로 가는 빠르기. 물에 대한 것이다 (m/s)
+        private const float BACK_SPEED = 1.4f;          // 뒤로 가는 빠르기 (m/s)
         private const float BACK_ANGLE = 95.0f;         // 가려는 쪽이 이보다 뒤이면 물러나면서 돈다 (도)
         private const float STALL_ANGLE = 20.0f;        // 이보다 비스듬히 가려는데 끼어 있으면 저절로 빠져나온다 (도)
         private const float STALL_SPEED = 0.10f;        // 이보다 느리면 낀 것으로 본다 (m/s, 라디안/초)
         private const float STALL_TIME = 0.5f;          // 이만큼 끼어 있으면 반대쪽으로 빼기 시작한다 (초)
         private const float STALL_BACK = 1.5f;          // 빼는 시간 (초)
-        private const float TURN_SPEED = 35.0f;         // 도는 빠르기의 한도 (도/초)
+        private const float TURN_SPEED = 42.0f;         // 도는 빠르기의 한도 (도/초)
         private const float TURN_GAIN = 1.3f;           // 남은 각에 따라 도는 빠르기 (1/초)
         private const float TURN_TIME = 0.5f;           // 도는 빠르기가 바뀌는 시간 (초)
-        private const float ROW_TIME = 1.1f;            // 저을 때 빨라지는 시간 (초)
+        private const float ROW_TIME = 0.85f;           // 저을 때 빨라지는 시간 (초)
         private const float GLIDE_TIME = 2.6f;          // 젓지 않을 때 느려지는 시간 (초)
         private const float SIDE_TIME = 0.7f;           // 옆으로 밀리던 것이 멈추는 시간 (초)
         private const float STOP_TIME = 0.5f;           // 노를 놓은 배가 멈추는 시간 (초)
@@ -71,6 +71,7 @@ namespace KoreaVillage
         private const float LANDING_REACH = 0.5f;       // 이물에서 이만큼 앞의 땅을 보고 내릴 수 있는지 정한다 (m)
         private const float LANDING_DEPTH = 0.5f;       // 그곳의 물이 이보다 얕으면 내릴 수 있다 (m)
         private const float GANGWAY = 0.6f;             // 이물 앞에 나루터가 있으면 이만큼 앞까지 발판이 있는 것으로 본다 (m)
+        private const float GANGWAY_SIDE = 0.6f;        // 이물 앞에서 나루터를 찾는 양옆의 너비 (m)
         private const float GANGWAY_RISE = 0.75f;       // 이물 앞의 판이 수면에서 이보다 높으면 건너가지 못한다 (m)
 
 
@@ -606,11 +607,15 @@ namespace KoreaVillage
         private bool IsDeckAhead(Boat boat)
         {
             if (Deck == null) return false;
+            // 이물은 너비가 있으므로 가운데가 조금 비껴 대어도 건너갈 수 있게 양옆도 본다
             for (float reach = 0.25f; reach <= GANGWAY + 0.01f; reach += 0.35f)
             {
-                boat.GetPlace(BoatHull.END + reach, 0.0f, out double x, out double y);
-                float? top = Deck((float)x, (float)y, boat.Z + GANGWAY_RISE);
-                if (top.HasValue && top.Value > boat.Z) return true;
+                for (int side = -1; side <= 1; side++)
+                {
+                    boat.GetPlace(BoatHull.END + reach, side * GANGWAY_SIDE, out double x, out double y);
+                    float? top = Deck((float)x, (float)y, boat.Z + GANGWAY_RISE);
+                    if (top.HasValue && top.Value > boat.Z) return true;
+                }
             }
             return false;
         }

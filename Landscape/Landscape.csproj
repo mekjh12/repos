@@ -87,6 +87,7 @@
     <Compile Include="Shader\FogColorShader.cs" />
     <Compile Include="Shader\FogTraceShader.cs" />
     <Compile Include="Shader\RiverShader.cs" />
+    <Compile Include="River\RiverHulls.cs" />
     <Compile Include="Shader\RiverSplashShader.cs" />
     <Compile Include="Shader\RiverWakeShader.cs" />
     <Compile Include="Shader\WaterReflectShader.cs" />
@@ -102,6 +103,7 @@
     <None Include="Shader\Fog.vert" />
     <None Include="Shader\FogBlend.frag" />
     <None Include="Shader\FogTrace.frag" />
+    <None Include="Shader\inc_water_hull.glsl" />
     <None Include="Shader\River.frag" />
     <None Include="Shader\River.vert" />
     <None Include="Shader\RiverSplash.frag" />

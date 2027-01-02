@@ -14,11 +14,11 @@ namespace KoreaVillage
     {
         private const float SWING = 8.0f;           // 손잡이가 한쪽으로 가는 각 (도)
         private const float LEAN = 5.0f;            // 그때 몸이 기우는 각 (도)
-        private const float STROKE_RATE = 0.62f;    // 1초에 젓는 횟수
+        private const float STROKE_RATE = 0.75f;    // 1초에 젓는 횟수
         private const float EFFORT_TIME = 0.35f;    // 힘이 바뀌는 데 걸리는 시간 (초)
 
         internal static readonly Vertex3f PIVOT = new Vertex3f(-3.9f, 0.16f, 0.76f);        // 노가 걸린 자리 (배의 좌표)
-        internal static readonly Vertex3f GRIP = new Vertex3f(1.38f, -0.16f, 0.40f);        // 손잡이의 끝 (걸린 자리에서)
+        internal static readonly Vertex3f GRIP = new Vertex3f(1.38f, -0.16f, 0.52f);        // 손잡이의 끝 (걸린 자리에서)
 
         private float _phase;           // 젓는 박자 (라디안)
 

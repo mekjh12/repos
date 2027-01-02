@@ -10,6 +10,7 @@
 // ══════════════════════════════════════════════════════════════
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"      // GBufDecodeDepth()
 #include "./../../Shader/DeferredShader/inc_water.glsl"        // GetFoam(), GetFoamColor(), 공기 원근
+#include "inc_water_hull.glsl"                      // IsInHull()
 
 uniform sampler2D gDepth;                   // G-버퍼의 선형 깊이
 uniform sampler2D uRipple;                  // B = 거품의 무늬 (되풀이된다)
@@ -45,6 +46,7 @@ void main()
     float sceneZ = GBufDecodeDepth(textureLod(gDepth, gl_FragCoord.xy / uScreenSize, 0.0).r);
     float depth  = (sceneZ - vViewZ) / vViewZ * length(vRelative) * toEye.z;
     if (depth <= 0.0 || toEye.z <= 0.0) discard;
+    if (uHullCount > 0 && IsInHull(vRelative * (sceneZ / vViewZ))) discard;        // 배의 속
 
     vec2  p = vPlace / vRadius;             // 반지름이 1 인 자리
     float r = length(p);

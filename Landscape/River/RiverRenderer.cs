@@ -90,6 +90,9 @@ namespace Landscape
         private float _time;                                        // 시계 (초)
         private Vertex2f _drift;                                    // 바람이 잔물결을 민 정도 (0 ~ 1)
 
+        /// <summary>물을 그리지 않을 배의 속. 매 프레임 `Render` 앞에 넣는다. 그리고 나면 비운다</summary>
+        public RiverHulls Hulls { get; } = new RiverHulls();
+
         /// <summary>수면을 그리는가</summary>
         public bool IsEnabled { get; set; } = true;
 
@@ -313,12 +316,14 @@ namespace Landscape
             Advance(duration);
             if (!IsEnabled || width <= 0 || height <= 0)
             {
+                Hulls.Clear();
                 _wakes.ClearMoving();
                 return;
             }
 
             if (!Look(viewProj, eye) && _splashes.Count == 0)
             {
+                Hulls.Clear();
                 _wakes.ClearMoving();
                 return;
             }
@@ -355,10 +360,11 @@ namespace Landscape
             }
             _reflection.EndCount();
             GpuTimerManager.Begin("Water_Wake");
-            if (_keys.Count > 0) _wakes.Render(depth, _ripple, airLut, width, height, _time);
+            if (_keys.Count > 0) _wakes.Render(depth, _ripple, airLut, width, height, _time, Hulls, eye);
             _splashes.Render(depth, airLut, width, height);     // 물방울은 수면보다 높이 튀므로 수면이 보이지 않아도 그린다
             GpuTimerManager.End("Water_Wake");
             _wakes.ClearMoving();
+            Hulls.Clear();
             Gl.BindVertexArray(0);
             _isSceneCopied = false;         // 다음 프레임에는 다시 베낀다
             _isReflectionReady = false;
@@ -422,6 +428,7 @@ namespace Landscape
             _shader.Bind();
             _shader.LoadTextures(depth, _scene, _ripple, skyLut, airLut, reflection);
             _shader.LoadFrame(_ground, eye, width, height, _time, _drift);
+            _shader.LoadHulls(Hulls, eye);
             foreach ((int x, int y) key in _keys)
             {
                 Surface surface = _surfaces[key];

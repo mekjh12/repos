@@ -232,6 +232,16 @@ namespace Animate
         // ====== 팔 IK 메서드 (신규) ======
 
         /// <summary>
+        /// 팔꿈치가 향할 방향을 정한다. null 이면 IK 가 목표의 자리에서 구한다
+        /// </summary>
+        /// <param name="isLeft">true면 왼팔</param>
+        /// <param name="pole">월드 방향</param>
+        public void SetArmPole(bool isLeft, Vertex3f? pole)
+        {
+            if ((isLeft ? _leftArmTwoBoneIK : _rightArmTwoBoneIK) is ArmTwoBoneIK arm) arm.Pole = pole;
+        }
+
+        /// <summary>
         /// 팔 타겟 위치 설정
         /// </summary>
         public void SetArmWorldTarget(bool isLeft, Vertex3f targetPosition, Vertex3f lookat)

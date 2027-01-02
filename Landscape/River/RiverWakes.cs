@@ -106,13 +106,14 @@ namespace Landscape
         /// <param name="width">화면 너비 (픽셀)</param>
         /// <param name="height">화면 높이 (픽셀)</param>
         /// <param name="time">시계 (초)</param>
-        public void Render(uint depth, uint ripple, uint airLut, int width, int height, float time)
+        public void Render(uint depth, uint ripple, uint airLut, int width, int height, float time, RiverHulls hulls, Vertex3f eye)
         {
             int moving = _moving.Count / FLOATS;
             if (Count == 0 && moving == 0) return;
 
             _shader.Bind();
             _shader.LoadFrame(depth, ripple, airLut, width, height, time);
+            _shader.LoadHulls(hulls, eye);
             if (Count > 0)
             {
                 Gl.BindVertexArray(_vao);

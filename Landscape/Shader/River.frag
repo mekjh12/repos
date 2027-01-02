@@ -14,6 +14,7 @@
 #include "./../../Shader/DeferredShader/inc_gbuffer.glsl"      // GBufDecodeDepth()
 #include "./../../Shader/DeferredShader/inc_water.glsl"        // 물의 색, 공기 원근
 #include "./../../Structures/Shader/inc_structure_ground.glsl"                           // GetHighWeight()
+#include "inc_water_hull.glsl"                      // IsInHull()
 
 uniform sampler2D gDepth;                   // G-버퍼의 선형 깊이
 uniform sampler2D uScene;                   // 물을 그리기 전의 화면
@@ -115,6 +116,7 @@ void main()
     vec3  small  = GetRipple(base * 3.0 - uDrift * 1.7, vFlow.xy * 3.0, FLOW_PERIOD * 0.7);
     vec4  still  = texture(uRipple, base * 0.6);                // 움직이지 않는 무늬. 여울은 늘 같은 자리에서 더 부서지고, 물가의 선은 늘 같은 자리에서 굽는다
     float still2 = texture(uRipple, base * 2.0 + 0.3).g;
+    if (uHullCount > 0 && IsInHull(vRelative * (GBufDecodeDepth(textureLod(gDepth, uv, 0.0).r) / vViewZ))) discard;     // 배의 속
     if (depth <= 0.0)
     {
         PaintWetGround(uv, -depth, still.b - 0.5);
