@@ -26,6 +26,7 @@ namespace csgl3d
         private const float RAMPART_END_REACH = 5.0f;               // 겨눈 자리가 점에서 이 안이면 그 점을 고른 것으로 본다 (m)
         private const float RAMPART_WATER_GAP = 5.0f;               // 물가에서 떨어져 있을 거리 (m)
         private const float RAMPART_FARM_GAP = 3.0f;                // 논밭에서 떨어져 있을 거리 (m)
+        private const float RAMPART_KEEP = 5.0f;                    // 집과 논밭, 궁을 성벽에서 띄우는 거리 (m)
         private const int RAMPART_PREVIEW_MS = 120;                 // 이어 볼 성벽을 다시 재는 간격 (ms)
 
         // ── 멤버변수 ─────────────────────────────────────────────────
@@ -52,6 +53,8 @@ namespace csgl3d
             _rampartRenderer = new RampartRenderer(StrRes.PROJECT_PATH, _ramparts, _structureGround, _structureRenderer, _structures.ZoneSize);
             _rampartPlanner = new RampartPlanner(_ramparts, _structures, zoneHeight, GetRampartBlock);
             _hiZ.AttachRenderer(_rampartRenderer);
+            _worldVillages.Ramparts = _ramparts;
+            _farmMaker.Ramparts = _ramparts;
         }
 
         private bool IsRampartSelected()
@@ -64,6 +67,12 @@ namespace csgl3d
         {
             if (_palaceGround.GetWaterDistance(worldX, worldY) < RAMPART_WATER_GAP) return "물이 있음";
             return _farms.IsReserved(worldX, worldY, RAMPART_FARM_GAP) ? "논밭이 있음" : null;
+        }
+
+        /// <summary>그 자리가 성벽에서 떨어져 있는가. 집과 논밭을 놓을 때 본다</summary>
+        private bool IsAwayFromRampart(double worldX, double worldY)
+        {
+            return _ramparts == null || !_ramparts.IsNear(worldX, worldY, RAMPART_KEEP, null, -1, -1);
         }
 
         /// <summary>다음 점에 세울 것이나 밖의 방향을 바꾼다.</summary>
@@ -185,16 +194,22 @@ namespace csgl3d
                 if (length > 1.0f)
                 {
                     _rampartGate = RampartPlanner.CreateGatePlan(new RampartPoint(aim.x, aim.y, 0.0f, 0.0f, RampartPointKind.Gate, dx / length, dy / length), isOuterLeft);
-                    _rampartGate.GetPad(out double centerX, out double centerY, out double halfX, out double halfY);
-                    Vertex3f center = _rampartGate.At(centerX, centerY, 0.0f);
-                    _rampartPad = new TerrainPad(PadMode.Level, center.x, center.y, _rampartGate.Yaw, (float)halfX * KoreaPieces.KAN, (float)halfY * KoreaPieces.KAN, 0.0f);
-                    if (_terrainStreamer.NearZoneStreamer.TryGetPadAverage(_rampartPad, out float average)) _rampartPad = _rampartPad.WithHeight(average);
-                    else problem = "지형 높이가 없음";
-                    problem = problem ?? GetPadProblem(_rampartPad, out _);
+                    problem = MeasureGatePad(_rampartGate, out _rampartPad);
                 }
             }
             _rampartDraft = _rampartPlanner.Plan(_rampartCurrent, _rampartFirst, isOuterLeft, aim.x, aim.y, _rampartKind, isClosing, _rampartPad.Height);
             if (problem != null) _rampartDraft.Block(problem);
+        }
+
+        /// <summary>성문을 세우기 전에 고를 땅. 고를 수 없으면 그 까닭을 돌려준다</summary>
+        private string MeasureGatePad(PalaceYardPlan gate, out TerrainPad pad)
+        {
+            gate.GetPad(out double centerX, out double centerY, out double halfX, out double halfY);
+            Vertex3f center = gate.At(centerX, centerY, 0.0f);
+            pad = new TerrainPad(PadMode.Level, center.x, center.y, gate.Yaw, (float)halfX * KoreaPieces.KAN, (float)halfY * KoreaPieces.KAN, 0.0f);
+            if (!_terrainStreamer.NearZoneStreamer.TryGetPadAverage(pad, out float average)) return "지형 높이가 없음";
+            pad = pad.WithHeight(average);
+            return GetPadProblem(pad, out _);
         }
 
         /// <summary>이어 본 것을 놓는다.</summary>

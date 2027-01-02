@@ -41,6 +41,9 @@ namespace KoreaVillage
         private volatile int _doneCount;                // 살펴본 마을의 수
         private volatile int _totalCount;               // 살펴볼 마을의 수
 
+        /// <summary>놓인 성벽. 논밭을 그 둘레에 두지 않는다. 없으면 null</summary>
+        public RampartField Ramparts { get; set; }
+
         /// <summary>하는 중인가</summary>
         public bool IsRunning => _task != null;
 
@@ -80,6 +83,7 @@ namespace KoreaVillage
             Stop();
             if (_ground == null) return false;
 
+            _ground.CopyWalls(Ramparts);
             _streamer.SaveNow();
             List<(int x, int y)> zones = _streamer.CollectSavedZones();
             List<(double x, double y)> trees = new List<(double x, double y)>();

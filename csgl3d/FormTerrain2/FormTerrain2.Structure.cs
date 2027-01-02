@@ -109,7 +109,7 @@ namespace csgl3d
             _palaceInteriorPlanner = new PalaceInteriorPlanner(_structures);         // 전각 안 꾸미기 (FormTerrain2.PalaceInterior.cs)
             _palaceYardPlanner = new PalaceYardPlanner(_structures, _piecePlacer, _palaceRoofPlanner, zoneHeight);     // 회랑과 궁담 두르기 (FormTerrain2.PalaceYard.cs)
             _buildingPlacer = new BuildingPlacer(_structures, _piecePlacer);
-            _villageMaker = new VillageMaker(_structures, _buildingPlacer, _piecePlacer, new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded));
+            _villageMaker = new VillageMaker(_structures, _buildingPlacer, _piecePlacer, new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded, IsAwayFromRampart));
             _structureGroundCover = new StructureGroundCover(_structures, new StructureYardGround(_structures));
             RiverBed riverBed = new RiverBed();
             _terrainStreamer.NearZoneStreamer.River = riverBed;    // 강바닥과 강가를 수면에 맞춘다. 지도는 아래의 _river 가 넣는다
@@ -131,6 +131,7 @@ namespace csgl3d
                 Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"), Path.Combine(ProjectFolder.CliffCache, _world.Name))
             { Strength = _theme.Ground.CragStrength, Steepness = (float)Math.Tan(_theme.Ground.CragSlope * Math.PI / 180.0) };
             InitRamparts(zoneHeight);   // 성벽 (FormTerrain2.Rampart.cs)
+            InitCity();                 // 도성 한 번에 만들기 (FormTerrain2.City.cs)
             _chimneySmoke = new ChimneySmoke(StrRes.PROJECT_PATH, _structures, _structureStreamer, _structureGround) { Wind = _wind };
             _river = new RiverRenderer(StrRes.PROJECT_PATH, _terrainStreamer, _structureGround, riverBed, _structures, Path.Combine(ProjectFolder.Terrain, _world.Name, "Tiles"),
                 Path.Combine(ProjectFolder.RiverCache, _world.Name + ".river"), Constants.TERRAIN_ZONE_SIZE)
@@ -263,6 +264,7 @@ namespace csgl3d
             _padLines.Clear();
 
             UpdateBlueprintSaving(camera);
+            UpdateCity(camera);                  // FormTerrain2.City.cs
             UpdateVillage(camera);
             UpdateWorldVillages(camera);
             UpdateFarms(camera);
@@ -722,6 +724,7 @@ namespace csgl3d
             _worldVillages = null;
             _worldBridges?.Dispose();
             _worldBridges = null;
+            DisposeCity();
             DisposeFarms();
             _rocks?.Dispose();
             _rocks = null;

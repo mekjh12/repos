@@ -59,6 +59,16 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="City\CityArea.cs" />
+    <Compile Include="City\CityFarFinder.cs" />
+    <Compile Include="City\CityGround.cs" />
+    <Compile Include="City\CityMaker.cs" />
+    <Compile Include="City\CityPlan.cs" />
+    <Compile Include="City\CityScout.cs" />
+    <Compile Include="City\CityStreetPlanner.cs" />
+    <Compile Include="City\CityTerrain.cs" />
+    <Compile Include="City\CityWallBuilder.cs" />
+    <Compile Include="City\CityWallTracer.cs" />
     <Compile Include="Rampart\Rampart.cs" />
     <Compile Include="Rampart\RampartField.cs" />
     <Compile Include="Rampart\RampartLeg.cs" />

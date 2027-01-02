@@ -307,6 +307,9 @@ namespace csgl3d
             AddMenuButton("btnVillage", "마을 만들기", RequestVillage, "둘레에 마을 하나를 만듭니다. 만드는 중에 누르면 멈춥니다", SplitRow(villageRow, 0, 2));
             AddMenuButton("btnVillageClear", "마을 지우기", () => Confirm("둘레에 자동으로 놓은 마을을 지울까요?", RemoveVillages), "둘레에 자동으로 놓은 집과 나무를 지웁니다. 손으로 지은 것은 남습니다", SplitRow(villageRow, 1, 2));
             AddMenuButton("btnVillageKind", "마을의 성격", CycleVillageCharacter, "만들 마을을 바꿉니다 (땅을 보고 정함, 반촌, 농촌, 주막거리, 산골)");
+            Rect cityRow = NextRowRect(0);
+            AddMenuButton("btnCity", "도성 만들기", RequestCity, "좋은 자리를 찾아 성벽과 성문, 궁, 마을을 한 번에 만듭니다. 둘레에 자리가 없으면 갈 곳을 알려 줍니다. 만드는 중에 누르면 멈춥니다", SplitRow(cityRow, 0, 2));
+            AddMenuButton("btnCityClear", "도성 지우기", () => Confirm("캐릭터가 있는 성벽과 그 안의 궁, 마을을 모두 지울까요?", RequestCityRemoval), "캐릭터가 안에 있거나 가까이 있는 성벽과 그 안의 궁, 마을을 지웁니다. 고른 땅은 남습니다", SplitRow(cityRow, 1, 2));
             Rect worldVillageRow = NextRowRect(0);
             AddMenuButton("btnWorld", "월드 마을", RequestWorldVillages, "월드 곳곳에 마을을 놓습니다. 놓는 중에 누르면 멈춥니다", SplitRow(worldVillageRow, 0, 2));
             AddMenuButton("btnWorldClear", "월드 지우기", () => Confirm("월드에 자동으로 놓은 마을을 모두 지울까요?", StartWorldVillageRemoval), "월드에 자동으로 놓은 마을을 모두 지웁니다", SplitRow(worldVillageRow, 1, 2));

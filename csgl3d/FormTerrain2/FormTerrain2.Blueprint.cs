@@ -70,6 +70,7 @@ namespace csgl3d
         {
             if (_villageMaker == null) return;
 
+            StopCity();
             StopWorldVillages();
             StopWorldBridges();
             StopFarms();
@@ -203,6 +204,7 @@ namespace csgl3d
                     return;
                 }
 
+                StopCity();
                 StopFarms();
                 StopWorldBridges();
                 StopWorldVillages();   // 두 가지를 함께 하면 같은 자리에 겹쳐 놓을 수 있다
@@ -232,6 +234,7 @@ namespace csgl3d
             if (_worldVillageToggleRequested)
             {
                 _worldVillageToggleRequested = false;
+                StopCity();
                 StopFarms();
                 StopWorldBridges();
                 _villageMaker.Stop();
@@ -270,6 +273,7 @@ namespace csgl3d
         {
             if (_worldVillages == null) return;
 
+            StopCity();
             _villageMaker.Stop();
             StopFarms();
             StopWorldBridges();

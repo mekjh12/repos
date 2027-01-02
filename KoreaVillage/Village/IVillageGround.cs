@@ -20,6 +20,9 @@ namespace KoreaVillage
         /// <summary>그 존의 구조물을 다 읽었는가. 읽지 않은 존에는 놓지 않는다</summary>
         bool IsZoneLoaded(int zoneX, int zoneY);
 
+        /// <summary>마을이 써도 되는 땅인가. 성벽의 둘레나 도성의 궁 안이면 false. 물과 길은 보지 않는다</summary>
+        bool IsOpen(double worldX, double worldY);
+
         /// <summary>물가까지의 거리 (m). 물 안쪽은 음수. 멀면 큰 값</summary>
         float GetWaterDistance(double worldX, double worldY);
 

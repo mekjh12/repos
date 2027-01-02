@@ -75,7 +75,7 @@ namespace KoreaVillage
             return true;
         }
 
-        /// <summary>집터 전체가 마을을 놓을 만한 땅인가: 존을 읽었고, 물과 길을 피하고, 높이 차이가 maxDrop 안이다.</summary>
+        /// <summary>집터 전체가 마을을 놓을 만한 땅인가: 존을 읽었고, 물과 길과 성벽을 피하고, 높이 차이가 maxDrop 안이다.</summary>
         public bool IsGroundGood(VillageLot lot, float maxDrop)
         {
             float lowest = float.MaxValue, highest = float.MinValue;
@@ -84,7 +84,7 @@ namespace KoreaVillage
                 {
                     lot.ToWorld((i / (float)GROUND_SAMPLES - 0.5f) * lot.Width, (j / (float)GROUND_SAMPLES - 0.5f) * lot.Depth, out double x, out double y);
                     if (!_ground.IsZoneLoaded(_store.ToZone(x), _store.ToZone(y))) return false;
-                    if (_ground.GetWayDistance(x, y) < WAY_GAP || _ground.GetWaterDistance(x, y) < WATER_GAP) return false;
+                    if (_ground.GetWayDistance(x, y) < WAY_GAP || _ground.GetWaterDistance(x, y) < WATER_GAP || !_ground.IsOpen(x, y)) return false;
 
                     float? height = _ground.SampleHeight((float)x, (float)y);
                     if (!height.HasValue) return false;
@@ -126,7 +126,7 @@ namespace KoreaVillage
         {
             piece = null;
             float? height = _ground.SampleHeight((float)x, (float)y);
-            if (!height.HasValue || !_ground.IsZoneLoaded(_store.ToZone(x), _store.ToZone(y))) return false;
+            if (!height.HasValue || !_ground.IsZoneLoaded(_store.ToZone(x), _store.ToZone(y)) || !_ground.IsOpen(x, y)) return false;
             if (!_piecePlacer.TryCreate(kind, x, y, yaw, height.Value, 0.0f, false, out piece)) return false;
             if (piece.TopZ - kind.Rise - piece.BottomZ - PiecePlacer.FOUNDATION_DEPTH > maxFoundation) return false;
             if (_piecePlacer.FindConflict(piece) != null) return false;

@@ -61,6 +61,12 @@ namespace KoreaVillage
             else _ramparts[index] = changed;
         }
 
+        /// <summary>성벽 하나를 통째로 뺀다. 저장은 `Save` 가 한다</summary>
+        public void Remove(Rampart rampart)
+        {
+            _ramparts.Remove(rampart);
+        }
+
         /// <summary>구간 하나를 뺀다. 가운데를 빼면 성벽이 둘로 나뉜다. 저장은 `Save` 가 한다</summary>
         public void RemoveLeg(Rampart rampart, int leg)
         {

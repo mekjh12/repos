@@ -69,7 +69,7 @@ namespace csgl3d
             _terrainRenderer.LandUse.Land = _farms;              // 먼 땅에도 논밭의 색을 칠한다
             _terrainStreamer.NearZoneStreamer.Land = _farms;     // 첫 존을 읽기 전에 넣어야 닦은 땅이 바로 올라온다
             _farmMaker = new FarmMaker(_structureStreamer, _terrainStreamer, _farms);
-            _farmPlotMaker = new FarmPlotMaker(new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded), _structureGroundCover, _farms);
+            _farmPlotMaker = new FarmPlotMaker(new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded, IsAwayFromRampart), _structureGroundCover, _farms);
         }
 
         /// <summary>월드의 마을에 논밭을 만들도록 요청한다. 만드는 중이면 멈춘다. (메뉴)</summary>
@@ -106,7 +106,7 @@ namespace csgl3d
                     ShowFarmResult("멈춤");
                     return;
                 }
-                if (_worldVillages.IsRunning || _villageMaker.IsRunning)
+                if (_worldVillages.IsRunning || _villageMaker.IsRunning || IsCityRunning())
                 {
                     _hudGroup.SetText("culled", "논밭: 마을을 다 놓으면 저절로 만든다");
                     return;

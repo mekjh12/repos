@@ -338,7 +338,7 @@ namespace KoreaVillage
         private bool IsGroundGood(double worldX, double worldY)
         {
             if (!_ground.IsZoneLoaded(_store.ToZone(worldX), _store.ToZone(worldY))) return false;
-            if (_ground.GetWayDistance(worldX, worldY) < WAY_GAP || _ground.GetWaterDistance(worldX, worldY) < WATER_GAP) return false;
+            if (_ground.GetWayDistance(worldX, worldY) < WAY_GAP || _ground.GetWaterDistance(worldX, worldY) < WATER_GAP || !_ground.IsOpen(worldX, worldY)) return false;
 
             float x = (float)worldX, y = (float)worldY;
             float? east = _ground.SampleHeight(x + SLOPE_REACH, y), west = _ground.SampleHeight(x - SLOPE_REACH, y);

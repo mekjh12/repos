@@ -23,6 +23,8 @@ namespace KoreaVillage
     /// | 주막거리 | 어귀에 느티나무, 길가에 수양버들, 뒤꼍에 감나무 |
     /// | 산골 | 마을 둘레에 소나무와 참나무, 낮은 곳에 단풍나무, 뒤꼍에 감나무 |
     ///
+    /// 도성(`CreateCapital`)은 크기에 맞춰 그때그때 만든다. 기와집과 초가가 섞이고, 주막 셋과 사당, 정자가 있다. 큰길에 버드나무가 선다
+    ///
     /// > 나무를 더하거나 줄일 때는 성격마다의 `Trees` 만 고친다. 위에 적은 것이 먼저 자리를 잡는다
     /// </summary>
     public sealed class VillageCharacter
@@ -171,12 +173,54 @@ namespace KoreaVillage
         /// <summary>어귀에 돌탑을 쌓는가</summary>
         public bool HasStoneTower { get; private set; }
 
+        /// <summary>성벽이 두른 마을인가. 성문이 어귀이므로 장승과 홍살문을 세우지 않는다</summary>
+        public bool IsWalled { get; private set; }
+
+        /// <summary>집 한 채마다 살펴보는 자리의 수</summary>
+        internal int SpotTries { get; private set; } = 70;
+
         /// <summary>심을 나무의 규칙. 앞의 것부터 자리를 잡는다</summary>
         internal IReadOnlyList<VillageTreeRule> Trees { get; private set; }
 
         private VillageCharacter(string name)
         {
             Name = name;
+        }
+
+        /// <summary>도성의 마을. 길을 따라 집이 빽빽하다</summary>
+        /// <param name="name">이름</param>
+        /// <param name="radius">반지름 (m)</param>
+        /// <param name="households">집터의 수</param>
+        internal static VillageCharacter CreateCapital(string name, float radius, int households)
+        {
+            return new VillageCharacter(name)
+            {
+                Radius = radius,
+                Households = households,
+                ManorShare = 0.3,
+                RowHouseShare = 0.25,
+                MaxRow = 2,
+                Gap = 2.0f,
+                FenceShare = 1.0,
+                Inns = 3,
+                HasShrine = true,
+                HasPavilion = true,
+                IsWalled = true,
+                SpotTries = 260,
+                Trees = new[]
+                {
+                    new VillageTreeRule(VillagePlaceKind.Well, TreeSpot.Around, TreeSpecies.Zelkova, 1.0, 1, 1),
+                    new VillageTreeRule(VillagePlaceKind.Shrine, TreeSpot.Side, TreeSpecies.Ginkgo, 1.0, 1, 1),
+                    new VillageTreeRule(VillagePlaceKind.Shrine, TreeSpot.Behind, TreeSpecies.RedPine, 1.0, 3, 5),
+                    new VillageTreeRule(VillagePlaceKind.Pavilion, TreeSpot.Around, TreeSpecies.RedPine, 1.0, 1, 2),
+                    new VillageTreeRule(VillagePlaceKind.Pavilion, TreeSpot.Around, TreeSpecies.Maple, 1.0, 1, 2),
+                    new VillageTreeRule(VillagePlaceKind.Village, TreeSpot.Wayside, TreeSpecies.Willow, 1.0, 14, 24),
+                    new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.Gate, TreeSpecies.Sophora, 0.25, 1, 1, HouseRole.Manor),
+                    new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.Yard, TreeSpecies.Maehwa, 0.6, 1, 1, HouseRole.Manor),
+                    new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.BackYard, TreeSpecies.Persimmon, 0.35, 1, 1),
+                    new VillageTreeRule(VillagePlaceKind.Household, TreeSpot.Behind, TreeSpecies.Bamboo, 0.1, 3, 6)
+                }
+            };
         }
     }
 }

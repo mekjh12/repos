@@ -174,7 +174,7 @@ namespace KoreaVillage
                 double x = GetX(i), y = GetY(i);
                 double dx = x - (_originX + REACH), dy = y - (_originY + REACH);
                 _isFree[i] = dx * dx + dy * dy < (REACH - 6.0) * (REACH - 6.0) && _houseDistances[i] < HOUSE_REACH && GetSlope(i) < DRY_SLOPE
-                    && _ground.GetWayDistance(x, y) > WAY_GAP && _ground.GetWaterDistance(x, y) > WATER_GAP;
+                    && _ground.GetWayDistance(x, y) > WAY_GAP && _ground.GetWaterDistance(x, y) > WATER_GAP && _ground.IsOpen(x, y);
             }
         }
 

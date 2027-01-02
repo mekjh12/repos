@@ -1,5 +1,6 @@
 ﻿using Common;
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Terrain.Streamer;
 using Structures;
@@ -26,6 +27,7 @@ namespace KoreaVillage
         private readonly PackHeightField _heights;      // 정밀한 높이
         private readonly PackHeightField _coarse;       // 거친 높이
         private readonly FeatureField _features;        // 길과 물까지의 거리
+        private readonly List<Footprint> _walls = new List<Footprint>();        // 성벽이 차지한 자리
 
         /// <summary>
         /// 생성자
@@ -41,6 +43,26 @@ namespace KoreaVillage
             _heights = new PackHeightField(nearElevation, Constants.TERRAIN_ZONE_SIZE, ZONE_PIXELS, editFolder, land, river);
             _coarse = midElevation == null ? _heights : new PackHeightField(midElevation, Constants.TERRAIN_TILE_SIZE_LOW, COARSE_PIXELS, null);
             _features = new FeatureField(midFeature, true);
+        }
+
+        /// <summary>성벽의 자리를 베껴 둔다. 백그라운드에서 일을 시작하기 전에 메인 스레드에서 부른다.</summary>
+        /// <param name="ramparts">놓인 성벽. 없으면 null</param>
+        public void CopyWalls(RampartField ramparts)
+        {
+            _walls.Clear();
+            ramparts?.CollectAreas(_walls);
+        }
+
+        /// <summary>성벽의 둘레가 아닌가</summary>
+        public bool IsOpen(double worldX, double worldY)
+        {
+            const float GAP = 5.0f;     // 성벽에서 띄우는 거리 (m)
+            for (int i = 0; i < _walls.Count; i++)
+            {
+                double dx = _walls[i].X - worldX, dy = _walls[i].Y - worldY, reach = _walls[i].HalfX + _walls[i].HalfY + GAP;
+                if (dx * dx + dy * dy < reach * reach && _walls[i].IsOverlapping(new Footprint(worldX, worldY, 0.0f, 0.0f, 0.0f), -GAP)) return false;
+            }
+            return true;
         }
 
         /// <summary>길과 물을 다 읽을 때까지 기다린다. 언제나 true.</summary>

@@ -56,6 +56,15 @@ namespace KoreaVillage
         /// <summary>둘레에서 놓을 수 있는 가장 좋은 자리. 없으면 null</summary>
         public PalaceSite Find(double centerX, double centerY)
         {
+            List<PalaceSite> sites = FindAll(centerX, centerY, 1, null);
+            return sites.Count > 0 ? sites[0] : null;
+        }
+
+        /// <summary>둘레에서 놓을 수 있는 자리를 좋은 것부터 모은다. 서로 떨어진 것만 모은다.</summary>
+        /// <param name="count">모을 수의 최대</param>
+        /// <param name="getPenalty">궁문의 가운데(월드)와 방향이 이러할 때 점수에 더할 값. 무한대이면 그 자리를 뺀다. 없으면 null</param>
+        internal List<PalaceSite> FindAll(double centerX, double centerY, int count, Func<double, double, float, float> getPenalty)
+        {
             ReadGround(centerX, centerY);
 
             List<Spot> spots = new List<Spot>();
@@ -69,18 +78,35 @@ namespace KoreaVillage
                     {
                         float yaw = (float)Math.IEEERemainder(k * Math.PI * 2.0 / ANGLES, Math.PI * 2.0);
                         double x = centerX + i * SPOT_STEP, y = centerY + j * SPOT_STEP;
-                        if (TryScore(x, y, yaw, out float change)) spots.Add(new Spot { X = x + Math.Sin(yaw) * HALF_DEPTH, Y = y - Math.Cos(yaw) * HALF_DEPTH, Yaw = yaw, Score = change + distance * 0.004f });
+                        if (!TryScore(x, y, yaw, out float change)) continue;
+                        Spot spot = new Spot { X = x + Math.Sin(yaw) * HALF_DEPTH, Y = y - Math.Cos(yaw) * HALF_DEPTH, Yaw = yaw, Score = change + distance * 0.004f };
+                        if (getPenalty != null) spot.Score += getPenalty(spot.X, spot.Y, yaw);
+                        if (!float.IsInfinity(spot.Score)) spots.Add(spot);
                     }
                 }
             _heights = null;
 
             spots.Sort((a, b) => a.Score.CompareTo(b.Score));
-            for (int i = 0; i < spots.Count && i < MAX_SURVEYS; i++)
+            List<PalaceSite> sites = new List<PalaceSite>();
+            List<Spot> found = new List<Spot>();
+            for (int i = 0, surveys = 0; i < spots.Count && surveys < MAX_SURVEYS && sites.Count < count; i++)
             {
-                PalaceSite site = _maker.Survey(spots[i].X, spots[i].Y, spots[i].Yaw);
-                if (site.Problem == null) return site;
+                Spot spot = spots[i];
+                if (found.Exists(other => IsSimilar(spot, other))) continue;
+                surveys++;
+                PalaceSite site = _maker.Survey(spot.X, spot.Y, spot.Yaw);
+                if (site.Problem != null) continue;
+                sites.Add(site);
+                found.Add(spot);
             }
-            return null;
+            return sites;
+        }
+
+        /// <summary>자리와 방향이 거의 같은가</summary>
+        private static bool IsSimilar(Spot a, Spot b)
+        {
+            const double GAP = 40.0;        // 떨어져 있어야 하는 거리 (m)
+            return (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) < GAP * GAP && Math.Cos(a.Yaw - b.Yaw) > 0.9;
         }
 
         private const double HALF_DEPTH = PalaceMaker.COUNT_Y * KoreaPieces.KAN * 0.5;      // 궁문에서 궁의 가운데까지 (m)

@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Structures;
+using System;
 using System.Collections.Generic;
 
 namespace KoreaVillage
@@ -172,6 +173,27 @@ namespace KoreaVillage
                 }
             }
             return false;
+        }
+
+        /// <summary>성벽과 치성, 계단이 차지한 자리를 모은다.</summary>
+        /// <param name="output">더할 목록. 비우지 않는다</param>
+        internal void CollectAreas(List<Footprint> output)
+        {
+            const float FOOT = RampartShape.OUTER + 1.2f;      // 바깥면의 밑이 나온 곳까지 (m)
+            foreach (RampartShape shape in _shapes)
+            {
+                foreach (RampartRun run in shape.Runs)
+                {
+                    run.AtStraight(run.Length * 0.5f, (FOOT + RampartShape.STAIRS_INNER) * 0.5f, out double x, out double y);
+                    output.Add(new Footprint(x, y, run.Length, FOOT - RampartShape.STAIRS_INNER, (float)Math.Atan2(run.DirY, run.DirX)));
+                }
+                foreach (RampartBastion bastion in shape.Bastions)
+                {
+                    bastion.At(0.0f, RampartShape.BASTION_FRONT * 0.5f, out double x, out double y);
+                    bastion.Turn(1.0f, 0.0f, out float alongX, out float alongY);
+                    output.Add(new Footprint(x, y, RampartShape.BASTION_HALF * 2.0f, RampartShape.BASTION_FRONT, (float)Math.Atan2(alongY, alongX)));
+                }
+            }
         }
 
         private RampartSolid FindAt(float worldX, float worldY, float worldZ, float margin)

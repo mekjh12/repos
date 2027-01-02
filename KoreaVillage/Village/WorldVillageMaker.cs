@@ -65,6 +65,9 @@ namespace KoreaVillage
         private Task<Result> _task;                             // 백그라운드에서 하는 일 (null = 없음)
         private volatile bool _isStopping;                      // 백그라운드에게 그만두라고 알린다
 
+        /// <summary>놓인 성벽. 집을 그 둘레에 놓지 않는다. 없으면 null</summary>
+        public RampartField Ramparts { get; set; }
+
         /// <summary>하는 중인가</summary>
         public bool IsRunning { get; private set; }
 
@@ -119,6 +122,7 @@ namespace KoreaVillage
             Stop();
             if (_nearElevation == null || !new VillageBlueprints(blueprints).HasHouse) return false;
 
+            _ground.CopyWalls(Ramparts);
             _blueprints = new Blueprint[blueprints.Count];
             for (int i = 0; i < _blueprints.Length; i++) _blueprints[i] = blueprints[i];
             Begin(VillageSiteFinder.CollectCells(_nearElevation, worldX, worldY), false);

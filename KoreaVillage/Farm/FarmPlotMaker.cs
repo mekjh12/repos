@@ -128,7 +128,7 @@ namespace KoreaVillage
 
         private bool IsCellFree(double x, double y)
         {
-            if (_ground.GetWayDistance(x, y) < WAY_GAP || _ground.GetWaterDistance(x, y) < WATER_GAP) return false;
+            if (_ground.GetWayDistance(x, y) < WAY_GAP || _ground.GetWaterDistance(x, y) < WATER_GAP || !_ground.IsOpen(x, y)) return false;
             for (int i = 0; i < _bases.Count; i++) if (_bases[i].Contains((float)x, (float)y)) return false;
 
             return _farms.FindPlot(x, y, FARM_GAP) == null;

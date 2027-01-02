@@ -42,7 +42,7 @@ namespace csgl3d
         /// <summary>궁 도구를 준비한다. 회랑과 지붕의 도구, 논밭을 만든 뒤에 부른다.</summary>
         private void InitPalace(Func<float, float, float?> zoneHeight)
         {
-            _palaceGround = new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded);
+            _palaceGround = new VillageGround(_terrainStreamer, _structureStreamer.IsLoaded, IsAwayFromRampart);
             _palaceMaker = new PalaceMaker(_structures, _palaceRoofPlanner, _palaceYardPlanner, zoneHeight, GetPalaceBlock);
             _palaceSiteFinder = new PalaceSiteFinder(_structures, _palaceMaker, zoneHeight, GetPalaceBlock);
         }
@@ -57,6 +57,7 @@ namespace csgl3d
         {
             if (_palaceGround.GetWaterDistance(worldX, worldY) < PALACE_WATER_GAP) return "물이 있음";
             if (_palaceGround.GetWayDistance(worldX, worldY) < PALACE_WAY_GAP) return "길이 지나감";
+            if (!IsAwayFromRampart(worldX, worldY)) return "성벽이 있음";
             return _farms.IsReserved(worldX, worldY, 1.0f) ? "논밭이 있음" : null;
         }
 
@@ -71,7 +72,7 @@ namespace csgl3d
         /// <summary>궁 도구를 내려놓았으면 읽어 둔 것을 버린다. 매 프레임 부른다.</summary>
         private void ReleasePalaceTool()
         {
-            if (!_isPalaceToolUsed || IsPalaceSelected() || IsRampartSelected()) return;
+            if (!_isPalaceToolUsed || IsPalaceSelected() || IsRampartSelected() || IsCityRunning()) return;
 
             _isPalaceToolUsed = false;
             _isPalaceSiteFound = false;
@@ -136,6 +137,22 @@ namespace csgl3d
         /// <summary>땅을 고르고 궁을 짓는다.</summary>
         private void BuildPalace(PalaceSite site)
         {
+            string problem = TryBuildPalace(site, out string result);
+            if (problem != null)
+            {
+                _hudGroup.SetText("culled", $"궁: 지을 수 없음. {problem}");
+                return;
+            }
+            _hudGroup.SetText("culled", $"{result} (Shift + 클릭 = 지우기)");
+            _palaceSite = null;
+            _isPalaceSiteFound = false;
+        }
+
+        /// <summary>땅을 고르고 궁을 놓는다. 놓지 못했으면 그 까닭</summary>
+        /// <param name="result">지은 것을 알리는 글</param>
+        private string TryBuildPalace(PalaceSite site, out string result)
+        {
+            result = null;
             string problem = _palaceMaker.Build(site, _palacePieces) ?? _palaceYardPlanner.FindConflict(_palacePieces);
             if (problem == null && !_palacePieces.TrueForAll(piece => _structureStreamer.IsLoaded(piece.ZoneX, piece.ZoneY))) problem = "둘레를 불러오는 중";
             int felled = 0;
@@ -152,17 +169,15 @@ namespace csgl3d
             problem = problem ?? _palaceMaker.Build(site, _palacePieces);
             if (problem != null)
             {
-                _hudGroup.SetText("culled", $"궁: 지을 수 없음. {problem}");
                 _palacePieces.Clear();
-                return;
+                return problem;
             }
 
             foreach (Piece piece in _palacePieces) _structures.Add(piece);
             int planted = _terrainStreamer.NearTreeStreamer?.PlantGenerated(_palaceMaker.Trees) ?? 0;
-            _hudGroup.SetText("culled", $"궁을 지음. 조각 {_palacePieces.Count}개, 나무 {felled}그루 베고 {planted}그루 심음 (Shift + 클릭 = 지우기)");
+            result = $"궁을 지음. 조각 {_palacePieces.Count}개, 나무 {felled}그루 베고 {planted}그루 심음";
             _palacePieces.Clear();
-            _palaceSite = null;
-            _isPalaceSiteFound = false;
+            return null;
         }
 
         /// <summary>Shift 를 누르고 있을 때: 지울 궁을 보여 주고 지우기 요청을 처리한다.</summary>

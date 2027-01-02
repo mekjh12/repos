@@ -35,7 +35,7 @@ namespace KoreaVillage
         private const float LANE = 5.0f;                // 마주 보는 집 사이의 안길 (m)
         private const float ALLEY = 3.0f;               // 앞줄과 뒷줄 사이의 고샅 (m)
         private const float MAX_GATE_WAY = 7.0f;        // 홍살문을 세울 수 있는 길 폭의 절반 (m). 큰길에는 세우지 않는다
-        private const int SPOT_TRIES = 70;              // 집 한 채마다 살펴보는 자리 수
+        private const int WELL_TRIES = 70;              // 우물이 살펴보는 자리 수
         private const int FACILITY_TRIES = 80;          // 사당과 정자가 살펴보는 자리 수
 
         private readonly StructureStore _store;                         // 구조물 저장소
@@ -173,12 +173,13 @@ namespace KoreaVillage
         {
             float reach = 0.0f;
             for (int i = 0; i < VillageCharacter.All.Count; i++) reach = Math.Max(reach, VillageCharacter.All[i].Radius);
+            if (_wanted != null) reach = Math.Max(reach, _wanted.Radius);
             if (!_ground.Prepare(_centerX, _centerY, reach + 40.0f)) return false;
 
             Character = _wanted ?? ChooseCharacter();
             _lots.Add(new VillageLot(_centerX, _centerY, 4.0f, 4.0f, 0.0f));     // 캐릭터가 서 있는 자리는 비운다
             BeginTask(PlaceWell);
-            BeginTask(PlaceEntrances);
+            if (!Character.IsWalled) BeginTask(PlaceEntrances);     // 도성은 성문이 어귀이다
             if (Character.HasShrine && _blueprints.Has(HouseRole.Shrine)) BeginTask(() => PlaceFacility(HouseRole.Shrine));
             if (Character.HasPavilion && _blueprints.Has(HouseRole.Pavilion)) BeginTask(() => PlaceFacility(HouseRole.Pavilion));
 
@@ -237,14 +238,14 @@ namespace KoreaVillage
             const float PLAZA = 7.0f;       // 우물 둘레에 비워 두는 한 변 (m)
             PickInside(15.0f + _tries, out double x, out double y);
             VillageLot lot = new VillageLot(x, y, PLAZA, PLAZA, (float)(_random.NextDouble() * Math.PI));
-            if (_ground.GetWayDistance(x, y) < 14.0f || _tries > SPOT_TRIES / 2 || !IsNearWay(x, y))
+            if (_ground.GetWayDistance(x, y) < 14.0f || _tries > WELL_TRIES / 2 || !IsNearWay(x, y))
                 if (IsFree(lot, 1.0f) && _builder.IsGroundGood(lot, 1.0f) && _builder.TryAddPiece(KoreaPieces.Well, x, y, lot.Yaw, 0.6f, out _))
                 {
                     _lots.Add(lot);
                     _places.Add(new VillagePlace(VillagePlaceKind.Well, lot));
                     return true;
                 }
-            return ++_tries >= SPOT_TRIES;
+            return ++_tries >= WELL_TRIES;
         }
 
         /// <summary>길이 마을을 벗어나는 곳에 장승, 솟대, 돌탑, 홍살문을 놓는다. 길이 없으면 내리막 쪽에 놓는다.</summary>
@@ -388,7 +389,7 @@ namespace KoreaVillage
                     return false;
                 }
             }
-            if (++_tries < SPOT_TRIES) return false;
+            if (++_tries < Character.SpotTries) return false;
 
             // 자리를 찾지 못했다. 큰 집이면 초가로 바꿔 맨 뒤에서 다시 해 본다
             _tries = 0;
