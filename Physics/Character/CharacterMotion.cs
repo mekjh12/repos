@@ -27,6 +27,7 @@ namespace Physics.Characters
     /// | `Forward` | `CharacterSystem` (`TurnSpeed` 가 있을 때), 아니면 게임 | 모두 (보는 방향의 원본) |
     /// | `WalkVelocity` | `CharacterSystem` | 게임 (행동 정리) |
     /// | `TurnSpeed`, `YieldSpeed` | 게임 (종류마다) | `CharacterSystem` |
+    /// | `GuideHeight` | 게임 (배에 오르내릴 때) | `CharacterSystem` |
     /// | `Tier` | `CharacterSystem` | 게임 (필요하면) |
     ///
     /// ---
@@ -109,6 +110,13 @@ namespace Physics.Characters
 
         /// <summary>원하는 속도 (월드, m/s). 수평 성분만 쓴다. 게임이 매 프레임 정한다. 기본 0 (제자리).</summary>
         public Vertex3f DesiredVelocity { get; set; } = Vertex3f.Zero;
+
+        /// <summary>
+        /// 이끌려 가는 발 높이 (월드). 값이 있으면 바닥과 장애물을 살피지 않고 이 높이로 걷는다. 기본 null.
+        /// - 말이 배에 오르내리거나 배에 실려 있을 때처럼, 게임이 안전한 길을 정해 줄 때 쓴다
+        /// - 서로 밀기는 그대로 한다
+        /// </summary>
+        public float? GuideHeight { get; set; }
 
         /// <summary>바닥에 서 있는가. 떨어지는 동안 false. 멂 등급은 언제나 true.</summary>
         public bool IsGrounded { get; internal set; } = true;

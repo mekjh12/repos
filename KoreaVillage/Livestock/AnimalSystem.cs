@@ -41,6 +41,9 @@ namespace KoreaVillage
         /// <summary>밤인가. 밤에는 거의 서서 쉰다. 기본 false.</summary>
         public bool IsNight { get; set; }
 
+        /// <summary>배. 끌려가는 동물이 배에 오른다. 없으면 null</summary>
+        public BoatField Boats { get; set; }
+
         /// <summary>
         /// 생성자
         /// </summary>
@@ -178,7 +181,7 @@ namespace KoreaVillage
             for (int i = 0; i < _animals.Count; i++)
             {
                 Animal animal = _animals[i];
-                if (!animal.Character.IsAlive || animal.IsLed || animal.State == AnimalState.Flee || animal.State == AnimalState.Startle) continue;
+                if (!animal.Character.IsAlive || animal.IsLed || animal.State == AnimalState.Board || animal.State == AnimalState.Flee || animal.State == AnimalState.Startle) continue;
 
                 float gap = GetGap(animal, position);
                 if (gap > best) continue;
@@ -202,6 +205,14 @@ namespace KoreaVillage
             output.Clear();
             for (int i = 0; i < _animals.Count; i++)
                 if (_animals[i].LoadId != 0 && _animals[i].Character.Lod != CharacterLod.Hidden) output.Add(_animals[i]);
+        }
+
+        /// <summary>그 배에 타고 있거나 오르내리는 동물. 없으면 null</summary>
+        public Animal FindAboard(Boat boat)
+        {
+            for (int i = 0; i < _animals.Count; i++)
+                if (boat != null && _animals[i].Boat == boat) return _animals[i];
+            return null;
         }
 
         /// <summary>그 짓을 하고 있는 동물의 수</summary>

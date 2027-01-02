@@ -107,6 +107,12 @@ namespace csgl3d
                 return;
             }
 
+            if (_animals?.FindAboard(boat) != null)
+            {
+                _hudGroup.SetText("culled", "나룻배: 말이 타고 있어 지울 수 없음");
+                return;
+            }
+
             _boats.Store.Remove(boat);
             string failure = _boats.Store.Save();
             _hudGroup.SetText("culled", failure == null ? "나룻배를 지움" : $"나룻배를 지움. 저장하지 못함: {failure}");

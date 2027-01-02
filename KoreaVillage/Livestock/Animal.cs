@@ -17,7 +17,9 @@ namespace KoreaVillage
         Alert,      // 고개를 들고 본다
         Startle,    // 놀라 앞발을 든다
         Flee,       // 달아난다
-        Led         // 고삐에 끌려 사람을 따라간다
+        Led,        // 고삐에 끌려 사람을 따라간다
+        Board,      // 배에 오르거나 내린다
+        Aboard      // 배에 서 있다
     }
 
     /// <summary>
@@ -32,6 +34,7 @@ namespace KoreaVillage
     /// 빨리 다가옴, 돌이 곁을 지나감 -> 달아나기 -> 보기
     /// 돌에 맞음 -> 앞발 들기 -> 달아나기
     /// 고삐를 잡음 -> 따라가기 -> (놓으면) 그 자리에 서서 쉬기
+    ///                   `-> 사람이 배 뒤쪽으로 감 -> 배에 오르기 -> 배에 서 있기 -> (고삐를 잡고 내리면) 따라 내리기
     /// ```
     ///
     /// ---
@@ -39,6 +42,7 @@ namespace KoreaVillage
     /// > 밤에는 거의 서서 쉰다
     /// > 줄에 매인 동물(`Tether`)은 줄 안에서만 다니고, 물을 찾아가지 않으며, 놀라도 멀리 달아나지 못한다
     /// > 짐을 실은 동물(`LoadId`)은 달리지 못한다. 짐은 놓거나 매어도 그대로 있다
+    /// > 배에 오르면 고삐가 저절로 풀린다. 배에 있는 동안에는 놀라지 않고 돌아다니지 않는다 (`BoatPassage`)
     /// > 고삐에 끌리는 동물(`Lead`)은 사람과 `LEAD_GAP` 만큼 떨어져 따라가고, 집의 마루나 방에는 올라가지 않는다
     /// </summary>
     public class Animal
@@ -73,6 +77,8 @@ namespace KoreaVillage
         const float LEAD_STUCK_TIME = 1.2f;         // 따라가려는데 이만큼 나아가지 못하면 막힌 것이다 (초)
         const float LEAD_STUCK_DISTANCE = 0.2f;     // 그동안 이보다 적게 움직였으면 막힌 것이다 (m)
         const float RELEASED_ROAM = 8.0f;           // 고삐를 놓은 자리에서 돌아다니는 거리 (m)
+        const float BOARD_WAIT = 1.6f;              // 오를 차례를 기다리며 이물에서 떨어져 서는 거리 (m)
+        const float ABOARD_YIELD_SPEED = 0.0001f;   // 배에서 사람이 밀 때 비켜서는 빠르기 (m/s). 0 이면 바로 밀려나므로 아주 작게 둔다
         const float NO_MOTION_TIME = 4.0f;          // 모션이 없을 때 한 번으로 보는 시간 (초)
         const float ACTIVITY_BLEND = 0.35f;         // 몸짓으로 넘어가는 시간 (초)
         const float STARTLE_BLEND = 0.15f;          // 놀라는 몸짓으로 넘어가는 시간 (초)
@@ -100,6 +106,7 @@ namespace KoreaVillage
         float _roamRadius;                          // 집에서 돌아다니는 거리 (m)
         readonly LeadTrail _trail = new LeadTrail();      // 끌고 가는 사람의 발자취
         Character _leader;                          // 고삐를 잡은 사람. null 이면 끌려가지 않는다
+        BoatPassage _passage;                       // 배에 오르내리는 길. 배에 있지 않으면 null
         bool _isFollowing;                          // 끌려가며 걷는 중인가 (false 이면 사람 곁에 서 있다)
 
         /// <summary>몸</summary>
@@ -126,6 +133,15 @@ namespace KoreaVillage
 
         /// <summary>등에 실은 짐의 번호. 0 이면 빈 등이다. 무엇인지는 호스트가 정한다. 짐을 실으면 `AnimalKind.LoadedSpeed` 보다 빨리 가지 못한다</summary>
         public int LoadId { get; set; }
+
+        /// <summary>타고 있거나 오르내리는 배. 없으면 null</summary>
+        public Boat Boat => _passage?.Boat;
+
+        /// <summary>이물 앞에서 오를 차례를 기다리는가</summary>
+        public bool IsAtBoat { get; private set; }
+
+        /// <summary>그때 사람이 배의 뒤쪽으로 비켜 주었는가. 그런데도 오르지 못하면 이물이 뭍에서 먼 것이다</summary>
+        public bool IsBoatClear { get; private set; }
 
         /// <summary>끌려가다 나무나 담에 막혔는가</summary>
         public bool IsLeadStuck { get; private set; }
@@ -160,6 +176,7 @@ namespace KoreaVillage
             _home = stake;
             _tether = Math.Max(0.0f, reach);
             _leader = null;
+            LeavePassage();
 
             float distance = GetDistance(_character.FootWorld, stake);
             _character.Motion.TetherCenter = stake;
@@ -169,7 +186,7 @@ namespace KoreaVillage
                 _goal = stake + (_character.FootWorld - stake) * (_tether * 0.5f / distance);
                 BeginWalk(AnimalState.Rest);
             }
-            else if (State == AnimalState.Led) BeginRest(Next(3.0f, 8.0f), false);
+            else if (State == AnimalState.Led || State == AnimalState.Board || State == AnimalState.Aboard) BeginRest(Next(3.0f, 8.0f), false);
         }
 
         /// <summary>
@@ -180,17 +197,18 @@ namespace KoreaVillage
         {
             if (leader == null) throw new ArgumentNullException(nameof(leader));
 
+            if (_passage != null)
+            {
+                _leader = leader;       // 배에서는 그대로 서 있다가, 사람이 내리면 따라 내린다
+                _trail.Clear();
+                return;
+            }
+
             Tether(_character.FootWorld, 0.0f);
-            Enter(AnimalState.Led);
-            _character.Motion.Acceleration = LEAD_ACCELERATION;
-            _character.Motion.TurnSpeed = LEAD_TURN_SPEED;
-            _character.Motion.YieldSpeed = LEAD_YIELD_SPEED;
             _leader = leader;
             _trail.Clear();
             _panicDelay = 0.0f;
-            _lookTimer = 0.0f;
-            _isFollowing = false;
-            IsLeadStuck = IsAtFloor = false;
+            BeginLed();
         }
 
         /// <summary>
@@ -199,6 +217,11 @@ namespace KoreaVillage
         public void LetGo()
         {
             if (!IsLed) return;
+            if (_passage != null)
+            {
+                _leader = null;         // 배에 그대로 있는다. 오르내리던 중이면 마저 한다
+                return;
+            }
 
             Release();
             _isUsedToPlayer = true;     // 놓자마자 사람을 낯설어하지 않는다
@@ -238,7 +261,7 @@ namespace KoreaVillage
         /// <param name="isHit">몸에 맞았는가. 맞았으면 앞발을 들며 놀란 뒤 달아난다</param>
         public void Frighten(Vertex3f from, bool isHit)
         {
-            if (_calmTime < FLEE_REST_TIME || State == AnimalState.Startle) return;
+            if (_passage != null || _calmTime < FLEE_REST_TIME || State == AnimalState.Startle) return;
             if (IsLed && !isHit) return;        // 사람이 고삐를 잡고 있으면 스쳐 가는 것에는 놀라지 않는다
             if (IsLed) Release();               // 맞으면 고삐를 뿌리친다
 
@@ -262,9 +285,9 @@ namespace KoreaVillage
             if (_panicDelay > 0.0f)
             {
                 _panicDelay -= duration;
-                if (_panicDelay <= 0.0f && State != AnimalState.Flee && State != AnimalState.Startle) BeginFlee();
+                if (_panicDelay <= 0.0f && _passage == null && State != AnimalState.Flee && State != AnimalState.Startle) BeginFlee();
             }
-            if (player != null && !IsLed) WatchPlayer(player, duration);
+            if (player != null && !IsLed && _passage == null) WatchPlayer(player, duration);
             if (IsTethered && _character.Motion.TetherLength > _tether)
                 _character.Motion.TetherLength = Math.Max(_tether, _character.Motion.TetherLength - TETHER_PULL_SPEED * duration);
 
@@ -278,6 +301,10 @@ namespace KoreaVillage
                     break;
                 case AnimalState.Led:
                     UpdateLed(duration);
+                    break;
+                case AnimalState.Board:
+                case AnimalState.Aboard:
+                    UpdatePassage();
                     break;
                 case AnimalState.Graze:
                     Vertex3f ahead = _character.FootWorld + _character.Forward * LOOK_AHEAD;
@@ -307,7 +334,7 @@ namespace KoreaVillage
         /// </summary>
         internal void Panic(Vertex3f from)
         {
-            if (IsLed || _panicDelay > 0.0f || _calmTime < FLEE_REST_TIME || State == AnimalState.Flee || State == AnimalState.Startle) return;
+            if (IsLed || _passage != null || _panicDelay > 0.0f || _calmTime < FLEE_REST_TIME || State == AnimalState.Flee || State == AnimalState.Startle) return;
 
             _threat = from;
             _panicDelay = Next(0.15f, 0.6f);
@@ -505,6 +532,7 @@ namespace KoreaVillage
             Vertex3f foot = _character.FootWorld;
             Vertex3f leader = _leader.FootWorld;
             _trail.Update(leader, foot);
+            if (TryBoard(leader, foot)) return;
 
             _lookTimer -= duration;
             if (_lookTimer <= 0.0f)
@@ -546,6 +574,100 @@ namespace KoreaVillage
             SetVelocity(direction, Math.Max(LEAD_MIN_SPEED, Math.Min(LimitSpeed(_kind.FleeSpeed), speed)));
         }
 
+        // 따라가기 시작한다.
+        private void BeginLed()
+        {
+            Enter(AnimalState.Led);
+            _character.Motion.Acceleration = LEAD_ACCELERATION;
+            _character.Motion.TurnSpeed = LEAD_TURN_SPEED;
+            _character.Motion.YieldSpeed = LEAD_YIELD_SPEED;
+            _lookTimer = 0.0f;
+            _isFollowing = false;
+            IsLeadStuck = IsAtFloor = IsAtBoat = false;
+        }
+
+        // 사람이 배에 탔고 이물 앞에 와 있으면 오르거나 차례를 기다린다. 따로 할 것이 없으면 false.
+        private bool TryBoard(Vertex3f leader, Vertex3f foot)
+        {
+            IsAtBoat = false;
+            Boat boat = _system.Boats?.FindAboard(leader);
+            if (boat == null || !BoatPassage.IsAtBow(boat, foot)) return false;
+
+            if (BoatPassage.IsOpen(_system.Boats, boat) && BoatPassage.HasRoom(boat, leader) && _system.FindAboard(boat) == null)
+            {
+                _passage = new BoatPassage(_system.Boats, boat);
+                BeginPassage(AnimalState.Board);
+                UpdatePassage();
+                return true;
+            }
+
+            boat.GetLocal(foot.x, foot.y, out float forward, out _);
+            if (forward > BoatHull.END + BOARD_WAIT) return false;
+            IsAtBoat = true;
+            IsBoatClear = BoatPassage.HasRoom(boat, leader);
+            IsLeadStuck = IsAtFloor = _isFollowing = false;
+            Stop();
+            return true;
+        }
+
+        // 배에 오르내리거나 서 있는다. 배가 없어지면 그 자리에 남는다.
+        private void UpdatePassage()
+        {
+            if (!_passage.IsValid)
+            {
+                LeavePassage();
+                if (IsLed) BeginLed();
+                else BeginRest(Next(1.0f, 3.0f), false);
+                return;
+            }
+
+            if (_leader != null && !_leader.IsAlive) _leader = null;
+            if (IsLed) _trail.Update(_leader.FootWorld, _character.FootWorld);
+            if (State == AnimalState.Aboard && IsLed && _system.Boats.FindAboard(_leader.FootWorld) != _passage.Boat && BoatPassage.IsOpen(_system.Boats, _passage.Boat))
+            {
+                _passage.Leave();
+                BeginPassage(AnimalState.Board);
+            }
+
+            _character.Motion.DesiredVelocity = _passage.Update(_character.FootWorld, _character.Forward, out float height);
+            _character.Motion.GuideHeight = height;
+            if (_passage.IsResting && State == AnimalState.Board)
+            {
+                _leader = null;
+                BeginPassage(AnimalState.Aboard);
+            }
+            else if (_passage.IsDone)
+            {
+                LeavePassage();
+                _isUsedToPlayer = true;
+                if (IsLed)
+                {
+                    BeginLed();
+                    BeginFollow();
+                }
+                else
+                {
+                    Release();
+                    BeginRest(Next(4.0f, 10.0f), false);
+                }
+            }
+        }
+
+        private void BeginPassage(AnimalState state)
+        {
+            Enter(state);
+            _character.Motion.TurnSpeed = LEAD_TURN_SPEED;
+            _character.Motion.YieldSpeed = ABOARD_YIELD_SPEED;
+            IsLeadStuck = IsAtFloor = IsAtBoat = false;
+        }
+
+        // 다시 땅을 살피며 걷는다.
+        private void LeavePassage()
+        {
+            _passage = null;
+            _character.Motion.GuideHeight = null;
+        }
+
         // 갈 길에 집의 기단이나 마루가 있는가. 멈추는 데 드는 거리만큼 미리 본다. 이미 올라와 있으면 내려가게 둔다.
         private bool IsFloorAhead(Vertex3f foot, Vertex3f leader)
         {
@@ -573,7 +695,7 @@ namespace KoreaVillage
             _leader = null;
             _home = _character.FootWorld;
             _roamRadius = Math.Min(RELEASED_ROAM, _kind.RoamRadius);
-            IsLeadStuck = IsAtFloor = false;
+            IsLeadStuck = IsAtFloor = IsAtBoat = false;
         }
 
         // 무서운 것에서 멀어진다. 막힌 쪽은 피한다.

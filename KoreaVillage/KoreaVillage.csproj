@@ -152,6 +152,7 @@
     <Compile Include="Pieces\RoofVolume.cs" />
     <Compile Include="Bridge\BridgePlan.cs" />
     <Compile Include="Bridge\BridgePlanner.cs" />
+    <Compile Include="Bridge\FerryPlanner.cs" />
     <Compile Include="Bridge\RoadCrossingFinder.cs" />
     <Compile Include="Bridge\WorldBridgeMaker.cs" />
     <Compile Include="Farm\FarmGround.cs" />
@@ -167,6 +168,7 @@
     <Compile Include="Livestock\AnimalGround.cs" />
     <Compile Include="Livestock\AnimalKind.cs" />
     <Compile Include="Livestock\AnimalSystem.cs" />
+    <Compile Include="Livestock\BoatPassage.cs" />
     <Compile Include="Livestock\LeadTrail.cs" />
     <Compile Include="Livestock\LivestockSystem.cs" />
     <Compile Include="Livestock\PackLoadMesh.cs" />

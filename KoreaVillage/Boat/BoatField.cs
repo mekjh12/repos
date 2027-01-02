@@ -73,7 +73,10 @@ namespace KoreaVillage
         private const float GANGWAY = 0.6f;             // 이물 앞에 나루터가 있으면 이만큼 앞까지 발판이 있는 것으로 본다 (m)
         private const float GANGWAY_SIDE = 0.6f;        // 이물 앞에서 나루터를 찾는 양옆의 너비 (m)
         private const float GANGWAY_RISE = 0.75f;       // 이물 앞의 판이 수면에서 이보다 높으면 건너가지 못한다 (m)
-
+        private const float NUDGE_REACH = 1.6f;         // 모서리에 이만큼까지 걸렸으면 옆으로 비켜 간다 (m)
+        private const float NUDGE_TIME = 0.2f;          // 비켜 갈 쪽을 다시 찾는 간격 (초). 둘레를 많이 재므로 매 프레임 하지 않는다
+        private const float NUDGE_SPEED = 0.5f;         // 비켜 가는 빠르기 (m/s)
+        private const float UPDATE_DISTANCE = 400.0f;   // 이보다 먼 배는 흔들지 않는다 (m)
 
         private readonly Func<float, float, float?> _level;             // 강의 수면 높이. 강이 아니면 null
         private readonly Func<float, float, float?> _ground;            // 땅의 높이
@@ -82,6 +85,8 @@ namespace KoreaVillage
         private float _time;                                            // 흐른 시간 (초)
         private float _stallTime;                                       // 끼어 있은 시간 (초). 음수이면 그만큼 더 뺀다
         private float _stallSpeed;                                      // 그때 빼는 빠르기 (m/s). 음수이면 뒤로
+        private float _nudge;                                           // 모서리에서 비켜 가는 빠르기 (왼쪽이 양수, m/s)
+        private float _nudgeTime;                                       // 비켜 갈 쪽을 다시 찾을 때까지 남은 시간 (초)
         private int _turnSide = 1;                                      // 마지막으로 돈 쪽. 가려는 쪽이 바로 뒤일 때 왔다 갔다 하지 않게 한다
 
         /// <summary>
@@ -150,12 +155,14 @@ namespace KoreaVillage
 
         /// <summary>모든 배를 수면에 띄우고 흔든다. 매 프레임 부른다</summary>
         /// <param name="duration">지난 시간 (초)</param>
-        public void Update(float duration)
+        /// <param name="center">보는 자리 (월드). 먼 배는 건너뛴다. 없으면 모두 한다</param>
+        public void Update(float duration, Vertex3f? center = null)
         {
             _time += duration;
             for (int i = 0; i < Store.Boats.Count; i++)
             {
                 Boat boat = Store.Boats[i];
+                if (center.HasValue && Math.Abs(boat.X - center.Value.x) + Math.Abs(boat.Y - center.Value.y) > UPDATE_DISTANCE) continue;
                 float phase = boat.GetHashCode() % 628 * 0.01f;       // 배마다 다르게 흔들린다
                 boat.Bob = BOB_HEIGHT * (float)Math.Sin(_time * BOB_RATE + phase);
                 boat.Roll = ROLL_DEGREE * (float)Math.Sin(_time * BOB_RATE * 0.73f + phase * 2.0f) - STROKE_ROLL * boat.Oar.Sway;
@@ -376,10 +383,41 @@ namespace KoreaVillage
             if (_stallTime < 0.0f && isWanted) speed = _stallSpeed;
 
             ahead += (speed - ahead) * Follow(duration, isWanted ? ROW_TIME : GLIDE_TIME);
+            _nudgeTime -= duration;
+            if (!isWanted || speed <= 0.0f) _nudge = 0.0f;
+            else if (_nudgeTime <= 0.0f)
+            {
+                _nudge = GetNudge(boat);
+                _nudgeTime = NUDGE_TIME;
+            }
             side -= side * Follow(duration, SIDE_TIME);
+            if (_nudge != 0.0f)
+            {
+                // 걸린 채로 밀면 모서리를 벗어나지 못한다. 조금 물러나며 옆으로 간다
+                ahead = -NUDGE_SPEED * 0.5f;
+                side = _nudge;
+            }
             boat.Spin += (spin - boat.Spin) * Follow(duration, TURN_TIME);
             boat.VelocityX = flow.x + ahead * cos - side * sin;
             boat.VelocityY = flow.y + ahead * sin + side * cos;
+        }
+
+        /// <summary>
+        /// 곧장 나아가려는데 말뚝이나 바위의 모서리에 조금 걸렸을 때, 비켜 가는 빠르기 (왼쪽이 양수, m/s). 삿대로 미는 셈이다
+        /// - 뭍이나 나루터에 바로 대었으면 0 이다
+        /// </summary>
+        private float GetNudge(Boat boat)
+        {
+            const float STEP = 0.2f;        // 옆으로 살피는 간격 (m)
+            const float FORWARD = 0.15f;    // 비킨 뒤 이만큼 나아갈 수 있어야 한다 (m)
+            float cos = (float)Math.Cos(boat.Yaw), sin = (float)Math.Sin(boat.Yaw);
+            if (boat.VelocityX * boat.VelocityX + boat.VelocityY * boat.VelocityY > NUDGE_SPEED * NUDGE_SPEED * 1.5f || IsLandingAhead(boat)) return 0.0f;
+
+            if (GetObstruction(boat, boat.X + cos * FORWARD, boat.Y + sin * FORWARD, boat.Yaw, MOVE_MARGIN) <= SAME) return 0.0f;     // 걸리지 않았다
+            for (float side = STEP; side <= NUDGE_REACH; side += STEP)
+                for (int sign = -1; sign <= 1; sign += 2)
+                    if (GetObstruction(boat, boat.X + cos * FORWARD - sin * side * sign, boat.Y + sin * FORWARD + cos * side * sign, boat.Yaw, MOVE_MARGIN) <= SAME) return NUDGE_SPEED * sign;
+            return 0.0f;
         }
 
         /// <summary>서서히 멈춘다</summary>
@@ -601,6 +639,25 @@ namespace KoreaVillage
             boat.GetPlace(BoatHull.END + LANDING_REACH, 0.0f, out double x, out double y);
             float? ground = _ground((float)x, (float)y);
             return ground.HasValue && ground.Value > boat.Z - LANDING_DEPTH;
+        }
+
+        /// <summary>아직 있는 배인가. 지웠으면 false</summary>
+        public bool Contains(Boat boat)
+        {
+            for (int i = 0; i < Store.Boats.Count; i++)
+                if (Store.Boats[i] == boat) return true;
+            return false;
+        }
+
+        /// <summary>배 밖의 한 자리에서 디딜 높이. 땅과 나루터의 판 가운데 높은 쪽이다. 지형이 없으면 null</summary>
+        /// <param name="forward">이물 쪽 자리 (배의 좌표, m)</param>
+        /// <param name="left">왼쪽 자리 (m)</param>
+        public float? GetShoreHeight(Boat boat, float forward, float left)
+        {
+            boat.GetPlace(forward, left, out double x, out double y);
+            float? ground = _ground((float)x, (float)y);
+            float? deck = Deck?.Invoke((float)x, (float)y, boat.Z + GANGWAY_RISE);
+            return ground.HasValue && deck.HasValue ? Math.Max(ground.Value, deck.Value) : ground;
         }
 
         /// <summary>이물 바로 앞에 건너갈 수 있는 판(나루터, 다리)이 있는가</summary>

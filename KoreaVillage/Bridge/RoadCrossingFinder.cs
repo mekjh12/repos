@@ -30,13 +30,13 @@ namespace KoreaVillage
     /// </summary>
     public sealed class RoadCrossingFinder
     {
-        public const float MARGIN = 128.0f;             // 살피는 네모의 밖으로 더 보는 거리 (m). `MAX_LENGTH` 의 절반보다 커야 한다
+        public const float MARGIN = 210.0f;             // 살피는 네모의 밖으로 더 보는 거리 (m). `MAX_LENGTH` 의 절반보다 커야 한다
 
         private const float CELL = 2.0f;                // 칸의 크기 (m)
         private const float LINE = 3.0f;                // 길의 가운데에서 이만큼까지 길로 본다 (m)
         private const float SHORE = 3.0f;               // 물가에서 이만큼 밖까지 본다 (m)
         private const float MIN_LENGTH = 3.0f;          // 가장 짧은 건너는 곳 (m)
-        private const float MAX_LENGTH = 215.0f;        // 가장 긴 건너는 곳 (m). `BridgePlanner` 의 섶다리보다 짧게
+        private const float MAX_LENGTH = 400.0f;        // 가장 긴 건너는 곳 (m). 다리를 놓기에 너무 넓은 곳에는 나루터를 놓는다
         private const float WET_SHARE = 0.85f;          // 이은 줄이 물 위에 있어야 하는 비율
         private const float LANDING_REACH = 6.5f;       // 물가의 자리 하나로 보는 크기 (m)
         private const float MEAN_STRAY = 2.0f;          // 벗어난 거리의 평균은 이만큼까지 (m). 여기에 길이의 `MEAN_STRAY_SHARE` 를 더한다

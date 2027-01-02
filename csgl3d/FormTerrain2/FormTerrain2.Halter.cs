@@ -14,6 +14,8 @@ namespace csgl3d
     // 끄는 중에 장작더미, 짚가리, 헛간, 곳간 앞에서 Enter = 장작, 볏단, 볏섬 싣기. 이미 실었으면 내리기 (어느 곳에나 내릴 수 있다)
     //   짐을 실은 말은 달리지 못한다. 놓거나 매어도 짐은 그대로 있다. 쌓아 둔 것은 줄거나 늘지 않는다
     // 고삐를 잡은 동안 오른팔은 IK 로 말 쪽에 들고 손가락을 감싸쥔다. 곡괭이질과 구르기에서는 모션에 맡긴다
+    // 배에 타고 뒤쪽으로 가면 끌던 말이 이물로 따라 올라와 가운데에 선다. 다 오르면 고삐가 저절로 풀린다 (KoreaVillage/Livestock/BoatPassage.cs)
+    //   내릴 때는 배 위에서 고삐를 잡고 이물로 걸어 내리면 따라 내린다. 배 하나에 한 마리
     // 줄이 팽팽하면 사람도 더 가지 못한다. 아주 빨리 움직이면(이동 속도 50, 800) 고삐를 놓친다
     // 놓은 말은 그 자리에 있다가, 200 m 넘게 멀어지면 사라지고 제 말뚝에 다시 매여 있다. 저장하지 않는다
     public partial class FormTerrain2
@@ -25,6 +27,7 @@ namespace csgl3d
         private const float HALTER_ROPE_LENGTH = 2.9f;           // 끄는 줄의 길이 (m)
         private const float HALTER_SLIP_SPEED = 20.0f;           // 이보다 빨리 움직이면 고삐를 놓친다 (m/s)
         private const float HALTER_SLIP_DISTANCE = 9.0f;         // 이보다 멀어지면 고삐를 놓친다 (m). 떨어지거나 순간이동했을 때이다
+        private const float HALTER_BOAT_DISTANCE = 13.0f;        // 배에 태우고 내리는 동안에는 이만큼까지 봐준다 (m). 사람과 말이 배의 양 끝에 선다
         private const float HALTER_HINT_TIME = 5.0f;             // 고삐를 잡은 뒤 놓는 법을 보이는 시간 (초)
 
         private const float HALTER_HAND_BLEND = 0.25f;           // 손을 들고 내리는 데 걸리는 시간 (초)
@@ -58,10 +61,18 @@ namespace csgl3d
             if (_ledAnimal == null || player == null) return;
 
             _halterTime += duration;
+            if (_ledAnimal.State == AnimalState.Aboard && !_ledAnimal.IsLed)
+            {
+                ReleaseHalter($"말을 배에 태움 (뒤쪽에서 {INTERACT_KEY_NAME} = 노 잡기)");
+                return;
+            }
+
+            bool isAtBoat = _aboardBoat != null || _ledAnimal.Boat != null;
             Vertex3f gap = _ledAnimal.Character.FootWorld - player.FootWorld;
             Vertex3f velocity = player.Motion.DesiredVelocity;
             bool isFast = velocity.x * velocity.x + velocity.y * velocity.y > HALTER_SLIP_SPEED * HALTER_SLIP_SPEED;
-            bool isFar = gap.x * gap.x + gap.y * gap.y + gap.z * gap.z > HALTER_SLIP_DISTANCE * HALTER_SLIP_DISTANCE;
+            float farthest = isAtBoat ? HALTER_BOAT_DISTANCE : HALTER_SLIP_DISTANCE;
+            bool isFar = gap.x * gap.x + gap.y * gap.y + gap.z * gap.z > farthest * farthest;
             if (!_ledAnimal.Character.IsAlive || !_ledAnimal.IsLed || isFast || isFar)
             {
                 ReleaseHalter("고삐를 놓침");
@@ -69,7 +80,7 @@ namespace csgl3d
             }
 
             player.Motion.TetherCenter = _ledAnimal.Character.FootWorld;
-            player.Motion.TetherLength = HALTER_LEASH;
+            player.Motion.TetherLength = isAtBoat ? 0.0f : HALTER_LEASH;
         }
 
         /// <summary>앞에 있는 말을 찾는다. 이미 끌고 있으면 말 대신 짐을 싣고 내리는 곳을 찾는다.</summary>
@@ -84,6 +95,11 @@ namespace csgl3d
         {
             if (_ledAnimal != null)
             {
+                if (_ledAnimal.State == AnimalState.Board)
+                {
+                    _hudGroup.SetText("culled", "말이 배에 오르내리는 중");
+                    return true;
+                }
                 if (_nearPack != PackLoad.None) TogglePack();
                 else if (IsNearStake() && _livestock.TieBack(_ledAnimal)) ReleaseHalter("말뚝에 맴");
                 else ReleaseHalter("고삐를 놓음");
@@ -120,7 +136,7 @@ namespace csgl3d
         /// <summary>끌고 가는 말의 제 말뚝 곁에 서 있는가</summary>
         private bool IsNearStake()
         {
-            if (_livestock == null || !_livestock.TryGetStake(_ledAnimal, out Vertex3f stake)) return false;
+            if (_livestock == null || _ledAnimal.Boat != null || !_livestock.TryGetStake(_ledAnimal, out Vertex3f stake)) return false;
 
             Vertex3f foot = _characters.Player.FootWorld;
             float dx = stake.x - foot.x, dy = stake.y - foot.y;
@@ -177,6 +193,9 @@ namespace csgl3d
             string use = GetLeftClickAction() == LeftClickAction.Halter ? "왼쪽 클릭" : INTERACT_KEY_NAME;
             if (_nearAnimal != null) return $"{use} : {(_nearAnimal.IsTethered ? "줄을 풀고 고삐 잡기" : "고삐 잡기")}";
             if (_ledAnimal == null) return " ";
+            if (_ledAnimal.State == AnimalState.Board) return "말이 배에 오르내리는 중";
+            if (_ledAnimal.State == AnimalState.Aboard) return _aboardBoat == null ? "말이 내릴 수 없음. 이물을 뭍이나 나루터에 대야 한다" : _boats.IsLandingAhead(_ledAnimal.Boat) ? $"이물로 걸어 내리면 말이 따라 내림 ({use} : 고삐 놓기)" : $"이물을 뭍이나 나루터에 대야 내릴 수 있음 ({use} : 고삐 놓기)";
+            if (_ledAnimal.IsAtBoat) return _animals.FindAboard(_aboardBoat) != null ? "배에 이미 말이 있음" : _ledAnimal.IsBoatClear ? "이물을 뭍이나 나루터에 더 가까이 대야 말이 오름" : "배의 뒤쪽으로 가면 말이 따라 오름";
             if (_nearPack != PackLoad.None) return _ledAnimal.LoadId == 0 ? $"{use} : {PACK_LOAD_NAMES[(int)_nearPack]} 싣기" : $"{use} : {PACK_LOAD_NAMES[_ledAnimal.LoadId]} 내리기";
             if (IsNearStake()) return $"{use} : 말뚝에 매기";
             if (_ledAnimal.IsAtFloor) return $"말은 집 안에 들어가지 않음 ({use} : 고삐 놓기)";
@@ -196,6 +215,7 @@ namespace csgl3d
         private void AddHalterRope()
         {
             if (_ledAnimal == null || _human == null || _characters.Player == null || !_ledAnimal.TryGetHalter(out Vertex3f halter)) return;
+            if ((halter - _characters.Player.FootWorld).Length() > HALTER_LEASH) return;       // 배에 오르내리는 동안 멀어지면 줄을 그리지 않는다
 
             _tetherRenderer.AddLeadRope(GetPalm(), halter, _characters.Player.FootWorld.z, _ledAnimal.Character.FootWorld.z, HALTER_ROPE_LENGTH);
         }

@@ -68,6 +68,9 @@ namespace KoreaVillage
         /// <summary>움직이거나 돌고 있는가</summary>
         public bool IsMoving => VelocityX != 0.0f || VelocityY != 0.0f || Spin != 0.0f;
 
+        /// <summary>저절로 놓은 배인가. 저절로 놓은 나루터를 지울 때 함께 지운다</summary>
+        public bool IsGenerated { get; set; }
+
         /// <summary>고물의 노</summary>
         public BoatOar Oar { get; } = new BoatOar();
 

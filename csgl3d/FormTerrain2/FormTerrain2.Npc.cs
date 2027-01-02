@@ -87,6 +87,7 @@ namespace csgl3d
             PrepareAnimalWays();
             UpdateLivestock(duration);
             FrightenAnimals();
+            _animals.Boats = _boats;
             _animals.Update(duration);
         }
 

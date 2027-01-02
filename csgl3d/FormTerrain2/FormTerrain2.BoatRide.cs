@@ -196,6 +196,11 @@ namespace csgl3d
             }
             if (IsAtStern())
             {
+                if (_animals?.FindAboard(_aboardBoat)?.State == AnimalState.Board)
+                {
+                    _hudGroup.SetText("culled", "말이 다 오르내린 뒤에 노를 잡을 수 있음");
+                    return true;
+                }
                 if (_ledAnimal != null) ReleaseHalter("고삐를 놓음");
                 _rowedBoat = _aboardBoat;
                 _isAtOar = false;
@@ -224,7 +229,7 @@ namespace csgl3d
         {
             string use = GetLeftClickAction() == LeftClickAction.Boat ? "왼쪽 클릭" : INTERACT_KEY_NAME;
             if (_rowedBoat != null) return !_isAtOar ? " " : _boats.IsLandingAhead(_rowedBoat) ? $"뭍에 닿음. {use} : 노 놓기" : $"{use} : 노 놓기";
-            if (IsAtStern()) return $"{use} : 노 잡기";
+            if (IsAtStern()) return _ledAnimal != null && _ledAnimal.State == AnimalState.Board ? "말이 배에 오르내리는 중" : $"{use} : 노 잡기";
             return _nearBoat != null ? $"{use} : 배에 오르기" : " ";
         }
 

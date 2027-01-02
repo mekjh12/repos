@@ -73,6 +73,7 @@ namespace Physics.Characters
     /// - 앞발과 뒷발의 땅 높이로 몸의 기울기(`BodySlope`)를 정한다
     /// - `YieldSpeed` 가 있으면 플레이어가 밀 때 천천히 비켜서고, 그 전까지는 플레이어가 막힌다
     /// - `TetherLength` 가 있으면 매인 자리에서 그 거리 밖으로 나가지 못한다
+    /// - `GuideHeight` 가 있으면 바닥과 장애물을 살피지 않고 그 높이로 걷는다
     ///
     /// ## 떨어지기 (가까움만)
     /// - 지나온 길을 잘게 나눠 바닥을 살핀다. 한 번에 `StepHeight` 넘게 꺼진 곳이 있으면 떨어지고, 비탈이나 계단이면 붙어 내려간다
@@ -311,7 +312,7 @@ namespace Physics.Characters
                 Vertex3f walk = Steer(m, desiredSpeed, duration);
                 m.MoveVelocity = m.IsRolling ? m.RollVelocity : isWading ? walk * m.WaterSpeed : walk;
                 float x = foot.x + m.MoveVelocity.x * duration, y = foot.y + m.MoveVelocity.y * duration;
-                if (isWading) StayInShallow(m, ref x, ref y);
+                if (isWading && !m.GuideHeight.HasValue) StayInShallow(m, ref x, ref y);
                 m.SetFoot(new Vertex3f(x, y, foot.z - drop));
                 if (drop < 0.0f) StopAtCeiling(m, foot.z);
                 ResolveGround(m, duration);
@@ -583,7 +584,8 @@ namespace Physics.Characters
             Vertex3f walk = Steer(m, GetHorizontalLength(m.DesiredVelocity), step);
             m.SetFoot(new Vertex3f(before.x + walk.x * step, before.y + walk.y * step, before.z));
             HoldTether(m);
-            SnapHeight(m);
+            if (m.GuideHeight.HasValue) m.SetFoot(new Vertex3f(m.FootWorld.x, m.FootWorld.y, m.GuideHeight.Value));
+            else SnapHeight(m);
 
             m.Velocity = (m.FootWorld - before) * (1.0f / step);
             m.WalkVelocity = new Vertex3f(m.Velocity.x, m.Velocity.y, 0.0f);
@@ -594,6 +596,14 @@ namespace Physics.Characters
         // 바닥 높이를 맞추고, 장애물에 박혔으면 밀어낸 뒤 다시 높이를 맞춘다.
         private void ResolveGround(CharacterMotion m, float duration)
         {
+            if (m.GuideHeight.HasValue)
+            {
+                m.SetFoot(new Vertex3f(m.FootWorld.x, m.FootWorld.y, m.GuideHeight.Value));
+                m.SnapPending = false;
+                m.Land();
+                return;
+            }
+
             HoldTether(m);
             SettleHeight(m);
 

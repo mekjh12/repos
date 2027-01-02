@@ -403,7 +403,7 @@ namespace csgl3d
             {
                 UpdatePhysics(duration, camera);
             }
-            _boats?.Update(duration);   // 나룻배를 수면에 띄운다 (FormTerrain2.Boat.cs)
+            _boats?.Update(duration, camera.PivotPosition);   // 나룻배를 수면에 띄운다 (FormTerrain2.Boat.cs)
             UpdateStructures(camera);   // 구조물 놓기 요청 처리 (FormTerrain2.Structure.cs)
             UpdateInteract(duration, camera);   // 앞에 있는 문과 말: 안내, 여닫기, 고삐 잡기 (FormTerrain2.Interact.cs)
 

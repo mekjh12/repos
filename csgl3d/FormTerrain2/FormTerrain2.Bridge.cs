@@ -15,6 +15,7 @@ namespace csgl3d
     //   Shift + 클릭 = 겨눈 다리 지우기. Delete 로 다리의 조각을 겨눠도 이어진 다리를 통째로 지운다
     //   하늘색 줄 = 놓일 다리, 빨강 = 놓을 수 없음, 노랑 = 지울 다리
     // 메뉴의 "다리 놓기" = 월드에서 길이 강을 건너는 곳마다 저절로 놓는다 (WorldBridgeMaker). "다리 지우기" 는 저절로 놓은 것만 지운다
+    //   다리를 놓을 수 없는 곳과 강가 마을에는 나루터와 나룻배를 놓는다
     public partial class FormTerrain2
     {
         // ── 상수 ─────────────────────────────────────────────────────
@@ -38,7 +39,8 @@ namespace csgl3d
         private void StartWorldBridgeRemoval()
         {
             if (_worldBridges == null || IsWorldBusy()) return;
-            _worldBridges.StartRemoval();
+            if (_rowedBoat != null) ReleaseOar();
+            _worldBridges.StartRemoval(_boats.Store);
         }
 
         /// <summary>다리 놓기 요청을 처리하고, 하는 중이면 이어서 한다. 진행은 HUD 의 "village" 줄에 보인다.</summary>
@@ -55,7 +57,7 @@ namespace csgl3d
                     _hudGroup.SetText("culled", _river != null && _river.IsLoading ? "길의 다리: 강의 지도를 만드는 중. 잠시 뒤에 다시 누른다" : "길의 다리: 강의 지도가 없음");
                     return;
                 }
-                if (!_worldBridges.Start(_river.Map, camera.PivotPosition.x, camera.PivotPosition.y))
+                if (!_worldBridges.Start(_river.Map, _boats.Store, _ramparts, camera.PivotPosition.x, camera.PivotPosition.y))
                 {
                     _hudGroup.SetText("culled", "길의 다리: near_elev.pack 이나 mid_feature.pack 이 없음");
                     return;
@@ -64,9 +66,9 @@ namespace csgl3d
             else if (!_worldBridges.IsRunning) return;
 
             _worldBridges.Update();
-            string title = _worldBridges.IsRemoving ? "길의 다리 지우기" : "길에 다리 놓기";
-            string state = $"{_worldBridges.DoneCount} / {_worldBridges.TotalCount}, " + (_worldBridges.IsRemoving ? $"조각 {_worldBridges.RemovedCount}개"
-                : $"징검다리 {_worldBridges.StoneCount}, 섶다리 {_worldBridges.BrushCount}, 이미 있음 {_worldBridges.KnownCount}, 놓지 못함 {_worldBridges.FailedCount}");
+            string title = _worldBridges.IsRemoving ? "다리와 나루터 지우기" : "다리와 나루터 놓기";
+            string state = $"{_worldBridges.DoneCount} / {_worldBridges.TotalCount}, " + (_worldBridges.IsRemoving ? $"조각 {_worldBridges.RemovedCount}개, 배 {_worldBridges.BoatCount}척"
+                : $"징검다리 {_worldBridges.StoneCount}, 섶다리 {_worldBridges.BrushCount}, 나루터 {_worldBridges.LandingCount}, 배 {_worldBridges.BoatCount}, 이미 있음 {_worldBridges.KnownCount}, 놓지 못함 {_worldBridges.FailedCount}");
             if (_worldBridges.IsRunning)
             {
                 _hudGroup.SetText("village", $"{title} {state}  (메뉴의 다리 놓기 = 멈추기)");
