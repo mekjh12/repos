@@ -68,6 +68,7 @@ namespace csgl3d
         private const int ACTOR_REDUCED_STRIDE = 4; // 먼 캐릭터의 애니메이션을 몇 프레임에 한 번 푸는가
 
         private AnimateShader _animateShader; // 스키닝 셰이더
+        private CrowdRenderer _crowdRenderer; // 마을 사람을 한 번에 그리는 렌더러
         private AxisShader _axisShader; // 디버그 좌표축 셰이더
         private Human _human; // 캐릭터 (null = 불러오지 못함)
         private bool _isActorPlaced = false; // 플레이어를 지형 위에 배치했는가
@@ -86,6 +87,7 @@ namespace csgl3d
             // 셰이더를 먼저 불러야 모델이 스키닝 셰이더를 쓸 수 있다
             ShaderManager.Instance.AddShader(new AnimateShader(StrRes.PROJECT_PATH));
             _animateShader = ShaderManager.Instance.GetShader<AnimateShader>();
+            _crowdRenderer = new CrowdRenderer(StrRes.PROJECT_PATH);
             ShaderManager.Instance.AddShader(new AxisShader(StrRes.PROJECT_PATH));
             _axisShader = ShaderManager.Instance.GetShader<AxisShader>();
 
@@ -390,6 +392,12 @@ namespace csgl3d
             UpdateHalterHand(duration);   // 고삐를 잡은 팔 (FormTerrain2.Halter.cs)
             UpdateOarHands(duration);     // 노를 잡은 두 팔 (FormTerrain2.BoatRide.cs)
             PrepareTethers(camera.Position);   // 말뚝과 줄, 말 등의 짐 (FormTerrain2.Npc.cs)
+
+            // 마을 사람의 뼈는 한 번만 올리고 G-버퍼와 그림자에서 함께 쓴다
+            _crowdRenderer.Begin();
+            for (int i = 0; i < _characters.VisibleCount; i++)
+                if (_characters.GetVisible(i).Model is Human human && human.IsCrowd) _crowdRenderer.Add(human);
+            _crowdRenderer.Upload();
         }
 
         /// <summary>보이는 캐릭터 둘레의 들풀을 눕힌다. 지나간 자리는 천천히 일어선다.</summary>
@@ -472,12 +480,15 @@ namespace csgl3d
             Gl.StencilFunc(StencilFunction.Always, (int)Terrain.TerrainRenderer3.STENCIL_OCCLUDES_FAR, 0xFF);
             Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Replace);
 
+            _crowdRenderer.BeginPass();
             for (int i = 0; i < _characters.VisibleCount; i++)
             {
                 Character character = _characters.GetVisible(i);
                 if (character.IsPlayer && IsPlayerHidden) continue;     // 카메라가 몸속에 있다 (FormTerrain2.Camera.cs)
-                character.Model.Render(camera, vp, _animateShader);
+                if (character.Model is Human human && _crowdRenderer.Contains(human)) _crowdRenderer.AddParts(human, human.IsFar);
+                else character.Model.Render(camera, vp, _animateShader);
             }
+            _crowdRenderer.Draw(vp);
 
             Gl.StencilMask(0xFF);
             Gl.Disable(EnableCap.StencilTest);
@@ -518,6 +529,7 @@ namespace csgl3d
 
                 // 섀도맵에는 컬러 버퍼가 없어 깊이만 기록된다.
                 Matrix4x4f lightVp = lightProj * lightView;
+                _crowdRenderer.BeginPass();
                 // 그림자는 가까운(Full) 캐릭터만 그린다. 먼 캐릭터의 그림자는 작아서 티가 안 나고 호출 수만 곱절로 든다.
                 for (int i = 0; i < _characters.VisibleCount; i++)
                 {
@@ -530,9 +542,10 @@ namespace csgl3d
                     float reach = System.Math.Max(c.Kind.Height * 0.5f, c.Motion.Shape.Reach) + ACTOR_SHADOW_MARGIN;
                     if (!IsSphereInPlanes(planes, center, reach)) continue;
 
-                    if (c.Model is Human human) human.RenderShadow(cam, lightVp, _animateShader);
+                    if (c.Model is Human human && _crowdRenderer.Contains(human)) _crowdRenderer.AddParts(human, human.IsFar || human.IsShadowFar);
                     else c.Model.Render(cam, lightVp, _animateShader);
                 }
+                _crowdRenderer.Draw(lightVp);
 
                 _tetherRenderer?.RenderShadow(lightVp);   // 말뚝과 줄, 말 등의 짐
                 Gl.Disable(EnableCap.CullFace); // 캐스터 규약 상태로 복원

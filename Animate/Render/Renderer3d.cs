@@ -191,6 +191,16 @@ namespace Animate
             shader.Unbind();
         }
 
+        /// <summary>묶여 있는 VAO 에서 스키닝이 읽는 정점 속성을 켠다.</summary>
+        internal static void EnableSkinAttributes()
+        {
+            Gl.EnableVertexAttribArray(0);
+            Gl.EnableVertexAttribArray(1);
+            Gl.EnableVertexAttribArray(2);
+            Gl.EnableVertexAttribArray(4);
+            Gl.EnableVertexAttribArray(5);
+        }
+
         public static void RenderSkinning(AnimateShader shader, Matrix4x4f model, Matrix4x4f vp, List<TexturedModel> texturedModels, Matrix4x4f[] finalAnimatedBoneMatrices, List<Vertex4f> dyes = null)
         {
             shader.Bind();
@@ -203,11 +213,7 @@ namespace Animate
             {
                 TexturedModel texturedModel = texturedModels[i];
                 Gl.BindVertexArray(texturedModel.VAO);
-                Gl.EnableVertexAttribArray(0);
-                Gl.EnableVertexAttribArray(1);
-                Gl.EnableVertexAttribArray(2);
-                Gl.EnableVertexAttribArray(4);
-                Gl.EnableVertexAttribArray(5);
+                EnableSkinAttributes();
                 shader.LoadDye(dyes != null ? dyes[i] : new Vertex4f(1.0f, 1.0f, 1.0f, 0.0f));
 
                 // 텍스처 바인딩을 드로우 직전으로 이동
@@ -226,11 +232,7 @@ namespace Animate
                     Gl.DrawArrays(PrimitiveType.Triangles, 0, texturedModel.VertexCount);
                 }
 
-                Gl.DisableVertexAttribArray(0);
-                Gl.DisableVertexAttribArray(1);
-                Gl.DisableVertexAttribArray(2);
-                Gl.DisableVertexAttribArray(4);
-                Gl.DisableVertexAttribArray(5);
+                // 속성은 켠 채로 둔다. 그릴 때마다 끄고 켜면 드라이버가 정점 설정을 매번 다시 확인한다
                 Gl.BindVertexArray(0);
             }
 

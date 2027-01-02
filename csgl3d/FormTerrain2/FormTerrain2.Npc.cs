@@ -187,6 +187,8 @@ namespace csgl3d
         {
             _tetherRenderer?.Dispose();
             _tetherRenderer = null;
+            _crowdRenderer?.Dispose();
+            _crowdRenderer = null;
             _livestockFinder = null;
             _animalWays = null;
             _packPlaces = null;

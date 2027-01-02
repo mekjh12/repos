@@ -533,15 +533,6 @@ namespace Animate
             }
         }
 
-        /// <summary>그림자 지도에 그린다. `IsShadowFar` 이면 가벼운 모양을 쓴다.</summary>
-        public void RenderShadow(Camera camera, Matrix4x4f vp, AnimateShader ashader)
-        {
-            bool isFar = IsFar;
-            IsFar |= IsShadowFar;
-            Render(camera, vp, ashader);
-            IsFar = isFar;
-        }
-
         public override void Render(Camera camera, Matrix4x4f vp, AnimateShader ashader)
         {
             base.Render(camera, vp, ashader);

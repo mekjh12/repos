@@ -82,6 +82,7 @@ namespace csgl3d
             GpuTimerManager.PrintAll();
             PrintLightStatistics();
             PrintMemory();
+            if (_crowdRenderer != null) Console.WriteLine($"[마을 사람] 보이는 {_crowdRenderer.PersonCount}명, 그리기 명령 {_crowdRenderer.DrawCount}번 (한 사람씩이면 {_crowdRenderer.PartCount}번)");
             FrameTimeline.RequestPrint();
             _isScreenCheckRequested = true;
         }

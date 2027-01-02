@@ -137,8 +137,10 @@
     <Compile Include="Motion\MotionStorage.cs" />
     <Compile Include="Motion\TimeFinder.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Render\CrowdRenderer.cs" />
     <Compile Include="Render\Renderer3d.cs" />
     <Compile Include="Shader\AnimateShader.cs" />
+    <Compile Include="Shader\CrowdShader.cs" />
     <Compile Include="Shader\AxisGeometry.cs" />
     <Compile Include="Shader\AxisShader.cs" />
     <Compile Include="Shader\BoneMatrixUBO.cs" />
@@ -188,6 +190,8 @@
     <None Include="Shader\axis.frag" />
     <None Include="Shader\axis.vert" />
     <None Include="Shader\color.frag" />
+    <None Include="Shader\crowd.frag" />
+    <None Include="Shader\crowd.vert" />
     <None Include="Shader\color.vert" />
     <None Include="Shader\ColorShader.md" />
   </ItemGroup>

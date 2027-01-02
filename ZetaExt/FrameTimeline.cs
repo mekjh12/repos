@@ -17,6 +17,7 @@ namespace ZetaExt
         private const int RING_SIZE = 8;                    // GPU 의 결과를 기다릴 수 있는 프레임 수
         private const int MAX_MARKS = 12;                   // 한 프레임에 남기는 자리의 최대 수
         private const double BLEND = 1.0 / 30.0;            // 평균에 새 프레임을 섞는 비율. 약 30프레임의 평균이 된다
+        private const double IDLE_SHARE = 0.25;             // GPU 가 한 프레임에서 이 비율보다 오래 쉬면 CPU 나 드라이버가 늦은 것으로 본다
         private const int CLOCK_TRIES = 5;                  // 두 시계를 맞춰 보는 횟수. 가장 짧게 걸린 것을 쓴다
         private const QueryTarget TIMESTAMP = (QueryTarget)36392;   // GL_TIMESTAMP
 
@@ -148,6 +149,11 @@ namespace ZetaExt
             int last = _count - 1;
             Console.WriteLine($"  화면을 넘기고 다음 프레임까지 (CPU) {_cpuPeriod - _cpu[last]:F3}   " +
                 $"다 그리고 다음 프레임까지 (GPU, 우리 명령이 없던 시간) {_gpuPeriod - _gpu[last]:F3}   프레임 {_cpuPeriod:F3} ms = {1000.0 / Math.Max(_cpuPeriod, 0.001):F0} FPS");
+            if (_gpuPeriod - _gpu[last] > IDLE_SHARE * _gpuPeriod)
+            {
+                Console.WriteLine("  GPU 가 명령을 기다리며 쉰다 -> CPU 의 일이나 그리기 명령의 수(드라이버의 일)를 줄여야 빨라진다");
+                return;
+            }
             Console.WriteLine(late > 0.5 * _cpuPeriod
                 ? $"  GPU 가 {late / Math.Max(_cpuPeriod, 0.001):F1} 프레임 뒤에서 쉬지 않고 따라온다 -> GPU 가 할 일을 줄여야 빨라진다"
                 : "  GPU 가 거의 바로 따라온다 -> CPU 가 명령을 만드는 동안 GPU 가 기다린다");
