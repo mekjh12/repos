@@ -12,7 +12,8 @@ namespace KoreaVillage
     /// - 한 번에 `MAX_COUNT` 명까지, 가까운 집부터 세운다
     /// - 다 찼는데 더 가까운 집이 기다리면, 보이지 않는 먼 사람을 치워 자리를 낸다
     /// - 눈앞에서 솟아나지 않게, 보이는 자리면 `HIDDEN_DISTANCE` 안에는 세우지 않는다
-    /// - 밤에는 셋 가운데 하나만 밖에 있다. 보이지 않을 때 들어간다
+    /// - 사람마다 정한 시각에 집에 들어간다. 집 앞까지 걸어가고, 보지 않거나 `ENTER_HOME_DISTANCE` 밖이면 들어간 것으로 친다
+    /// - 마주친 사람끼리 인사하고 이야기한다 (`VillagerTalks`)
     /// - {주황:시험} `GatherPoint` 를 주면 `GATHER_COUNT` 명이 거기 모여 따라온다. null 이면 제 집 둘레에 있다
     /// - 한 프레임에 땅을 살피는 일은 한 번만 한다 (세울 자리 또는 갈 곳)
     ///
@@ -22,12 +23,12 @@ namespace KoreaVillage
     /// </summary>
     public sealed class VillagerSystem
     {
-        private const int MAX_COUNT = 40;                   // 한 번에 두는 사람의 최대 수
+        private const int MAX_COUNT = 60;                   // 한 번에 두는 사람의 최대 수
         private const float ENTER_DISTANCE = 180.0f;        // 이 거리(m) 안의 집의 사람이 나타난다
         private const float LEAVE_DISTANCE = 215.0f;        // 이 거리(m) 밖이면 사라진다
         private const float HIDDEN_DISTANCE = 40.0f;        // 보이는 자리면 이 안에는 세우지 않는다 (m)
         private const float SWAP_MARGIN = 30.0f;            // 다 찼을 때 이만큼(m) 더 가까운 집이 기다리면 먼 사람과 바꾼다
-        private const int GATHER_COUNT = 40;                // 시험: 모이는 곳이 정해졌을 때 거기 모으는 사람 수
+        private const int GATHER_COUNT = 60;                // 시험: 모이는 곳이 정해졌을 때 거기 모으는 사람 수
         private const float GATHER_RANGE = 8.0f;            // 모인 사람이 모이는 곳에서 벗어나지 않는 거리 (m)
         private const float GATHER_RADIUS = 1.0f;           // 모이는 곳에서 이만큼 밖부터 세울 자리를 찾는다 (m)
         private const float GATHER_LOST = 30.0f;            // 모이는 곳에서 이보다 뒤처지면 치우고 다시 세운다 (m)
@@ -37,8 +38,8 @@ namespace KoreaVillage
         private const float SPAWN_RANGE = 7.0f;             // 거기서 이만큼 안에서 찾는다 (m)
         private const int SPAWN_TRIES = 24;                 // 한 집에서 세울 자리를 찾는 횟수
         private const float BODY_RADIUS = 0.35f;            // 세울 자리를 살필 때의 몸 반지름 (m)
-        private const float NIGHT_BEGIN = 20.0f;            // 밤이 시작하는 시각
-        private const float NIGHT_END = 5.5f;               // 밤이 끝나는 시각
+        private const float ENTER_HOME_DISTANCE = 15.0f;    // 집 앞에 온 사람이 이보다 멀면 보고 있어도 집에 들어간다 (m)
+        private const float MORNING_TIME = 1.0f;            // 일어난 뒤 이 시간(시간) 동안은 보고 있어도 집에서 나온다
 
         private readonly CharacterManager _characters;                  // 캐릭터 관리자
         private readonly VillagerHomeList _homes;                       // 사는 사람
@@ -53,6 +54,7 @@ namespace KoreaVillage
         private readonly HashSet<long> _later = new HashSet<long>();                   // 지금은 세울 수 없어 다음 차례에 다시 볼 사람
         private readonly List<VillagerHome> _residents = new List<VillagerHome>();     // 이번에 머무는 곳을 정한 사람
         private readonly List<int> _nearby = new List<int>();                          // 가운데에서 가까운 순서 (재사용)
+        private readonly VillagerTalks _talks = new VillagerTalks();    // 인사와 이야기
         private float _timer;                                           // 다시 살피기까지 남은 시간 (초)
         private int _first;                                             // 이번 프레임에 먼저 차례를 받는 사람
 
@@ -61,6 +63,12 @@ namespace KoreaVillage
 
         /// <summary>사람을 세울 때마다 부른다. 옷을 물들이는 것처럼 모습을 정한다</summary>
         public Action<Villager> Spawned { get; set; }
+
+        /// <summary>몸짓을 할 때마다 부른다. 몸짓과 숙이는 각도(도)를 넘긴다</summary>
+        public Action<Villager, VillagerGesture, float> Gestured { get; set; }
+
+        /// <summary>지금 만나고 있는 짝의 수</summary>
+        public int MeetingCount => _talks.Count;
 
         /// <summary>시험: 사람을 모으는 곳 (월드). null 이면 모두 제 집 둘레에 있다</summary>
         public Vertex3f? GatherPoint { get; set; }
@@ -94,8 +102,6 @@ namespace KoreaVillage
         /// <param name="isVisible">그 발 자리에 선 사람이 화면에 보이는가</param>
         public void Update(float duration, Vertex3f center, float hour, Func<Vertex3f, bool> isVisible)
         {
-            bool isNight = hour >= NIGHT_BEGIN || hour < NIGHT_END;
-
             _timer -= duration;
             if (_timer <= 0.0f)
             {
@@ -103,16 +109,17 @@ namespace KoreaVillage
                 if (_homes.Refresh()) _tries.Clear();
                 Gather();
                 _later.Clear();
-                RemoveGone(center, isNight, isVisible);
-                if (_villagers.Count >= MAX_COUNT) MakeRoom(center, isNight, isVisible);
+                RemoveGone(center, hour, isVisible);
+                if (_villagers.Count >= MAX_COUNT) MakeRoom(center, hour, isVisible);
             }
 
             bool canProbe = true;
-            if (_villagers.Count < MAX_COUNT) TrySpawn(center, isNight, isVisible, ref canProbe);
+            if (_villagers.Count < MAX_COUNT) TrySpawn(center, hour, isVisible, ref canProbe);
 
             int count = _villagers.Count;
             if (count == 0) return;
 
+            _talks.Update(duration, _villagers, ref canProbe);
             _first = (_first + 1) % count;
             for (int i = 0; i < count; i++)
             {
@@ -132,10 +139,11 @@ namespace KoreaVillage
             _tries.Clear();
             _later.Clear();
             _residents.Clear();
+            _talks.Clear();
             _timer = 0.0f;
         }
 
-        private void RemoveGone(Vertex3f center, bool isNight, Func<Vertex3f, bool> isVisible)
+        private void RemoveGone(Vertex3f center, float hour, Func<Vertex3f, bool> isVisible)
         {
             _wanted.Clear();
             for (int i = 0; i < _residents.Count; i++) _wanted.Add(_residents[i].Key);
@@ -148,7 +156,8 @@ namespace KoreaVillage
                     || !_wanted.Contains(villager.Home.Key)
                     || GetDistance(foot, center) > LEAVE_DISTANCE
                     || (GatherPoint.HasValue && GetDistance(foot, GatherPoint.Value) > GATHER_LOST)
-                    || (((isNight && !villager.Home.IsNightOwl) || villager.IsTrapped) && !isVisible(foot));
+                    || (villager.IsAtDoor && GetDistance(foot, center) > ENTER_HOME_DISTANCE)
+                    || ((villager.Home.IsHomeTime(hour) || villager.IsTrapped) && !villager.IsMeeting && !isVisible(foot));
                 if (isGone) RemoveAt(i);
                 else if (GatherPoint.HasValue) villager.MoveHome(GatherPoint.Value.x, GatherPoint.Value.y, GATHER_RANGE);
             }
@@ -157,19 +166,20 @@ namespace KoreaVillage
         private void RemoveAt(int index)
         {
             Villager villager = _villagers[index];
+            _talks.Cancel(villager);
             _characters.Remove(villager.Character);
             _present.Remove(villager.Home.Key);
             _villagers.RemoveAt(index);
         }
 
         // 다 찼을 때, 더 가까운 집이 기다리면 보이지 않는 가장 먼 사람 하나를 치운다.
-        private void MakeRoom(Vertex3f center, bool isNight, Func<Vertex3f, bool> isVisible)
+        private void MakeRoom(Vertex3f center, float hour, Func<Vertex3f, bool> isVisible)
         {
             float waiting = float.MaxValue;
             for (int i = 0; i < _residents.Count; i++)
             {
                 VillagerHome home = _residents[i];
-                if (isNight && !home.IsNightOwl) continue;
+                if (home.IsHomeTime(hour)) continue;
                 if (_present.Contains(home.Key)) continue;
                 if (_tries.TryGetValue(home.Key, out int used) && used >= SPAWN_TRIES) continue;
 
@@ -193,14 +203,14 @@ namespace KoreaVillage
         }
 
         // 가장 가까운 집의 사람 하나를 세워 본다.
-        private void TrySpawn(Vertex3f center, bool isNight, Func<Vertex3f, bool> isVisible, ref bool canProbe)
+        private void TrySpawn(Vertex3f center, float hour, Func<Vertex3f, bool> isVisible, ref bool canProbe)
         {
             float nearest = ENTER_DISTANCE;
             int found = -1;
             for (int i = 0; i < _residents.Count; i++)
             {
                 VillagerHome home = _residents[i];
-                if (isNight && !home.IsNightOwl) continue;
+                if (home.IsHomeTime(hour)) continue;
                 if (_present.Contains(home.Key) || _later.Contains(home.Key)) continue;
 
                 float dx = home.X - center.x, dy = home.Y - center.y;
@@ -235,7 +245,9 @@ namespace KoreaVillage
             if (ground != AnimalGround.Open && ground != AnimalGround.Bare) return;
 
             Vertex3f foot = new Vertex3f(x, y, height.Value);
-            if (next.Range > GATHER_RANGE && GetDistance(foot, center) < HIDDEN_DISTANCE && isVisible(foot))
+            bool isMorning = hour - next.WakeHour < MORNING_TIME;       // 집에 있던 사람이 나오는 때
+            float hidden = isMorning ? ENTER_HOME_DISTANCE : HIDDEN_DISTANCE;
+            if (next.Range > GATHER_RANGE && GetDistance(foot, center) < hidden && isVisible(foot))
             {
                 _tries[next.Key] = tries;       // 자리는 좋다. 보지 않을 때 다시 본다
                 _later.Add(next.Key);
@@ -250,7 +262,12 @@ namespace KoreaVillage
 
             character.ModelScale = next.Scale;
             character.SetForward(new Vertex3f((float)Math.Cos(angle), (float)Math.Sin(angle), 0.0f));
-            Villager villager = new Villager(character, next, _mind, _ground);
+            Villager villager = new Villager(character, next, _mind, _ground)
+            {
+                Gestured = Gestured,
+                FindNeighbor = who => _talks.FindNeighbor(who, _villagers),
+                Invite = _talks.Invite
+            };
             _villagers.Add(villager);
             Spawned?.Invoke(villager);
             _present.Add(next.Key);
@@ -290,7 +307,8 @@ namespace KoreaVillage
                 home.Y = point.y;
                 home.Radius = GATHER_RADIUS;
                 home.Range = GATHER_RANGE;
-                home.IsNightOwl = true;
+                home.BedHour = 24.0f;
+                home.WakeHour = 0.0f;
                 _residents.Add(home);
             }
         }

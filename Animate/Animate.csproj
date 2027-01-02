@@ -63,6 +63,7 @@
   <ItemGroup>
     <Compile Include="AniModels\Actor\Bear.cs" />
     <Compile Include="AniModels\Actor\Bird.cs" />
+    <Compile Include="AniModels\Actor\BodyGesture.cs" />
     <Compile Include="AniModels\Actor\Donkey.cs" />
     <Compile Include="AniModels\Actor\Horse.cs" />
     <Compile Include="Outfit\EyeGaze.cs" />

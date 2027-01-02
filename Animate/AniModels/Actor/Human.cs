@@ -172,6 +172,19 @@ namespace Animate
             }
         }
 
+        /// <summary>몸짓을 시작한다. 모션 위에 얹으므로 따로 모션을 바꾸지 않아도 된다.</summary>
+        /// <param name="kind">종류. `None` 이면 그친다</param>
+        /// <param name="depth">인사할 때 숙이는 각도 (도)</param>
+        public void StartGesture(BodyGestureKind kind, float depth = 25.0f)
+        {
+            if (_animator.Gesture == null)
+            {
+                if (kind == BodyGestureKind.None) return;
+                _animator.Gesture = new BodyGesture(_aniRig.Armature, _name.GetHashCode());
+            }
+            _animator.Gesture.Start(kind, depth);
+        }
+
         /// <summary>
         /// 그림자를 가벼운 모양으로 그리는가. 옷차림이 있을 때만 쓴다
         /// </summary>
@@ -572,6 +585,8 @@ namespace Animate
         {
             // 함께 갱신하는 동안에는 모두가 쓰는 뼈대에 적지 않는다
             _animator.WritesBones = !CanUpdateInParallel;
+
+            _animator.Gesture?.Advance(duration);
 
             // 기본 업데이트 수행(최종 애니메이션 행렬 갱신 등)
             base.UpdateSeconds(duration);

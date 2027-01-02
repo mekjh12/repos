@@ -9,8 +9,8 @@ namespace KoreaVillage
         Wander,     // 서성이기
         GoTo,       // 그곳으로 가기 (아직 쓰지 않는다)
         Look,       // 가까이 온 사람을 쳐다보기
-        Talk,       // 이야기하기 (아직 쓰지 않는다)
-        GoHome,     // 집 쪽으로 가기
+        Talk,       // 가까운 사람에게 가서 이야기하기
+        GoHome,     // 집 쪽으로 가기. 밤이면 집에 들어간다
         Flee        // 달아나기 (아직 쓰지 않는다)
     }
 
@@ -49,6 +49,15 @@ namespace KoreaVillage
         /// <summary>주인공이 방금 가까이 와서 부른 것인가</summary>
         public bool IsPlayerNear;
 
+        /// <summary>찾아가 이야기할 만한 사람이 가까이 있는가</summary>
+        public bool HasNeighbor;
+
+        /// <summary>그 사람의 종류 (`HasNeighbor` 일 때)</summary>
+        public VillagerKind Neighbor;
+
+        /// <summary>집에 들어갈 시각인가</summary>
+        public bool IsHomeTime;
+
         /// <summary>바로 앞에 한 행동</summary>
         public VillagerActKind Last;
     }
@@ -66,6 +75,7 @@ namespace KoreaVillage
     {
         private const float HOME_LIMIT = 30.0f;         // 집에서 이보다 멀면 집 쪽으로 간다 (m)
         private const float WANDER_CHANCE = 0.55f;      // 서 있다가 걸을 가능성
+        private const float TALK_CHANCE = 0.30f;        // 가까이 사람이 있을 때 찾아가 이야기할 가능성
         private const float MIN_STAND = 5.0f;           // 가장 짧게 서 있는 시간 (초)
         private const float MAX_STAND = 25.0f;          // 가장 길게 서 있는 시간 (초)
         private const float LOOK_TIME = 5.0f;           // 쳐다보는 시간 (초)
@@ -81,7 +91,9 @@ namespace KoreaVillage
         public virtual VillagerAct Choose(VillagerView view)
         {
             if (view.IsPlayerNear) return new VillagerAct { Kind = VillagerActKind.Look, Time = LOOK_TIME };
-            if (view.HomeDistance > HOME_LIMIT) return new VillagerAct { Kind = VillagerActKind.GoHome };
+            if (view.IsHomeTime || view.HomeDistance > HOME_LIMIT) return new VillagerAct { Kind = VillagerActKind.GoHome };
+            if (view.HasNeighbor && view.Last != VillagerActKind.Talk && _random.NextDouble() < TALK_CHANCE)
+                return new VillagerAct { Kind = VillagerActKind.Talk };
 
             if (view.Last != VillagerActKind.Wander && _random.NextDouble() < WANDER_CHANCE)
                 return new VillagerAct { Kind = VillagerActKind.Wander };

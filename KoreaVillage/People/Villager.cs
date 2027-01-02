@@ -14,6 +14,10 @@ namespace KoreaVillage
     /// - 길과 마당의 흙바닥(`AnimalGround.Bare`)을 좋아한다
     /// - 땅을 많이 살피므로 한 프레임에 한 사람이 한 곳만 살핀다
     ///
+    /// ## 만남과 귀가
+    /// - 만나는 동안(`IsMeeting`)에는 `VillagerTalks` 가 시키는 대로 걷고 마주 선다
+    /// - 집에 갈 시각이면 집 앞까지 가서 기다린다 (`IsAtDoor`). `VillagerSystem` 이 들여보낸다
+    ///
     /// ---
     /// ! 메인 스레드 전용이다
     /// </summary>
@@ -37,7 +41,15 @@ namespace KoreaVillage
         private const float RETRY_TIME = 4.0f;          // 갈 곳이 없을 때 서 있는 시간 (초)
         private const float GESTURE_BLEND = 0.5f;       // 몸짓으로 넘어가는 시간 (초)
 
-        private enum State { Stand, Search, Walk, Look }
+        private const float DOOR_DISTANCE = 4.0f;       // 집의 둘레에서 이 안이면 집 앞이다 (m)
+        private const float DOOR_TIME = 5.0f;           // 집 앞에서 기다리는 시간 (초). 지나면 다시 정한다
+        private const float HOMEWARD_SCORE = 1.5f;      // 집에 갈 때 집에 가까워지는 자리에 더하는 점수
+        private const float BOW_FACING = 0.9f;          // 주인공을 이만큼 마주 보면 인사한다 (코사인)
+        private const float BOW_REST = 90.0f;           // 주인공에게 다시 인사하기까지의 시간 (초)
+        private const float BOW_ANGLE = 22.0f;          // 주인공에게 숙이는 각도 (도)
+        private const float BOW_RANK = 6.0f;            // 신분이 높을수록 덜 숙이는 각도 (도)
+
+        private enum State { Stand, Search, Walk, Look, Door, Meet }
 
         private readonly Character _character;          // 몸
         private VillagerHome _home;                     // 누구인가
@@ -60,12 +72,37 @@ namespace KoreaVillage
         private Vertex3f _stuckFrom;                    // 그때의 자리
         private float _probeTimer;                      // 앞을 살피기까지 남은 시간 (초)
         private int _failures;                          // 갈 곳을 못 찾은 횟수 (이어서)
+        private bool _isHomeTime;                       // 집에 갈 시각인가
+        private float _bowRest;                         // 주인공에게 다시 인사하기까지 남은 시간 (초)
+        private bool _hasGoal;                          // 만나기 전에 가던 곳이 있는가
+        private bool _isMeetWalk;                       // 만난 사람에게 걸어가는 중인가
 
         /// <summary>몸</summary>
         public Character Character => _character;
 
         /// <summary>누구인가</summary>
         public VillagerHome Home => _home;
+
+        /// <summary>몸짓을 할 때마다 부른다. 몸짓과 숙이는 각도(도)를 넘긴다</summary>
+        public Action<Villager, VillagerGesture, float> Gestured { get; set; }
+
+        /// <summary>찾아가 이야기할 사람을 돌려주는 함수. 없으면 null 을 돌려준다</summary>
+        internal Func<Villager, Villager> FindNeighbor { get; set; }
+
+        /// <summary>그 사람에게 이야기하러 가겠다고 알리는 함수</summary>
+        internal Action<Villager, Villager> Invite { get; set; }
+
+        /// <summary>다른 사람을 만나는 중인가</summary>
+        public bool IsMeeting => _state == State.Meet;
+
+        /// <summary>걷는 중인가</summary>
+        public bool IsWalking => _state == State.Walk || (_state == State.Meet && _isMeetWalk);
+
+        /// <summary>집에 들어가려고 집 앞에 와 있는가</summary>
+        public bool IsAtDoor => _state == State.Door;
+
+        /// <summary>누가 말을 걸어도 되는가</summary>
+        internal bool IsFree => _character.IsAlive && (_state == State.Stand || _state == State.Walk) && !_isHomeTime;
 
         /// <summary>갈 곳을 여러 번 못 찾아 갇힌 것으로 보는가</summary>
         public bool IsTrapped => _failures >= 4;
@@ -105,13 +142,21 @@ namespace KoreaVillage
         public void Update(float duration, Vertex3f playerFoot, float hour, ref bool canProbe)
         {
             _lookRest -= duration;
+            _bowRest -= duration;
+            _isHomeTime = _home.IsHomeTime(hour);
             float playerDistance = GetDistance(_character.FootWorld, playerFoot);
 
-            if (_state != State.Look && _lookRest <= 0.0f && playerDistance < LOOK_NEAR) Decide(playerDistance, hour, true);
+            if (_state == State.Meet)
+            {
+                if (_isMeetWalk) UpdateWalk(duration);
+                return;
+            }
+            if (_state != State.Look && _state != State.Door && _lookRest <= 0.0f && playerDistance < LOOK_NEAR) Decide(playerDistance, hour, true);
 
             switch (_state)
             {
                 case State.Stand:
+                case State.Door:
                     _timer -= duration;
                     if (_timer <= 0.0f) Decide(playerDistance, hour, false);
                     break;
@@ -131,6 +176,7 @@ namespace KoreaVillage
                 case State.Look:
                     _timer -= duration;
                     TurnToward(playerFoot, duration);
+                    GreetPlayer(playerFoot, playerDistance);
                     if (_timer <= 0.0f || playerDistance > LOOK_LEAVE)
                     {
                         _lookRest = LOOK_REST;
@@ -140,8 +186,61 @@ namespace KoreaVillage
             }
         }
 
+        /// <summary>몸짓을 한다.</summary>
+        internal void Gesture(VillagerGesture gesture, float depth = 0.0f)
+        {
+            Gestured?.Invoke(this, gesture, depth);
+        }
+
+        /// <summary>하던 일을 멈추고 만남을 시작한다. 가던 곳은 기억해 둔다.</summary>
+        internal void BeginMeeting()
+        {
+            _hasGoal = _state == State.Walk;
+            _character.StopActivity();
+            _state = State.Meet;
+            _last = VillagerActKind.Talk;
+            HoldStill();
+        }
+
+        /// <summary>만남을 끝낸다. 가던 곳이 있으면 이어서 간다.</summary>
+        internal void EndMeeting()
+        {
+            if (_state != State.Meet) return;
+
+            Gesture(VillagerGesture.None);
+            _isMeetWalk = false;
+            if (_hasGoal) BeginWalk(_goal);
+            else BeginStand(1.0f + (float)_random.NextDouble() * 3.0f, null);
+        }
+
+        /// <summary>만나는 동안 제자리에 선다.</summary>
+        internal void HoldStill()
+        {
+            _isMeetWalk = false;
+            Stop();
+        }
+
+        /// <summary>만나는 동안 그 자리를 마주 본다. 걷는 중이면 아무것도 하지 않는다.</summary>
+        internal void Face(Vertex3f target, float duration)
+        {
+            if (!_isMeetWalk) TurnToward(target, duration);
+        }
+
+        /// <summary>그 자리까지 곧장 걸어갈 수 있는가. 땅을 살핀다</summary>
+        internal bool CanWalkTo(Vertex3f goal) => TryRate(_character.FootWorld, goal, out _);
+
+        /// <summary>만난 사람에게 걸어간다.</summary>
+        internal void WalkTo(Vertex3f goal)
+        {
+            _hasGoal = false;       // 이야기하러 가면 가던 곳은 잊는다
+            BeginWalk(goal);
+            _state = State.Meet;
+            _isMeetWalk = true;
+        }
+
         private void Decide(float playerDistance, float hour, bool isPlayerNear)
         {
+            Villager neighbor = isPlayerNear || _isHomeTime ? null : FindNeighbor?.Invoke(this);
             VillagerAct act = _mind.Choose(new VillagerView
             {
                 Who = _home,
@@ -149,9 +248,24 @@ namespace KoreaVillage
                 HomeDistance = GetHomeDistance(_character.FootWorld),
                 PlayerDistance = playerDistance,
                 IsPlayerNear = isPlayerNear,
+                HasNeighbor = neighbor != null,
+                Neighbor = neighbor?.Home.Kind,
+                IsHomeTime = _isHomeTime,
                 Last = _last
             });
             _last = act.Kind;
+
+            if (act.Kind == VillagerActKind.Talk && neighbor != null)
+            {
+                Invite?.Invoke(this, neighbor);
+                return;
+            }
+            if (act.Kind == VillagerActKind.GoHome && _isHomeTime && GetHomeDistance(_character.FootWorld) < _home.Radius + DOOR_DISTANCE)
+            {
+                BeginStand(DOOR_TIME, null);
+                _state = State.Door;
+                return;
+            }
 
             switch (act.Kind)
             {
@@ -210,11 +324,15 @@ namespace KoreaVillage
             Vertex3f goal = new Vertex3f(foot.x + (float)Math.Cos(angle) * length, foot.y + (float)Math.Sin(angle) * length, foot.z);
 
             float goalHome = GetHomeDistance(goal);
-            if ((goalHome <= _home.Range || goalHome < homeDistance) && TryRate(foot, goal, out float score) && score > _bestScore)
+            if ((goalHome <= _home.Range || goalHome < homeDistance) && TryRate(foot, goal, out float score))
             {
-                _hasBest = true;
-                _best = goal;
-                _bestScore = score;
+                if (_last == VillagerActKind.GoHome) score += HOMEWARD_SCORE * (homeDistance - goalHome) / MAX_WALK;
+                if (score > _bestScore)
+                {
+                    _hasBest = true;
+                    _best = goal;
+                    _bestScore = score;
+                }
             }
 
             _tries++;
@@ -269,7 +387,7 @@ namespace KoreaVillage
             _walkTime += duration;
             if (distance < ARRIVE_DISTANCE || _walkTime > _walkLimit)
             {
-                BeginStand(1.0f + (float)_random.NextDouble() * 3.0f, null);
+                FinishWalk(_isHomeTime ? 0.5f : 1.0f + (float)_random.NextDouble() * 3.0f);
                 return;
             }
 
@@ -281,7 +399,7 @@ namespace KoreaVillage
                 _stuckFrom = foot;
                 if (isStuck)
                 {
-                    BeginStand(RETRY_TIME, null);
+                    FinishWalk(RETRY_TIME);
                     return;
                 }
             }
@@ -297,13 +415,32 @@ namespace KoreaVillage
                 if (!IsWalkable(_ground(foot.x + direction.x * ahead, foot.y + direction.y * ahead, BODY_RADIUS))
                     && IsWalkable(_ground(foot.x, foot.y, BODY_RADIUS)))
                 {
-                    BeginStand(1.0f, null);
+                    FinishWalk(1.0f);
                     return;
                 }
             }
 
             float share = Math.Min(1.0f, 0.4f + 0.6f * _walkTime / START_TIME);
             _character.Motion.DesiredVelocity = direction * (_home.WalkSpeed * share);
+        }
+
+        // 다 왔거나 막혔다. 만나는 중이면 서서 기다리고, 아니면 잠깐 섰다가 다음 일을 정한다.
+        private void FinishWalk(float rest)
+        {
+            if (_state == State.Meet) HoldStill();
+            else BeginStand(rest, null);
+        }
+
+        // 쳐다보다가 마주 보게 되면 주인공에게 인사한다.
+        private void GreetPlayer(Vertex3f playerFoot, float distance)
+        {
+            if (_bowRest > 0.0f || distance < 0.1f) return;
+
+            Vertex3f foot = _character.FootWorld, forward = _character.Forward;
+            if ((forward.x * (playerFoot.x - foot.x) + forward.y * (playerFoot.y - foot.y)) / distance < BOW_FACING) return;
+
+            _bowRest = BOW_REST;
+            Gesture(VillagerGesture.Bow, BOW_ANGLE + BOW_RANK * (2 - _home.Kind.Rank));
         }
 
         private void Stop()

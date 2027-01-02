@@ -23,7 +23,7 @@ namespace csgl3d
         private const float VILLAGER_FAR_SHADOW_DISTANCE = 4.0f;        // 이보다 먼 사람의 그림자는 가벼운 모양으로 그린다 (m)
         private const float VILLAGER_FAR_MARGIN = 1.0f;                 // 경계에서 왔다 갔다 하지 않게 두는 여유 (m)
 
-        private const bool VILLAGER_GATHER_TEST = true;                 // 속도 시험: 마을 사람을 내 앞에 모은다 (false = 제 집 둘레)
+        private const bool VILLAGER_GATHER_TEST = false;                // 속도 시험: 마을 사람을 내 앞에 모은다 (false = 제 집 둘레)
         private const float VILLAGER_GATHER_AHEAD = 8.0f;               // 모으는 곳은 주인공에서 카메라가 보는 쪽으로 이만큼 앞 (m)
 
         private VillagerSystem _villagers;                  // 마을 사람 (null = 아직 만들지 않음)
@@ -45,6 +45,7 @@ namespace csgl3d
                 _villagers = new VillagerSystem(_characters, new VillagerHomeList(_structures), new VillagerMind(), GetAnimalGround,
                     (x, y) => _terrainStreamer.SampleHeight(x, y), GetVillagerKind);
                 _villagers.Spawned = DyeVillager;
+                _villagers.Gestured = GestureVillager;
             }
 
             _villagers.GatherPoint = VILLAGER_GATHER_TEST ? GetVillagerGatherPoint(player, camera) : (Vertex3f?)null;
@@ -63,10 +64,7 @@ namespace csgl3d
             }
         }
 
-        /// <summary>
-        /// 멀리 있는 사람은 가벼운 모양으로 그리게 한다. 주인공은 언제나 원래 모양이다
-        /// ! `PrepareRender` 가 그릴 캐릭터를 추린 뒤에 부른다
-        /// </summary>
+        /// <summary>시험: 사람을 모으는 곳. 주인공에서 카메라가 보는 쪽으로 조금 앞이다.</summary>
         private static Vertex3f GetVillagerGatherPoint(Character player, Camera camera)
         {
             Vertex3f foot = player.FootWorld;
@@ -77,6 +75,10 @@ namespace csgl3d
             return new Vertex3f(foot.x + dx / length * VILLAGER_GATHER_AHEAD, foot.y + dy / length * VILLAGER_GATHER_AHEAD, foot.z);
         }
 
+        /// <summary>
+        /// 멀리 있는 사람은 가벼운 모양으로 그리게 한다. 주인공은 언제나 원래 모양이다
+        /// ! `PrepareRender` 가 그릴 캐릭터를 추린 뒤에 부른다
+        /// </summary>
         private void UpdateActorDetail(Vertex3f eye)
         {
             for (int i = 0; i < _characters.VisibleCount; i++)
@@ -90,6 +92,20 @@ namespace csgl3d
                 float limit = VILLAGER_FAR_DISTANCE + (human.IsFar ? -VILLAGER_FAR_MARGIN : VILLAGER_FAR_MARGIN);
                 human.IsFar = squared > limit * limit;
                 human.IsShadowFar = squared > VILLAGER_FAR_SHADOW_DISTANCE * VILLAGER_FAR_SHADOW_DISTANCE;
+            }
+        }
+
+        // 마을 사람의 몸짓을 몸에 얹는다.
+        private static void GestureVillager(Villager villager, VillagerGesture gesture, float depth)
+        {
+            if (!(villager.Character.Model is Human human)) return;
+
+            switch (gesture)
+            {
+                case VillagerGesture.Bow: human.StartGesture(BodyGestureKind.Bow, depth); break;
+                case VillagerGesture.Talk: human.StartGesture(BodyGestureKind.Talk); break;
+                case VillagerGesture.Listen: human.StartGesture(BodyGestureKind.Listen); break;
+                default: human.StartGesture(BodyGestureKind.None); break;
             }
         }
 

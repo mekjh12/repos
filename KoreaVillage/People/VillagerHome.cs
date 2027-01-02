@@ -33,8 +33,14 @@ namespace KoreaVillage
         /// <summary>걷는 빠르기 (m/s)</summary>
         public float WalkSpeed;
 
-        /// <summary>밤에도 밖에 있는가</summary>
-        public bool IsNightOwl;
+        /// <summary>집에 들어가는 시각 (0 ~ 24). 사람마다 다르다</summary>
+        public float BedHour;
+
+        /// <summary>집에서 나오는 시각 (0 ~ 24)</summary>
+        public float WakeHour;
+
+        /// <summary>그 시각에 집에 있어야 하는가</summary>
+        public bool IsHomeTime(float hour) => hour >= BedHour || hour < WakeHour;
     }
 
     /// <summary>
@@ -60,6 +66,10 @@ namespace KoreaVillage
         private const float SCALE_RANGE = 0.04f;            // 키가 보통과 다른 정도 (±)
         private const float MIN_SPEED = 0.8f;               // 가장 느리게 걷는 빠르기 (m/s)
         private const float MAX_SPEED = 1.3f;               // 가장 빠르게 걷는 빠르기 (m/s)
+        private const float BED_HOUR = 18.8f;               // 가장 먼저 집에 들어가는 시각
+        private const float LATE_BED_HOUR = 20.6f;          // 늦게까지 밖에 있는 사람이 들어가기 시작하는 시각. 셋에 하나다
+        private const float WAKE_HOUR = 4.8f;               // 가장 먼저 집에서 나오는 시각
+        private const float HOUR_RANGE = 1.4f;              // 들어가고 나오는 시각이 사람마다 다른 폭 (시간)
         private const ulong SALT = 0x5851F42D4C957F2DUL;    // 가축을 고르는 값과 겹치지 않게 섞는 값
 
         // 존 하나에 사는 사람
@@ -148,7 +158,8 @@ namespace KoreaVillage
                         Radius = building.Blueprint.Radius,
                         Scale = 1.0f + (GetPart(hash, 32) * 2.0f - 1.0f) * SCALE_RANGE,
                         WalkSpeed = MIN_SPEED + GetPart(hash, 48) * (MAX_SPEED - MIN_SPEED),
-                        IsNightOwl = hash % 3UL == 0UL
+                        BedHour = (hash % 3UL == 0UL ? LATE_BED_HOUR : BED_HOUR) + GetPart(hash, 8) * HOUR_RANGE,
+                        WakeHour = WAKE_HOUR + GetPart(hash, 24) * HOUR_RANGE
                     });
                 }
             }

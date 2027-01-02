@@ -27,23 +27,23 @@ namespace KoreaVillage
     public sealed class VillagerKind
     {
         /// <summary>선비</summary>
-        public static readonly VillagerKind Scholar = new VillagerKind("scholar", "선비", VillagerBody.Man,
+        public static readonly VillagerKind Scholar = new VillagerKind("scholar", "선비", 3, VillagerBody.Man,
             "baji", "jeogori", "dopo", "suyeom", "manggeon", "gat", "beoseon", "taesahye", "tosi");
 
         /// <summary>젊은 유생. 수염과 갓이 없다</summary>
-        public static readonly VillagerKind Student = new VillagerKind("student", "젊은 유생", VillagerBody.Man,
+        public static readonly VillagerKind Student = new VillagerKind("student", "젊은 유생", 2, VillagerBody.Man,
             "baji", "jeogori", "dopo", "manggeon", "beoseon", "taesahye", "tosi");
 
         /// <summary>농부. 맨상투에 짚신</summary>
-        public static readonly VillagerKind Farmer = new VillagerKind("farmer", "농부", VillagerBody.Man,
+        public static readonly VillagerKind Farmer = new VillagerKind("farmer", "농부", 1, VillagerBody.Man,
             "baji", "jeogori", "jipsin");
 
         /// <summary>장사꾼</summary>
-        public static readonly VillagerKind Merchant = new VillagerKind("merchant", "장사꾼", VillagerBody.Man,
+        public static readonly VillagerKind Merchant = new VillagerKind("merchant", "장사꾼", 1, VillagerBody.Man,
             "baji", "jeogori", "tosi", "suyeom", "manggeon", "gat", "jipsin");
 
         /// <summary>여인. 테마의 여인이 처음에 입는 옷을 그대로 입는다</summary>
-        public static readonly VillagerKind Lady = new VillagerKind("lady", "여인", VillagerBody.Woman);
+        public static readonly VillagerKind Lady = new VillagerKind("lady", "여인", 2, VillagerBody.Woman);
 
         private readonly string[] _wears;       // 입는 옷 (비어 있으면 몸의 처음 옷차림)
 
@@ -53,16 +53,20 @@ namespace KoreaVillage
         /// <summary>화면에 보이는 이름</summary>
         public string Title { get; }
 
+        /// <summary>신분. 클수록 높다. 낮은 쪽이 더 깊이 인사한다</summary>
+        public int Rank { get; }
+
         /// <summary>몸</summary>
         public VillagerBody Body { get; }
 
         /// <summary>입는 옷. 비어 있으면 몸의 처음 옷차림을 입는다</summary>
         public IReadOnlyList<string> Wears => _wears;
 
-        private VillagerKind(string key, string title, VillagerBody body, params string[] wears)
+        private VillagerKind(string key, string title, int rank, VillagerBody body, params string[] wears)
         {
             Key = key;
             Title = title;
+            Rank = rank;
             Body = body;
             _wears = wears;
         }

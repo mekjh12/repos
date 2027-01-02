@@ -135,6 +135,12 @@ namespace Animate
         public bool WritesBones { get; set; } = true;
 
         /// <summary>
+        /// 모션 위에 얹는 몸짓 (null = 없음)
+        /// ! `WritesBones` 가 쓰는 로컬 변환에는 들어가지 않는다
+        /// </summary>
+        public BodyGesture Gesture { get; set; }
+
+        /// <summary>
         /// 다른 캐릭터와 함께 여러 스레드에서 `Update` 해도 되는가
         /// - 섞는 모션(`BlendMotion` 등)은 계산하는 자리를 함께 써서 안 된다
         /// - 모션이 끝날 때 부를 콜백이 있으면 안 된다
@@ -422,6 +428,7 @@ namespace Animate
                 }
             }
 
+            bool isGesturing = Gesture != null && Gesture.IsActive;
             for (int i = 0; i < _boneTraversalOrder.Length; i++)
             {
                 if (isFading) _localPose[i] = Blend(previous[i], _localPose[i], weight);
@@ -439,6 +446,7 @@ namespace Animate
                 // 캐릭터 공간에서의 변환 = 부모의 변환 * 로컬 변환
                 if (parentIndex < 0) _rootTransforms[boneIndex] = _localPose[i];
                 else PoseMath.Multiply(_rootTransforms[parentIndex], _localPose[i], out _rootTransforms[boneIndex]);
+                if (isGesturing) Gesture.Turn(boneIndex, ref _rootTransforms[boneIndex]);
 
                 // 애니메이션된 최종 행렬 (스키닝 행렬)
                 PoseMath.Multiply(_rootTransforms[boneIndex], set.InverseBindPoseTransform, out _animatedTransforms[boneIndex]);
